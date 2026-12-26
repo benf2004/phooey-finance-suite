@@ -1,6 +1,12 @@
 # Phooey monorepo
 
-This is the canonical Phooey repository. Work from this root and the latest main. Use a short-lived worktree/branch for concurrent changes; do not create another permanent clone per feature.
+This is the canonical Phooey repository. Work from this root and the latest main. Use a short-lived worktree and branch for concurrent changes. Do not create another permanent clone per feature.
+
+## Temporary work and disk space
+
+- Remove temporary worktrees after their changes are merged and verified. Check for active use, uncommitted changes, untracked files and unique ignored files first. Preserve any unique work and use `git worktree remove` without forcing removal.
+- Clean up temporary build directories when finished. Remove only directories created for your task, including custom Xcode DerivedData directories, after their builds and tests have stopped.
+- Avoid installing all three products' dependencies for unrelated changes. Reuse existing installs when possible and install only what the affected builds and tests require.
 
 ## Source map
 
@@ -23,9 +29,11 @@ Do not add native HTML `<select>` elements anywhere in Phooey, including hidden 
 
 ## Build and test
 
-Run from the repository root:
+Choose the relevant commands and run them from the repository root.
 
-- npm ci; npm --prefix apps/budget ci; npm --prefix apps/invoicer ci
+- `npm ci` — root dependencies for Finance, Account and suite tooling
+- `npm --prefix apps/budget ci` — Budget dependencies
+- `npm --prefix apps/invoicer ci` — Invoicer dependencies
 - npm run typecheck; npm test — Finance, Account and suite tests
 - npm --prefix apps/budget test; npm --prefix apps/invoicer test
 - npm run build — Finance client and hosted gateway dry-run bundle
