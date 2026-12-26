@@ -7,6 +7,7 @@ import {
   changeCredential,
   passwordLogin,
 } from "./account-credentials";
+import { trialSummary } from "./admin-trials";
 import { canAddBudget, eligibleForTrial } from "./billing";
 import {
   hasAccess,
@@ -106,17 +107,19 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
     bundle: "Finance, Invoicer and Budget",
   };
   const active = hasAccess(c);
+  const grants = c.complimentary || c.is_admin ? [] : trialSummary(c);
+  const manualOnly = grants.length > 0 && c.paid_until <= now();
   const gift = c.gift_from <= now() && c.gift_until > now();
   const plan = active ? (gift ? "bundle" : c.plan) : selected;
   const price = annualPrices[plan];
   const extra = annualPrices.bundle - annualPrices.finance;
   const inTrial =
-    !c.is_admin && !c.complimentary && active && c.trial_ends_at > now();
+    !c.is_admin && !c.complimentary && c.paid_until > now() && c.trial_ends_at > now();
   const status = c.is_admin
     ? "Administrator · Full access included"
     : c.complimentary
       ? "Complimentary account"
-      : inTrial
+      : manualOnly ? "Free trial" : inTrial
         ? "Free trial through " +
           new Date(c.trial_ends_at * 1000).toISOString().slice(0, 10)
         : active
@@ -128,7 +131,9 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
     <h2 id="workspace-title">Workspace</h2>
     <div class="settings-panel">
       <p class="plan-status">${status}</p>
-      ${c.is_admin || c.complimentary ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
+      ${c.is_admin || c.complimentary || manualOnly ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
+      ${grants.map(term => `<p>${term}.</p>`).join("")}
+      ${manualOnly ? "<p>This trial ends automatically without a charge.</p>" : ""}
       ${c.is_admin && !links ? '<p class="form-error" role="status">All hosted workspaces are assigned. Add an empty workspace to open your dashboard.</p>' : ""}
       ${!active ? `
         ${plan === "budget" ? "<p>Enter transactions by hand, import CSV files or use your own separately billed SimpleFIN subscription.</p>" : ""}
@@ -276,7 +281,9 @@ export async function accountPage(
   const budgetInvite=budgetInvitesEnabled(env)?await pendingBudgetInvite(env,c.id):null;
   const budgetEmail=budgetLogin?await env.CONTROL.prepare("SELECT email FROM customers WHERE id=?").bind(budgetLogin.personal).first<{email:string}>():null;
   const requested = new URL(req.url).searchParams.get("plan");
-  const previousPlan = c.paid_until ? c.plan : budgetLogin || budgetInvite ? "bundle" : "finance";
+  const previousPlan = c.paid_until ? c.plan
+    : c.budget_trial_until ? (c.finance_trial_until ? "bundle" : "budget")
+    : budgetLogin || budgetInvite ? "bundle" : "finance";
   const selected = !env.BUDGET_ORIGIN
     ? "finance"
     : isPlan(requested) ? requested : c.checkout_plan ?? previousPlan;

@@ -1,11 +1,12 @@
 import { assert, id, now, readText } from "../../finance/src/server/util";
-import { portal, reserve, type Customer, type HostedEnv } from "./control";
+import { budgetSlotReady, portal, reserve, type Customer, type HostedEnv } from "./control";
 import { trialDays, annualPrices, isAnnualPrice, isPlan, type Plan } from "./pricing";
 import { reconcileGift } from "./gifts";
 
 import { stripe } from "./stripe-call";
 export const eligibleForTrial = (c: Customer) =>
-  !c.subscription && !c.paid_until && !c.trial_ends_at;
+  !c.subscription && !c.paid_until && !c.trial_ends_at &&
+  !c.budget_trial_until && !c.finance_trial_until;
 // Version both reusable sessions and Stripe retries when trial terms change.
 const checkoutOffer = (c: Customer) =>
   eligibleForTrial(c) ? `finance-${trialDays}-days-no-card` : undefined;
@@ -67,23 +68,8 @@ async function preparePlan(env: HostedEnv, c: Customer, plan: Plan) {
   );
   const reserved = await reserve(env, c.id, plan !== "finance");
   if (plan !== "finance") {
-    const ready = await env.CONTROL.prepare(
-      `SELECT 1 FROM budget_households WHERE id=? AND binding=?
-       AND ((state='ready' AND owner IS NULL) OR (state='active' AND owner=(SELECT storage_owner FROM budget_entitlements e WHERE e.household=budget_households.id AND e.sponsor=?)))`,
-    )
-      .bind(reserved.id, "BUDGET_DB_" + reserved.id.replaceAll("-", "_"), c.id)
-      .first();
-    const probe =
-      ready &&
-      env.BUDGET &&
-      (await env.BUDGET.fetch(
-        new Request(
-          "https://budget-internal.invalid/ready/" +
-            encodeURIComponent(reserved.id),
-        ),
-      ));
     assert(
-      probe?.status === 204,
+      await budgetSlotReady(env, reserved.id, c.id),
       503,
       "Budget capacity is temporarily unavailable. No charge was made.",
     );

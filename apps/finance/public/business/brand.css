@@ -949,7 +949,11 @@ button[data-action="setup-code"][aria-expanded="true"]:hover {
   flex: 1 1 240px;
   margin: 0;
 }
-.admin-directory input {
+.admin-directory .trial-days {
+  flex: 0 1 108px;
+}
+.admin-directory input,
+.admin-directory select {
   width: 100%;
 }
 .admin-directory table {
@@ -1097,6 +1101,9 @@ button[data-action="setup-code"][aria-expanded="true"]:hover {
   }
   .admin-directory .admin-grant {
     padding: 20px;
+  }
+  .admin-directory .trial-days {
+    flex: 1 1 100%;
   }
   .admin-directory form button {
     width: 100%;

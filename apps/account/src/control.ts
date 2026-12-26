@@ -82,20 +82,18 @@ export type Customer = {
   gift_from: number;
   paid_until: number;
   trial_ends_at: number;
+  budget_trial_until: number;
+  finance_trial_until: number;
   billing_revision: number;
   checkout_attempt: string | null;
   checkout_id: string | null;
 };
-export const hasAccess = (
-  account: Pick<Customer, "paid_until" | "complimentary" | "is_admin">,
-) =>
-  Boolean(account.is_admin || account.complimentary) ||
-  account.paid_until > now();
 export type BusinessAccess = Pick<Customer, "finance_until" | "complimentary" | "is_admin">;
 export const hasFinance = (account: BusinessAccess) =>
   Boolean(account.is_admin || account.complimentary) || account.finance_until > now();
 export const hasBudget = (account: Customer) =>
   Boolean(account.is_admin || account.complimentary) || account.budget_until > now();
+export const hasAccess = (account: Customer) => hasFinance(account) || hasBudget(account);
 export type Slot = { id: string; origin: string; owner: string | null };
 // Managed slots without a legacy hostname use a unique non-URL registry key.
 export const canonicalOnly = (slot: Slot) => slot.origin === "@" + slot.id;
@@ -287,6 +285,20 @@ export async function reserve(env: HostedEnv, customerId: string, needsBudget = 
     "All hosted workspaces are currently occupied. Please try again later. You haven't been charged.",
   );
   return slot;
+}
+export async function budgetSlotReady(env: HostedEnv, slot: string, sponsor: string) {
+  const ready = await env.CONTROL.prepare(
+    `SELECT 1 FROM budget_households WHERE id=? AND binding=?
+     AND ((state='ready' AND owner IS NULL) OR (state='active' AND owner=(
+       SELECT storage_owner FROM budget_entitlements e WHERE e.household=budget_households.id AND e.sponsor=?)))`,
+  )
+    .bind(slot, "BUDGET_DB_" + slot.replaceAll("-", "_"), sponsor)
+    .first();
+  if (!ready || !env.BUDGET) return false;
+  const probe = await env.BUDGET.fetch(
+    new Request("https://budget-internal.invalid/ready/" + encodeURIComponent(slot)),
+  ).catch(() => null);
+  return probe?.status === 204;
 }
 export function redirect(url: string, cookieValue?: string) {
   const headers = new Headers({

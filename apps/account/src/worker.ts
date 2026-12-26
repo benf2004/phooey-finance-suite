@@ -555,7 +555,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     }
     if (p === "/cloud/account") {
       assert(read, 405, "Use GET.");
-      if (url.searchParams.get("checkout") === "complete" && !hasAccess(c) && c.checkout_id) {
+      if (url.searchParams.get("checkout") === "complete" && c.paid_until <= now() && c.checkout_id) {
         await refreshCheckout(env, c);
         return redirect("/cloud/account");
       }

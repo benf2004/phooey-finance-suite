@@ -24,6 +24,14 @@ Keep general billing management limited to payment methods and cancellation. For
 
 Managed sync is unavailable. Do not create a sync line item. The quote counts distinct active Plaid Item IDs across the entire subscription. One or two cost $5/year total, then each additional Item costs $5/year. Customer-owned SimpleFIN remains independently billed.
 
+## Admin trials
+
+Apply CONTROL migration `0022_admin_trials.sql` after 0021 before releasing the account gateway. Hosted Budget needs the private `/ready/*` route to run before the asset fallback. No changes to Stripe prices or subscriptions are needed.
+
+On `/admin`, use **Grant a free trial** with the primary account email. Choose Budget, Finance with Invoicer, or all three apps and enter 1–3,650 whole days. The clock starts immediately. For a new address, share the signup link shown after saving. The recipient must verify the same address. For a separate Budget login, grant access to the sponsor.
+
+A repeat grant keeps the later expiry for each selected product. It leaves other products and existing billing alone. A manual trial counts toward the one introductory trial per account. Expiration keeps the workspace assigned for future use. The directory and account settings show active trial deadlines in UTC.
+
 ## Updating production
 
 Build the portal, workspace and Invoicer from the same clean checkout of the latest `origin/main`. Run `npm run check`, then `npm run build` and `npm --prefix apps/invoicer run build:hosted` to replace the self-hosted test assets with the hosted builds. Use that checkout for any Melody updates too.
