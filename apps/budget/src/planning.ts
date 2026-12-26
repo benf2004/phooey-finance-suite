@@ -1,3 +1,4 @@
+import { canBudget } from "../../../packages/shared/account-kinds";
 import { z } from "zod";
 import { addDays, dateInZone, periodAt, periodFor } from "./engine-calendar";
 import type { Action, Category, Data, Schedule, Target } from "./model";
@@ -649,7 +650,11 @@ export function applyPlanning(d: Data, a: Action) {
       )
         throw Error("Choose two different categories.");
       if (p.type === "accounts") {
-        if (p.accounts.some((id) => !d.accounts.some((acc) => acc.id === id)))
+        if (
+          p.accounts.some(
+            (id) => !d.accounts.some((acc) => acc.id === id && canBudget(acc)),
+          )
+        )
           throw Error("Unknown account.");
         d.plans = d.plans.filter(
           (x) => x.type !== "accounts" || x.period !== p.period,
@@ -726,7 +731,9 @@ export function applyPlanning(d: Data, a: Action) {
         g.accountId &&
         !d.accounts.some(
           (acc) =>
-            acc.id === g.accountId && acc.currency === d.settings.currency,
+            acc.id === g.accountId &&
+            canBudget(acc) &&
+            acc.currency === d.settings.currency,
         )
       )
         throw Error("Choose an account in your budget currency.");

@@ -18,6 +18,14 @@
 
 For a shared household, only invite people who are meant to see its financial data. Owners control bank connections; editing and viewing depend on each member's permissions.
 
+## Choose an account type
+
+**General**, **Cash**, **Checking account** and **Saving account** all count toward cash on hand. For a **Credit card** or **Overdraft**, enter what you owe as a negative balance. A credit limit helps you track available credit and leaves net worth unchanged.
+
+**Bonus**, **Insurance**, **Investment** and **Crypto** can receive transactions and transfers. Their activity appears in reports but stays out of spending limits and envelope funding.
+
+For an **Asset**, enter its value and the date you checked it. For a **Vehicle**, enter its purchase price and date, then choose a vehicle class, depreciation rate and minimum retained value. Select **Update value** in Accounts to enter a newer estimate. A vehicle depreciates from the latest estimate. Record expenses such as repairs on the account you paid from.
+
 ## Connect an AI assistant
 
 [Use the Budget MCP server](mcp.md) to let a compatible assistant work with your records.

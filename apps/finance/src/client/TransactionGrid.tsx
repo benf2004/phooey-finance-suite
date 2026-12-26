@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { useState } from "react";
 import { Modal, Button } from "./ui";
 import { TransactionTaxFields } from "./TransactionTaxFields";
@@ -38,7 +39,8 @@ export function TransactionGrid({
     revision: number,
   ) => void;
 }) {
-  const { accounts, categories, refresh } = useWorkspace();
+  const { accounts: allAccounts, categories, refresh } = useWorkspace();
+  const accounts = allAccounts.filter(canTransact);
   const submit = useSubmit();
   const choices = transactionCategories(categories);
   type Selection = { jurisdiction: string; year: number; original: null };

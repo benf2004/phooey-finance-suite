@@ -1,4 +1,12 @@
 import {
+  accountKinds,
+  vehicleSchema,
+  isCredit,
+  isValued,
+  canBudget,
+  canTransact,
+} from "../../../../packages/shared/account-kinds";
+import {
   allocateTransfer,
   unlinkGroup,
   dismissGroup,
@@ -40,7 +48,8 @@ const accountSchema = z
     creditLimit: minor.nonnegative().optional(),
     includeCredit: z.boolean().optional(),
     excluded: z.boolean().optional(),
-    kind: z.enum(["cash", "credit", "asset", "loan"]),
+    kind: z.enum([...accountKinds, "asset"] as const),
+    vehicle: vehicleSchema.optional(),
     balance: minor,
     date: day,
     archived: z.boolean().optional(),
@@ -150,6 +159,8 @@ function upsert<T extends { id: string }>(list: T[], item: T) {
 export function accountFor(data: Data, id: string) {
   const account = data.accounts.find((a) => a.id === id);
   if (!account || account.archived) throw new Error("Choose an active account");
+  if (!canTransact(account))
+    throw Error("Assets and vehicles only accept dated values.");
   return account;
 }
 
@@ -307,7 +318,17 @@ function reconcile(data: Data, value: Extract<Action, { kind: "reconcile" }>) {
   const { accountId, balance, date } = z
     .object({ accountId: key, balance: minor, date: day })
     .parse(value);
-  const a = accountFor(data, accountId);
+  const a = data.accounts.find((a) => a.id === accountId && !a.archived);
+  if (!a) throw Error("Choose an active account");
+  if (isValued(a.kind)) {
+    if (date < a.date || balance < 0)
+      throw Error("Enter a nonnegative value on or after the starting date.");
+    data.observations = data.observations.filter(
+      (o) => o.accountId !== accountId || o.date !== date,
+    );
+    data.observations.push({ accountId, date, balance });
+    return;
+  }
   if (a.providerId)
     throw new Error("Refresh your bank connection to update this balance");
   if (date < a.date) throw new Error("Reconcile on or after the opening date");
@@ -343,6 +364,38 @@ export function applyLedger(data: Data, action: Action): boolean {
     case "account": {
       const a = accountSchema.parse(action.value);
       const existing = data.accounts.find((x) => x.id === a.id);
+      if (
+        existing &&
+        existing.kind !== a.kind &&
+        (isValued(existing.kind) || isValued(a.kind))
+      )
+        throw Error("Create a separate account for assets or vehicles.");
+      if (isValued(a.kind)) {
+        if (a.balance < 0 || (a.kind === "vehicle" && !a.vehicle))
+          throw Error("Check the starting value and vehicle settings.");
+        if (
+          existing &&
+          (existing.date !== a.date || existing.balance !== a.balance)
+        )
+          throw Error(
+            "Add a dated value instead of changing the original value.",
+          );
+      }
+      if (
+        !canBudget(a) &&
+        (data.targets.some((t) => t.accounts?.includes(a.id)) ||
+          data.plans?.some(
+            (p) => p.type === "accounts" && p.accounts.includes(a.id),
+          ) ||
+          data.goals?.some((g) => g.accountId === a.id) ||
+          data.funding?.some((f) => f.accounts.includes(a.id)) ||
+          data.bills.some(
+            (b) => b.accountId === a.id && b.mode !== "scheduled",
+          ))
+      )
+        throw Error(
+          "Remove this account from your plan, funding, goals and budgeted bills first.",
+        );
       if (existing && existing.currency !== a.currency)
         throw new Error("Create a separate account for a different currency");
       if (
@@ -355,7 +408,9 @@ export function applyLedger(data: Data, action: Action): boolean {
         ...a,
         groupId: a.groupId,
         logo: a.logo,
-        creditLimit: a.creditLimit,
+        vehicle: a.kind === "vehicle" ? a.vehicle : undefined,
+        creditLimit: isCredit(a.kind) ? a.creditLimit : undefined,
+        includeCredit: isCredit(a.kind) ? a.includeCredit : undefined,
         providerId: existing?.providerId,
       });
       return true;
@@ -816,6 +871,7 @@ function extendedAction(data: Data, a: Action): boolean {
     }
     case "template": {
       const v = templateSchema.parse(a.value);
+      accountFor(data, v.entry.accountId);
       if (v.entry.type === "transfer" || v.entry.refundOf)
         throw Error("Save an unlinked transaction as a template.");
       delete v.entry.occurrence;

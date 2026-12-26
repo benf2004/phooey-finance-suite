@@ -36,7 +36,7 @@ struct FileCenter: View {
     @State private var filename = ""
     @State private var exporting = false
     private var all: [JSON] { store.data["transactions"].array }
-    private var hasAccount: Bool { store.data["accounts"].array.contains { !$0["archived"].bool } }
+    private var hasAccount: Bool { store.data["accounts"].array.contains { !$0.valuedAccount && !$0["archived"].bool } }
 
     var body: some View {
         List {
@@ -515,7 +515,7 @@ private struct StatementImport: View {
     @State private var work = ""
     @State private var issue: String?
     @State private var confirm = false
-    private var accounts: [JSON] { store.data["accounts"].array.filter { !$0["archived"].bool } }
+    private var accounts: [JSON] { store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool } }
 
     var body: some View {
         NavigationStack {

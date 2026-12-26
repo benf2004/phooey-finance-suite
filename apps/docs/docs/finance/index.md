@@ -16,6 +16,14 @@
 
 **Where to click:** ① Accounts → ② Add account to track manually, or ③ Connect a bank to sync. ④ View transactions for a particular account.
 
+## Choose an account type
+
+**General**, **Cash**, **Checking account** and **Saving account** all count toward cash on hand. For a **Credit card** or **Overdraft**, enter what you owe as a negative balance. A credit limit helps you track available credit and leaves net worth unchanged.
+
+**Bonus**, **Insurance**, **Investment** and **Crypto** can receive transactions and transfers. Their balances count toward net worth and stay separate from cash on hand.
+
+For an **Asset**, enter its value and the date you checked it. For a **Vehicle**, enter its purchase price and date, then choose a vehicle class, depreciation rate and minimum retained value. In the Accounts card view, select **Edit** and check **Record a dated value** to enter a newer estimate. A vehicle depreciates from the latest estimate. Record expenses such as repairs on the account you paid from.
+
 ## Download a tax preparation package
 
 1. Open **Tax planner** in Finance on the web. Select the tax year and **Include tag**. Set **Calculate through** to December 31 for the full year.

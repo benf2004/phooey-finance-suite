@@ -1,3 +1,8 @@
+import {
+  isCash,
+  vehicleValue,
+  isValued,
+} from "../../../packages/shared/account-kinds";
 import { portfolio } from "./wealth";
 import { pathAt } from "./planning";
 import type {
@@ -204,14 +209,17 @@ export function balancesAt(
     cash = 0;
   const balances = accounts.map((a) => {
     const value = current.get(a.id);
-    const balance = value?.balance ?? null;
+    const balance =
+      value && a.kind === "vehicle" && a.vehicle
+        ? vehicleValue(value.balance, value.date, day, a.vehicle)
+        : (value?.balance ?? (isValued(a.kind) ? 0 : null));
     const date = value?.source?.date ?? value?.date ?? null;
     if (!a.archived) {
       netWorth =
         balance === null || netWorth === null
           ? null
           : cents(netWorth + balance);
-      if (a.kind === "cash" && balance !== null) cash = cents(cash + balance);
+      if (isCash(a.kind) && balance !== null) cash = cents(cash + balance);
     }
     return { accountId: a.id, balance, date, reconstructedFrom: value?.source };
   });
@@ -272,7 +280,7 @@ export function reports(
   );
   const openings = historicalOpenings(data, active, booked);
   const cashIds = new Set(
-    active.filter((a) => !a.archived && a.kind === "cash").map((a) => a.id),
+    active.filter((a) => !a.archived && isCash(a.kind)).map((a) => a.id),
   );
   const trend: Result["trend"] = [];
   let window = periodAt(data, end);

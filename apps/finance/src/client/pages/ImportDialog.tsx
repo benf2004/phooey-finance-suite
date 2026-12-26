@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../../packages/shared/account-kinds";
 import { defaults } from "../../shared/payees";
 import { AccountPicker } from "../FinancePicker";
 import { useEffect, useRef, useState } from "react";
@@ -16,13 +17,14 @@ import { TransactionAmount } from "../TransactionAmount";
 type ImportRow = CSVImportRow & { duplicate: string | null };
 export default function ImportDialog({ onClose }: { onClose: () => void }) {
   const {
-    accounts,
+    accounts: allAccounts,
     categories,
     payees = [],
     notify,
     refresh,
     navigate,
   } = useWorkspace();
+  const accounts = allAccounts.filter(canTransact);
   const [name, setName] = useState(""),
     [text, setText] = useState(""),
     [headers, setHeaders] = useState<string[]>([]),

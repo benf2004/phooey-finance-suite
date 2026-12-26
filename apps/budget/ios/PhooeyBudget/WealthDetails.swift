@@ -59,18 +59,22 @@ struct WealthAccountDetail: View {
                 PlanValue("Balance on record", source["balance"].int, account.assetCurrency)
                 if store.canEdit { Button("Edit Account") { editing = true } }
             } footer: {
-                if prior.isNull {
+                if account.valuedAccount {
+                    Text("Use Accounts to record a new dated value.")
+                } else if prior.isNull {
                     Text("The balance above includes posted transactions through \(dayLabel(day)).")
                 } else {
                     Text("Estimated by working backward from this balance using posted transactions.")
                 }
             }
-            Section("Posted Transactions") {
-                ForEach(recent) { row in
-                    NavigationLink {
-                        TransactionDetail(entry: row)
-                    } label: {
-                        TransactionRow(entry: row)
+            if !account.valuedAccount {
+                Section("Posted Transactions") {
+                    ForEach(recent) { row in
+                        NavigationLink {
+                            TransactionDetail(entry: row)
+                        } label: {
+                            TransactionRow(entry: row)
+                        }
                     }
                 }
             }

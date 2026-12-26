@@ -1,3 +1,4 @@
+import { canBudget } from "../../../packages/shared/account-kinds";
 import { budgetPortion } from "./transfers";
 import { z } from "zod";
 import { addDays, periodAt } from "./engine-calendar";
@@ -250,6 +251,7 @@ export function spendingPlan(data: Data, result: Result) {
     data.accounts
       .filter(
         (a) =>
+          canBudget(a) &&
           !a.excluded &&
           a.currency === currency &&
           (!selected || selected.includes(a.id)),

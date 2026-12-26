@@ -1,3 +1,7 @@
+import {
+  type AccountKind,
+  type Vehicle,
+} from "../../../packages/shared/account-kinds";
 import type {
   Envelope,
   Allocation,
@@ -33,7 +37,8 @@ export type Account = {
   id: string;
   name: string;
   currency: string;
-  kind: "cash" | "credit" | "asset" | "loan";
+  kind: Exclude<AccountKind, "other">;
+  vehicle?: Vehicle;
   balance: number;
   date: string;
   archived?: boolean;

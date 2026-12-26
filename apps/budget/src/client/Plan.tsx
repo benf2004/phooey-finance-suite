@@ -1,3 +1,4 @@
+import { canBudget } from "../../../../packages/shared/account-kinds";
 import {
   destination,
   clearDestination,
@@ -612,7 +613,7 @@ function PlanScreen() {
   const outsideBox = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const hasAccounts = active(data.accounts).some(
-    (a) => !a.excluded && a.currency === currency,
+    (a) => canBudget(a) && !a.excluded && a.currency === currency,
   );
   const existing = hasPlan(data);
   const rules = useMemo(() => activeTargets(data, start), [data, start]);

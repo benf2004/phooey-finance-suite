@@ -1,3 +1,4 @@
+import { isCash, canBudget } from "../../../packages/shared/account-kinds";
 import { budgetPortion } from "./transfers";
 import { limitLookup, purchaseAssignment } from "./named";
 import { principalOnly } from "./wealth";
@@ -112,6 +113,7 @@ function makeWindows(
   }
   const postedMatches = new Map<string, string>();
   const events: DueEvent[] = [];
+  const eligible = new Set(data.accounts.filter(canBudget).map((a) => a.id));
   const spending = new Map<string, Transaction[]>();
   for (let t of posted) {
     if (t.occurrence) {
@@ -127,6 +129,7 @@ function makeWindows(
           amount: t.amount,
         });
     }
+    if (!eligible.has(t.accountId)) continue;
     t = budgetPortion(t);
     if (t.date < first || t.date >= end || t.type !== "expense") continue;
     const { start } = mark(t.date);
@@ -155,6 +158,7 @@ function makeWindows(
     const destCash = !!bill.toAccountId && cashIds.has(bill.toAccountId);
     const planned =
       planning &&
+      eligible.has(bill.accountId) &&
       bill.mode !== "scheduled" &&
       bill.amount < 0 &&
       !bill.toAccountId;
@@ -724,7 +728,7 @@ export function calculate(
   const cashAccounts = accounts.filter(
     (a) =>
       !a.archived &&
-      a.kind === "cash" &&
+      isCash(a.kind) &&
       (!filters.accountId || a.id === filters.accountId),
   );
   const cashIds = new Set(cashAccounts.map((a) => a.id));

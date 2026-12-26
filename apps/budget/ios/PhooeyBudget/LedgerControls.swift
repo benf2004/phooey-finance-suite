@@ -1,5 +1,14 @@
 import SwiftUI
 
+extension JSON {
+    var valuedAccount: Bool { ["real_asset", "vehicle"].contains(self["kind"].string) }
+    var cashAccount: Bool { ["general", "cash", "checking", "savings"].contains(self["kind"].string) }
+    var creditAccount: Bool { ["credit", "overdraft"].contains(self["kind"].string) }
+    var budgetAccount: Bool {
+        !valuedAccount && !["bonus", "insurance", "investment", "crypto"].contains(self["kind"].string)
+    }
+}
+
 enum Ledger {
     static let symbols: [String: String] = [
         "house": "house.fill", "utensils": "fork.knife", "cart": "cart.fill", "coffee": "cup.and.saucer.fill",
@@ -15,8 +24,24 @@ enum Ledger {
         "transport": "car", "utilities": "zap", "health": "heart", "clothing": "shirt", "personal": "shirt",
         "entertainment": "film", "travel": "plane", "gifts": "gift", "salary": "money",
     ]
-    static let kinds = ["cash": "Cash", "credit": "Credit card", "asset": "Other asset", "loan": "Loan"]
+    static let accountGroups = [
+        ("Everyday money", ["general", "cash", "checking", "savings"]),
+        ("Credit", ["credit", "overdraft"]),
+        ("Other holdings", ["bonus", "insurance", "investment", "crypto"]),
+        ("Things you own", ["real_asset", "vehicle"]),
+        ("Loans", ["loan"])
+    ]
+    static let kinds = [
+        "general": "General", "cash": "Cash", "checking": "Checking account", "savings": "Saving account",
+        "credit": "Credit card", "overdraft": "Overdraft", "bonus": "Bonus", "insurance": "Insurance",
+        "investment": "Investment", "crypto": "Crypto", "real_asset": "Asset", "vehicle": "Vehicle",
+        "asset": "Other asset", "loan": "Loan"
+    ]
     static let accountSymbols = [
+        "general": "wallet.bifold.fill", "checking": "building.columns.fill", "savings": "banknote.fill",
+        "overdraft": "creditcard.fill", "bonus": "gift.fill", "insurance": "shield.fill",
+        "investment": "chart.line.uptrend.xyaxis", "crypto": "bitcoinsign.circle.fill",
+        "real_asset": "house.fill", "vehicle": "car.fill",
         "cash": "wallet.bifold.fill", "credit": "creditcard.fill", "asset": "building.columns.fill", "loan": "percent",
     ]
     static let accountColors: [String: Color] = ["cash": .blue, "credit": .purple, "asset": .teal, "loan": .orange]

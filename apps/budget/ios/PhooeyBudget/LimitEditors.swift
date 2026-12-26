@@ -494,7 +494,7 @@ struct PlanConfiguration: View {
             let change: JSON = ["kind": "settings", "value": settings]
             return .array(preview.conflicts.map(\.removal) + [change])
         }
-        let accounts = store.planAccounts.filter { section == 0 || $0["kind"] == "cash" }
+        let accounts = store.planAccounts.filter { section == 0 || $0.cashAccount }
         let ids = accounts.filter { (section == 0 ? spending : cash).contains($0.id) }.map { $0["id"] }
         guard (section == 0 && all) || !ids.isEmpty else { throw BudgetFailure("Choose at least one account.") }
         if section == 1 {
@@ -532,7 +532,7 @@ struct PlanConfiguration: View {
                 }
             } else if section == 1 {
                 Section {
-                    ForEach(store.planAccounts.filter { $0["kind"] == "cash" }) {
+                    ForEach(store.planAccounts.filter { $0.cashAccount }) {
                         PlanSetChoice(title: $0.planName, id: $0.id, selected: $cash)
                     }
                     Stepper("Protect \(days) days", value: $days, in: 1...366)

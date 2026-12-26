@@ -1,3 +1,4 @@
+import { isCash, canBudget } from "../../../../packages/shared/account-kinds";
 import { useMemo, useState } from "react";
 import { CalendarDays, Landmark, ShieldCheck } from "lucide-react";
 import { planAccounts, scheduleConflict } from "../planning";
@@ -17,7 +18,7 @@ export function useFundingDraft() {
   const current = data.funding?.[0];
   const accounts = data.accounts.filter(
     (a) =>
-      a.kind === "cash" &&
+      isCash(a.kind) &&
       !a.archived &&
       !a.excluded &&
       a.currency === data.settings.currency,
@@ -109,7 +110,7 @@ export function PeriodAccounts({
   const draft = useFundingDraft();
   const existing = planAccounts(data, period.start);
   const accounts = data.accounts.filter(
-    (a) => !a.archived && !a.excluded && a.currency === data.settings.currency,
+    (a) => !a.archived && canBudget(a) && !a.excluded && a.currency === data.settings.currency,
   );
   const [all, setAll] = useState(!existing);
   const [ids, select] = useState(() =>

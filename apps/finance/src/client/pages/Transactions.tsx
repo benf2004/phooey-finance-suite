@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../../packages/shared/account-kinds";
 import { TransactionTaxFields } from "../TransactionTaxFields";
 import {
   transactionCategories,
@@ -113,13 +114,14 @@ export function TransactionEditor({
   preselected?: Transaction[];
 }) {
   const {
-    accounts,
+    accounts: allAccounts,
     categories,
     payees = [],
     refresh,
     version,
     notify,
   } = useWorkspace();
+  const accounts = allAccounts.filter(canTransact);
   const [blank, setBlank] = useState(() => fresh(accounts[0]?.id ?? "")),
     [draft, setDraft] = useState<Partial<TransactionInput>>({}),
     [findAfterSave, setFindAfterSave] = useState(false),
@@ -912,8 +914,15 @@ function TransactionLedger() {
   const route = workspaceLocation();
   const tagsOnly = route.pathname === "/tags";
   const view = useGridView("transactions");
-  const { accounts, categories, version, refresh, navigate, notify } =
-    useWorkspace();
+  const {
+    accounts: allAccounts,
+    categories,
+    version,
+    refresh,
+    navigate,
+    notify,
+  } = useWorkspace();
+  const accounts = allAccounts.filter(canTransact);
   const receiptUpload = useAttachmentUpload();
   const [correction, setCorrection] = useState<
     (Correction & { page: number; filter: string }) | null

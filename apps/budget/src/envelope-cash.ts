@@ -1,3 +1,8 @@
+import {
+  isCash,
+  isCredit,
+  canBudget,
+} from "../../../packages/shared/account-kinds";
 import { budgetPortion } from "./transfers";
 import type { Data, Transaction } from "./model";
 import { addDays, daysBetween, periodAt } from "./engine-calendar";
@@ -25,12 +30,12 @@ export function fundingCash(data: Data, today: string) {
   const settings = data.funding?.[0];
   const selected = new Set(settings?.accounts ?? []);
   const currencyAccounts = data.accounts.filter(
-    (a) => a.currency === data.settings.currency && !a.excluded,
+    (a) => canBudget(a) && a.currency === data.settings.currency && !a.excluded,
   );
   const accountById = new Map(currencyAccounts.map((a) => [a.id, a]));
   const activeCash = new Set(
     currencyAccounts
-      .filter((a) => !a.archived && a.kind === "cash" && selected.has(a.id))
+      .filter((a) => !a.archived && isCash(a.kind) && selected.has(a.id))
       .map((a) => a.id),
   );
   const issues = new Set<string>();
@@ -106,7 +111,7 @@ export function fundingCash(data: Data, today: string) {
   for (const raw of chronological) {
     const t = budgetPortion(raw);
     if (t.type === "transfer" && t.transferOrigin?.allocated) continue;
-    const card = accountById.get(t.accountId)?.kind === "credit";
+    const card = isCredit(accountById.get(t.accountId)?.kind);
     if (t.type === "transfer" && card && t.amount > 0) {
       const pair = t.transferId ? byTransfer.get(t.transferId) : undefined;
       const source = pair?.find(
@@ -118,7 +123,7 @@ export function fundingCash(data: Data, today: string) {
       if (
         pair?.length !== 2 ||
         !source ||
-        accountById.get(source.accountId)?.kind !== "cash"
+        !isCash(accountById.get(source.accountId)?.kind)
       ) {
         // An unrelated imported transfer from before activation cannot
         // settle a charge which happened later.
@@ -203,7 +208,7 @@ export function fundingCash(data: Data, today: string) {
       t.pending &&
       (activeCash.has(t.accountId) ||
         charged.has(t.accountId) ||
-        (accountById.get(t.accountId)?.kind === "credit" &&
+        (isCredit(accountById.get(t.accountId)?.kind) &&
           inPlan(t) &&
           allocations(t).some(
             (p) => !!envelopeFor(data, p.categoryId, t.date),
@@ -227,7 +232,7 @@ export function fundingCash(data: Data, today: string) {
     )
       continue;
     const card =
-      bill.toAccountId && accountById.get(bill.toAccountId)?.kind === "credit"
+      bill.toAccountId && isCredit(accountById.get(bill.toAccountId)?.kind)
         ? bill.toAccountId
         : undefined;
     // Include overdue occurrences, even if they are outside the current

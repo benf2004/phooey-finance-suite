@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { useEffect, useMemo, useState } from "react";
 import { Download, History, Upload } from "lucide-react";
 import { ZodError } from "zod";
@@ -532,7 +533,7 @@ export function DataTools() {
             Account
             <AccountPicker
               label="Account"
-              accounts={data.accounts}
+              accounts={data.accounts.filter(canTransact)}
               value={account}
               empty="All accounts"
               onChange={set}

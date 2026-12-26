@@ -14,7 +14,7 @@ extension BudgetStore {
 
     var planAccounts: [JSON] {
         data["accounts"].array.filter {
-            !$0["archived"].bool && !$0["excluded"].bool && $0["currency"].string == currency
+            !$0["archived"].bool && $0.budgetAccount && !$0["excluded"].bool && $0["currency"].string == currency
         }
     }
 

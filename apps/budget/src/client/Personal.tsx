@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { useState, useEffect } from "react";
 import {
   Bell,
@@ -99,8 +100,9 @@ export function Personal() {
           label="Default account"
           empty="First available"
           value={
-            data.accounts.find((a) => !a.archived && a.id === accountId)?.id ??
-            ""
+            data.accounts.find(
+              (a) => canTransact(a) && !a.archived && a.id === accountId,
+            )?.id ?? ""
           }
           onChange={(id) => update(defaultKey, id)}
         />

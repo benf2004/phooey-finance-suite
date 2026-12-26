@@ -1,3 +1,7 @@
+import {
+  isValued,
+  canTransact,
+} from "../../../../packages/shared/account-kinds";
 import { useState, useMemo } from "react";
 import {
   SlidersHorizontal,
@@ -93,6 +97,7 @@ function AssetForm({
         empty="Separate from accounts"
         accounts={data.accounts.filter(
           (x) =>
+            canTransact(x) &&
             x.currency === a.currency &&
             ((!x.excluded && !x.archived) || x.id === a.accountId),
         )}
@@ -775,24 +780,31 @@ function ItemDetails({ row, day }: { row: WealthRow; day: string }) {
             {fmt(source?.balance ?? account.balance)}
           </p>
           <small>
-            {prior
-              ? "Estimated by working backward from this balance using posted transactions."
-              : "Includes posted transactions through " +
-                displayDate(day) +
-                "."}
+            {isValued(account.kind)
+              ? account.kind === "vehicle"
+                ? "Estimated from the last recorded value using your depreciation settings."
+                : "The most recent dated value carries forward."
+              : prior
+                ? "Estimated by working backward from this balance using posted transactions."
+                : "Includes posted transactions through " +
+                  displayDate(day) +
+                  "."}
           </small>
           <div className="row">
             <button
               className="secondary"
               onClick={() =>
-                go("transactions", {
-                  account: account.id,
-                  end: day,
-                  status: "posted",
-                })
+                isValued(account.kind)
+                  ? go("accounts")
+                  : go("transactions", {
+                      account: account.id,
+                      end: day,
+                      status: "posted",
+                    })
               }
             >
-              View transactions <ArrowRight />
+              {isValued(account.kind) ? "View accounts" : "View transactions"}{" "}
+              <ArrowRight />
             </button>
             {edit && (
               <button

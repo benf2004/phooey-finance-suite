@@ -213,7 +213,7 @@ private struct EnvelopeEditor: View {
             PlanCategories(selected: $selected, extras: $extras, owner: id)
             if needsFunding {
                 Section("Funding accounts") {
-                    ForEach(store.planAccounts.filter { $0["kind"] == "cash" }) {
+                    ForEach(store.planAccounts.filter { $0.cashAccount }) {
                         PlanSetChoice(title: $0.planName, id: $0.id, selected: $accounts)
                     }
                     Stepper("Protect \(days) days", value: $days, in: 1...366)

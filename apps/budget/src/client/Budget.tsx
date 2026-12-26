@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { lazy, useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -61,21 +62,24 @@ const icons = {
 };
 function StartingPoint() {
   const { data, edit, open, owner, close, save, go } = useBudget();
-  if (!edit || (active(data.accounts).length && data.categories.length))
+  if (
+    !edit ||
+    (active(data.accounts).filter(canTransact).length && data.categories.length)
+  )
     return null;
   return (
     <section className="setup home-setup">
       <div>
         <h2>Set up your budget</h2>
         <p>
-          {!active(data.accounts).length
+          {!active(data.accounts).filter(canTransact).length
             ? "Add a cash account or import your bank transactions. "
             : ""}
           Choose the categories you want to budget for.
         </p>
       </div>
       <div className="row">
-        {!active(data.accounts).length && (
+        {!active(data.accounts).filter(canTransact).length && (
           <button className="secondary" onClick={() => go("accounts")}>
             Open Accounts
           </button>

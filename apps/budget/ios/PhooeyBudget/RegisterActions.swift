@@ -97,7 +97,7 @@ struct TransactionTemplates: View {
                     }
                 } actions: {
                     if store.canEdit && store.online
-                        && store.data["accounts"].array.contains(where: { !$0["archived"].bool })
+                        && store.data["accounts"].array.contains(where: { !$0.valuedAccount && !$0["archived"].bool })
                     {
                         Button("Add Transaction", systemImage: "plus") { adding = true }
                             .buttonStyle(.borderedProminent).controlSize(.large)

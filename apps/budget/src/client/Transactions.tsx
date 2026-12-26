@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { SplitTransfer } from "./SplitTransfer";
 import { canLinkTransfer, allocationCandidates } from "../transfers";
 import {
@@ -587,7 +588,7 @@ export function Transactions({
               Account
               <AccountPicker
                 label="Account"
-                accounts={data.accounts}
+                accounts={data.accounts.filter(canTransact)}
                 empty="All accounts"
                 value={query.account ?? ""}
                 onChange={(account) => changes({ account })}

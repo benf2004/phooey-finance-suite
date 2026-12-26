@@ -1,3 +1,4 @@
+import { isCash } from "../../../../packages/shared/account-kinds";
 import { reportDates, reportDay } from "../../src/client/report-range";
 import {
   reportCSV,
@@ -86,7 +87,7 @@ function cashHistory(data, period, today) {
     (a) =>
       !a.excluded &&
       !a.archived &&
-      a.kind === "cash" &&
+      isCash(a.kind) &&
       a.currency === data.settings.currency,
   );
   const before = addDays(period.start, -1);

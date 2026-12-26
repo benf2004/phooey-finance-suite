@@ -1,3 +1,4 @@
+import { canBudget } from "../../../packages/shared/account-kinds";
 import { budgetPortion } from "./transfers";
 import { occurrenceDate, periodAt, periodCount } from "./engine-calendar";
 import { allocations, cents } from "./engine-reports";
@@ -7,7 +8,10 @@ import { descendants, type Goal, type Project } from "./planning";
 export function trackerEntries(data: Data) {
   const ids = new Set(
     data.accounts
-      .filter((a) => !a.excluded && a.currency === data.settings.currency)
+      .filter(
+        (a) =>
+          canBudget(a) && !a.excluded && a.currency === data.settings.currency,
+      )
       .map((a) => a.id),
   );
   return data.transactions

@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import {
   useId,
   useLayoutEffect,
@@ -473,7 +474,9 @@ export function AccountPicker({
 }) {
   const { data } = useBudget();
   const currency = data.accounts.find((a) => a.id === except)?.currency;
-  const options = (accounts ?? active(data.accounts, include))
+  const options = (
+    accounts ?? active(data.accounts, include).filter(canTransact)
+  )
     .filter(
       (a) =>
         !except ||

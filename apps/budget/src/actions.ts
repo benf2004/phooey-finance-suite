@@ -1,3 +1,4 @@
+import { canBudget } from "../../../packages/shared/account-kinds";
 import { applyEnvelope, validateEnvelopes } from "./envelopes";
 import { calendarLocked, namedBudget, migrateBudgets } from "./named";
 import {
@@ -110,7 +111,10 @@ function writeTarget(data: Data, t: z.infer<typeof target>) {
     t.accounts?.some(
       (id) =>
         !data.accounts.some(
-          (a) => a.id === id && a.currency === data.settings.currency,
+          (a) =>
+            a.id === id &&
+            canBudget(a) &&
+            a.currency === data.settings.currency,
         ),
     )
   )
@@ -510,7 +514,8 @@ function applyList(data: Data, list: Action[], allowMatching: boolean) {
           throw Error("Choose a start on or before the due date.");
         if (
           b.mode !== "scheduled" &&
-          (!b.categoryId ||
+          (!canBudget(account) ||
+            !b.categoryId ||
             b.amount >= 0 ||
             account.currency !== data.settings.currency ||
             b.toAccountId)

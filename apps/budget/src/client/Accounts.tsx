@@ -1,3 +1,9 @@
+import {
+  accountLabels,
+  isCredit,
+  isValued,
+  defaultVehicle,
+} from "../../../../packages/shared/account-kinds";
 import { accountImpact } from "../wealth";
 import { balancesAt } from "../engine-reports";
 import { inputFor, parseCurrency, currencyDigits } from "../currency";
@@ -13,17 +19,19 @@ import { Dialog } from "./shared";
 import { useBudget } from "./workspace";
 import "./accounts-dialog.css";
 
-const kinds = {
-  cash: "Cash",
-  credit: "Credit card",
-  asset: "Other asset",
-  loan: "Loan",
-};
-
+import {
+  AccountOptions,
+  AccountHint,
+  VehicleFields,
+} from "../../../../packages/shared/AccountFields";
 export function AccountForm({ account }: { account?: Account }) {
   const { data, save, close, today } = useBudget();
   const [name, setName] = useState(account?.name ?? "");
-  const [kind, setKind] = useState<Account["kind"]>(account?.kind ?? "cash");
+  const [kind, setKind] = useState<Account["kind"]>(
+    account?.kind ?? "checking",
+  );
+  const [vehicle, setVehicle] = useState(account?.vehicle ?? defaultVehicle);
+  const valued = isValued(kind);
   const [currency, setCurrency] = useState(
     account?.currency ?? data.settings.currency,
   );
@@ -70,9 +78,10 @@ export function AccountForm({ account }: { account?: Account }) {
             groupId: group.trim() || undefined,
             logo: logo.trim() || undefined,
             excluded,
-            includeCredit,
+            vehicle: kind === "vehicle" ? vehicle : undefined,
+            includeCredit: isCredit(kind) && includeCredit,
             creditLimit:
-              kind === "credit" && credit
+              isCredit(kind) && credit
                 ? parseCurrency(credit, currency)
                 : undefined,
             balance: parseCurrency(balance, currency),
@@ -102,11 +111,7 @@ export function AccountForm({ account }: { account?: Account }) {
               value={kind}
               onChange={(e) => setKind(e.target.value as Account["kind"])}
             >
-              {Object.entries(kinds).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
+              <AccountOptions existing={account?.kind} />
             </select>
           </span>
         </label>
@@ -121,36 +126,55 @@ export function AccountForm({ account }: { account?: Account }) {
           />
         </label>
       </div>
+      <AccountHint kind={kind} />
+      {kind === "vehicle" && (
+        <div className="pair">
+          <VehicleFields value={vehicle} onChange={setVehicle} />
+        </div>
+      )}
       {linked ? (
         <p className="muted">Your bank updates the balance for this account.</p>
       ) : (
         <>
           <div className="pair">
             <label>
-              Opening balance
+              {kind === "vehicle"
+                ? "Purchase price"
+                : valued
+                  ? "Starting value"
+                  : "Opening balance"}
               <input
                 required
+                disabled={valued && !!account}
                 value={balance}
                 onChange={(e) => setBalance(e.target.value)}
               />
             </label>
             <label>
-              Opening date
+              {kind === "vehicle"
+                ? "Purchase date"
+                : valued
+                  ? "As of"
+                  : "Opening date"}
               <input
                 required
                 type="date"
+                disabled={valued && !!account}
+                max={valued ? today : undefined}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />
             </label>
           </div>
-          <small>
-            Use the balance before transactions on the opening date. Enter debt
-            as a negative amount.
-          </small>
+          {!valued && (
+            <small>
+              Use the balance before transactions on the opening date.{" "}
+              {kind === "loan" && "Enter debt as a negative amount."}
+            </small>
+          )}
         </>
       )}
-      {kind === "credit" && (
+      {isCredit(kind) && (
         <div className="pair account-credit">
           <label>
             Credit limit
@@ -237,13 +261,14 @@ export function AccountForm({ account }: { account?: Account }) {
 }
 
 function Reconcile({ account }: { account: Account }) {
-  const { today, save, close } = useBudget();
+  const { today, save, close, data } = useBudget();
+  const valued = isValued(account.kind);
   const [date, setDate] = useState(today);
   const [balance, setBalance] = useState("");
   return (
     <Dialog
-      title={"Reconcile " + account.name}
-      action="Reconcile"
+      title={(valued ? "Update value · " : "Reconcile ") + account.name}
+      action={valued ? "Save value" : "Reconcile"}
       close={close}
       onSave={() =>
         save({
@@ -256,7 +281,7 @@ function Reconcile({ account }: { account: Account }) {
     >
       <div className="pair">
         <label>
-          Statement date
+          {valued ? "As of" : "Statement date"}
           <input
             type="date"
             required
@@ -267,7 +292,7 @@ function Reconcile({ account }: { account: Account }) {
           />
         </label>
         <label>
-          Closing balance ({account.currency})
+          {valued ? "Value" : "Closing balance"} ({account.currency})
           <input
             required
             data-focus
@@ -277,10 +302,37 @@ function Reconcile({ account }: { account: Account }) {
           />
         </label>
       </div>
-      <small>
-        Budget records any difference from your statement as a transfer
-        adjustment.
-      </small>
+      {valued ? (
+        <div className="stack">
+          <small>Saving on an existing date replaces that value.</small>
+          {data.observations
+            .filter((o) => o.accountId === account.id)
+            .sort((a, b) => b.date.localeCompare(a.date))
+            .map((o) => (
+              <button
+                key={o.date}
+                type="button"
+                className="quiet"
+                onClick={() => {
+                  setDate(o.date);
+                  setBalance(inputFor(o.balance, account.currency));
+                }}
+              >
+                {calendarDate(o.date, true)} ·{" "}
+                {money(o.balance, account.currency)}
+              </button>
+            ))}
+          <small>
+            Starting value · {calendarDate(account.date, true)} ·{" "}
+            {money(account.balance, account.currency)}
+          </small>
+        </div>
+      ) : (
+        <small>
+          Budget records any difference from your statement as a transfer
+          adjustment.
+        </small>
+      )}
     </Dialog>
   );
 }
@@ -424,8 +476,14 @@ export function Accounts() {
                           <td role="cell">
                             <button
                               className="link"
+                              disabled={
+                                isValued(account.kind) &&
+                                (!edit || account.archived)
+                              }
                               onClick={() =>
-                                go("transactions", { account: account.id })
+                                isValued(account.kind)
+                                  ? open(<Reconcile account={account} />)
+                                  : go("transactions", { account: account.id })
                               }
                             >
                               {account.logo ? (
@@ -438,7 +496,7 @@ export function Accounts() {
                             <small>
                               {account.groupId && account.groupId + " · "}
                               {account.excluded && "Excluded · "}
-                              {kinds[account.kind]} ·{" "}
+                              {accountLabels[account.kind]} ·{" "}
                               {account.providerId ? "Connected" : "Manual"}
                               {account.archived ? " · Archived" : ""}
                             </small>
@@ -474,7 +532,9 @@ export function Accounts() {
                                     open(<Reconcile account={account} />)
                                   }
                                 >
-                                  Reconcile
+                                  {isValued(account.kind)
+                                    ? "Update value"
+                                    : "Reconcile"}
                                 </button>
                               )}
                               <button

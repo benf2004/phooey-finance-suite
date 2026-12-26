@@ -1,8 +1,10 @@
+import { isValued, isCredit } from "../../../../packages/shared/account-kinds";
 import {
   transactionCategories,
   transactionPayment,
   transactionTaxSchema,
 } from "../shared/transaction-tax";
+import { currentAccount, type StoredAccount } from "./account-values";
 import { readPayees } from "./payees";
 import { defaults, matchKey, merchantName } from "../shared/payees";
 import { contributionQuery } from "./report-entries";
@@ -68,8 +70,8 @@ export class Ledger {
         .prepare(
           `SELECT * FROM accounts ${includeHidden ? "" : "WHERE archived=0"} ORDER BY archived,name`,
         )
-        .all<Account>()
-    ).results;
+        .all<StoredAccount>()
+    ).results.map((row) => currentAccount(row));
   }
   async categories() {
     return (
@@ -197,10 +199,19 @@ export class Ledger {
       requestKey,
     );
     if (request.prior) return request.prior;
+    if (table === "accounts" && field === "kind") {
+      assert(
+        !isValued(String(previous)) && !isValued(String(value)),
+        400,
+        "Use the account editor for dated values.",
+      );
+    }
     const manual = table === "accounts" && field === "balance";
     const conditions =
       (table === "accounts" ? " AND archived=0" : "") +
-      (manual ? " AND source='manual'" : "");
+      (manual
+        ? " AND source='manual' AND kind NOT IN ('vehicle','real_asset')"
+        : "");
     const guard = id();
     const result = { saved: true };
     await this.db.batch([
@@ -211,7 +222,7 @@ export class Ledger {
         .bind(guard, key, previous),
       this.db
         .prepare(
-          `UPDATE ${table} SET ${field}=?${manual ? ",balance_at=CURRENT_TIMESTAMP" : ""} WHERE id=?`,
+          `UPDATE ${table} SET ${field}=?${manual ? ",balance_at=CURRENT_TIMESTAMP" : ""}${table === "accounts" && field === "kind" && !isCredit(String(value)) ? ",credit_limit=NULL" : ""} WHERE id=?`,
         )
         .bind(value, key),
       this.auditStatement(
@@ -237,18 +248,52 @@ export class Ledger {
       ? await this.db
           .prepare("SELECT * FROM accounts WHERE id=?")
           .bind(accountId)
-          .first<Account>()
+          .first<StoredAccount>()
       : null;
     assert(!accountId || account, 404, "Account not found");
     if (account) {
       data.currency = account.currency;
       if (account.source !== "manual") data.balance = account.balance;
     }
+    const valued = isValued(data.kind);
+    assert(
+      !account ||
+        account.kind === data.kind ||
+        (!valued && !isValued(account.kind)),
+      400,
+      "Create a separate account for assets or vehicles.",
+    );
+    assert(
+      (data.kind === "vehicle") === !!data.vehicle,
+      400,
+      "Check vehicle settings.",
+    );
+    if (!isCredit(data.kind)) data.credit_limit = null;
     const key = accountId ?? id();
+    const now = new Date().toISOString();
+    const date = valued ? data.value_date : undefined;
+    if (valued) {
+      assert(account || date, 400, "Enter a starting date.");
+      assert(
+        !date || date <= now.slice(0, 10),
+        400,
+        "Choose today or an earlier date.",
+      );
+      assert(data.balance >= 0, 400, "Enter a nonnegative value.");
+      if (!date && account) data.balance = account.balance;
+    }
+    const balanceDate = valued ? (date ?? account?.balance_at) : now;
+    // Backdated valuations go in history without replacing a later quote.
+    const update =
+      "accounts.source='manual' AND (excluded.kind NOT IN ('vehicle','real_asset') OR excluded.balance_at >= accounts.balance_at)";
     await this.db.batch([
       this.db
         .prepare(
-          "INSERT INTO accounts(id,name,institution,kind,currency,balance,balance_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,institution=excluded.institution,kind=excluded.kind,balance=CASE WHEN accounts.source='manual' THEN excluded.balance ELSE accounts.balance END,balance_at=CASE WHEN accounts.source='manual' THEN excluded.balance_at ELSE accounts.balance_at END",
+          `INSERT INTO accounts(id,name,institution,kind,currency,balance,balance_at,vehicle,credit_limit)
+        VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+        name=excluded.name,institution=excluded.institution,kind=excluded.kind,vehicle=excluded.vehicle,credit_limit=excluded.credit_limit,
+        balance=CASE WHEN ${update} THEN excluded.balance ELSE accounts.balance END,
+        balance_at=CASE WHEN ${update} THEN excluded.balance_at ELSE accounts.balance_at END`,
         )
         .bind(
           key,
@@ -257,10 +302,19 @@ export class Ledger {
           data.kind,
           data.currency,
           data.balance,
-          account?.source === "simplefin"
-            ? account.balance_at
-            : new Date().toISOString(),
+          balanceDate ?? null,
+          data.vehicle ? JSON.stringify(data.vehicle) : null,
+          data.credit_limit ?? null,
         ),
+      ...(date
+        ? [
+            this.db
+              .prepare(
+                "INSERT INTO balance_snapshots(id,account_id,balance,captured_at) VALUES(?,?,?,?) ON CONFLICT(account_id,captured_at) DO UPDATE SET balance=excluded.balance",
+              )
+              .bind(id(), key, data.balance, date),
+          ]
+        : []),
       this.auditStatement("account.save", key, account, data),
       ...request.statements({ id: key, ...data }),
     ]);
@@ -583,7 +637,9 @@ export class Ledger {
   ) {
     const data = transactionSchema.parse(input);
     const account = await this.db
-      .prepare("SELECT currency FROM accounts WHERE id=? AND archived=0")
+      .prepare(
+        "SELECT currency FROM accounts WHERE id=? AND archived=0 AND kind NOT IN ('vehicle','real_asset')",
+      )
       .bind(data.account_id)
       .first<{ currency: string }>();
     assert(account, 400, "Choose an active account");
