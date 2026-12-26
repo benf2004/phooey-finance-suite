@@ -44,23 +44,6 @@
   flex: 1 1 230px;
   max-width: 470px;
 }
-.budget-import .bank-link {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, min(45%, 330px));
-  align-items: center;
-  gap: 12px;
-  padding-block: 12px;
-  border-top: 1px solid var(--line);
-}
-.budget-import .bank-link:last-child {
-  border-bottom: 1px solid var(--line);
-}
-.budget-import .bank-link:has(:checked) {
-  color: var(--blue);
-}
-.budget-import .bank-link .ph-select {
-  color: var(--ink);
-}
 .budget-import label:has(input[type="file"]) {
   align-self: start;
 }
@@ -151,9 +134,6 @@
   accent-color: var(--blue);
 }
 @media (max-width: 600px) {
-  .budget-import .bank-link {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .budget-import .csv-rows :is(th, td) {
     padding-inline: 4px;
   }

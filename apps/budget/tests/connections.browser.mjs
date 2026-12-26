@@ -35,6 +35,33 @@ try {
     "http://127.0.0.1:" + server.httpServer.address().port + "/#connections";
   const { demo } = await server.ssrLoadModule("/src/demo.ts");
   const data = demo();
+  const bankAccounts = [
+    ["Everyday checking (4821)", "Maple Bank", "Main checking"],
+    ["High-yield savings (1036)", "Maple Bank", "Emergency fund"],
+    ["Travel card (7250)", "North Credit Union", "Travel card"],
+    ["Individual investing (2914)", "Harbor Financial", "Investments"],
+    ["Roth IRA (9832)", "Harbor Financial", "Retirement"],
+    ["Spending (8910)", "Harbor Financial", "Spending"],
+    ["Rewards card (1027)", "Harbor Financial", "Rewards card"],
+    ["Checking (0987)", "Pine Bank"],
+    ["Savings (0921)", "Pine Bank"],
+    ["Expenses (1004)", "Pine Bank"],
+    ["Reserve (1066)", "Pine Bank"],
+    ["Merchant receiving (1912)", "Pine Bank"],
+    ["An unusually long bank account name for checking wrapping on phones (1234)", "Pine Bank"],
+    ["Unsupported", "Maple Bank"],
+  ].map(([name, institution, destination], i) => {
+    const id = String(i);
+    if (destination)
+      data.accounts.push({
+        ...data.accounts[0],
+        id: "linked-" + id,
+        providerId: id,
+        name: destination,
+        archived: i === 5,
+      });
+    return { id, name, institution, currency: i === 13 ? "INVALID" : "USD" };
+  });
   const output = fileURLToPath(new URL("../test-results/", import.meta.url));
   if (process.env.SAVE_SHOTS) await mkdir(output, { recursive: true });
   browser = process.env.BUDGET_WEBKIT
@@ -93,12 +120,17 @@ try {
       },
     };
     const submissions = [];
+    const selections = [];
     await page.route("**/api/**", (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname.replace(
         /^\/api\/(households\/home\/)?/,
         "",
       );
+      if (path === "connection/select" && req.method() === "POST") {
+        selections.push(req.postDataJSON());
+        return route.fulfill({ json: fixtures.connection });
+      }
       if (path === "connection/refresh" && req.method() === "POST") {
         assert.deepEqual(req.postDataJSON(), { start: "2025-05-01", end: "2025-05-01" });
         return route.fulfill({ json: { jobId: "latest" } });
@@ -195,6 +227,38 @@ try {
       await page.getByText(/budget_accounts/).waitFor();
       await page.getByText("Recent activity").click();
       const connected = fixtures.connection;
+      fixtures.connection = {
+        ...connected, accounts: bankAccounts, status: "connected", error: null,
+      };
+      const jobs = fixtures.jobs;
+      fixtures.jobs = { jobs: [{ ...latest, id: "latest" }] };
+      await page.reload();
+      await button("Manage accounts").click();
+      const list = page.getByRole("region", { name: "Bank accounts" });
+      const search = page.getByRole("searchbox", { name: "Search bank accounts" });
+      await page.getByText("7 of 14 selected").waitFor();
+      assert(await list.evaluate((el) => el.scrollHeight > el.clientHeight));
+      assert(await list.getByText("Spending (archived)").isVisible());
+      assert(await list.getByRole("checkbox", { name: /Unsupported/ }).isDisabled());
+      await check("accounts");
+      await search.fill("Pine");
+      await search.press("Enter");
+      assert.equal(selections.length, 0);
+      assert.equal(await list.getByRole("checkbox").count(), 6);
+      await list.getByRole("checkbox", { name: /0987/ }).check();
+      await page.getByText("8 of 14 selected").waitFor();
+      const picker = list.getByRole("combobox", { name: /0987/ });
+      await picker.fill("Everyday");
+      await page.getByRole("option", { name: /Everyday checking/ }).click();
+      await search.fill("no matches");
+      await list.getByText(/No matching accounts/).waitFor();
+      await search.fill("4821");
+      await button("Save and sync").click();
+      await button("Manage accounts").waitFor();
+      assert.deepEqual(selections[0].accountIds, ["0","1","2","3","4","5","6","7"]);
+      assert.equal(selections[0].mapping["7"], "checking");
+      assert.equal(selections[0].mapping["0"], "linked-0");
+      fixtures.jobs = jobs;
       fixtures.connection = { connected: false, status: "disconnected" };
       await page.reload();
       await page.getByLabel("SimpleFIN setup token").waitFor();
