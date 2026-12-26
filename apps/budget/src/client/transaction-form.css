@@ -336,3 +336,36 @@ button.secondary.transfer-link:hover:enabled {
   color: var(--blue);
   background: color-mix(in srgb, var(--blue) 9%, var(--paper));
 }
+
+.transfer-fields {
+  gap: 9px;
+  min-width: 0;
+}
+.transfer-fields + .transfer-fields {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.transfer-fields strong,
+.transfer-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.transfer-status {
+  color: var(--muted);
+}
+.transfer-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.transfer-actions .secondary {
+  justify-content: center;
+  padding-inline: 6px;
+}
+@media (max-width: 420px) {
+  .transfer-actions {
+    grid-template-columns: 1fr;
+  }
+}

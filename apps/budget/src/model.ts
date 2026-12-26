@@ -229,6 +229,12 @@ export type Filters = {
   currency?: string;
   horizon?: number;
 };
+export type TransferDetails = {
+  id: string;
+  payee: string;
+  note: string;
+  tags: string[];
+};
 export type Action =
   | EnvelopeAction
   | BudgetAction
@@ -251,6 +257,7 @@ export type Action =
     }
   | { kind: "unlinkGroup"; transferId: string }
   | { kind: "linkTransfer"; left: string; right: string }
+  | { kind: "editTransfer"; transferId: string; rows: TransferDetails[] }
   | { kind: "unlinkTransfer"; left: string; right: string }
   | { kind: "matchTransfers" }
   | { kind: "mergeDuplicate"; keep: string; remove: string }

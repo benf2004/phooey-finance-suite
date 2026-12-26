@@ -363,7 +363,7 @@ type Origin = NonNullable<Transaction["transferOrigin"]>;
 
 // Resolve both sides together. A missing snapshot on just one side must never
 // turn a broken match into a new pair of standalone transfers.
-function linkedOrigins(data: Data, only?: string) {
+export function linkedOrigins(data: Data, only?: string) {
   const { available, compatible } = transferRules(data);
   const pairs = new Map<string, Transaction[]>();
   for (const t of data.transactions) {

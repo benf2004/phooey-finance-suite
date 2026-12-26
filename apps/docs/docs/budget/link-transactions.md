@@ -30,4 +30,6 @@ Select the matching transaction and check the date, amount and account. For a re
 
 Budget keeps both records and leaves your balances unchanged. It excludes both entries from spending and income.
 
-If you choose the wrong entry, open the transaction again and use **Change match** or unlink it. If the action is unavailable, check that the entry has posted, isn't split, and you have edit access. Save any unrelated edits before matching.
+Open either entry to see both sides on the **Transfer** tab. You can edit each payee, note and set of tags separately. Choose **Save transaction** to save both sides together. Accounts, amounts and dates stay locked while the entries are linked.
+
+If you choose the wrong entry, use **Change match** or **Unlink transfer**. If the action is unavailable, check that the entry has posted, isn't split, and you have edit access. Save any unrelated edits before matching.
