@@ -1,3 +1,4 @@
+import { budgetDevice } from "./fixtures/budget-device";
 import { expect, it, describe } from "vitest";
 import { fixture, sqlite, app as financeApp } from "./fixtures/hosted";
 import { issueSession, reserve, pkceChallenge } from "../apps/account/src/control";
@@ -504,13 +505,14 @@ describe("feature-gated separate Budget login, real hosted routes", () => {
     const native = new URL(accept.headers.get("Location")!);
     expect(native.protocol).toBe("phooeybudget:");
     expect(native.searchParams.get("state")).toBe(state);
+    const { key } = await budgetDevice(budgetOrigin);
     const exchange = (verify: string) =>
       f.request(budgetOrigin + "/auth/mobile/exchange", {
         method: "POST",
         headers: { Origin: budgetOrigin, "Content-Type": "application/json" },
         body: JSON.stringify({
           code: native.searchParams.get("code"),
-          verifier: verify,
+          verifier: verify, key,
         }),
       });
     expect((await exchange(randomToken())).status).not.toBe(200);
@@ -524,6 +526,9 @@ describe("feature-gated separate Budget login, real hosted routes", () => {
       expect.objectContaining({ id: "newslot" }),
     );
     expect((await exchange(verifier)).status).not.toBe(200);
+    f.db.raw.exec("UPDATE suite_budget_logins SET state='suspended'");
+    expect((await f.session(loginCookie(accepted, "session"))).status).toBe(401);
+    expect(f.db.raw.prepare("SELECT * FROM budget_mobile_access").all()).toEqual([]);
   });
 
   it("checks real Budget MCP transport against the designated household, and revocation invalidates the grant", async () => {
