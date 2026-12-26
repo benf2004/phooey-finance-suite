@@ -98,6 +98,10 @@ try {
         /^\/api\/(households\/home\/)?/,
         "",
       );
+      if (path === "connection/refresh" && req.method() === "POST") {
+        assert.deepEqual(req.postDataJSON(), { start: "2025-05-01", end: "2025-05-01" });
+        return route.fulfill({ json: { jobId: "latest" } });
+      }
       if (path === "connection/schedule" && req.method() === "POST") {
         const body = req.postDataJSON();
         assert.deepEqual(body, { generation: "test", syncHoursUtc: [10, 18] });
@@ -157,14 +161,22 @@ try {
           .formatToParts().find((part) => part.type === "timeZoneName").value,
       );
       assert.equal(await page.locator(".bank-schedule small").innerText(), timeZone);
-      await page.getByText("Sync a date range", { exact: true }).click();
-      const range = page.locator(".sync-date-range");
+      const range = page.getByRole("group", { name: "One-time sync" });
+      assert(await range.getByLabel("Start date").isVisible());
+      assert(await range.getByLabel("End date").isVisible());
+      assert(await button("Sync range").isVisible());
+      assert.equal(await range.evaluate((el) => !!el.closest("details")), false);
       await range.getByLabel("Start date").fill("2025-05-01");
       await range.getByLabel("End date").fill("2025-04-30");
       assert.equal(await range.locator("form").evaluate((form) => form.checkValidity()), false);
       await range.getByLabel("End date").fill("2025-05-01");
       assert.equal(await range.locator("form").evaluate((form) => form.checkValidity()), true);
       await check("sync-range");
+      await Promise.all([
+        page.waitForResponse("**/connection/refresh"),
+        button("Sync range").click(),
+      ]);
+      await page.locator('select[aria-label="First sync time"]:enabled').waitFor();
       const firstSync = page.getByLabel("First sync time");
       assert.equal(await firstSync.inputValue(), "6");
       await firstSync.selectOption("10");
@@ -209,6 +221,8 @@ try {
       await page.getByText(/retry automatically/).waitFor();
       await page.getByText(/1 of 4 batches complete/).waitFor();
       assert.equal(await button("Refresh now").isDisabled(), true);
+      assert(await button("Sync range").isDisabled());
+      assert(await range.getByLabel("Start date").isDisabled());
       assert.equal(await button("Resume sync").count(), 0);
       assert.equal(
         await page

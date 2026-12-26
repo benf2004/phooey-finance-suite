@@ -52,25 +52,15 @@ export function SyncDates({
   );
 }
 
-export function SyncDateRange({
-  today,
-  min,
-  disabled,
-  submit,
-  children,
-}: {
+type SyncDateRangeProps = {
   today: string;
   min: string;
   disabled: boolean;
   submit: (range: SyncRange) => void;
   children: ReactNode;
-}) {
-  const [range, setRange] = useState(() => ({
-    start: new Date(Date.parse(today) - 29 * 86400000)
-      .toISOString()
-      .slice(0, 10),
-    end: today,
-  }));
+};
+
+export function SyncDateRange(props: SyncDateRangeProps) {
   return (
     <details className="sync-date-range">
       <summary>
@@ -78,22 +68,40 @@ export function SyncDateRange({
         Sync a date range
         <ChevronDown size={16} aria-hidden />
       </summary>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!disabled) submit(range);
-        }}
-      >
-        <SyncDates
-          range={range}
-          onChange={setRange}
-          today={today}
-          min={min}
-          disabled={disabled}
-        />
-        {children}
-      </form>
+      <SyncRangeForm {...props} />
       <small>This one-time sync includes both dates.</small>
     </details>
+  );
+}
+
+export function SyncRangeForm({
+  today,
+  min,
+  disabled,
+  submit,
+  children,
+}: SyncDateRangeProps) {
+  const [range, setRange] = useState(() => ({
+    start: new Date(Date.parse(today) - 29 * 86400000)
+      .toISOString()
+      .slice(0, 10),
+    end: today,
+  }));
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!disabled) submit(range);
+      }}
+    >
+      <SyncDates
+        range={range}
+        onChange={setRange}
+        today={today}
+        min={min}
+        disabled={disabled}
+      />
+      {children}
+    </form>
   );
 }
