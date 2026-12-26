@@ -291,7 +291,15 @@ function AssistantConnections() {
       )}
       {status?.grants.map((g) => (
         <div key={g.id} className="connection-grant">
-          <strong>{g.label}</strong>
+          <div className="grant-heading">
+            <strong>{g.label}</strong>
+            <div className="connection-dates">
+              <span>
+                {g.last_used ? "Last used " + stamp(g.last_used) : "Never used"}
+              </span>
+              <span>Expires {stamp(g.expires)}</span>
+            </div>
+          </div>
           <button
             className="quiet danger-action"
             aria-label={"Revoke access for " + g.label}
@@ -301,12 +309,6 @@ function AssistantConnections() {
             Revoke
           </button>
           <p>{describeAccess(g.scopes)}</p>
-          <div className="connection-dates">
-            <span>
-              {g.last_used ? "Last used " + stamp(g.last_used) : "Never used"}
-            </span>
-            <span>Expires {stamp(g.expires)}</span>
-          </div>
         </div>
       ))}
       {(pending || creating) && (

@@ -3,7 +3,9 @@ import { managedSyncNotice } from "../../../../packages/shared/managed-sync";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Data } from "../model";
 import {
+  CalendarDays,
   ChevronRight,
+  Clock3,
   ExternalLink,
   Landmark,
   RefreshCw,
@@ -34,7 +36,7 @@ import {
 import { digest } from "../server/jobs-common";
 import {
   SyncDates,
-  SyncDateRange,
+  SyncRangeForm,
 } from "../../../../packages/shared/SyncDates";
 import "./imports.css";
 import "./connections.css";
@@ -1134,34 +1136,37 @@ function BankSchedule({
   }).sort((a, b) => a.order - b.order);
   return (
     <div className="bank-schedule" role="group" aria-label="Automatic sync">
-      <div>
-        <strong>Automatic sync</strong>
-        <small>{zone}</small>
-      </div>
+      <h3>
+        <Clock3 aria-hidden />
+        Automatic sync
+      </h3>
       <div className="bank-times">
         {hours.map((current, index) => (
-          <select
-            key={index}
-            aria-label={index ? "Second sync time" : "First sync time"}
-            disabled={busy}
-            value={current}
-            onChange={(e) => {
-              const hour = Number(e.target.value);
-              if (index === 0 && hours[0] === hours[1]) save([hour, hour]);
-              else save(hours.map((h, i) => (i === index ? hour : h)));
-            }}
-          >
-            {index === 1 && <option value={hours[0]}>Once daily</option>}
-            {options.map(({ hour, label }) =>
-              index === 1 && hour === hours[0] ? null : (
-                <option key={hour} value={hour}>
-                  {label}
-                </option>
-              ),
-            )}
-          </select>
+          <label key={index}>
+            <span>{index ? "Second sync" : "First sync"}</span>
+            <select
+              aria-label={index ? "Second sync time" : "First sync time"}
+              disabled={busy}
+              value={current}
+              onChange={(e) => {
+                const hour = Number(e.target.value);
+                if (index === 0 && hours[0] === hours[1]) save([hour, hour]);
+                else save(hours.map((h, i) => (i === index ? hour : h)));
+              }}
+            >
+              {index === 1 && <option value={hours[0]}>Once daily</option>}
+              {options.map(({ hour, label }) =>
+                index === 1 && hour === hours[0] ? null : (
+                  <option key={hour} value={hour}>
+                    {label}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
         ))}
       </div>
+      <small>{zone}</small>
     </div>
   );
 }
@@ -1231,6 +1236,7 @@ function BankPanel() {
   }
   const count = connection?.selected?.length ?? 0;
   const manage = connection?.status === "selecting" || mode === "manage";
+  const showControls = owner && !manage && mode === "summary";
   const syncDisabled = !!busy || connection?.status === "syncing";
   const tokenLink = (
     <a
@@ -1244,6 +1250,77 @@ function BankPanel() {
   );
   return (
     <>
+      <div className="connection-heading">
+        <h2>
+          <Landmark aria-hidden />
+          SimpleFIN bank sync
+        </h2>
+        {connection?.connected && (
+          <>
+            {(!owner ||
+              connection.status !== "selecting" ||
+              connection.error) && (
+              <div className="bank-state" data-status={connection.status}>
+                <strong>{bankLabels[connection.status] ?? "Connected"}</strong>
+                {owner && count > 0 && (
+                  <span>
+                    {" "}
+                    · {count} {count === 1 ? "account" : "accounts"}
+                  </span>
+                )}
+                {connection.lastSuccess &&
+                  connection.status !== "connected" && (
+                    <small>
+                      Last successful sync{" "}
+                      {new Date(connection.lastSuccess).toLocaleString(
+                        undefined,
+                        {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        },
+                      )}
+                    </small>
+                  )}
+                {connection.error &&
+                  connection.error !== error &&
+                  connection.error !== loadError && (
+                    <p role="status" className="bank-warning">
+                      {connection.error}
+                    </p>
+                  )}
+              </div>
+            )}
+            {showControls && (
+              <div className="row bank-actions">
+                {count > 0 && (
+                  <button
+                    className="secondary bank-refresh"
+                    aria-label="Refresh now"
+                    title="Refresh now"
+                    disabled={syncDisabled}
+                    onClick={() =>
+                      void change("Refreshing…", () => api.refresh())
+                    }
+                  >
+                    <RefreshCw aria-hidden="true" />
+                    <span>{busy === "Refreshing…" ? busy : "Refresh now"}</span>
+                  </button>
+                )}
+                <button
+                  className="secondary"
+                  disabled={!!busy}
+                  onClick={() => {
+                    setMode("manage");
+                    setError("");
+                  }}
+                >
+                  {count ? "Manage accounts" : "Choose accounts"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
       {loadError ? (
         <div className="row">
           <p role="alert" className="error">
@@ -1308,181 +1385,113 @@ function BankPanel() {
             transactions.
           </p>
         ))}
-      {connection?.connected && (
+      {connection?.connected && owner && mode === "remove" && (
+        <div className="stack">
+          <p>
+            Disconnecting stops updates for the whole household. Imported
+            records stay here. Revoke access in SimpleFIN to retire the old
+            connection.
+          </p>
+          <div className="row">
+            <button
+              className="secondary bank-remove"
+              disabled={!!busy}
+              onClick={() => void change("Disconnecting…", api.disconnect)}
+            >
+              {busy || "Confirm disconnect"}
+            </button>
+            <button
+              className="quiet"
+              disabled={!!busy}
+              onClick={() => setMode("summary")}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {connection?.connected && owner && mode !== "remove" && manage && (
         <>
-          {(!owner ||
-            connection.status !== "selecting" ||
-            connection.error) && (
-            <div className="bank-state" data-status={connection.status}>
-              <strong>{bankLabels[connection.status] ?? "Connected"}</strong>
-              {owner && count > 0 && (
-                <span>
-                  {" "}
-                  · {count} {count === 1 ? "account" : "accounts"}
-                </span>
-              )}
-              {connection.lastSuccess && connection.status !== "connected" && (
-                <small>
-                  Last successful sync{" "}
-                  {new Date(connection.lastSuccess).toLocaleString(undefined, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
-                </small>
-              )}
-              {connection.error &&
-                connection.error !== error &&
-                connection.error !== loadError && (
-                  <p role="status" className="bank-warning">
-                    {connection.error}
-                  </p>
-                )}
-            </div>
-          )}
-          {owner &&
-            (mode === "remove" ? (
-              <div className="stack">
-                <p>
-                  Disconnecting stops updates for the whole household. Imported
-                  records stay here. Revoke access in SimpleFIN to retire the
-                  old connection.
-                </p>
-                <div className="row">
-                  <button
-                    className="secondary bank-remove"
-                    disabled={!!busy}
-                    onClick={() =>
-                      void change("Disconnecting…", api.disconnect)
-                    }
-                  >
-                    {busy || "Confirm disconnect"}
-                  </button>
-                  <button
-                    className="quiet"
-                    disabled={!!busy}
-                    onClick={() => setMode("summary")}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                {manage && (
-                  <AccountLinks
-                    key={JSON.stringify([
-                      connection.generation,
-                      connection.accounts?.map((a) => a.id),
-                    ])}
-                    connection={connection}
-                    busy={!!busy}
-                    save={({ accountIds, start, end, mapping }) =>
-                      void change("Saving…", () =>
-                        api.select(
-                          connection.generation!,
-                          accountIds,
-                          mapping,
-                          start,
-                          end,
-                        ),
-                      )
-                    }
-                    discover={() =>
-                      void change("Searching…", api.discover, "manage")
-                    }
-                    cancel={
-                      connection.status === "selecting"
-                        ? undefined
-                        : () => {
-                            setMode("summary");
-                            setError("");
-                          }
-                    }
-                  />
-                )}
-                <div className="row bank-actions">
-                  {!manage && (
-                    <>
-                      {count > 0 && (
-                        <button
-                          className="secondary bank-refresh"
-                          aria-label="Refresh now"
-                          title="Refresh now"
-                          disabled={syncDisabled}
-                          onClick={() =>
-                            void change("Refreshing…", () => api.refresh())
-                          }
-                        >
-                          <RefreshCw aria-hidden="true" />
-                          <span>
-                            {busy === "Refreshing…" ? busy : "Refresh now"}
-                          </span>
-                        </button>
-                      )}
-                      <button
-                        className="secondary"
-                        disabled={!!busy}
-                        onClick={() => {
-                          setMode("manage");
-                          setError("");
-                        }}
-                      >
-                        {count ? "Manage accounts" : "Choose accounts"}
-                      </button>
-                    </>
-                  )}
-                  {manage && (
-                    <button
-                      className="quiet bank-remove"
-                      disabled={!!busy}
-                      onClick={() => {
-                        setMode("remove");
-                        setError("");
-                      }}
-                    >
-                      Disconnect
-                    </button>
-                  )}
-                </div>
-                {!manage && count > 0 && (
-                  <SyncDateRange
-                    key={connection.generation}
-                    min="1970-01-03"
-                    today={today}
-                    disabled={syncDisabled}
-                    submit={({ start, end }) =>
-                      void change("Syncing…", () => api.refresh(start, end))
-                    }
-                  >
-                    <button className="primary" disabled={syncDisabled}>
-                      Sync range
-                    </button>
-                  </SyncDateRange>
-                )}
-              </>
-            ))}
+          <AccountLinks
+            key={JSON.stringify([
+              connection.generation,
+              connection.accounts?.map((a) => a.id),
+            ])}
+            connection={connection}
+            busy={!!busy}
+            save={({ accountIds, start, end, mapping }) =>
+              void change("Saving…", () =>
+                api.select(
+                  connection.generation!,
+                  accountIds,
+                  mapping,
+                  start,
+                  end,
+                ),
+              )
+            }
+            discover={() => void change("Searching…", api.discover, "manage")}
+            cancel={
+              connection.status === "selecting"
+                ? undefined
+                : () => {
+                    setMode("summary");
+                    setError("");
+                  }
+            }
+          />
+          <button
+            className="quiet bank-remove"
+            disabled={!!busy}
+            onClick={() => {
+              setMode("remove");
+              setError("");
+            }}
+          >
+            Disconnect
+          </button>
         </>
+      )}
+      {connection?.connected && showControls && count > 0 && (
+        <div className="bank-controls">
+          <div className="bank-range" role="group" aria-label="One-time sync">
+            <h3>
+              <CalendarDays aria-hidden />
+              One-time sync
+            </h3>
+            <SyncRangeForm
+              key={connection.generation}
+              min="1970-01-03"
+              today={today}
+              disabled={syncDisabled}
+              submit={({ start, end }) =>
+                void change("Syncing…", () => api.refresh(start, end))
+              }
+            >
+              <button className="primary" disabled={syncDisabled}>
+                Sync range
+              </button>
+            </SyncRangeForm>
+            <small>Includes both dates.</small>
+          </div>
+          {connection.syncHoursUtc && (
+            <BankSchedule
+              hours={connection.syncHoursUtc}
+              busy={!!busy}
+              save={(hours) =>
+                void change("Saving…", () =>
+                  api.schedule(connection.generation!, hours),
+                )
+              }
+            />
+          )}
+        </div>
       )}
       {error && (
         <p role="alert" className="error">
           {error}
         </p>
       )}
-      {connection?.connected &&
-        owner &&
-        count > 0 &&
-        mode === "summary" &&
-        connection.syncHoursUtc && (
-          <BankSchedule
-            hours={connection.syncHoursUtc}
-            busy={!!busy}
-            save={(hours) =>
-              void change("Saving…", () =>
-                api.schedule(connection.generation!, hours),
-              )
-            }
-          />
-        )}
       {connection?.connected && (
         <JobHistory
           key={connection.generation}
@@ -1504,12 +1513,6 @@ export function Bank() {
       aria-label="Bank sync"
       className="preferences connection-section budget-import"
     >
-      <div className="connection-heading">
-        <h2>
-          <Landmark aria-hidden />
-          SimpleFIN bank sync
-        </h2>
-      </div>
       <div className="bank-panel">
         <BankPanel />
       </div>
