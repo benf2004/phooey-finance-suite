@@ -17,6 +17,10 @@ This is the canonical Phooey repository. Work from this root and the latest main
 
 Finance and the account portal intentionally share the root Vite entry/build assets (index.html and apps/finance/public). The root Wrangler configurations build Finance or the combined self-hosted suite; the hosted account gateway is apps/account/src/worker.ts and routes hosted products to isolated storage services. Do not split or duplicate that gateway, change tenancy, or weaken authentication to match directory names. Budget and Invoicer keep separate manifests and lockfiles; shared code has one source.
 
+## Web dropdowns
+
+Do not add native HTML `<select>` elements anywhere in Phooey, including hidden controls and those created programmatically. Use the shared `Select` component in `packages/shared/Select.tsx` for single-choice dropdowns. It enables search automatically for eight or more options. Add icons when they help distinguish choices, and keep a text label for every option.
+
 ## Build and test
 
 Run from the repository root:
