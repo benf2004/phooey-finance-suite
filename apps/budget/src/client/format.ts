@@ -75,6 +75,13 @@ export function calendarRange(start: string, end: string) {
     new Date(end + "T00:00:00Z"),
   );
 }
+export function calendarMonth(month: string) {
+  return new Date(month + "-01T00:00:00Z").toLocaleDateString(locale, {
+    timeZone: "UTC",
+    month: "short",
+    year: "numeric",
+  });
+}
 export function calendarDate(value: string, withYear = false) {
   const day = new Date(value + "T00:00:00Z");
   return day.toLocaleDateString(locale, {

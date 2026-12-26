@@ -2,14 +2,21 @@ import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { initial } from "../src/initial";
 import { calculate } from "../src/engine";
-import { DonutChart, donutSlices } from "../src/client/Insights";
+import type { Filters } from "../src/model";
+import { Watch, watchPreferences } from "../src/client/Watchlist";
+import { DonutChart, donutSlices, Pivot } from "../src/client/Insights";
 import { Reports } from "../src/client/Reports";
-import { reportDates, reportDay } from "../src/client/report-range";
+import {
+  reportDates,
+  reportDay,
+  previousReportDates,
+} from "../src/client/report-range";
 import { Context, type Workspace } from "../src/client/workspace";
 import {
   breakdown,
   matchingPurchases,
   reportCSV,
+  reportLimits,
   ribbons,
 } from "../src/client/reports-data";
 import { toCSV } from "../src/client/format";
@@ -241,6 +248,9 @@ describe("Report views", () => {
     expect(html).toContain('aria-label="Spending by category"');
     expect(html).toContain('aria-label="House $10.20, view purchases"');
     expect(html).toContain("Garden refund");
+    expect(html).not.toContain("Table only");
+    expect(html).toContain('aria-label="Watchlist"');
+    expect(html).toContain('aria-label="Pivot"');
   });
 });
 
@@ -351,5 +361,130 @@ describe("Report date ranges", () => {
     expect(result.trend[0].start).toBe("2026-12-01");
     expect(result.trend.at(-1)?.end).toBe("2027-01-01");
     expect(result.report.expenses).toBe(20);
+  });
+});
+
+describe("Spending comparisons", () => {
+  it.each([
+    ["2026-12-01", "2026-12-31", "2026-11-01", "2026-11-30"],
+    ["2028-03-01", "2028-03-31", "2028-02-01", "2028-02-29"],
+    ["2028-01-01", "2028-03-31", "2027-10-01", "2027-12-31"],
+    ["2029-01-01", "2029-12-31", "2028-01-01", "2028-12-31"],
+    ["2026-12-01", "2026-12-03", "2026-11-28", "2026-11-30"],
+    ["2026-12-13", "2026-12-13", "2026-12-12", "2026-12-12"],
+  ])(
+    "compares %s through %s with the preceding range",
+    (start, end, from, to) => {
+      expect(previousReportDates({ start, end })).toEqual({
+        start: from,
+        end: to,
+      });
+    },
+  );
+
+  it("retains a previous watch and rates, ignores missing categories and tolerates damaged preferences", () => {
+    const categories = new Set(["garden", "house", "water"]);
+    expect(
+      watchPreferences(
+        '{"watch":"house","tax":"garden","savings":"water","income":"old"}',
+        categories,
+      ),
+    ).toEqual({
+      watch: ["house"],
+      tax: "garden",
+      savings: "water",
+    });
+    expect(
+      watchPreferences(
+        '{"watch":["house","old","garden","house",null]}',
+        categories,
+      ).watch,
+    ).toEqual(["house", "garden"]);
+    expect(watchPreferences("invalid", categories).watch).toEqual([]);
+  });
+
+  function renderInsight(view: "watch" | "pivot", filters: Filters = {}) {
+    const data = household();
+    data.transactions.push(
+      {
+        ...data.transactions[1],
+        id: "prior",
+        date: "2026-11-05",
+        categoryId: "house",
+        amount: -1200,
+      },
+      {
+        ...data.transactions[1],
+        id: "other",
+        date: "2026-11-06",
+        categoryId: "house",
+        payee: "Other",
+        amount: -1000,
+      },
+    );
+    data.targets.push({
+      categoryId: "house",
+      from: "2026-12-01",
+      amount: 1000,
+      rollover: false,
+    });
+    const result = calculate(data, date, filters);
+    const workspace = {
+      data,
+      result,
+      household: { id: "test" },
+      session: { userId: "viewer" },
+    } as Workspace;
+    const props = { result, filters, drill: () => {} };
+    return renderToStaticMarkup(
+      <Context.Provider value={workspace}>
+        {view === "watch" ? (
+          <Watch {...props} plan={reportLimits(result)} />
+        ) : (
+          <Pivot {...props} update={() => {}} />
+        )}
+      </Context.Provider>,
+    );
+  }
+
+  it("shows top positive spending, the previous amount, overages and a purchase link", () => {
+    const html = renderInsight("watch");
+    expect(html).toContain("Top spending categories");
+    expect(html).toContain("Watchlist, House $10.20, view purchases");
+    expect(html).not.toContain("Watchlist, Garden");
+    expect(html).toContain("Previously $22.00");
+    expect(html).toContain("$11.80 less");
+    expect(html).toContain("$0.20 over");
+    expect(html).toContain("Tax and savings rates");
+    expect(renderInsight("watch", { payee: "Home" })).toContain(
+      "Previously $12.00",
+    );
+    expect(renderInsight("watch", { type: "transfer" })).toContain(
+      "No category spending",
+    );
+  });
+
+  it("renders a single month with the prior total, filtered split amounts, and no redundant total column", () => {
+    const html = renderInsight("pivot", { payee: "Home" });
+    expect(html).toContain('aria-label="Swap rows and columns"');
+    expect(html).toContain(
+      'aria-label="House, Dec 2026, $10.20, view purchases"',
+    );
+    expect(html).toContain('<th scope="col">Previous</th>');
+    expect(html).not.toContain('<th scope="col">Total</th>');
+    expect(html).toMatch(/<tfoot>.*\$0\.20.*\$12\.00.*-98\.3%/);
+    expect(html).not.toContain("Save view");
+    expect(renderInsight("pivot", { type: "transfer" })).toContain(
+      "No posted expenses",
+    );
+  });
+
+  it("reconciles multiple months including refunds with the spending total", () => {
+    const html = renderInsight("pivot", {
+      start: "2026-11-01",
+      end: "2026-12-31",
+    });
+    expect(html).toMatch(/<thead>.*Nov 2026.*Dec 2026.*Total.*Change/);
+    expect(html).toMatch(/<tfoot>.*\$22\.00.*\$0\.20.*\$22\.20/);
   });
 });
