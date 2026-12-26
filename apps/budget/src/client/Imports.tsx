@@ -9,7 +9,9 @@ import {
   Clock3,
   ExternalLink,
   Landmark,
+  Link2,
   RefreshCw,
+  Search,
   Undo2,
 } from "lucide-react";
 import { addDays } from "../engine-calendar";
@@ -936,11 +938,22 @@ function AccountLinks({
   const { data, today } = useBudget();
   const options = connection.accounts ?? [];
   const previous = connection.selected ?? [];
+  const [query, setQuery] = useState("");
   const known = (id: string) => data.accounts.find((a) => a.providerId === id);
-  const available = (id: string) =>
-    options.some((a) => a.id === id && bankCurrency(a.currency));
+  const term = query.trim().toLowerCase();
+  const visible = term
+    ? options.filter((item) =>
+        [item.name, item.institution, item.currency, known(item.id)?.name]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+      )
+    : options;
+  const supported = new Set(
+    options.filter((a) => bankCurrency(a.currency)).map((a) => a.id),
+  );
   const [selected, setSelected] = useState(
-    () => new Set(previous.filter(available)),
+    () => new Set(previous.filter((id) => supported.has(id))),
   );
   const [links, setLinks] = useState(
     () =>
@@ -964,7 +977,7 @@ function AccountLinks({
   });
   const targets = [...selected].map((id) => links.get(id)).filter(Boolean);
   const duplicate = new Set(targets).size !== targets.length;
-  const missing = previous.filter((id) => !available(id)).length;
+  const missing = previous.filter((id) => !supported.has(id)).length;
   return (
     <form
       onSubmit={(e) => {
@@ -980,17 +993,43 @@ function AccountLinks({
           });
       }}
     >
-      <fieldset className="stack" disabled={busy}>
-        <div className="row job-heading">
-          <strong>Choose accounts to share</strong>
+      <fieldset
+        className="bank-editor"
+        disabled={busy}
+        aria-label="Choose accounts to share"
+      >
+        <div className="bank-toolbar">
+          {options.length > 6 && (
+            <label className="bank-search">
+              <Search aria-hidden />
+              <input
+                type="search"
+                aria-label="Search bank accounts"
+                placeholder="Search accounts or banks"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+              />
+            </label>
+          )}
+          {!!options.length && (
+            <strong role="status">
+              {selected.size} of {options.length} selected
+            </strong>
+          )}
           <button className="quiet" type="button" onClick={discover}>
+            <RefreshCw aria-hidden />
             Find accounts again
           </button>
         </div>
-        <p className="muted">
-          Everyone in this household can see transactions and balances for the
-          accounts you select. Link an existing account to keep its history.
-        </p>
+        {!!options.length && (
+          <p className="muted">
+            Your household can see balances and transactions for selected
+            accounts.
+          </p>
+        )}
         {missing > 0 && (
           <p className="error">
             Some linked accounts are unavailable. Saving stops updates for them.
@@ -1003,16 +1042,31 @@ function AccountLinks({
           </p>
         )}
         {options.length > 0 && (
-          <div>
-            {options.map((item) => {
+          <div
+            className="bank-list"
+            role="region"
+            aria-label="Bank accounts"
+            tabIndex={0}
+          >
+            <div className="bank-columns" aria-hidden>
+              <span>Bank account</span>
+              <span>Institution</span>
+              <span>Budget account</span>
+            </div>
+            {!visible.length && (
+              <p role="status">
+                No matching accounts. Try another name or bank.
+              </p>
+            )}
+            {visible.map((item) => {
               const checked = selected.has(item.id);
               const linked = known(item.id);
               return (
                 <div key={item.id} className="bank-link">
-                  <label className="check">
+                  <label className="bank-source">
                     <input
                       type="checkbox"
-                      disabled={!available(item.id)}
+                      disabled={!supported.has(item.id)}
                       checked={checked}
                       onChange={(e) => {
                         const next = new Set(selected);
@@ -1021,28 +1075,31 @@ function AccountLinks({
                         setSelected(next);
                       }}
                     />
-                    <span>
-                      {item.name || "Bank account"}
-                      <small>
-                        {[
-                          item.institution,
-                          item.currency,
-                          !available(item.id) && "Unsupported currency",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
+                    <span>{item.name || "Bank account"}</span>
+                    <span className="muted">
+                      {[item.institution, item.currency]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      {!supported.has(item.id) && (
+                        <span className="negative">
+                          {" "}
+                          · Unsupported currency
+                        </span>
+                      )}
                     </span>
                   </label>
                   {checked &&
                     (linked ? (
-                      <span className="muted">
-                        Linked to {linked.name}
-                        {linked.archived ? " (archived)" : ""}
+                      <span className="bank-destination">
+                        <Link2 aria-label="Linked to" role="img" />
+                        <span>
+                          {linked.name}
+                          {linked.archived ? " (archived)" : ""}
+                        </span>
                       </span>
                     ) : (
-                      <label>
-                        Import into
+                      <label className="bank-mapping">
+                        <span>Import into</span>
                         <AccountPicker
                           label={"Import " + item.name + " into"}
                           empty="New account"
@@ -1072,40 +1129,46 @@ function AccountLinks({
             Choose a different destination for each bank account.
           </p>
         )}
-        {selected.size > 0 && (
-          <SyncDates
-            range={range}
-            onChange={setRange}
-            min="1970-01-03"
-            today={today}
-          />
+        {visible.some((item) => selected.has(item.id) && !known(item.id)) && (
+          <small>Choose an existing Budget account to keep its history.</small>
         )}
+        <div className="bank-footer">
+          {selected.size > 0 && (
+            <SyncDates
+              range={range}
+              onChange={setRange}
+              min="1970-01-03"
+              today={today}
+              disabled={busy}
+            />
+          )}
+          {(!!selected.size || !!previous.length || cancel) && (
+            <div className="row">
+              {cancel && (
+                <button className="secondary" type="button" onClick={cancel}>
+                  Cancel
+                </button>
+              )}
+              {(!!selected.size || !!previous.length) && (
+                <button
+                  className="primary"
+                  disabled={duplicate || !options.length}
+                >
+                  {busy
+                    ? "Updating…"
+                    : selected.size
+                      ? "Save and sync"
+                      : "Pause bank sync"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {selected.size > 0 && (
           <small>
-            Budget imports up to 44 days at a time. If it reaches a request
-            limit, it resumes automatically.
+            Budget imports up to 44 days at a time. If it hits a request limit,
+            it resumes automatically.
           </small>
-        )}
-        {(!!selected.size || !!previous.length || cancel) && (
-          <div className="row">
-            {(!!selected.size || !!previous.length) && (
-              <button
-                className="primary"
-                disabled={duplicate || !options.length}
-              >
-                {busy
-                  ? "Updating…"
-                  : selected.size
-                    ? "Save and sync"
-                    : "Pause bank sync"}
-              </button>
-            )}
-            {cancel && (
-              <button className="secondary" type="button" onClick={cancel}>
-                Cancel
-              </button>
-            )}
-          </div>
         )}
       </fieldset>
     </form>
@@ -1257,7 +1320,7 @@ function BankPanel() {
               connection.error) && (
               <div className="bank-state" data-status={connection.status}>
                 <strong>{bankLabels[connection.status] ?? "Connected"}</strong>
-                {owner && count > 0 && (
+                {owner && !manage && count > 0 && (
                   <span>
                     {" "}
                     · {count} {count === 1 ? "account" : "accounts"}
@@ -1284,6 +1347,18 @@ function BankPanel() {
                     </p>
                   )}
               </div>
+            )}
+            {owner && manage && mode !== "remove" && (
+              <button
+                className="quiet bank-remove"
+                disabled={!!busy}
+                onClick={() => {
+                  setMode("remove");
+                  setError("");
+                }}
+              >
+                Disconnect
+              </button>
             )}
             {showControls && (
               <div className="row bank-actions">
@@ -1406,46 +1481,34 @@ function BankPanel() {
         </div>
       )}
       {connection?.connected && owner && mode !== "remove" && manage && (
-        <>
-          <AccountLinks
-            key={JSON.stringify([
-              connection.generation,
-              connection.accounts?.map((a) => a.id),
-            ])}
-            connection={connection}
-            busy={!!busy}
-            save={({ accountIds, start, end, mapping }) =>
-              void change("Saving…", () =>
-                api.select(
-                  connection.generation!,
-                  accountIds,
-                  mapping,
-                  start,
-                  end,
-                ),
-              )
-            }
-            discover={() => void change("Searching…", api.discover, "manage")}
-            cancel={
-              connection.status === "selecting"
-                ? undefined
-                : () => {
-                    setMode("summary");
-                    setError("");
-                  }
-            }
-          />
-          <button
-            className="quiet bank-remove"
-            disabled={!!busy}
-            onClick={() => {
-              setMode("remove");
-              setError("");
-            }}
-          >
-            Disconnect
-          </button>
-        </>
+        <AccountLinks
+          key={JSON.stringify([
+            connection.generation,
+            connection.accounts?.map((a) => a.id),
+          ])}
+          connection={connection}
+          busy={!!busy}
+          save={({ accountIds, start, end, mapping }) =>
+            void change("Saving…", () =>
+              api.select(
+                connection.generation!,
+                accountIds,
+                mapping,
+                start,
+                end,
+              ),
+            )
+          }
+          discover={() => void change("Searching…", api.discover, "manage")}
+          cancel={
+            connection.status === "selecting"
+              ? undefined
+              : () => {
+                  setMode("summary");
+                  setError("");
+                }
+          }
+        />
       )}
       {connection?.connected && showControls && count > 0 && (
         <div className="bank-controls">
