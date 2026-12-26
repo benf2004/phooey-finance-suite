@@ -210,6 +210,13 @@ for (const engine of [chromium, webkit]) {
     await field("displayName").fill("Sam");
     await field("password").fill("Example1!");
     await enter();
+    await focused("confirmPassword");
+    await field("confirmPassword").fill("Example2!");
+    await enter();
+    await p.locator("#error-confirmPassword").waitFor();
+    await fits();
+    await field("confirmPassword").fill("Example1!");
+    await enter();
     await p.waitForURL("**/cloud/callback?**", { timeout: 3000 });
     assert.equal(sent, 2);
     await p.setViewportSize({ width: 1280, height: 780 });

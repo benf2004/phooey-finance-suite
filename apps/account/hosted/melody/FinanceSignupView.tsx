@@ -5,7 +5,7 @@ import { messageConfig, routeConfig, typeConfig } from 'configs'
 import FinanceMethods from 'pages/blocks/FinanceMethods'
 import { Field, PasswordField, PrimaryButton, SecondaryButton, SubmitError, ViewTitle } from 'pages/components'
 import { useInitialProps, useSubmitError, View } from 'pages/hooks'
-import { emailField, passwordField, validate } from 'pages/tools/form'
+import { confirmPasswordField, emailField, passwordField, validate } from 'pages/tools/form'
 import { resetPassword, signUp, validateError } from 'pages/tools/locale'
 import { getAuthorizeParams } from 'pages/tools/param'
 import { handleAuthorizeStep, parseAuthorizeBaseValues, parseResponse } from 'pages/tools/request'
@@ -71,6 +71,7 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
   const [displayName, setName] = useState('')
   const [businessName, setBusinessName] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [setupMfa, setSetupMfa] = useState(false)
   const [challenge, setChallenge] = useState('')
   const [ticket, setTicket] = useState('')
@@ -89,7 +90,8 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
     businessName: string().trim().max(160, copy.nameLimit.replace('80', '160')),
     password: passwordField(locale).test('length', resetPassword.tooLong[locale],
       value => new TextEncoder().encode(value).length <= 72),
-  }), { email, displayName, businessName, password })
+    confirmPassword: confirmPasswordField(locale).required(validateError.fieldIsRequired[locale]),
+  }), { email, displayName, businessName, password, confirmPassword })
 
   function clearMessages() {
     handleSubmitError(null)
@@ -105,6 +107,7 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
     setChallenge('')
     setTicket('')
     setPassword('')
+    setConfirmPassword('')
     setCode('')
     setTouched(false)
     setSetupMfa(false)
@@ -130,6 +133,7 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
     const invalid = action === 'send' ? (errors.email && 'email')
       : action === 'verify' ? (!/^\d{6}$/.test(code) && 'mfaCode')
         : (errors.displayName && 'displayName') || (errors.businessName && 'businessName') || (errors.password && 'password')
+          || (errors.confirmPassword && 'confirmPassword')
     if (invalid) {
       setTouched(true)
       if (invalid === 'mfaCode') setError(copy.invalid)
@@ -182,6 +186,7 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
         setCode('')
         setTicket('')
         setPassword('')
+        setConfirmPassword('')
         setStep('code')
         setError(copy.invalid)
         form.current?.querySelector<HTMLInputElement>('[name="mfaCode"]')?.focus()
@@ -249,6 +254,9 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
               value={password} disabled={busy} error={touched ? errors.password : undefined}
               onChange={value => { clearMessages(); setPassword(value) }} />
             <p className='finance-hint'>{resetPassword.passwordHint[locale]}</p>
+            <PasswordField label={signUp.confirmPassword[locale]} name='confirmPassword' required autoComplete='new-password'
+              value={confirmPassword} disabled={busy} error={touched ? errors.confirmPassword : undefined}
+              onChange={value => { clearMessages(); setConfirmPassword(value) }} />
             <label className='signup-mfa'>
               <input type='checkbox' name='setupMfa' checked={setupMfa} disabled={busy}
                 onChange={e => setSetupMfa((e.currentTarget as HTMLInputElement).checked)} />
