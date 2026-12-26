@@ -191,6 +191,29 @@ try {
         ".png",
     });
   };
+  const field = (name) => dialog.getByLabel(name, { exact: true });
+  async function checkPair(from, to) {
+    await expect(dialog).toHaveAccessibleName("Edit transaction");
+    await expect(button("Transfer", dialog)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    for (const name of ["Expense", "Income", "Refund"])
+      await expect(button(name, dialog)).toBeDisabled();
+    await expect(field("From payee")).toHaveValue(from);
+    await expect(field("To payee")).toHaveValue(to);
+    for (const name of [
+      "From account",
+      "To account",
+      "Date",
+      "Date received",
+      "Amount (USD)",
+      "Amount received (USD)",
+    ])
+      await expect(field(name)).toBeDisabled();
+    await expect(button("Link the other side", dialog)).toHaveCount(0);
+    await expect(button("Delete transfer", dialog)).toBeVisible();
+  }
   const before = await report();
   async function totals(income, expenses) {
     const current = await report();
@@ -228,7 +251,12 @@ try {
   await totals(35400, 36000);
   await open("Autopay credit");
   await expect(dialog).toContainText("Linked automatically");
-  await expect(dialog).toContainText("Autopay debit");
+  await checkPair("Autopay debit", "Autopay credit");
+  await expect(field("From account")).toHaveValue("Checking");
+  await expect(field("To account")).toHaveValue("Visa");
+  await expect(field("Date")).toHaveValue("2026-05-05");
+  await expect(field("Date received")).toHaveValue("2026-05-07");
+  await shot("automatic");
   await end("Close dialog");
   // An empty match list must not change the original entry.
   await start("Corner store");
@@ -260,7 +288,7 @@ try {
   await open("Wire received");
   await expect(dialog).toContainText("Linked manually");
   await expect(dialog).toContainText("Checking");
-  await expect(dialog).toContainText("Sent wire");
+  await checkPair("Sent wire", "Wire received");
   await end("Close dialog");
   await totals(13400, 14000);
   await button("Undo").click();
@@ -292,7 +320,7 @@ try {
   await end("Change match");
   await page.reload();
   await open("Reserve payment");
-  await expect(dialog).toContainText("Card payment");
+  await checkPair("Card payment", "Reserve payment");
   expect(
     (await records()).transactions.find((t) => t.id === "amb-credit").type,
   ).toBe("income");
@@ -319,7 +347,7 @@ try {
   await end("Link transfer");
   await page.reload();
   await open("Payment received");
-  await expect(dialog).toContainText("Online payment");
+  await checkPair("Online payment", "Payment received");
   await expect(dialog).toContainText("Linked manually");
   await shot("linked");
   await checkWidth();
@@ -401,7 +429,7 @@ try {
   await end("Link transfer");
   await page.reload();
   await open("Linked transfer for Wire received");
-  await expect(dialog).toContainText("Sent wire");
+  await checkPair("Sent wire", "Wire received");
   expect((await records()).transactions).toHaveLength(count);
   await button("Unlink transfer", dialog).click();
   await end("Unlink transfer");
@@ -422,7 +450,7 @@ try {
   await end("Add and link");
   await page.reload();
   await open("Wire received");
-  await expect(dialog).toContainText("To Visa");
+  await checkPair("To Visa", "Wire received");
   await end("Close dialog");
   const added = (await records()).transactions;
   expect(added).toHaveLength(count + 1);
@@ -441,7 +469,7 @@ try {
   await end("Add transaction");
   await page.reload();
   await open("To Reserve");
-  await expect(dialog).toContainText("From Checking");
+  await checkPair("To Reserve", "From Checking");
   await expect(button("Change match", dialog)).toBeEnabled();
   await button("Unlink transfer", dialog).click();
   await end("Unlink transfer");
@@ -453,7 +481,7 @@ try {
   await end("Link transfer");
   await page.reload();
   await open("From Checking");
-  await expect(dialog).toContainText("To Reserve");
+  await checkPair("To Reserve", "From Checking");
   await end("Close dialog");
   expect((await records()).transactions).toHaveLength(count + 3);
   // An existing expense changed to Transfer can also add just the missing
@@ -475,8 +503,8 @@ try {
   expect(paired.transferId).toBeTruthy();
   await page.reload();
   await open("Corner store");
-  await expect(dialog).toContainText("From Checking");
-  await expect(dialog).toContainText("Transfer memo");
+  await checkPair("Corner store", "From Checking");
+  await expect(field("From note")).toHaveValue("Transfer memo");
   await button("Unlink transfer", dialog).click();
   await end("Unlink transfer");
   const restored = await records();
@@ -528,12 +556,44 @@ try {
   await page.reload();
   await open("Dividend reinvested");
   await expect(dialog).toContainText("Linked manually");
-  await expect(dialog).toContainText("Dividend paid");
+  await checkPair("Dividend reinvested", "Dividend paid");
+  await expect(field("From account")).toHaveValue("Reserve");
+  await expect(field("To account")).toHaveValue("Reserve");
+  await expect(field("Amount (USD)")).toHaveValue("0.64");
+  await field("From note").fill("Bought more shares");
+  await field("To note").fill("Cash dividend");
+  await field("To payee").fill("Quarterly dividend");
+  const fromTags = dialog
+    .getByRole("group", { name: "From", exact: true })
+    .getByLabel("Tags");
+  await fromTags.fill("Reinvested");
+  await fromTags.press("Enter");
+  await expect(button("Change match", dialog)).toBeDisabled();
+  await expect(button("Unlink transfer", dialog)).toBeDisabled();
+  await end("Save transaction");
+  await page.reload();
+  await open("Quarterly dividend");
+  await checkPair("Dividend reinvested", "Quarterly dividend");
+  await expect(field("From note")).toHaveValue("Bought more shares");
+  await expect(field("To note")).toHaveValue("Cash dividend");
+  await expect(button("Remove tag Reinvested", dialog)).toBeVisible();
+  await shot("reinvestment");
+  await page.setViewportSize({ width: 1250, height: 900 });
+  await shot("reinvestment");
   await button("Unlink transfer", dialog).click();
   await end("Unlink transfer");
-  await open("Dividend paid");
+  await open("Quarterly dividend");
   await expect(link).toBeEnabled();
   await end("Close dialog");
+  await open("Autopay credit");
+  await button("Delete transfer", dialog).click();
+  await expect(dialog).toContainText("This removes both sides");
+  await end("Delete transfer");
+  expect(
+    (await records()).transactions.filter((t) =>
+      ["auto", "auto-credit"].includes(t.id),
+    ),
+  ).toHaveLength(0);
   expect(errors).toEqual([]);
   console.log("Budget transfer browser checks passed.");
 } finally {

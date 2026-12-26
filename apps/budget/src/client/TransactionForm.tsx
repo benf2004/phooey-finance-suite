@@ -26,6 +26,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   Link2,
+  Unlink,
   Undo2,
   Split,
   Trash2,
@@ -54,6 +55,8 @@ import {
 import { Dialog } from "./shared";
 import { canLinkTransfer, originalTransferEntry } from "../transfers";
 import { SplitTransfer, SplitDetails } from "./SplitTransfer";
+import { TransferFields, transferDetails } from "./TransferFields";
+import { ledgerIndex } from "./ledger-amount";
 import { TransferPicker } from "./TransferPicker";
 
 import { annotate, parseTags } from "../server/categorization";
@@ -90,7 +93,22 @@ export function TransactionForm({
     open,
   } = useBudget();
   const bill = scheduled?.bill;
-  const seed = t ?? prefill;
+  // Display withdrawals first, but keep the clicked entry as the anchor for Change match.
+  const [partner] = useState(() =>
+    t?.transferId ? ledgerIndex(data).pairs.get(t.id) : undefined,
+  );
+  const pair =
+    edit && t && partner
+      ? t.amount < 0
+        ? [t, partner]
+        : [partner, t]
+      : undefined;
+  const [initialDetails] = useState(() => pair?.map(transferDetails) ?? []);
+  const [details, setDetails] = useState(initialDetails);
+  const detailsChanged =
+    details !== initialDetails &&
+    JSON.stringify(details) !== JSON.stringify(initialDetails);
+  const seed = pair?.[0] ?? t ?? prefill;
   const key = household.id + ":" + session.userId;
   const [showAll] = useState(
     () => localStorage.getItem("budget-fields:" + key) === "",
@@ -154,12 +172,13 @@ export function TransactionForm({
             ? "income"
             : "expense",
       date:
+        pair?.[0].date ??
         t?.date ??
         scheduled?.date ??
         (today >= result.period.start && today < result.period.end
           ? today
           : day),
-      to: bill?.toAccountId ?? "",
+      to: pair?.[1].accountId ?? bill?.toAccountId ?? "",
       value: current ? inputFor(Math.abs(current), unit) : "",
       categoryId: seed?.categoryId ?? bill?.categoryId ?? "",
       pending: seed?.pending ?? false,
@@ -194,7 +213,7 @@ export function TransactionForm({
   const source = data.accounts.find((a) => a.id === draft.accountId);
   const currency = source?.currency ?? data.settings.currency;
   const bank = !!t && (t.source === "simplefin" || !!t.providerId);
-  const locked = bank || !!t?.paymentId;
+  const locked = bank || !!t?.paymentId || !!t?.transferId;
   const destination = data.accounts.find((a) => a.id === draft.to);
   const cross = destination && destination.currency !== currency;
   const refunds = useMemo(() => {
@@ -254,6 +273,14 @@ export function TransactionForm({
     };
   };
   const submit = async () => {
+    if (t?.transferId) {
+      if (stale || !origin || !detailsChanged) return false;
+      return save({
+        kind: "editTransfer",
+        transferId: t.transferId,
+        rows: details,
+      });
+    }
     const action = transactionAction({ ...draft, currency });
     if (action.kind === "transfer")
       return save({
@@ -381,6 +408,7 @@ export function TransactionForm({
     });
   const label = t?.transferId ? "transfer" : "transaction";
   const canMatch = !funding.length && !!matches.length;
+  const showEntryFields = !pair && (!transfer || !!t);
   const canTemplate = !transfer && !linked && !funding.length;
   const detailSummary = [
     info.method,
@@ -410,6 +438,7 @@ export function TransactionForm({
           type="button"
           data-kind={id}
           disabled={
+            (!!t?.transferId && id !== "transfer") ||
             !!t?.paymentId ||
             (bank &&
               (id === "expense"
@@ -468,25 +497,24 @@ export function TransactionForm({
       />
     </label>
   );
+  const stale = original.revision !== data.revision;
   const remove = t && (
     <button
       className="negative"
       aria-label={"Delete " + label}
       title={"Delete " + label}
       type="button"
+      disabled={!!pair && stale}
       onClick={() => setDeleting(true)}
     >
       <Trash2 />
       <span>Delete {label}</span>
     </button>
   );
-  const partner = t?.transferId
-    ? data.transactions.find(
-        (row) => row.id !== t.id && row.transferId === t.transferId,
-      )
-    : undefined;
-  const origin = t && partner && originalTransferEntry(data, t);
-  const stale = original.revision !== data.revision;
+  const origin = useMemo(
+    () => t && partner && originalTransferEntry(data, t),
+    [data, t, partner],
+  );
   // Selecting Transfer in the editor is a shortcut to pairing. Keep the
   // original category for Unlink and never discard unrelated draft edits.
   const expected =
@@ -511,7 +539,7 @@ export function TransactionForm({
       foreign !== original.foreign ||
       !!template ||
       !!additions.length);
-  const incoming = !!t && t.amount > 0;
+  const incoming = !pair && !!t && t.amount > 0;
   const targetLabel = incoming ? "From account" : "To account";
   const accountLabel = transfer
     ? incoming
@@ -624,6 +652,7 @@ export function TransactionForm({
       <Dialog
         title="Unlink this transfer?"
         action="Unlink transfer"
+        saveDisabled={stale}
         close={close}
         onSave={() =>
           save({ kind: "unlinkTransfer", left: t.id, right: partner.id })
@@ -644,19 +673,24 @@ export function TransactionForm({
         title={"Delete " + label}
         action={"Delete " + label}
         danger
+        saveDisabled={!!pair && stale}
         close={close}
         onSave={() => save({ kind: "delete", entity: "transaction", id: t.id })}
       >
         <p>
-          Move {t.payee} to trash for {money(t.amount, currency)}?{" "}
-          {t.transferId && "This removes both sides of the transfer."}
+          Move {t.payee} to trash for{" "}
+          {money(
+            t.amount,
+            ledgerIndex(data).accounts.get(t.accountId)?.currency ?? currency,
+          )}
+          ? {t.transferId && "This removes both sides of the transfer."}
           {t.paymentId &&
             "This removes all payment accounts for this purchase."}{" "}
           Budget will recalculate affected periods.
         </p>
       </Dialog>
     );
-  if (t && (!edit || t.transferId))
+  if (t && (!edit || (t.transferId && !partner)))
     return (
       <Dialog title={t.payee} close={close}>
         <p>
@@ -682,7 +716,6 @@ export function TransactionForm({
             t.location,
             t.reference,
             t.groupId,
-
             t.excluded && "Excluded",
           ]
             .filter(Boolean)
@@ -715,26 +748,6 @@ export function TransactionForm({
             <p>
               {origin.automatic ? "Linked automatically" : "Linked manually"}
             </p>
-            {edit && (
-              <div className="row">
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={stale}
-                  onClick={() => setMatching(true)}
-                >
-                  Change match
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={stale}
-                  onClick={() => setUnlinking(true)}
-                >
-                  Unlink transfer
-                </button>
-              </div>
-            )}
             {stale && (
               <p role="alert">
                 Reopen the transaction to see its latest match.
@@ -767,7 +780,11 @@ export function TransactionForm({
       wide={!transfer || !!t}
       title={t ? "Edit transaction" : "Add transaction"}
       step={creating?.kind}
-      saveDisabled={!creating && !!split && !split.valid}
+      saveDisabled={
+        pair
+          ? stale || !origin || !detailsChanged
+          : !creating && !!split && !split.valid
+      }
       action={
         transfer && t && destination && canLink
           ? "Add and link"
@@ -781,17 +798,21 @@ export function TransactionForm({
         !creating &&
         t && (
           <>
-            <button
-              type="button"
-              aria-label="Duplicate transaction"
-              title="Duplicate transaction"
-              onClick={() =>
-                open(<TransactionForm key={crypto.randomUUID()} prefill={t} />)
-              }
-            >
-              <Copy />
-              <span>Duplicate</span>
-            </button>
+            {!pair && (
+              <button
+                type="button"
+                aria-label="Duplicate transaction"
+                title="Duplicate transaction"
+                onClick={() =>
+                  open(
+                    <TransactionForm key={crypto.randomUUID()} prefill={t} />,
+                  )
+                }
+              >
+                <Copy />
+                <span>Duplicate</span>
+              </button>
+            )}
             {remove}
           </>
         )
@@ -799,7 +820,7 @@ export function TransactionForm({
       close={creating ? backToEntry : close}
       onSave={creating ? addChoice : submit}
     >
-      {bank && (
+      {bank && !pair && (
         <p className="muted">The bank controls the amount, date and account.</p>
       )}
       {t?.paymentId && (
@@ -817,7 +838,7 @@ export function TransactionForm({
           .
         </p>
       )}
-      {t?.review && (
+      {t?.review && !pair && (
         <p className="muted">
           Possible duplicate. Save to confirm this transaction or delete it.
         </p>
@@ -880,23 +901,27 @@ export function TransactionForm({
           )}
           {transfer ? (
             <div className="transfer-destination">
+              {(!t || canLink || pair) && (
+                <label>
+                  {targetLabel}
+                  <AccountPicker
+                    label={targetLabel}
+                    required={!t}
+                    disabled={!!pair}
+                    include={draft.to}
+                    value={draft.to}
+                    onChange={(to) => {
+                      receive("");
+                      set({ to, occurrence: undefined });
+                    }}
+                    except={pair ? undefined : draft.accountId}
+                    crossCurrency
+                    empty={t ? "Leave unlinked" : "Choose account"}
+                  />
+                </label>
+              )}
               {(!t || canLink) && (
                 <>
-                  <label>
-                    {targetLabel}
-                    <AccountPicker
-                      label={targetLabel}
-                      required={!t}
-                      value={draft.to}
-                      onChange={(to) => {
-                        receive("");
-                        set({ to, occurrence: undefined });
-                      }}
-                      except={draft.accountId}
-                      crossCurrency
-                      empty={t ? "Leave unlinked" : "Choose account"}
-                    />
-                  </label>
                   {destination && cross && (
                     <label>
                       {incoming ? "Amount sent" : "Amount received"} (
@@ -918,14 +943,72 @@ export function TransactionForm({
                   <span className="transfer-or">or</span>
                 </>
               )}
-              {linkButton}
+              {pair && destination ? (
+                <>
+                  <div className="pair transaction-start">
+                    <label>
+                      Amount received ({destination.currency})
+                      <input
+                        disabled
+                        value={inputFor(pair[1].amount, destination.currency)}
+                      />
+                    </label>
+                    <label>
+                      Date received
+                      <input type="date" disabled value={pair[1].date} />
+                    </label>
+                  </div>
+                  {stale ? (
+                    <small role="alert">
+                      Reopen the transaction to see its latest match.
+                    </small>
+                  ) : origin ? (
+                    <>
+                      <small className="transfer-status">
+                        <Link2 aria-hidden="true" />
+                        {origin.automatic
+                          ? "Linked automatically"
+                          : "Linked manually"}
+                      </small>
+                      <div className="transfer-actions">
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={detailsChanged}
+                          onClick={() => setMatching(true)}
+                        >
+                          Change match
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary transfer-link"
+                          disabled={detailsChanged}
+                          onClick={() => setUnlinking(true)}
+                        >
+                          <Unlink aria-hidden="true" /> Unlink transfer
+                        </button>
+                      </div>
+                      {detailsChanged && (
+                        <small>
+                          Save your edits before changing or unlinking this
+                          match.
+                        </small>
+                      )}
+                    </>
+                  ) : (
+                    <small>This pair can’t be unlinked safely.</small>
+                  )}
+                </>
+              ) : (
+                linkButton
+              )}
             </div>
           ) : canLink ? (
             linkButton
           ) : (
             !t && entry && splitButton
           )}
-          {(!transfer || t) && (
+          {showEntryFields && (
             <>
               <label>
                 Payee
@@ -1216,7 +1299,23 @@ export function TransactionForm({
             update={create}
           />
         )}
-        {(!transfer || t) && (
+        {pair && (
+          <fieldset className="stack entry-options" disabled={!origin || stale}>
+            {pair.map((entry, i) => (
+              <TransferFields
+                key={entry.id}
+                entry={entry}
+                value={details[i]}
+                onChange={(updated) =>
+                  setDetails((rows) =>
+                    rows.map((row) => (row.id === updated.id ? updated : row)),
+                  )
+                }
+              />
+            ))}
+          </fieldset>
+        )}
+        {showEntryFields && (
           <fieldset
             className="stack entry-options"
             disabled={!!creating}
@@ -1273,7 +1372,7 @@ export function TransactionForm({
                 )}
           </fieldset>
         )}
-        {(!transfer || t) && !creating && (
+        {showEntryFields && !creating && (
           <details className="entry-advanced" open={showAll}>
             <summary>
               <SlidersHorizontal aria-hidden="true" />

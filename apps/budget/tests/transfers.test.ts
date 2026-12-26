@@ -83,6 +83,106 @@ describe("Budget transfer matching", () => {
     expect(transferMatches(loaded).items[0].kind).toBe("manual");
   });
 
+  it("edits both sides by ID, preserves bank data and keeps the edits after unlink", () => {
+    const d = household(
+      { ...debit, ruleId: "old", ruleFields: { payee: "old" } },
+      credit,
+    );
+    applyActions(d, { kind: "matchTransfers" });
+    const before = structuredClone(d.transactions);
+    const balances = calculate(d, day).balances;
+    const transferId = before[0].transferId!;
+    applyActions(d, {
+      kind: "editTransfer",
+      transferId,
+      rows: [
+        { id: credit.id, payee: credit.payee, note: "Posted", tags: [] },
+        { id: debit.id, payee: "Card", note: "Sent", tags: ["May", "may"] },
+      ],
+    });
+    expect(d.transactions).toHaveLength(2);
+    expect(d.transactions[0]).toMatchObject({
+      transferId,
+      amount: debit.amount,
+      date: debit.date,
+      accountId: debit.accountId,
+      payee: "Card",
+      rawPayee: debit.payee,
+      providerId: debit.providerId,
+      note: "Sent",
+      tags: ["May"],
+      transferOrigin: { automatic: true, categoryId: "groceries" },
+    });
+    expect(d.transactions[0].ruleId).toBeUndefined();
+    expect(d.transactions[0].ruleFields).toEqual({});
+    expect(d.transactions[1]).toMatchObject({
+      transferId,
+      importId: credit.importId,
+      note: "Posted",
+    });
+    expect(calculate(d, day).balances).toEqual(balances);
+    const id = d.edits!.at(-1)!.id;
+    applyActions(d, { kind: "undoRows", id });
+    expect(d.transactions).toEqual(before);
+    applyActions(d, { kind: "redoRows", id });
+    applyActions(d, {
+      kind: "unlinkTransfer",
+      left: debit.id,
+      right: credit.id,
+    });
+    expect(d.transactions[0]).toMatchObject({
+      type: "expense",
+      categoryId: "groceries",
+      edited: true,
+      payee: "Card",
+      note: "Sent",
+      tags: ["May"],
+    });
+    expect(d.transactions[1]).toMatchObject({ type: "income", note: "Posted" });
+  });
+
+  it("rejects invalid pair edits atomically and keeps FX amounts through an edit", () => {
+    const d = household(credit);
+    applyActions(d, {
+      kind: "transfer",
+      from: "checking",
+      to: "eur",
+      date: day,
+      amount: 50000,
+      toAmount: 45678,
+    });
+    const [out, incoming] = d.transactions
+      .slice(1)
+      .map(({ id, payee }) => ({ id, payee, note: "Memo", tags: [] }));
+    const transferId = d.transactions[1].transferId!;
+    const action = {
+      kind: "editTransfer" as const,
+      transferId,
+      rows: [out, incoming],
+    };
+    const snapshot = structuredClone(d);
+    for (const invalid of [
+      { ...action, transferId: "old" },
+      { ...action, rows: [out] },
+      { ...action, rows: [out, out] },
+      { ...action, rows: [out, { ...incoming, id: credit.id }] },
+      { ...action, rows: [out, { ...incoming, amount: 1 }] },
+      { ...action, rows: [out, { ...incoming, payee: "Balance adjustment" }] },
+    ]) {
+      expect(() => applyActions(d, invalid)).toThrow();
+      expect(d).toEqual(snapshot);
+    }
+    applyActions(d, action);
+    applyActions(d, {
+      kind: "unlinkTransfer",
+      left: out.id,
+      right: incoming.id,
+    });
+    expect(d.transactions.slice(1).map((t) => t.amount)).toEqual([
+      -50000, 45678,
+    ]);
+  });
+
   it("matches an incoming manual payment but does not rewrite unrelated history in the same transaction", () => {
     const d = household(debit, credit, {
       ...debit,

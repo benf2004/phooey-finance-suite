@@ -3,6 +3,7 @@ import {
   unlinkGroup,
   dismissGroup,
   dismissPair,
+  linkedOrigins,
   manualPair,
   unlinkPair,
 } from "../transfers";
@@ -214,6 +215,24 @@ function matchOccurrence(
     throw new Error("This payment has already been matched");
 }
 
+function retainAttribution(data: Data, previous: Transaction, t: Transaction) {
+  if (previous.ruleFields) {
+    const keys = Object.keys(previous.ruleFields) as (keyof Transaction)[];
+    t.ruleFields = Object.fromEntries(
+      keys
+        .filter((k) => JSON.stringify(t[k]) === JSON.stringify(previous[k]))
+        .map((k) => [k, previous.ruleFields![k]]),
+    );
+  }
+  t.rawPayee =
+    previous.rawPayee ||
+    (previous.payee !== t.payee ? previous.payee : undefined);
+  t.payeeId = findPayee(data.payees, t.payee)?.id;
+  if (previous.categoryId === t.categoryId && previous.payee === t.payee)
+    t.ruleId = previous.ruleId;
+  else delete t.ruleId;
+}
+
 function putTransaction(data: Data, input: Transaction) {
   const t: Transaction = entrySchema.parse(input);
   const previous = data.transactions.find((row) => row.id === t.id);
@@ -222,7 +241,7 @@ function putTransaction(data: Data, input: Transaction) {
     throw Error("Income must be positive.");
   if (!t.amount) throw new Error("Enter a nonzero transaction amount");
   if (previous?.transferId)
-    throw new Error("Delete the paired transfer and enter a replacement");
+    throw new Error("Use the transfer editor for linked entries.");
   matchOccurrence(data, t.occurrence, account.id, t.id);
   if (
     previous?.paymentId &&
@@ -265,21 +284,8 @@ function putTransaction(data: Data, input: Transaction) {
   if (previous) {
     t.dismissed = previous.dismissed;
     t.importId = previous.importId;
-    if (previous.ruleFields) {
-      const keys = Object.keys(previous.ruleFields) as (keyof Transaction)[];
-      t.ruleFields = Object.fromEntries(
-        keys
-          .filter((k) => JSON.stringify(t[k]) === JSON.stringify(previous[k]))
-          .map((k) => [k, previous.ruleFields![k]]),
-      );
-    }
     t.paymentId = previous.paymentId;
-    t.rawPayee =
-      previous.rawPayee ||
-      (previous.payee !== t.payee ? previous.payee : undefined);
-    t.payeeId = findPayee(data.payees, t.payee)?.id;
-    if (previous.categoryId === t.categoryId && previous.payee === t.payee)
-      t.ruleId = previous.ruleId;
+    retainAttribution(data, previous, t);
   } else annotate(data, t);
   if (!!t.originalCurrency !== (t.originalAmount !== undefined))
     throw Error("Enter both the original currency and amount.");
@@ -929,6 +935,55 @@ function extendedAction(data: Data, a: Action): boolean {
         structuredClone(after),
       );
       after.forEach((t) => upsert(data.transactions, t));
+      return true;
+    }
+    case "editTransfer": {
+      const transferId = key.parse(a.transferId);
+      const details = z.strictObject({
+        id: key,
+        payee: entrySchema.shape.payee,
+        note: entrySchema.shape.note.unwrap(),
+        tags: tagsSchema,
+      });
+      const rows = z.array(details).length(2).parse(a.rows);
+      const before = selected(
+        data,
+        rows.map((r) => r.id),
+      );
+      const origins = linkedOrigins(data, transferId);
+      const after = before.map((t) => {
+        const origin = origins.get(t.id);
+        if (!origin)
+          throw Error("This pair changed. Review the current transfer.");
+        const row = rows.find((r) => r.id === t.id)!;
+        // Persist both origins, including older links backed only by undo history.
+        const next = { ...t, transferOrigin: origin };
+        if (
+          row.payee === t.payee &&
+          row.note === (t.note ?? "") &&
+          JSON.stringify(row.tags) === JSON.stringify(t.tags ?? [])
+        )
+          return next;
+        next.payee = row.payee;
+        next.note = row.note || undefined;
+        next.tags = row.tags;
+        next.edited = true;
+        next.transferOrigin = { ...origin, edited: true };
+        retainAttribution(data, t, next);
+        return next;
+      });
+      // A reserved reconciliation payee would make a direct transfer impossible to unlink.
+      const draft = { ...data, transactions: [...data.transactions] };
+      after.forEach((t) => upsert(draft.transactions, t));
+      if (!linkedOrigins(draft, transferId).size)
+        throw Error("Choose a different transfer payee.");
+      remember(
+        data,
+        "Edit transfer",
+        structuredClone(before),
+        structuredClone(after),
+      );
+      data.transactions = draft.transactions;
       return true;
     }
     case "linkTransfer":
