@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import {
   isValued,
   canTransact,
@@ -162,12 +163,12 @@ function AssetForm({
         {!loan && (
           <label>
             Type
-            <select
+            <Select
               disabled={!!item}
               value={a.kind}
-              onChange={(e) =>
+              onChange={(choice) =>
                 change({
-                  kind: e.target.value as Asset["kind"],
+                  kind: choice as Asset["kind"],
                   units: undefined,
                   symbol: undefined,
                   loanId: undefined,
@@ -176,15 +177,10 @@ function AssetForm({
                   status: undefined,
                 })
               }
-            >
-              {Object.entries(types)
+              options={Object.entries(types)
                 .filter(([k]) => k !== "loan")
-                .map(([k, n]) => (
-                  <option key={k} value={k}>
-                    {n}
-                  </option>
-                ))}
-            </select>
+                .map(([k, n]) => ({ value: k, label: n }))}
+            />
           </label>
         )}
         <label>
@@ -324,21 +320,18 @@ function AssetForm({
               {a.kind !== "watch" && (
                 <label>
                   Financing
-                  <select
+                  <Select
                     value={a.loanId ?? ""}
-                    onChange={(e) =>
-                      change({ loanId: e.target.value || undefined })
+                    onChange={(choice) =>
+                      change({ loanId: choice || undefined })
                     }
-                  >
-                    <option value="">No loan</option>
-                    {data.assets
-                      ?.filter((x) => x.kind === "loan")
-                      .map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name}
-                        </option>
-                      ))}
-                  </select>
+                    options={[
+                      { value: "", label: "No loan" },
+                      ...(data.assets
+                        ?.filter((x) => x.kind === "loan")
+                        .map((x) => ({ value: x.id, label: x.name })) ?? []),
+                    ]}
+                  />
                 </label>
               )}
             </div>
@@ -429,29 +422,28 @@ function Activity({
       {a.kind !== "loan" && a.kind !== "watch" && (
         <label>
           Activity
-          <select
+          <Select
             value={kind}
-            onChange={(e) => {
-              set(e.target.value);
+            onChange={(choice) => {
+              set(choice);
               match("");
               count("");
             }}
-          >
-            {[
+            options={[
               "price",
               "buy",
               "sale",
               "distribution",
               "contribution",
               "expense",
-            ].map((k) => (
-              <option key={k} value={k}>
-                {k === "price"
+            ].map((k) => ({
+              value: k,
+              label:
+                k === "price"
                   ? "Manual price or value"
-                  : k[0].toUpperCase() + k.slice(1)}
-              </option>
-            ))}
-          </select>
+                  : k[0].toUpperCase() + k.slice(1),
+            }))}
+          />
         </label>
       )}
       {kind !== "price" && (
@@ -565,20 +557,17 @@ function Rates({ currency, asOf }: { currency: string; asOf: string }) {
     >
       <label>
         Conversion
-        <select
+        <Select
           value={from}
-          onChange={(event) => {
-            set(event.target.value);
+          onChange={(choice) => {
+            set(choice);
             value("");
           }}
-        >
-          <option value={currency}>
-            {currency} to {base}
-          </option>
-          <option value={base}>
-            {base} to {currency}
-          </option>
-        </select>
+          options={[
+            { value: currency, label: `${currency} to ${base}` },
+            { value: base, label: `${base} to ${currency}` },
+          ]}
+        />
       </label>
       <div className="pair">
         <label>

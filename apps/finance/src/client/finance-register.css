@@ -45,7 +45,7 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
-.ledger-workspace .filters-panel :is(input, select) {
+.ledger-workspace .filters-panel :is(input, .ph-select) {
   min-width: 0;
 }
 .ledger-workspace .review-banner .finance-picker {

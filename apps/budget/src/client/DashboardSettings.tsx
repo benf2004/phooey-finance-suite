@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
 import { type Layout, dashboardLayout, widgetNames } from "./dashboard";
@@ -75,18 +76,16 @@ export function DashboardSettings({
                 />
                 {title}
               </label>
-              <select
+              <Select
                 disabled={!w.visible}
                 aria-label={title + " row count"}
                 value={w.size}
-                onChange={(e) => change({ size: Number(e.target.value) })}
-              >
-                {[2, 4, 8, 12].map((n) => (
-                  <option key={n} value={n}>
-                    {n} rows
-                  </option>
-                ))}
-              </select>
+                onChange={(choice) => change({ size: Number(choice) })}
+                options={[2, 4, 8, 12].map((n) => ({
+                  value: n,
+                  label: `${n} rows`,
+                }))}
+              />
               <button
                 type="button"
                 className="quiet"

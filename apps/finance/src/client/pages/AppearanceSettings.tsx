@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { Palette } from "lucide-react";
 import { useWorkspace } from "../context";
 import { TransactionAmount } from "../TransactionAmount";
@@ -17,19 +18,19 @@ export function AppearanceSettings() {
           automatically.
         </p>
         <Field label="Negative amount color">
-          <select
+          <Select
             value={transactionAppearance.negativeAmountColor}
-            onChange={(event) =>
+            onChange={(choice) =>
               updateTransactionAppearance({
                 ...transactionAppearance,
-                negativeAmountColor:
-                  event.target.value === "red" ? "red" : "normal",
+                negativeAmountColor: choice === "red" ? "red" : "normal",
               })
             }
-          >
-            <option value="normal">Normal text</option>
-            <option value="red">Red</option>
-          </select>
+            options={[
+              { value: "normal", label: "Normal text" },
+              { value: "red", label: "Red" },
+            ]}
+          />
         </Field>
         <label className="checkbox-label">
           <input
@@ -52,8 +53,8 @@ export function AppearanceSettings() {
           Sample outgoing transaction: <TransactionAmount amount={-12345} />
         </div>
         <p className="inline-note">
-          Normal text follows your theme. Editing, exports and calculations
-          keep their original signed values.
+          Normal text follows your theme. Editing, exports and calculations keep
+          their original signed values.
         </p>
         <AppearanceSaveStatus />
       </div>

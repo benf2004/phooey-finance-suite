@@ -102,7 +102,7 @@
   font-size: 13px;
   color: var(--muted);
 }
-.bank-controls :is(select, input, button) {
+.bank-controls :is(input, button) {
   font-size: 14px;
   min-height: 40px;
   padding-block: 7px;

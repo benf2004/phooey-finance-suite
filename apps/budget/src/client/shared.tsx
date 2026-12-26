@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import {
   useLayoutEffect,
   useId,
@@ -226,23 +227,23 @@ export function ScheduleFields({
         </label>
         <label>
           Frequency
-          <select
+          <Select
             value={value.unit}
-            onChange={(e) =>
+            onChange={(choice) =>
               onChange({
                 ...value,
-                unit: e.target.value as Schedule["unit"],
-                interval:
-                  e.target.value === "twice-monthly" ? 1 : value.interval,
+                unit: choice as Schedule["unit"],
+                interval: choice === "twice-monthly" ? 1 : value.interval,
               })
             }
-          >
-            <option value="day">Day(s)</option>
-            <option value="week">Week(s)</option>
-            <option value="month">Month(s)</option>
-            <option value="year">Year(s)</option>
-            <option value="twice-monthly">Twice a month</option>
-          </select>
+            options={[
+              { value: "day", label: "Day(s)" },
+              { value: "week", label: "Week(s)" },
+              { value: "month", label: "Month(s)" },
+              { value: "year", label: "Year(s)" },
+              { value: "twice-monthly", label: "Twice a month" },
+            ]}
+          />
         </label>
       </div>
     </>

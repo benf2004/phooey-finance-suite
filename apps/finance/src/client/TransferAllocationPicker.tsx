@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { useEffect, useState } from "react";
 import { Link2, Search, X } from "lucide-react";
 import { amountInput, formatMoney, parseMoney } from "../shared/money";
@@ -126,23 +127,20 @@ export function TransferAllocationPicker({
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          <select
+          <Select
             aria-label="Filter matching accounts"
             value={account}
-            onChange={(e) => {
-              setAccount(e.target.value);
+            onChange={(choice) => {
+              setAccount(choice);
               setPage(1);
             }}
-          >
-            <option value="">All {anchor.currency} accounts</option>
-            {accounts
-              .filter((a) => !a.archived && a.currency === anchor.currency)
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-          </select>
+            options={[
+              { value: "", label: `All ${anchor.currency} accounts` },
+              ...accounts
+                .filter((a) => !a.archived && a.currency === anchor.currency)
+                .map((a) => ({ value: a.id, label: a.name })),
+            ]}
+          />
         </div>
         <ErrorNotice error={result.error} />
         <div className="allocation-results">

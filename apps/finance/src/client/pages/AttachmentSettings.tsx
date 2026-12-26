@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { requestSignIn } from "../preview";
 import { useEffect, useState } from "react";
 import { api, post } from "../api";
@@ -46,26 +47,21 @@ export function AttachmentSettings() {
           }
         }}
       >
-        <Field
-          label="Image compression"
-          hint="Applies to future uploads."
-        >
-          <select
+        <Field label="Image compression" hint="Applies to future uploads.">
+          <Select
             disabled={loading || busy}
             value={settings.preset}
-            onChange={(e) => {
+            onChange={(choice) => {
               setSettings({
-                preset: e.target.value as CompressionSettings["preset"],
+                preset: choice as CompressionSettings["preset"],
               });
               setSaved(false);
             }}
-          >
-            {Object.entries(compressionPresets).map(([key, value]) => (
-              <option key={key} value={key}>
-                {value.label}
-              </option>
-            ))}
-          </select>
+            options={Object.entries(compressionPresets).map(([key, value]) => ({
+              value: key,
+              label: value.label,
+            }))}
+          />
         </Field>
         <p className="inline-note">
           {settings.preset === "original"

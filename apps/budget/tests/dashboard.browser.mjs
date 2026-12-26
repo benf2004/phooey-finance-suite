@@ -1,3 +1,4 @@
+import { chooseOption } from "../../../tests/choose-option.mjs";
 // Local demo only. Open a temporary Vite process and an isolated browser.
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
@@ -267,8 +268,8 @@ try {
       page.getByRole("group", { name: "Settings sections" }),
     ).click();
     const theme = page.getByRole("combobox", { name: "Theme", exact: true });
-    assert.equal(await theme.inputValue(), wasDark ? "" : "dark");
-    await theme.selectOption(wasDark ? "dark" : "");
+    assert.equal(await theme.getAttribute("value"), wasDark ? "" : "dark");
+    await chooseOption(theme, wasDark ? "dark" : "");
     if (await menu.isVisible()) await menu.click();
     await toggle.waitFor();
     await check("sidebar theme");

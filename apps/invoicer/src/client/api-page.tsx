@@ -1,9 +1,12 @@
+import { Select } from "@shared/Select";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpRight,
   BookOpen,
   Copy,
   KeyRound,
+  Eye,
+  Pencil,
   Network,
   Plus,
   Terminal,
@@ -350,10 +353,15 @@ export function ApiPage({
               />
             </Field>
             <Field label="Access">
-              <select name="scope" defaultValue="read" disabled={busy}>
-                <option value="read">Read only</option>
-                <option value="write">Read and write</option>
-              </select>
+              <Select
+                name="scope"
+                defaultValue="read"
+                disabled={busy}
+                options={[
+                  { value: "read", label: "Read only", icon: Eye },
+                  { value: "write", label: "Read and write", icon: Pencil },
+                ]}
+              />
             </Field>
             <div className="modal-actions">
               <button

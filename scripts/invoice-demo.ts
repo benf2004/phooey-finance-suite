@@ -21,6 +21,7 @@ async function demoFiles() {
     envDir: false,
     publicDir: false,
     plugins: [react()],
+    resolve: { alias: { "@shared": resolve(root, "../../packages/shared") }, dedupe: ["react", "react-dom", "lucide-react"] },
     logLevel: "error",
     build: {
       write: false,
@@ -58,7 +59,7 @@ export function invoiceDemo(): Plugin {
     configureServer(server) {
       let files: ReturnType<typeof demoFiles> | undefined;
       server.watcher.on("change", (path) => {
-        if (path.includes("/invoicer/src/")) files = undefined;
+        if (path.includes("/invoicer/src/") || path.includes("/packages/shared/")) files = undefined;
       });
       server.middlewares.use(async (request, response, next) => {
         const path = request.url?.split("?")[0].slice(1);

@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { useEffect, useMemo, useState } from "react";
 import { Download, History, Upload } from "lucide-react";
@@ -396,19 +397,20 @@ function Restore() {
                   {plan.conflicts.slice(page * 10, page * 10 + 10).map((c) => (
                     <label key={c.key}>
                       {c.name}
-                      <select
+                      <Select
                         value={choices[c.key] ?? "current"}
-                        onChange={(e) => {
+                        onChange={(choice) => {
                           resolve({
                             ...choices,
-                            [c.key]: e.target.value as "current" | "backup",
+                            [c.key]: choice as "current" | "backup",
                           });
                           confirm("");
                         }}
-                      >
-                        <option value="current">Current · {c.current}</option>
-                        <option value="backup">Backup · {c.backup}</option>
-                      </select>
+                        options={[
+                          { value: "current", label: `Current · ${c.current}` },
+                          { value: "backup", label: `Backup · ${c.backup}` },
+                        ]}
+                      />
                     </label>
                   ))}
                   {plan.conflicts.length > 10 && (

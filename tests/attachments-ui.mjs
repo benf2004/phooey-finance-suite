@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose-option.mjs";
 // Run after npm run build: node tests/attachments-ui.mjs
 // Uses a disposable Worker/database and browser profile; never loads real credentials.
 import { chromium, expect } from "@playwright/test";
@@ -273,7 +274,7 @@ try {
   await page.goto(url + "/transactions?reviewed=1&page=2");
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("tab", { name: "Date & amount" }).click();
-  await period.selectOption("last-quarter");
+  await chooseOption(period, "last-quarter");
   const exportLink = page.getByRole("link", { name: "Export" });
   const exportParams = async () =>
     new URL(await exportLink.getAttribute("href"), url).searchParams;
@@ -283,25 +284,25 @@ try {
     to: "2023-12-31",
   });
   await expect(receiptRow).toHaveCount(0);
-  await period.selectOption("this-quarter");
+  await chooseOption(period, "this-quarter");
   let bounds = await exportParams();
   expect([bounds.get("from"), bounds.get("to")]).toEqual([
     "2024-01-01",
     "2024-03-31",
   ]);
-  await period.selectOption("custom");
+  await chooseOption(period, "custom");
   await expect(page.getByLabel("From", { exact: true })).toHaveValue(
     "2024-01-01",
   );
   await page.getByLabel("To", { exact: true }).fill("2026-11-30");
   await expect(receiptRow).toBeVisible();
   await page.reload();
-  await expect(period).toHaveValue("custom");
-  await period.selectOption("all");
+  await expect(period).toHaveAttribute("value", "custom");
+  await chooseOption(period, "all");
   expect(Object.fromEntries(await exportParams())).toEqual({ reviewed: "1" });
   await page.goto(url + "/");
-  await expect(period).toHaveValue("year-to-date");
-  await period.selectOption("last-month");
+  await expect(period).toHaveAttribute("value", "year-to-date");
+  await chooseOption(period, "last-month");
   await expect(page.getByLabel("Report start date")).toHaveValue("2023-12-01");
   await expect(page.getByLabel("Report end date")).toHaveValue("2023-12-31");
   await page.goto(url + "/transactions");
@@ -517,14 +518,14 @@ try {
   ).toBeVisible();
   await page.goto(url + "/settings?tab=data");
   const compression = page.getByLabel("Image compression");
-  await expect(compression).toHaveValue("balanced");
-  await compression.selectOption("smaller");
+  await expect(compression).toHaveAttribute("value", "balanced");
+  await chooseOption(compression, "smaller");
   await page
     .getByRole("button", { name: "Save compression", exact: true })
     .click();
   await expect(page.getByRole("status")).toHaveText("Image compression saved.");
   await page.reload();
-  await expect(compression).toHaveValue("smaller");
+  await expect(compression).toHaveAttribute("value", "smaller");
   await page.screenshot({ path: "/tmp/phooey-attachment-settings.png" });
   await page.goto(url + "/transactions");
   await receiptRow.getByRole("button", { name: /^Open .* details/ }).click();

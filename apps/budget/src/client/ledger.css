@@ -20,7 +20,7 @@
   padding: 8px 0;
   border-block: 1px solid var(--line);
 }
-.ledger-tools select {
+.ledger-tools .ph-select {
   width: auto;
 }
 .ledger-main .line,

@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { useMemo, useState } from "react";
 import type { Data, Transaction } from "../model";
 import { transferCandidates } from "../transfers";
@@ -110,11 +111,15 @@ export function BatchEdit({
           <TagField label="Add tags" value={tags} onChange={setTags} />
           <label>
             Budget
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="">Unchanged</option>
-              <option value="include">Include</option>
-              <option value="exclude">Exclude</option>
-            </select>
+            <Select
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "", label: "Unchanged" },
+                { value: "include", label: "Include" },
+                { value: "exclude", label: "Exclude" },
+              ]}
+            />
           </label>
         </div>
       )}
@@ -331,24 +336,26 @@ export function MatchReview() {
         ).map(([name, value, change, sign]) => (
           <label key={name}>
             {name}
-            <select value={value} onChange={(e) => change(e.target.value)}>
-              <option value="">Select transfer leg</option>
-              {data.transactions
-                .filter(
-                  (t) =>
-                    (sign < 0 ? eligible : partners).has(t.id) &&
-                    Math.sign(t.amount) === sign,
-                )
-                .map((t) => {
-                  const a = data.accounts.find((a) => a.id === t.accountId)!;
-                  return (
-                    <option key={t.id} value={t.id}>
-                      {t.date} · {t.payee} · {a.name} ·{" "}
-                      {money(t.amount, a.currency)}
-                    </option>
-                  );
-                })}
-            </select>
+            <Select
+              value={value}
+              onChange={change}
+              options={[
+                { value: "", label: "Select transfer leg" },
+                ...data.transactions
+                  .filter(
+                    (t) =>
+                      (sign < 0 ? eligible : partners).has(t.id) &&
+                      Math.sign(t.amount) === sign,
+                  )
+                  .map((t) => {
+                    const a = data.accounts.find((a) => a.id === t.accountId)!;
+                    return {
+                      value: t.id,
+                      label: `${t.date} · ${t.payee} · ${a.name} · ${money(t.amount, a.currency)}`,
+                    };
+                  }),
+              ]}
+            />
           </label>
         ))}
       </div>

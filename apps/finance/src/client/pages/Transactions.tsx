@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { canTransact } from "../../../../../packages/shared/account-kinds";
 import { TransactionTaxFields } from "../TransactionTaxFields";
 import {
@@ -23,6 +24,9 @@ import {
 import { TransactionGrid } from "../TransactionGrid";
 import { useEffect, useState, useRef } from "react";
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowLeftRight,
   Plus,
   Download,
   Upload,
@@ -464,17 +468,26 @@ export function TransactionEditor({
                   />
                 </Field>
                 <Field label="Type">
-                  <select
+                  <Select
                     disabled={linked}
                     value={data.type}
-                    onChange={(e) =>
-                      set("type", e.target.value as TransactionInput["type"])
+                    onChange={(choice) =>
+                      set("type", choice as TransactionInput["type"])
                     }
-                  >
-                    <option value="expense">Expense</option>
-                    <option value="income">Income</option>
-                    <option value="transfer">Transfer</option>
-                  </select>
+                    options={[
+                      {
+                        value: "expense",
+                        label: "Expense",
+                        icon: ArrowUpRight,
+                      },
+                      { value: "income", label: "Income", icon: ArrowDownLeft },
+                      {
+                        value: "transfer",
+                        label: "Transfer",
+                        icon: ArrowLeftRight,
+                      },
+                    ]}
+                  />
                 </Field>
               </div>
               <div className="field-row">
@@ -1421,35 +1434,37 @@ function TransactionLedger() {
                 />
               </Field>
               <Field label="Tag">
-                <select
+                <Select
                   value={params.get("tag") ?? ""}
-                  onChange={(e) => change("tag", e.target.value)}
-                >
-                  <option value="">All tags</option>
-                  {[
-                    ...new Set([
-                      ...(tags.data ?? ["Business"]),
-                      ...(params.get("tag") ? [params.get("tag")!] : []),
-                    ]),
-                  ].map((tag) => (
-                    <option key={tag} value={tag}>
-                      {tag}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(choice) => change("tag", choice)}
+                  options={[
+                    { value: "", label: "All tags" },
+                    ...[
+                      ...new Set([
+                        ...(tags.data ?? ["Business"]),
+                        ...(params.get("tag") ? [params.get("tag")!] : []),
+                      ]),
+                    ].map((tag) => ({ value: tag, label: tag })),
+                  ]}
+                />
               </Field>
               <Field label="Type">
-                <select
+                <Select
                   value={
                     params.get("type") ?? (flow && flow !== "net" ? flow : "")
                   }
-                  onChange={(e) => change("type", e.target.value)}
-                >
-                  <option value="">All types</option>
-                  <option value="income">Income</option>
-                  <option value="expense">Expense</option>
-                  <option value="transfer">Transfer</option>
-                </select>
+                  onChange={(choice) => change("type", choice)}
+                  options={[
+                    { value: "", label: "All types" },
+                    { value: "income", label: "Income", icon: ArrowDownLeft },
+                    { value: "expense", label: "Expense", icon: ArrowUpRight },
+                    {
+                      value: "transfer",
+                      label: "Transfer",
+                      icon: ArrowLeftRight,
+                    },
+                  ]}
+                />
               </Field>
             </>,
             <>
@@ -1499,69 +1514,72 @@ function TransactionLedger() {
               />
 
               <Field label="Currency">
-                <select
+                <Select
                   value={params.get("currency") ?? ""}
-                  onChange={(e) => change("currency", e.target.value)}
-                >
-                  <option value="">All currencies</option>
-                  {[...new Set(accounts.map((a) => a.currency))].map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
+                  onChange={(choice) => change("currency", choice)}
+                  options={[
+                    { value: "", label: "All currencies" },
+                    ...[...new Set(accounts.map((a) => a.currency))].map(
+                      (c) => ({ value: c, label: c }),
+                    ),
+                  ]}
+                />
               </Field>
             </>,
             <>
               <Field label="Review status">
-                <select
+                <Select
                   value={params.get("reviewed") ?? ""}
-                  onChange={(e) => change("reviewed", e.target.value)}
-                >
-                  <option value="">All transactions</option>
-                  <option value="0">Needs review</option>
-                  <option value="1">Reviewed</option>
-                </select>
+                  onChange={(choice) => change("reviewed", choice)}
+                  options={[
+                    { value: "", label: "All transactions" },
+                    { value: "0", label: "Needs review" },
+                    { value: "1", label: "Reviewed" },
+                  ]}
+                />
               </Field>
               <Field label="Posting status">
-                <select
+                <Select
                   value={params.get("pending") ?? ""}
-                  onChange={(e) => change("pending", e.target.value)}
-                >
-                  <option value="">All</option>
-                  <option value="0">Posted</option>
-                  <option value="1">Pending</option>
-                </select>
+                  onChange={(choice) => change("pending", choice)}
+                  options={[
+                    { value: "", label: "All" },
+                    { value: "0", label: "Posted" },
+                    { value: "1", label: "Pending" },
+                  ]}
+                />
               </Field>
               <Field label="Source">
-                <select
+                <Select
                   value={params.get("source") ?? ""}
-                  onChange={(e) => change("source", e.target.value)}
-                >
-                  <option value="">All sources</option>
-                  <option value="manual">Manual</option>
-                  <option value="csv">CSV import</option>
-                  <option value="simplefin">SimpleFIN</option>
-                </select>
+                  onChange={(choice) => change("source", choice)}
+                  options={[
+                    { value: "", label: "All sources" },
+                    { value: "manual", label: "Manual" },
+                    { value: "csv", label: "CSV import" },
+                    { value: "simplefin", label: "SimpleFIN" },
+                  ]}
+                />
               </Field>
               <Field label="Sort by">
-                <select
+                <Select
                   value={sort}
-                  onChange={(e) => changeSort(e.target.value)}
-                >
-                  {registerColumns.map(([key, title]) => (
-                    <option key={key} value={key}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
+                  onChange={changeSort}
+                  options={registerColumns.map(([key, title]) => ({
+                    value: key,
+                    label: title,
+                  }))}
+                />
               </Field>
               <Field label="Direction">
-                <select
+                <Select
                   value={descending ? "desc" : "asc"}
-                  onChange={(e) => change("direction", e.target.value)}
-                >
-                  <option value="asc">Ascending</option>
-                  <option value="desc">Descending</option>
-                </select>
+                  onChange={(choice) => change("direction", choice)}
+                  options={[
+                    { value: "asc", label: "Ascending" },
+                    { value: "desc", label: "Descending" },
+                  ]}
+                />
               </Field>
             </>,
           ]}

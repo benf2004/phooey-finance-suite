@@ -181,7 +181,7 @@
   align-items: center;
   gap: 8px;
 }
-.dashboard-edit select {
+.dashboard-edit .ph-select {
   min-width: 0;
 }
 .dashboard-edit button {

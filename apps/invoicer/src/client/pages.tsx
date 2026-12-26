@@ -1,4 +1,5 @@
-import { CurrencyPicker, PresetPicker } from "./pickers";
+import { Select } from "@shared/Select";
+import { localeOptions, CurrencyPicker, PresetPicker } from "./pickers";
 import { useEffect, useState } from "react";
 import {
   Plus,
@@ -551,26 +552,13 @@ export function SettingsPage({ notify }: PageProps) {
                 />
               </Field>
               <Field label="Date & number format">
-                <select
+                <Select
                   value={settings.locale}
-                  onChange={(e) =>
-                    update("locale", e.target.value as typeof settings.locale)
+                  onChange={(choice) =>
+                    update("locale", choice as typeof settings.locale)
                   }
-                >
-                  {[
-                    "en-US",
-                    "en-GB",
-                    "en-CA",
-                    "en-AU",
-                    "de-DE",
-                    "fr-FR",
-                    "es-ES",
-                    "it-IT",
-                    "pt-PT",
-                  ].map((l) => (
-                    <option key={l}>{l}</option>
-                  ))}
-                </select>
+                  options={localeOptions}
+                />
               </Field>
               <Field label="Number prefix">
                 <input

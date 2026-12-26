@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import {
   ArrowLeft,
   ArrowRight,
@@ -602,24 +603,21 @@ function Review({
         <p className="muted">Link both entries without deleting either one.</p>
       )}
       {manual && (
-        <select
+        <Select
           aria-label="Matching account"
           value={account}
           disabled={busy}
-          onChange={(e) => {
-            setAccount(e.target.value);
+          onChange={(choice) => {
+            setAccount(choice);
             find(query.trim());
           }}
-        >
-          <option value="">All accounts</option>
-          {accounts
-            .filter((a) => !a.archived && a.currency === current.currency)
-            .map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-        </select>
+          options={[
+            { value: "", label: "All accounts" },
+            ...accounts
+              .filter((a) => !a.archived && a.currency === current.currency)
+              .map((a) => ({ value: a.id, label: a.name })),
+          ]}
+        />
       )}
       {(manual || finding) && (
         <div className="transfer-search">

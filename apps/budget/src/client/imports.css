@@ -4,7 +4,7 @@
   border-block: 1px solid var(--line);
   margin-block: 24px;
 }
-.budget-import :is(form, fieldset, label, select, input, .stack, .pair) {
+.budget-import :is(form, fieldset, label, .ph-select, input, .stack, .pair) {
   min-width: 0;
   max-width: 100%;
 }
@@ -58,7 +58,7 @@
 .budget-import .bank-link:has(:checked) {
   color: var(--blue);
 }
-.budget-import .bank-link select {
+.budget-import .bank-link .ph-select {
   color: var(--ink);
 }
 .budget-import label:has(input[type="file"]) {
@@ -167,7 +167,7 @@
 .budget-import .csv-in {
   color: #137046;
 }
-.budget-import .csv-rows td select {
+.budget-import .csv-rows td .ph-select {
   display: block;
   margin-top: 6px;
 }
