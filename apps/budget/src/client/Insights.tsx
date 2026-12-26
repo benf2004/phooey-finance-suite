@@ -49,6 +49,7 @@ export function DonutChart({
   slices,
   active,
   highlight,
+  setFocused,
 }: {
   result: Result;
   group: SpendingGroup;
@@ -56,9 +57,16 @@ export function DonutChart({
   slices: DonutSlice[];
   active?: string;
   highlight: (id?: string) => void;
+  setFocused: (id?: string) => void;
 }) {
   if (!slices.length)
     return <p className="rp-note">No positive spending in this period.</p>;
+  function showPurchases(id: string) {
+    drill(
+      matchingPurchases(result.report, group, id),
+      group === "category" ? id : undefined,
+    );
+  }
   const current = slices.find((s) => s.id === active);
   const amount = money(
     current?.amount ?? result.report.expenses,
@@ -98,12 +106,7 @@ export function DonutChart({
                 }
                 onPointerEnter={() => highlight(slice.id)}
                 onPointerLeave={() => highlight()}
-                onClick={() =>
-                  drill(
-                    matchingPurchases(result.report, group, slice.id),
-                    group === "category" ? slice.id : undefined,
-                  )
-                }
+                onClick={() => showPurchases(slice.id)}
               >
                 <title>
                   {[
@@ -123,6 +126,36 @@ export function DonutChart({
           </strong>
           {current && <span>{(100 * current.portion).toFixed(1)}%</span>}
         </div>
+      </div>
+      <div
+        className="donut-legend"
+        role="group"
+        aria-label={"Spending shares by " + group}
+      >
+        {slices.map(({ id, name, color, portion, amount }) => {
+          const share = (portion * 100).toFixed(1) + "%";
+          return (
+            <button
+              key={id}
+              className={active === id ? "active-slice" : undefined}
+              aria-label={[
+                name,
+                share,
+                money(amount, result.currency),
+                "view purchases",
+              ].join(", ")}
+              onPointerEnter={() => highlight(id)}
+              onPointerLeave={() => highlight()}
+              onFocus={() => setFocused(id)}
+              onBlur={() => setFocused()}
+              onClick={() => showPurchases(id)}
+            >
+              <i aria-hidden="true" style={{ backgroundColor: color }} />
+              <span>{name}</span>
+              <span>{share}</span>
+            </button>
+          );
+        })}
       </div>
       {refunds && (
         <small className="donut-refunds">

@@ -389,6 +389,7 @@ function Spending({
             slices={slices}
             active={active}
             highlight={highlight}
+            setFocused={setFocused}
           />
         )}
         {chart === "Pivot" && (
