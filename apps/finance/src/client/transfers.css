@@ -65,7 +65,7 @@
   min-width: 0;
   flex: 1;
 }
-.transfer-detail select {
+.transfer-detail .ph-select {
   min-width: 0;
   width: 100%;
 }
@@ -276,7 +276,7 @@ button.transfer-entry:hover .transfer-account {
   flex: 1;
   min-width: 0;
 }
-.allocation-filters select {
+.allocation-filters .ph-select {
   max-width: 44%;
 }
 .allocation-results {
@@ -324,7 +324,7 @@ label.allocation-row:has(:checked) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  .allocation-filters select {
+  .allocation-filters .ph-select {
     max-width: 100%;
   }
   .allocation-total {

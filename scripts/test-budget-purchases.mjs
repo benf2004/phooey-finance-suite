@@ -1,3 +1,4 @@
+import { chooseOption } from "../tests/choose-option.mjs";
 import { strict as assert } from "node:assert";
 
 // Uses the isolated sample ledger. This path should never send a bank or member request.
@@ -71,6 +72,10 @@ export async function testBudgetPurchases(page, base) {
   await dialog.waitFor({ state: "hidden" });
   await visit("Budget");
   await button("New limit").click();
+  await combobox("Repeats").click();
+  for (const name of ["Once", "Weekly", "Custom"])
+    await dialog.getByRole("option", { name, exact: true }).waitFor();
+  await page.keyboard.press("Escape");
   const category = dialog.getByRole("searchbox", { name: "Categories" });
   await category.fill("Bike repairs");
   await button("Create category Bike repairs").waitFor();
@@ -82,7 +87,12 @@ export async function testBudgetPurchases(page, base) {
   await button("Close details").click();
   await totals.getByText("$886.11").waitFor();
   await button("Edit limit for Bicycle").click();
-  await dialog.getByLabel("Apply to").selectOption("once");
+  await chooseOption(dialog.getByLabel("Apply to"), "future");
+  await dialog
+    .getByLabel("Apply to")
+    .getByText("This and future periods")
+    .waitFor();
+  await chooseOption(dialog.getByLabel("Apply to"), "once");
   await field("Limit (USD)").fill("60");
   await submit("Save limit");
   await totals.getByText("$901.11").waitFor();
@@ -117,6 +127,7 @@ export async function testBudgetPurchases(page, base) {
   await button("Today").click();
   await visit("Accounts");
   await button("Add account").click();
+  await button("Checking account", dialog).click();
   await field("Account name").fill("Wallet");
   await field("Opening balance").fill("40");
   await submit("Add account");
@@ -138,9 +149,10 @@ export async function testBudgetPurchases(page, base) {
   await page.keyboard.press("Tab");
   await field("Amount (USD)").fill("15");
   await pick("Category", "bicy", "Bicycle");
-  await dialog
-    .getByRole("combobox", { name: "How to budget", exact: true })
-    .selectOption("due");
+  await chooseOption(
+    dialog.getByRole("combobox", { name: "How to budget", exact: true }),
+    "due",
+  );
   await submit("Add item");
   await page
     .getByRole("row")
@@ -238,7 +250,7 @@ export async function testBudgetPurchases(page, base) {
   await field("Concerts limit").fill("90");
   const more = dialog.getByText("More options", { exact: true });
   await more.click();
-  await combobox("Limit rule").selectOption("balance");
+  await chooseOption(combobox("Limit rule"), "balance");
   const deadline = field("Deadline");
   const start = await deadline.getAttribute("min");
   assert.match(start, /^\d{4}-\d{2}-\d{2}$/);
@@ -260,7 +272,7 @@ export async function testBudgetPurchases(page, base) {
   await button("Close details").click();
   await edit("Concerts");
   if (!(await deadline.isVisible())) await more.click();
-  assert.equal(await combobox("Limit rule").inputValue(), "balance");
+  assert.equal(await combobox("Limit rule").getAttribute("value"), "balance");
   assert.equal(await deadline.inputValue(), start);
   assert.equal(await field("Pause until").inputValue(), "");
   await button("Cancel", dialog).click();

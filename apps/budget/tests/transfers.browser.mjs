@@ -1,3 +1,4 @@
+import { chooseOption } from "../../../tests/choose-option.mjs";
 // Run after npm run build. The Worker, D1 database and sign-in are disposable.
 import { chromium, expect } from "@playwright/test";
 import { build } from "esbuild";
@@ -383,12 +384,14 @@ try {
   // The older two-select review also respects eligibility and all dates.
   await button("Transaction tools").click();
   await button("Review matches").click();
-  await page
-    .getByRole("combobox", { name: "Outgoing" })
-    .selectOption("classified");
+  await chooseOption(
+    page.getByRole("combobox", { name: "Outgoing" }),
+    "classified",
+  );
   const incoming = page.getByRole("combobox", { name: "Incoming" });
-  await expect(incoming.locator("option")).toHaveCount(2);
-  await incoming.selectOption("offset");
+  await incoming.click();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await chooseOption(incoming, "offset");
   await button("Review transfer").click();
   await end("Link transfer");
   await totals(29000, 29600);

@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { CalendarDialog, PeriodAccounts } from "./PeriodAccounts";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -145,14 +146,15 @@ function AccessList() {
               <strong>Owner</strong>
             ) : (
               <div className="row">
-                <select
+                <Select
                   aria-label={"Role for " + person.name}
-                  onChange={(e) => editMember(person, e.target.value as Role)}
+                  onChange={(choice) => editMember(person, choice as Role)}
                   value={person.role}
-                >
-                  <option value="viewer">Viewer</option>
-                  <option value="editor">Editor</option>
-                </select>
+                  options={[
+                    { value: "viewer", label: "Viewer", icon: Eye },
+                    { value: "editor", label: "Editor", icon: Pencil },
+                  ]}
+                />
                 <button
                   className="danger-action"
                   title={"Remove " + person.name}
@@ -250,13 +252,14 @@ function AccessList() {
           )}
           <label>
             Role
-            <select
+            <Select
               value={role}
-              onChange={(e) => setRole(e.target.value as Role)}
-            >
-              <option value="viewer">Viewer</option>
-              <option value="editor">Editor</option>
-            </select>
+              onChange={(choice) => setRole(choice as Role)}
+              options={[
+                { value: "viewer", label: "Viewer", icon: Eye },
+                { value: "editor", label: "Editor", icon: Pencil },
+              ]}
+            />
           </label>
           <p className="muted">
             {permissions[role]}{" "}

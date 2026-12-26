@@ -146,15 +146,15 @@ body {
 }
 .app
   :is(.field, .toolbar, .field-row)
-  :is(select, textarea, input:not([type="checkbox"], [type="radio"])),
+  :is(.ph-select, textarea, input:not([type="checkbox"], [type="radio"])),
 .app .button,
 .login-page :is(input, .button),
 .app .icon-button,
 .app .notice,
 .app .error-notice,
 .app .review-banner,
-.app .explorer-header select,
-.app .flow-controls select,
+.app .explorer-header .ph-select,
+.app .flow-controls .ph-select,
 .app .flow-switch {
   border-radius: var(--suite-control);
 }
@@ -715,7 +715,7 @@ body {
 .transaction-fields .actions {
   flex-wrap: wrap;
 }
-.transaction-editor :is(input, select, textarea, summary, button) {
+.transaction-editor :is(input, .ph-select, textarea, summary, button) {
   scroll-margin-block: 80px;
 }
 .transaction-editor .transaction-fields > *,
@@ -863,7 +863,7 @@ body {
   .ledger-workspace .toolbar .search-box {
     min-width: 100%;
   }
-  .ledger-workspace .toolbar select {
+  .ledger-workspace .toolbar .ph-select {
     flex: 1;
     min-width: 120px;
     max-width: 100%;
@@ -981,7 +981,7 @@ body {
   font-size: 13px;
   color: var(--muted);
 }
-.app .flow-legend select {
+.app .flow-legend .ph-select {
   width: auto;
   margin-left: auto;
   min-height: 34px;
@@ -1116,7 +1116,7 @@ body {
   .app .flow-controls {
     gap: 6px;
   }
-  .app .flow-controls select {
+  .app .flow-controls .ph-select {
     font-size: 12px;
     padding-left: 7px;
   }
@@ -1152,7 +1152,7 @@ body {
   .app .flow-switch svg {
     display: none;
   }
-  .app .flow-legend select {
+  .app .flow-legend .ph-select {
     margin-left: 0;
   }
   .app .flow-register :is(td, th) {
@@ -1168,8 +1168,8 @@ body {
 
 @media (max-width: 600px) {
   .app .flow-switch button,
-  .app .flow-controls select,
-  .app .flow-legend select {
+  .app .flow-controls .ph-select,
+  .app .flow-legend .ph-select {
     min-height: 44px;
   }
   .app .category-list :is(th, td) {
@@ -1189,9 +1189,6 @@ body {
 }
 
 /* Keep both dates visible when changing a preset or docking a detail panel. */
-.app select:where(:not([multiple]):not([size]), :not([multiple])[size="1"]) {
-  padding-inline-end: 38px;
-}
 .overview-dates {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

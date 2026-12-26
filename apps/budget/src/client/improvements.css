@@ -97,7 +97,7 @@ summary {
   color: var(--muted);
   margin: 4px 0 0 14px;
 }
-.settings-layout :is(select, input, pre) {
+.settings-layout :is(.ph-select, input, pre) {
   max-width: 100%;
 }
 .settings-layout h2 + button,
@@ -124,7 +124,7 @@ summary {
     dialog,
     table,
     td,
-    select,
+    .ph-select,
     input,
     textarea,
     option,
@@ -171,7 +171,7 @@ summary {
     grid-column: 1/-1;
     justify-content: start;
   }
-  .settings-layout .pref-line select {
+  .settings-layout .pref-line .ph-select {
     max-width: 100%;
   }
   .settings-layout .tools-tabs {

@@ -1,3 +1,4 @@
+import { Select } from "@shared/Select";
 import {
   isValidElement,
   useLayoutEffect,
@@ -20,8 +21,9 @@ export function Field({
 }) {
   const directControl =
     isValidElement(children) &&
-    typeof children.type === "string" &&
-    ["input", "select", "textarea"].includes(children.type);
+    (children.type === Select ||
+      children.type === "input" ||
+      children.type === "textarea");
   const content = (
     <>
       <span>{label}</span>
@@ -169,25 +171,25 @@ export function BrandingControls({
       </Field>
       <div className="form-grid two">
         <Field label="Font">
-          <select
+          <Select
             value={value.font}
-            onChange={(e) => update("font", e.target.value as Branding["font"])}
-          >
-            <option value="sans">Noto Sans</option>
-            <option value="serif">Noto Serif</option>
-            <option value="mono">Noto Mono</option>
-          </select>
+            onChange={(choice) => update("font", choice as Branding["font"])}
+            options={[
+              { value: "sans", label: "Noto Sans" },
+              { value: "serif", label: "Noto Serif" },
+              { value: "mono", label: "Noto Mono" },
+            ]}
+          />
         </Field>
         <Field label="Paper size">
-          <select
+          <Select
             value={value.paper}
-            onChange={(e) =>
-              update("paper", e.target.value as Branding["paper"])
-            }
-          >
-            <option value="letter">US Letter</option>
-            <option value="a4">A4</option>
-          </select>
+            onChange={(choice) => update("paper", choice as Branding["paper"])}
+            options={[
+              { value: "letter", label: "US Letter" },
+              { value: "a4", label: "A4" },
+            ]}
+          />
         </Field>
       </div>
       <details className="customize-details">

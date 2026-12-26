@@ -135,22 +135,10 @@
   position: relative;
   cursor: pointer;
 }
-.theme-picker select,
-.business-switcher select {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  opacity: 0;
-}
 .theme-picker:focus-within,
 .business-switcher:focus-within {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-}
-.theme-picker option,
-.business-switcher option {
-  background-color: var(--paper);
-  color: var(--ink);
 }
 .is-collapsed .suite-nav {
   padding-inline: 11px;
@@ -843,16 +831,5 @@
   }
   .workspace-context .suite-brand {
     gap: 3px;
-  }
-}
-
-@media (forced-colors: active) {
-  .business-switcher :is(strong, svg) {
-    display: none;
-  }
-  .business-switcher select {
-    opacity: 1;
-    position: static;
-    min-height: 40px;
   }
 }

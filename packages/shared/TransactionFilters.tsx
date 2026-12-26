@@ -105,7 +105,7 @@ export function TransactionFilters({
         !(event.type === "focusin" && node.contains(el)) &&
         !button.contains(node) &&
         !el.contains(node) &&
-        !node.closest(".picker-menu,.filter-summary")
+        !node.closest(".picker-menu,.ph-select-popup,.filter-summary")
       ) {
         // A pointerdown closes the panel before the browser moves focus.
         // Commit any pending blur-based edits while their controls are mounted.

@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { useEffect, useMemo, useRef } from "react";
 import {
   Chart,
@@ -299,24 +300,19 @@ export function CashFlowChart({
       <div className="flow-legend">
         <span>Income</span>
         <span>Expenses</span>
-        <select
+        <Select
           aria-label="Show cash flow details by period"
           value=""
-          onChange={(e) => {
-            if (e.target.value !== "")
-              show(rows[Number(e.target.value)], "net");
+          onChange={(choice) => {
+            if (choice !== "") show(rows[Number(choice)], "net");
           }}
-        >
-          <option value="">View a period</option>
-          {rows.map(
-            (r, i) =>
-              supports(r, "net") && (
-                <option key={r.label} value={i}>
-                  {r.label}
-                </option>
-              ),
-          )}
-        </select>
+          options={[
+            { value: "", label: "View a period" },
+            ...rows.map(
+              (r, i) => supports(r, "net") && { value: i, label: r.label },
+            ),
+          ]}
+        />
       </div>
     </>
   );
@@ -350,14 +346,15 @@ export function CashFlowControls({
           );
         })}
       </div>
-      <select
+      <Select
         aria-label="Group cash flow by"
         value={grouping}
-        onChange={(e) => setGrouping(e.target.value as FlowPeriod)}
-      >
-        <option>Monthly</option>
-        <option>Quarterly</option>
-      </select>
+        onChange={(choice) => setGrouping(choice as FlowPeriod)}
+        options={[
+          { value: "Monthly", label: "Monthly" },
+          { value: "Quarterly", label: "Quarterly" },
+        ]}
+      />
     </div>
   );
 }

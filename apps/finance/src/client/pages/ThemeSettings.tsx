@@ -1,3 +1,5 @@
+import { Sun, Moon } from "lucide-react";
+import { Select } from "../../../../../packages/shared/Select";
 import { useWorkspace } from "../context";
 import { Field, Panel } from "../ui";
 
@@ -7,19 +9,18 @@ export function ThemeSettings() {
     <Panel title="Theme">
       <div className="panel-body form-stack">
         <Field label="Color theme">
-          <select
+          <Select
             value={theme}
-            onChange={(event) =>
-              setTheme(event.target.value === "dark" ? "dark" : "light")
+            onChange={(choice) =>
+              setTheme(choice === "dark" ? "dark" : "light")
             }
-          >
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
+            options={[
+              { value: "light", label: "Light", icon: Sun },
+              { value: "dark", label: "Dark", icon: Moon },
+            ]}
+          />
         </Field>
-        <p className="inline-note">
-          Your choice is saved in this browser.
-        </p>
+        <p className="inline-note">Your choice is saved in this browser.</p>
       </div>
     </Panel>
   );

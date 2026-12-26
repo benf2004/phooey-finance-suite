@@ -1,3 +1,4 @@
+import { chooseOption } from "../tests/choose-option.mjs";
 // Run only against the disposable fixture created by budget/scripts/integration.mjs.
 import { testBudgetPurchases } from "./test-budget-purchases.mjs";
 import { chromium, webkit } from "@playwright/test";
@@ -75,7 +76,7 @@ export async function testBudgetBrowser(base, admin) {
       .getByRole("button", { name: "Budget", exact: true })
       .click();
     await button(owner, "Change schedule").click();
-    await owner.getByLabel("Frequency").selectOption("week");
+    await chooseOption(owner.getByLabel("Frequency"), "week");
     assert.equal(await owner.locator(".preview-periods > div").count(), 3);
     await owner.keyboard.press("Escape");
     await owner.getByRole("dialog").waitFor({ state: "hidden" });
@@ -109,7 +110,7 @@ export async function testBudgetBrowser(base, admin) {
     const role = owner.getByLabel("Role for Jo");
     await role.waitFor();
     await check(owner, "household");
-    await role.selectOption("editor");
+    await chooseOption(role, "editor");
     await button(owner, "Change role").click();
     await owner.getByText("Role updated.", { exact: false }).first().waitFor();
     await phone.reload();
@@ -157,24 +158,25 @@ export async function testBudgetBrowser(base, admin) {
       await heading(page, "Money flow").waitFor();
       await check(page, "reports-" + width);
       const dates = page.getByRole("combobox", { name: "Date range" });
-      assert.equal(await dates.inputValue(), "month");
+      assert.equal(await dates.getAttribute("value"), "month");
       assert.equal(await button(page, "Previous period").count(), 0);
       await button(page, "Filters").click();
       assert.equal(await page.locator('input[type="date"]').count(), 0);
-      await page
-        .getByRole("combobox", { name: "Type", exact: true })
-        .selectOption("expense");
-      await dates.selectOption("quarter");
+      await chooseOption(
+        page.getByRole("combobox", { name: "Type", exact: true }),
+        "expense",
+      );
+      await chooseOption(dates, "quarter");
       await button(page, "Clear filters").click();
-      assert.equal(await dates.inputValue(), "quarter");
+      assert.equal(await dates.getAttribute("value"), "quarter");
       await button(page, "Filters").click();
-      await dates.selectOption("custom");
+      await chooseOption(dates, "custom");
       await page.getByLabel("From", { exact: true }).fill("2028-02-29");
       await page.getByLabel("Through", { exact: true }).fill("2028-02-28");
       assert.ok(await button(page, "Apply").isDisabled());
       await button(page, "Cancel").click();
-      assert.equal(await dates.inputValue(), "quarter");
-      await dates.selectOption("month");
+      assert.equal(await dates.getAttribute("value"), "quarter");
+      await chooseOption(dates, "month");
       await button(page, "Donut chart").click();
       await page
         .getByRole("img", { name: "Positive spending by category" })
@@ -184,7 +186,7 @@ export async function testBudgetBrowser(base, admin) {
       await check(page, "donut-" + width);
       await page.locator(".rp-spending tbody .rp-link").first().focus();
       await donut.getByText("Housing", { exact: true }).waitFor();
-      await page.getByLabel("Group spending by").selectOption("payee");
+      await chooseOption(page.getByLabel("Group spending by"), "payee");
       await page
         .getByRole("img", { name: "Positive spending by payee" })
         .waitFor();

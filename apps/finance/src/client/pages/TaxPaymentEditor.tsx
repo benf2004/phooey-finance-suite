@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { useState } from "react";
 import { Link2 } from "lucide-react";
 import { api, useSubmit } from "../api";
@@ -211,18 +212,19 @@ export function PaymentEditor({
       >
         <div className="field-row">
           <Field label="Jurisdiction">
-            <select
+            <Select
               value={data.jurisdiction}
-              onChange={(e) =>
+              onChange={(choice) =>
                 setData({
                   ...data,
-                  jurisdiction: e.target.value as Payment["jurisdiction"],
+                  jurisdiction: choice as Payment["jurisdiction"],
                 })
               }
-            >
-              <option value="federal">Federal</option>
-              <option value="state">State</option>
-            </select>
+              options={[
+                { value: "federal", label: "Federal" },
+                { value: "state", label: "State" },
+              ]}
+            />
           </Field>
           <Field label="Tax year">
             <input

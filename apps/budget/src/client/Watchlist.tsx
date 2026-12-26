@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { useState } from "react";
 import { ListFilter } from "lucide-react";
 import type { Filters, Result } from "../model";
@@ -140,23 +141,25 @@ function Rates({
       {(["income", "tax", "savings"] as const).map((key) => (
         <label key={key}>
           {key[0].toUpperCase() + key.slice(1)} category
-          <select
+          <Select
             value={prefs[key] ?? ""}
-            onChange={(e) => save({ ...prefs, [key]: e.target.value })}
-          >
-            <option value="">
-              {key === "income"
-                ? "All income"
-                : key === "savings"
-                  ? "Income minus expenses"
-                  : "None"}
-            </option>
-            {data.categories.map((c) => (
-              <option value={c.id} key={c.id}>
-                {pathAt(data.categories, c.id, report.end)}
-              </option>
-            ))}
-          </select>
+            onChange={(choice) => save({ ...prefs, [key]: choice })}
+            options={[
+              {
+                value: "",
+                label:
+                  key === "income"
+                    ? "All income"
+                    : key === "savings"
+                      ? "Income minus expenses"
+                      : "None",
+              },
+              ...data.categories.map((c) => ({
+                value: c.id,
+                label: pathAt(data.categories, c.id, report.end),
+              })),
+            ]}
+          />
         </label>
       ))}
       {income <= 0 ? (

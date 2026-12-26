@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import {
   Banknote,
   Bitcoin,
@@ -75,39 +76,35 @@ export function VehicleFields({
     <>
       <label className="field">
         Vehicle class
-        <select
+        <Select
           value={value.category}
-          onChange={(e) =>
+          onChange={(choice) =>
             onChange({
               ...value,
-              category: e.target.value as Vehicle["category"],
+              category: choice as Vehicle["category"],
             })
           }
-        >
-          {Object.entries(vehicleClasses).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
+          options={Object.entries(vehicleClasses).map(([k, v]) => ({
+            value: k,
+            label: v,
+          }))}
+        />
       </label>
       <label className="field">
         Depreciation
-        <select
+        <Select
           value={value.pattern}
-          onChange={(e) =>
+          onChange={(choice) =>
             onChange({
               ...value,
-              pattern: e.target.value as Vehicle["pattern"],
+              pattern: choice as Vehicle["pattern"],
             })
           }
-        >
-          {Object.entries(patterns).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
+          options={Object.entries(patterns).map(([k, v]) => ({
+            value: k,
+            label: v,
+          }))}
+        />
       </label>
       {value.pattern === "custom" && (
         <label className="field">

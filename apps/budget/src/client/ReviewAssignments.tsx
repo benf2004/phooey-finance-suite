@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { useMemo, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { collisions, compareAssignments } from "./limit-review";
@@ -49,22 +50,22 @@ export function ReviewAssignments() {
         <label key={i}>
           {data.categories.find((c) => c.id === r.id)?.name} ·{" "}
           {calendarDate(r.day, true)}
-          <select
+          <Select
             required
             value={choices[i] ?? ""}
-            onChange={(e) => {
+            onChange={(choice) => {
               const next = [...choices];
-              next[i] = e.target.value;
+              next[i] = choice;
               choose(next);
             }}
-          >
-            <option value="">Choose a limit</option>
-            {r.owners.map((owner) => (
-              <option key={owner} value={owner}>
-                {label(owner)}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: "Choose a limit" },
+              ...r.owners.map((owner) => ({
+                value: owner,
+                label: label(owner),
+              })),
+            ]}
+          />
         </label>
       ))}
       {"changes" in preview &&

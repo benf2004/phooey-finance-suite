@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { managedSyncNotice } from "../../../../packages/shared/managed-sync";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -457,29 +458,30 @@ function Review({
                         </small>
                       )}
                       {!row.exact && (
-                        <select
+                        <Select
                           aria-label={"Resolve row " + row.row}
                           value={
                             skip.has(row.row)
                               ? "skip"
                               : (decisions[row.row] ?? "both")
                           }
-                          onChange={(e) =>
+                          onChange={(choice) =>
                             resolve(
                               [row.row],
-                              e.target.value as "skip" | Decisions[number],
+                              choice as "skip" | Decisions[number],
                             )
                           }
-                        >
-                          <option value="skip">Keep existing</option>
-                          <option value="both">Keep both</option>
-                          {row.canReplace && (
-                            <>
-                              <option value="merge">Merge details</option>
-                              <option value="replace">Use imported</option>
-                            </>
-                          )}
-                        </select>
+                          options={[
+                            { value: "skip", label: "Keep existing" },
+                            { value: "both", label: "Keep both" },
+                            ...(row.canReplace
+                              ? [
+                                  { value: "merge", label: "Merge details" },
+                                  { value: "replace", label: "Use imported" },
+                                ]
+                              : []),
+                          ]}
+                        />
                       )}
                     </>
                   )
@@ -600,27 +602,25 @@ function CSVForm({
     return (
       <label>
         {label}
-        <select
+        <Select
           required={["date", "payee", "amount"].includes(field)}
           value={mapping?.[field] ?? ""}
-          onChange={(e) =>
+          onChange={(choice) =>
             configure({
-              [field]:
-                e.target.value === "" ? undefined : Number(e.target.value),
+              [field]: choice === "" ? undefined : Number(choice),
             })
           }
-        >
-          {!["date", "payee", "amount"].includes(field) && (
-            <option value="">
-              {field === "category" ? "Use category rules" : "Ignore"}
-            </option>
-          )}
-          {file?.headers.map((name, index) => (
-            <option key={index} value={index}>
-              {index + 1} · {name || "Unnamed"}
-            </option>
-          ))}
-        </select>
+          options={[
+            !["date", "payee", "amount"].includes(field) && {
+              value: "",
+              label: field === "category" ? "Use category rules" : "Ignore",
+            },
+            ...(file?.headers.map((name, index) => ({
+              value: index,
+              label: `${index + 1} · ${name || "Unnamed"}`,
+            })) ?? []),
+          ]}
+        />
       </label>
     );
   }
@@ -721,20 +721,15 @@ function CSVForm({
         {sheets.length > 1 && (
           <label>
             Worksheet
-            <select
+            <Select
               value={sheet}
-              onChange={(e) => {
-                const i = Number(e.target.value);
+              onChange={(choice) => {
+                const i = Number(choice);
                 setSheet(i);
                 void setSource(sheets[i]);
               }}
-            >
-              {sheets.map((s, i) => (
-                <option key={i} value={i}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              options={sheets.map((s, i) => ({ value: i, label: s.name }))}
+            />
           </label>
         )}
         {!file && (
@@ -760,18 +755,19 @@ function CSVForm({
               {column("pending", "Pending")}
               <label>
                 Date format
-                <select
+                <Select
                   value={mapping.dateFormat}
-                  onChange={(e) =>
+                  onChange={(choice) =>
                     configure({
-                      dateFormat: e.target.value as Mapping["dateFormat"],
+                      dateFormat: choice as Mapping["dateFormat"],
                     })
                   }
-                >
-                  <option value="iso">YYYY-MM-DD</option>
-                  <option value="mdy">MM/DD/YYYY</option>
-                  <option value="dmy">DD/MM/YYYY</option>
-                </select>
+                  options={[
+                    { value: "iso", label: "YYYY-MM-DD" },
+                    { value: "mdy", label: "MM/DD/YYYY" },
+                    { value: "dmy", label: "DD/MM/YYYY" },
+                  ]}
+                />
               </label>
             </div>
             <label className="check">
@@ -1140,26 +1136,25 @@ function BankSchedule({
       </div>
       <div className="bank-times">
         {hours.map((current, index) => (
-          <select
+          <Select
             key={index}
             aria-label={index ? "Second sync time" : "First sync time"}
             disabled={busy}
             value={current}
-            onChange={(e) => {
-              const hour = Number(e.target.value);
+            onChange={(choice) => {
+              const hour = Number(choice);
               if (index === 0 && hours[0] === hours[1]) save([hour, hour]);
               else save(hours.map((h, i) => (i === index ? hour : h)));
             }}
-          >
-            {index === 1 && <option value={hours[0]}>Once daily</option>}
-            {options.map(({ hour, label }) =>
-              index === 1 && hour === hours[0] ? null : (
-                <option key={hour} value={hour}>
-                  {label}
-                </option>
+            options={[
+              index === 1 && { value: hours[0], label: "Once daily" },
+              ...options.map(({ hour, label }) =>
+                index === 1 && hour === hours[0]
+                  ? null
+                  : { value: hour, label },
               ),
-            )}
-          </select>
+            ]}
+          />
         ))}
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canBudget } from "../../../../packages/shared/account-kinds";
 import {
   destination,
@@ -854,17 +855,18 @@ function PlanScreen() {
                   {budgets.length > 1 && (
                     <label className="pp-sort">
                       <ListFilter aria-hidden />
-                      <select
+                      <Select
                         aria-label="Sort limits"
                         value={sorting}
-                        onChange={(e) =>
-                          setSorting(e.target.value as typeof sorting)
+                        onChange={(choice) =>
+                          setSorting(choice as typeof sorting)
                         }
-                      >
-                        <option value="default">Category order</option>
-                        <option value="remaining">Least left</option>
-                        <option value="spent">Most spent</option>
-                      </select>
+                        options={[
+                          { value: "default", label: "Category order" },
+                          { value: "remaining", label: "Least left" },
+                          { value: "spent", label: "Most spent" },
+                        ]}
+                      />
                     </label>
                   )}
                 </div>

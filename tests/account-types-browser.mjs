@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose-option.mjs";
 // Run after the Finance and Budget web builds. Only the local demos are opened.
 import { chromium, expect } from "@playwright/test";
 import { preview } from "vite";
@@ -105,9 +106,15 @@ try {
       );
       await change.click();
       await choose("Vehicle");
-      await dialog
-        .getByRole("combobox", { name: "Depreciation" })
-        .selectOption("custom");
+      const depreciation = dialog.getByRole("combobox", {
+        name: "Depreciation",
+      });
+      await depreciation.press("Space");
+      await expect(dialog.getByLabel("Search options")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(depreciation).toBeFocused();
+      await chooseOption(depreciation, "custom");
+      await expect(dialog.locator("select")).toHaveCount(0);
       await expect(dialog.getByLabel("Annual loss (%)")).toBeVisible();
       await expect(dialog.getByLabel("Credit limit")).toHaveCount(0);
       expect(

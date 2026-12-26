@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose-option.mjs";
 // Run after npm run build: node tests/password-ui.mjs
 // Uses a disposable Worker/database and browser profile; never loads real credentials.
 import { chromium, expect } from "@playwright/test";
@@ -142,12 +143,12 @@ try {
   await page.keyboard.press("End");
   await expect(appearanceTab).toBeFocused();
   await expect(page.getByLabel("Color theme")).toBeVisible();
-  await page.getByLabel("Color theme").selectOption("dark");
+  await chooseOption(page.getByLabel("Color theme"), "dark");
   await page.reload();
   await expect(appearanceTab).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByLabel("Color theme")).toHaveValue("dark");
+  await expect(page.getByLabel("Color theme")).toHaveAttribute("value", "dark");
   await page.getByRole("button", { name: "Use light theme" }).click();
-  await expect(page.getByLabel("Color theme")).toHaveValue("light");
+  await expect(page.getByLabel("Color theme")).toHaveAttribute("value", "light");
   await appearanceTab.focus();
   await page.keyboard.press("Home");
   await expect(dataTab).toBeFocused();
@@ -159,13 +160,13 @@ try {
   await page.getByLabel("Display name", { exact: true }).fill("Unsaved tab draft");
   await page.getByLabel("Current password", { exact: true }).fill("Unsaved password draft");
   await appearanceTab.click();
-  await page.getByLabel("Negative amount color").selectOption("red");
+  await chooseOption(page.getByLabel("Negative amount color"), "red");
   await profileTab.click();
   await expect(page.getByLabel("Display name", { exact: true })).toHaveValue("Unsaved tab draft");
   await expect(page.getByLabel("Current password", { exact: true })).toHaveValue("Unsaved password draft");
   await appearanceTab.click();
-  await expect(page.getByLabel("Negative amount color")).toHaveValue("red");
-  await page.getByLabel("Negative amount color").selectOption("normal");
+  await expect(page.getByLabel("Negative amount color")).toHaveAttribute("value", "red");
+  await chooseOption(page.getByLabel("Negative amount color"), "normal");
   await expect(page.getByRole("status")).toHaveText("Appearance saved.");
   await page.setViewportSize({ width: 390, height: 844 });
   await profileTab.click();
@@ -303,11 +304,11 @@ try {
   const showMinus = page.getByLabel("Show minus sign for negative amounts");
   const normalLightColor = await page.locator("body").evaluate((element) => getComputedStyle(element).color);
   const preview = page.getByRole("group", { name: "Transaction amount preview" });
-  await expect(colorChoice).toHaveValue("normal");
+  await expect(colorChoice).toHaveAttribute("value", "normal");
   await expect(showMinus).toBeChecked();
   for (const color of ["red", "normal"]) {
     for (const showSign of [true, false]) {
-      await colorChoice.selectOption(color);
+      await chooseOption(colorChoice, color);
       await showMinus.setChecked(showSign);
       const expectedText = showSign ? "-$123.45" : "$123.45";
       await expect(preview.locator('.transaction-amount > span[aria-hidden="true"]')).toHaveText(expectedText);
@@ -316,7 +317,7 @@ try {
       await expect(page.getByRole("button", { name: "Save appearance" })).toHaveCount(0);
       await expect(page.getByRole("status")).toHaveText("Appearance saved.");
       await page.reload();
-      await expect(colorChoice).toHaveValue(color);
+      await expect(colorChoice).toHaveAttribute("value", color);
       if (showSign) await expect(showMinus).toBeChecked();
       else await expect(showMinus).not.toBeChecked();
       await page.getByRole("link", { name: "Transactions", exact: true }).click();
@@ -342,10 +343,10 @@ try {
     if (appearanceWrites.length === 2) { sawSecond(); await secondGate; }
     await route.continue();
   });
-  await colorChoice.selectOption("red");
+  await chooseOption(colorChoice, "red");
   await firstSeen;
   await showMinus.check();
-  await colorChoice.selectOption("normal");
+  await chooseOption(colorChoice, "normal");
   await expect(page.getByRole("status")).toHaveText("Saving appearance…");
   await expect(preview.locator('.transaction-amount > span[aria-hidden="true"]')).toHaveText("-$123.45");
   expect(appearanceWrites).toHaveLength(1);
@@ -369,9 +370,9 @@ try {
   await page.route("**/api/settings/transaction-appearance", (route) => route.fulfill({
     status: 503, contentType: "application/json", body: JSON.stringify({ error: "Synthetic autosave failure" }),
   }));
-  await colorChoice.selectOption("red");
+  await chooseOption(colorChoice, "red");
   await expect(page.getByRole("alert")).toContainText("Appearance changes aren’t saved.");
-  await expect(colorChoice).toHaveValue("red");
+  await expect(colorChoice).toHaveAttribute("value", "red");
   await page.getByRole("link", { name: "Transactions", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Synthetic autosave failure");
   await expect(rapidRow.locator(".transaction-amount")).toHaveCSS("color", "rgb(175, 73, 64)");
@@ -383,9 +384,9 @@ try {
   await page.getByRole("link", { name: "test-admin account settings" }).click();
   await appearanceTab.click();
   await page.reload();
-  await expect(colorChoice).toHaveValue("red");
+  await expect(colorChoice).toHaveAttribute("value", "red");
   await expect(showMinus).toBeChecked();
-  await colorChoice.selectOption("normal");
+  await chooseOption(colorChoice, "normal");
   await showMinus.uncheck();
   await expect(page.getByRole("status")).toHaveText("Appearance saved.");
   await page.getByRole("link", { name: "Overview", exact: true }).click();

@@ -1,3 +1,4 @@
+import { chooseOption } from "../../../tests/choose-option.mjs";
 // Run with node tests/connections.browser.mjs. Only synthetic household data.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -166,14 +167,14 @@ try {
       assert.equal(await range.locator("form").evaluate((form) => form.checkValidity()), true);
       await check("sync-range");
       const firstSync = page.getByLabel("First sync time");
-      assert.equal(await firstSync.inputValue(), "6");
-      await firstSync.selectOption("10");
+      assert.equal(await firstSync.getAttribute("value"), "6");
+      await chooseOption(firstSync, "10");
       await page
-        .locator('select[aria-label="First sync time"]:enabled')
+        .locator('button[aria-label="First sync time"]:enabled')
         .waitFor();
-      assert.equal(await firstSync.inputValue(), "10");
+      assert.equal(await firstSync.getAttribute("value"), "10");
       assert.equal(
-        await page.getByLabel("Second sync time").inputValue(),
+        await page.getByLabel("Second sync time").getAttribute("value"),
         "18",
       );
       await page.getByText("Earlier syncs (1)").click();

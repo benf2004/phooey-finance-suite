@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose-option.mjs";
 // No Worker, API credentials or real records. The marketing dashboard has its own in-memory fixture.
 import { chromium, expect } from "@playwright/test";
 import { build, preview } from "vite";
@@ -163,7 +164,7 @@ try {
   await viewport(390);
   await review("mobile-overview");
   await viewport(1280);
-  await page.getByLabel("Group cash flow by").selectOption("Quarterly");
+  await chooseOption(page.getByLabel("Group cash flow by"), "Quarterly");
   await page.getByRole("button", { name: "Table", exact: true }).click();
   await page.locator(".flow-table button").first().click();
   await expect(breakdown).toBeVisible();
@@ -190,7 +191,10 @@ try {
   await page.getByRole("option", { name: /Business card/ }).tap();
   await expect(accountFilter).toContainText("Business card");
   await page.getByRole("button", { name: "Back to Overview" }).click();
-  await expect(page.getByLabel("Group cash flow by")).toHaveValue("Quarterly");
+  await expect(page.getByLabel("Group cash flow by")).toHaveAttribute(
+    "value",
+    "Quarterly",
+  );
   await expect(page.locator(".flow-table")).toBeVisible();
   await expect(breakdown.locator(".report-total")).toContainText("$82.00");
   await split.click();
@@ -287,7 +291,7 @@ try {
   await software.click();
   await page.getByRole("option", { name: /Tax payments/ }).click();
   const taxEditor = page.locator("dialog.transaction-editor");
-  await taxEditor.getByLabel("Jurisdiction").selectOption("state");
+  await chooseOption(taxEditor.getByLabel("Jurisdiction"), "state");
   await taxEditor.getByLabel("Tax year").fill("2020");
   await taxEditor.getByRole("button", { name: "Save tax payment" }).click();
   await expect(taxEditor).not.toBeVisible();
@@ -300,7 +304,10 @@ try {
     })
     .first();
   await marked.getByRole("button", { name: /^Open .* details/ }).click();
-  await expect(taxEditor.getByLabel("Jurisdiction")).toHaveValue("state");
+  await expect(taxEditor.getByLabel("Jurisdiction")).toHaveAttribute(
+    "value",
+    "state",
+  );
   await expect(taxEditor.getByLabel("Tax year")).toHaveValue("2020");
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Tax planner", exact: true }).click();
@@ -340,7 +347,7 @@ try {
   await page.getByLabel("Calculate through").fill("2019-04-01");
   await expect(quarters.last()).toHaveAccessibleName(/Future/);
   await page.getByText("Rates & payment dates", { exact: true }).click();
-  await page.getByLabel("State tax structure").selectOption("flat");
+  await chooseOption(page.getByLabel("State tax structure"), "flat");
   await page.getByLabel("State flat rate (%)").fill("5");
   await page.getByLabel("Q1 state due").fill("2019-04-22");
   await page.getByText("Income & deductions", { exact: true }).click();
@@ -431,7 +438,7 @@ try {
   await expect(history).toContainText("$45.68");
   await history.getByRole("button", { name: "Edit payment" }).click();
   await edit.getByLabel("Amount paid").fill("125.00");
-  await edit.getByLabel("Jurisdiction").selectOption("state");
+  await chooseOption(edit.getByLabel("Jurisdiction"), "state");
   await edit.getByLabel("Notes").fill("State installment");
   await edit.getByRole("button", { name: "Save changes" }).click();
   await expect(history).toHaveCount(1);

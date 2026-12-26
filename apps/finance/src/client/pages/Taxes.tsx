@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { TaxPackageDialog } from "./TaxPackageDialog";
 import { requestSignIn } from "../preview";
 import { PaymentEditor } from "./TaxPaymentEditor";
@@ -230,21 +231,18 @@ export default function Taxes() {
             />
           </Field>
           <Field label="Include tag">
-            <select
+            <Select
               value={p.transactionTag}
               disabled={busy || !!transaction}
-              onChange={(e) => set("transactionTag", e.target.value)}
-            >
-              {[
+              onChange={(choice) => set("transactionTag", choice)}
+              options={[
                 ...new Set([
                   "Business",
                   ...(tags.data ?? []),
                   p.transactionTag,
                 ]),
-              ].map((tag) => (
-                <option key={tag}>{tag}</option>
-              ))}
-            </select>
+              ].map((tag) => ({ value: tag, label: tag }))}
+            />
           </Field>
           <span className="tax-saved">
             {status}
@@ -397,20 +395,18 @@ export default function Taxes() {
               </summary>
               <div className="form-stack">
                 <Field label="Filing status">
-                  <select
+                  <Select
                     value={p.filingStatus}
-                    onChange={(e) =>
-                      set(
-                        "filingStatus",
-                        e.target.value as TaxProfile["filingStatus"],
-                      )
+                    onChange={(choice) =>
+                      set("filingStatus", choice as TaxProfile["filingStatus"])
                     }
-                  >
-                    <option value="single">Single</option>
-                    <option value="joint">Married filing jointly</option>
-                    <option value="separate">Married filing separately</option>
-                    <option value="head">Head of household</option>
-                  </select>
+                    options={[
+                      { value: "single", label: "Single" },
+                      { value: "joint", label: "Married filing jointly" },
+                      { value: "separate", label: "Married filing separately" },
+                      { value: "head", label: "Head of household" },
+                    ]}
+                  />
                 </Field>
                 <Button
                   type="button"
@@ -447,19 +443,17 @@ export default function Taxes() {
                     />
                   </Field>
                   <Field label="State tax structure">
-                    <select
+                    <Select
                       value={p.stateMode}
-                      onChange={(e) =>
-                        set(
-                          "stateMode",
-                          e.target.value as TaxProfile["stateMode"],
-                        )
+                      onChange={(choice) =>
+                        set("stateMode", choice as TaxProfile["stateMode"])
                       }
-                    >
-                      <option value="none">No income tax</option>
-                      <option value="flat">Flat rate</option>
-                      <option value="graduated">Graduated rates</option>
-                    </select>
+                      options={[
+                        { value: "none", label: "No income tax" },
+                        { value: "flat", label: "Flat rate" },
+                        { value: "graduated", label: "Graduated rates" },
+                      ]}
+                    />
                   </Field>
                 </div>
                 {p.stateMode === "flat" && (

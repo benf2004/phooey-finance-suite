@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { isCash, isValued } from "../../../../packages/shared/account-kinds";
 import { DonutChart, donutSlices, Pivot, type Drill } from "./Insights";
 import { Watch } from "./Watchlist";
@@ -6,6 +7,8 @@ import { useMemo, useState } from "react";
 import { avatarColor, categoryAppearance, CategoryIcon } from "./CategoryIcon";
 import { PayeeIcon } from "./LedgerIcons";
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Download,
   SlidersHorizontal,
   Donut,
@@ -407,18 +410,19 @@ function Spending({
       <section>
         <div className="heading">
           <h2>Spending by {group}</h2>
-          <select
+          <Select
             aria-label="Group spending by"
             value={group}
-            onChange={(e) => {
-              setGroup(e.target.value as SpendingGroup);
+            onChange={(choice) => {
+              setGroup(choice as SpendingGroup);
               highlight(undefined);
               setFocused(undefined);
             }}
-          >
-            <option value="category">Category</option>
-            <option value="payee">Payee</option>
-          </select>
+            options={[
+              { value: "category", label: "Category" },
+              { value: "payee", label: "Payee" },
+            ]}
+          />
         </div>
         {rows.length ? (
           <div
@@ -628,15 +632,16 @@ function Trend({
     <section>
       <div className="heading">
         <h2>Period comparison</h2>
-        <select
+        <Select
           aria-label="Compare"
           value={metric}
-          onChange={(e) => setMetric(e.target.value)}
-        >
-          <option value="both">Income and expenses</option>
-          <option value="net">Net cash flow</option>
-          <option value="rate">Savings rate</option>
-        </select>
+          onChange={setMetric}
+          options={[
+            { value: "both", label: "Income and expenses" },
+            { value: "net", label: "Net cash flow" },
+            { value: "rate", label: "Savings rate" },
+          ]}
+        />
       </div>
       <div className="rp-legend">
         {series.map((s) => (
@@ -820,14 +825,15 @@ function NetWorth({
             {metric} through {calendarDate(day, true)}
           </h2>
           {hasCash && (
-            <select
+            <Select
               aria-label="Chart balance"
               value={cashOnly ? "cash" : "netWorth"}
-              onChange={(e) => setShowCash(e.target.value === "cash")}
-            >
-              <option value="netWorth">Net worth</option>
-              <option value="cash">Cash balance</option>
-            </select>
+              onChange={(choice) => setShowCash(choice === "cash")}
+              options={[
+                { value: "netWorth", label: "Net worth" },
+                { value: "cash", label: "Cash balance" },
+              ]}
+            />
           )}
         </div>
         <ReportChart
@@ -1003,17 +1009,15 @@ function Forecast({
             Projected cash through{" "}
             <time dateTime={last.date}>{calendarDate(last.date, true)}</time>
           </h2>
-          <select
+          <Select
             aria-label="Forecast length"
             value={horizon}
-            onChange={(e) => change(Number(e.target.value))}
-          >
-            {[14, 30, 60, 90, 180, 365].map((n) => (
-              <option key={n} value={n}>
-                {n} days
-              </option>
-            ))}
-          </select>
+            onChange={(choice) => change(Number(choice))}
+            options={[14, 30, 60, 90, 180, 365].map((n) => ({
+              value: n,
+              label: `${n} days`,
+            }))}
+          />
         </div>
         <div role="group" aria-label="Show scenarios" className="rp-legend">
           {available.map((k) => (
@@ -1215,19 +1219,20 @@ function ReportFilters({
           </label>
           <label>
             Type
-            <select
+            <Select
               value={filters.type ?? ""}
-              onChange={(e) =>
+              onChange={(choice) =>
                 update({
-                  type: (e.target.value || undefined) as Filters["type"],
+                  type: (choice || undefined) as Filters["type"],
                 })
               }
-            >
-              <option value="">All types</option>
-              <option value="income">Income</option>
-              <option value="expense">Expense</option>
-              <option value="transfer">Transfer</option>
-            </select>
+              options={[
+                { value: "", label: "All types" },
+                { value: "income", label: "Income", icon: ArrowDownLeft },
+                { value: "expense", label: "Expense", icon: ArrowUpRight },
+                { value: "transfer", label: "Transfer", icon: ArrowLeftRight },
+              ]}
+            />
           </label>
           <label>
             Payee

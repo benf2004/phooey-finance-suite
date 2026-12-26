@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import {
   useLayoutEffect,
@@ -488,7 +489,7 @@ export function Spreadsheet({
           fail(describeError(e));
           requestAnimationFrame(() =>
             table.current
-              ?.querySelector<HTMLElement>(".editing :is(input,select)")
+              ?.querySelector<HTMLElement>(".editing :is(input,.ph-select)")
               ?.focus(),
           );
         },
@@ -943,21 +944,19 @@ export function Spreadsheet({
                         {editingNow ? (
                           (cellPicker(key) ??
                           (select ? (
-                            <select
+                            <Select
                               autoFocus
                               aria-label={headings[key]}
                               value={editing.draft}
-                              onChange={(e) =>
-                                setEdit({ ...editing, draft: e.target.value })
+                              onChange={(choice) =>
+                                setEdit({ ...editing, draft: choice })
                               }
                               onBlur={() => commit()}
-                            >
-                              {select.map((s, n) => (
-                                <option key={n} value={s}>
-                                  {s || "Uncategorized"}
-                                </option>
-                              ))}
-                            </select>
+                              options={select.map((s) => ({
+                                value: s,
+                                label: s || "Uncategorized",
+                              }))}
+                            />
                           ) : (
                             <input
                               autoFocus

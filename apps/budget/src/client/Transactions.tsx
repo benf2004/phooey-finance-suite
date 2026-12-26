@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { SplitTransfer } from "./SplitTransfer";
 import { canLinkTransfer, allocationCandidates } from "../transfers";
@@ -17,6 +18,9 @@ import {
   useRef,
 } from "react";
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowLeftRight,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -557,14 +561,15 @@ export function Transactions({
               </button>
             ))}
           <div className="row">
-            <select
+            <Select
               aria-label="Export format"
               value={format}
-              onChange={(e) => setFormat(e.target.value as typeof format)}
-            >
-              <option value="csv">CSV</option>
-              <option value="xlsx">Excel</option>
-            </select>
+              onChange={(choice) => setFormat(choice as typeof format)}
+              options={[
+                { value: "csv", label: "CSV" },
+                { value: "xlsx", label: "Excel" },
+              ]}
+            />
             <button
               className="secondary"
               disabled={!rows.length}
@@ -613,27 +618,35 @@ export function Transactions({
             </label>
             <label>
               Tag
-              <select
+              <Select
                 value={query.tag ?? ""}
-                onChange={(e) => changes({ tag: e.target.value })}
-              >
-                <option value="">All tags</option>
-                {tags.map((tag) => (
-                  <option key={tag}>{tag}</option>
-                ))}
-              </select>
+                onChange={(choice) => changes({ tag: choice })}
+                options={[
+                  { value: "", label: "All tags" },
+                  ...tags.map((tag) => ({ value: tag, label: tag })),
+                ]}
+              />
             </label>
             <label>
               Type
-              <select
+              <Select
                 value={query.type ?? ""}
-                onChange={(e) => changes({ type: e.target.value })}
-              >
-                <option value="">All types</option>
-                <option value="expense">Expense or refund</option>
-                <option value="income">Income</option>
-                <option value="transfer">Transfer</option>
-              </select>
+                onChange={(choice) => changes({ type: choice })}
+                options={[
+                  { value: "", label: "All types" },
+                  {
+                    value: "expense",
+                    label: "Expense or refund",
+                    icon: ArrowUpRight,
+                  },
+                  { value: "income", label: "Income", icon: ArrowDownLeft },
+                  {
+                    value: "transfer",
+                    label: "Transfer",
+                    icon: ArrowLeftRight,
+                  },
+                ]}
+              />
             </label>
           </>,
           <>
@@ -687,56 +700,56 @@ export function Transactions({
           <>
             <label>
               Group
-              <select
+              <Select
                 value={query.group ?? ""}
-                onChange={(e) => changes({ group: e.target.value })}
-              >
-                <option value="">All groups</option>
-                {groups.map((g) => (
-                  <option key={g}>{g}</option>
-                ))}
-              </select>
+                onChange={(choice) => changes({ group: choice })}
+                options={[
+                  { value: "", label: "All groups" },
+                  ...groups.map((g) => ({ value: g, label: g })),
+                ]}
+              />
             </label>
             <label>
               Status
-              <select
+              <Select
                 value={query.status ?? ""}
-                onChange={(e) => changes({ status: e.target.value })}
-              >
-                <option value="">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="posted">Posted</option>
-                <option value="review">Needs review</option>
-              </select>
+                onChange={(choice) => changes({ status: choice })}
+                options={[
+                  { value: "", label: "All statuses" },
+                  { value: "pending", label: "Pending" },
+                  { value: "posted", label: "Posted" },
+                  { value: "review", label: "Needs review" },
+                ]}
+              />
             </label>
             <label>
               Source
-              <select
+              <Select
                 value={query.source ?? ""}
-                onChange={(e) => changes({ source: e.target.value })}
-              >
-                <option value="">All sources</option>
-                <option value="manual">Manual</option>
-                <option value="csv">File</option>
-                {!demo && (
-                  <>
-                    <option value="simplefin">SimpleFIN</option>
-                  </>
-                )}
-              </select>
+                onChange={(choice) => changes({ source: choice })}
+                options={[
+                  { value: "", label: "All sources" },
+                  { value: "manual", label: "Manual" },
+                  { value: "csv", label: "File" },
+                  ...(!demo
+                    ? [{ value: "simplefin", label: "SimpleFIN" }]
+                    : []),
+                ]}
+              />
             </label>
             <label>
               Details
-              <select
+              <Select
                 value={query.extra ?? ""}
-                onChange={(e) => changes({ extra: e.target.value })}
-              >
-                <option value="">Any</option>
-                <option value="refund">Refunds</option>
-                <option value="split">Splits</option>
-                <option value="linked">Linked entries</option>
-                <option value="excluded">Excluded</option>
-              </select>
+                onChange={(choice) => changes({ extra: choice })}
+                options={[
+                  { value: "", label: "Any" },
+                  { value: "refund", label: "Refunds" },
+                  { value: "split", label: "Splits" },
+                  { value: "linked", label: "Linked entries" },
+                  { value: "excluded", label: "Excluded" },
+                ]}
+              />
             </label>
           </>,
         ]}

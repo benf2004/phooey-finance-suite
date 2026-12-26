@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { canTransact } from "../../../../../packages/shared/account-kinds";
 import { defaults } from "../../shared/payees";
 import { AccountPicker } from "../FinancePicker";
@@ -113,22 +114,20 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                   label={key[0].toUpperCase() + key.slice(1) + " column"}
                   key={key}
                 >
-                  <select
+                  <Select
                     value={mapping[key]}
-                    onChange={(e) => {
+                    onChange={(choice) => {
                       setMapping((m) => ({
                         ...m,
-                        [key]: Number(e.target.value),
+                        [key]: Number(choice),
                       }));
                       setPreview(null);
                     }}
-                  >
-                    {headers.map((h, i) => (
-                      <option key={i} value={i}>
-                        {h || "Column " + (i + 1)}
-                      </option>
-                    ))}
-                  </select>
+                    options={headers.map((h, i) => ({
+                      value: i,
+                      label: h || "Column " + (i + 1),
+                    }))}
+                  />
                 </Field>
               ))}
             </div>
@@ -137,26 +136,23 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
               <div className="form-stack">
                 {optionalCSVColumns.map(({ key, label, hint }) => (
                   <Field key={key} label={`${label} column`} hint={hint}>
-                    <select
+                    <Select
                       value={mapping[key] ?? ""}
-                      onChange={(e) => {
+                      onChange={(choice) => {
                         setMapping((m) => ({
                           ...m,
-                          [key]:
-                            e.target.value === ""
-                              ? null
-                              : Number(e.target.value),
+                          [key]: choice === "" ? null : Number(choice),
                         }));
                         setPreview(null);
                       }}
-                    >
-                      <option value="">Do not import</option>
-                      {headers.map((h, i) => (
-                        <option key={i} value={i}>
-                          {h || "Column " + (i + 1)}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: "", label: "Do not import" },
+                        ...headers.map((h, i) => ({
+                          value: i,
+                          label: h || "Column " + (i + 1),
+                        })),
+                      ]}
+                    />
                   </Field>
                 ))}
                 <small>
@@ -167,20 +163,21 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
             </details>
             <div className="field-row">
               <Field label="Date format">
-                <select
+                <Select
                   value={mapping.dateFormat}
-                  onChange={(e) => {
+                  onChange={(choice) => {
                     setMapping((m) => ({
                       ...m,
-                      dateFormat: e.target.value as typeof mapping.dateFormat,
+                      dateFormat: choice as typeof mapping.dateFormat,
                     }));
                     setPreview(null);
                   }}
-                >
-                  <option value="iso">YYYY-MM-DD</option>
-                  <option value="mdy">MM/DD/YYYY</option>
-                  <option value="dmy">DD/MM/YYYY</option>
-                </select>
+                  options={[
+                    { value: "iso", label: "YYYY-MM-DD" },
+                    { value: "mdy", label: "MM/DD/YYYY" },
+                    { value: "dmy", label: "DD/MM/YYYY" },
+                  ]}
+                />
               </Field>
               <label className="checkbox-label">
                 <input
