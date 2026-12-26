@@ -1,3 +1,4 @@
+import { currentAccount, type StoredAccount } from "./account-values";
 import type { Ledger } from "./ledger";
 import { assert } from "./util";
 
@@ -5,9 +6,11 @@ import { assert } from "./util";
 // category names and account IDs; the workbook adapter resolves the latter.
 export async function tillerFeed(ledger: Ledger, from: string) {
   const db = ledger.db;
-  const [accounts, categories, transactions, balances] = await db.batch<Record<string, unknown>>([
+  const [accounts, categories, transactions, balances] = await db.batch<
+    Record<string, unknown>
+  >([
     db.prepare(
-      "SELECT id,name,institution,kind,currency,balance,balance_at FROM accounts WHERE archived=0",
+      "SELECT id,name,institution,kind,currency,balance,balance_at,vehicle FROM accounts WHERE archived=0",
     ),
     db.prepare(
       "SELECT id,name,type,tax_treatment FROM categories ORDER BY name",
@@ -33,7 +36,10 @@ export async function tillerFeed(ledger: Ledger, from: string) {
     "Choose a later starting date. Each feed supports 5,000 rows per sync.",
   );
   return {
-    accounts: accounts.results,
+    accounts: accounts.results.map((row) => {
+      const { vehicle, ...account } = currentAccount(row as StoredAccount);
+      return account;
+    }),
     categories: categories.results,
     transactions: transactions.results.map((t) => ({
       ...t,

@@ -1,3 +1,4 @@
+import { isCash } from "../../../../../packages/shared/account-kinds";
 import { roundedTax, upcomingTaxes } from "../tax-schedule";
 import { shortDate } from "../report-selection";
 import { useReportDetails } from "../ReportDetails";
@@ -88,13 +89,13 @@ export default function Overview() {
   const [view, setView] = useState(details.initial.view);
   const [grouping, setGrouping] = useState(details.initial.grouping);
   const cash = accounts
-    .filter(
-      (a) =>
-        !a.archived &&
-        a.currency === currency &&
-        ["checking", "savings", "cash"].includes(a.kind),
-    )
+    .filter((a) => !a.archived && a.currency === currency && isCash(a.kind))
     .reduce((s, a) => s + a.balance, 0);
+  const balances = accounts.filter(
+    (a) => !a.archived && a.currency === currency,
+  );
+  const netWorth = balances.reduce((sum, a) => sum + a.balance, 0);
+  const debt = balances.reduce((sum, a) => sum + Math.max(0, -a.balance), 0);
   const plans = tax.data ?? [];
   const { next, federal, state, total } = upcomingTaxes(plans, date);
   const selectedPlan =
@@ -423,6 +424,14 @@ export default function Overview() {
             <div className="account-summary">
               <span>Cash on hand · {currency}</span>
               <strong>{formatMoney(cash, currency)}</strong>
+            </div>
+            <div className="account-summary">
+              <span>Debt · {currency}</span>
+              <strong>{formatMoney(debt, currency)}</strong>
+            </div>
+            <div className="account-summary">
+              <span>Net worth · {currency}</span>
+              <strong>{formatMoney(netWorth, currency)}</strong>
             </div>
             {!!report.data?.reviewCount && (
               <div className="account-summary">

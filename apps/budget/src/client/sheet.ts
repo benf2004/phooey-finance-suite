@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import type { Data, Transaction } from "../model";
 import { parseTags } from "../server/categorization";
 import { pathAt } from "../planning";
@@ -153,7 +154,9 @@ export function rowFromDraft(
         type: "expense",
         amount: 0,
         accountId:
-          accountId || data.accounts.find((a) => !a.archived)?.id || "",
+          accountId ||
+          data.accounts.find((a) => !a.archived && canTransact(a))?.id ||
+          "",
       };
   const changes: Partial<Record<Column, string>> = {};
   for (const key of Object.keys(values) as Column[]) {
@@ -178,12 +181,14 @@ export function rowFromDraft(
   if (changes.accountId !== undefined) {
     const name = changes.accountId.toLowerCase();
     t.accountId = unique(
-      data.accounts.filter((a) => !a.archived && a.name.toLowerCase() === name),
+      data.accounts.filter(
+        (a) => !a.archived && canTransact(a) && a.name.toLowerCase() === name,
+      ),
       "account",
     );
   }
   const unit = data.accounts.find(
-    (a) => a.id === t.accountId && !a.archived,
+    (a) => a.id === t.accountId && !a.archived && canTransact(a),
   )?.currency;
   if (!unit) throw Error("Choose an active account.");
   if (

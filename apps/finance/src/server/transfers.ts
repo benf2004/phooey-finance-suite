@@ -234,7 +234,7 @@ export async function transferCandidates(
   const source = saved
     ? "SELECT * FROM transfer_eligible WHERE id=?"
     : `SELECT ? id,id account_id,? amount,? posted,currency
-       FROM accounts WHERE id=? AND archived=0`;
+       FROM accounts WHERE id=? AND archived=0 AND kind NOT IN ('vehicle','real_asset')`;
   const args: (string | number | null)[] = saved
     ? [query.transaction_id]
     : [

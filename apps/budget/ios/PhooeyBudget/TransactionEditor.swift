@@ -38,7 +38,7 @@ struct TransactionEditor: View {
     @State private var pickingPayee = false
     @State private var tagPicker = false
     @State private var payeeSearch = ""
-    private var accounts: [JSON] { store.data["accounts"].array.filter { !$0["archived"].bool } }
+    private var accounts: [JSON] { store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool } }
     private var account: JSON { store.account(draft["accountId"].string) }
     private var currency: String { account.id.isEmpty ? store.currency : account["currency"].string }
     private var otherUnit: String { store.account(toAccount)["currency"].string }

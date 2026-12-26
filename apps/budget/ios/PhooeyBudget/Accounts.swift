@@ -78,7 +78,7 @@ struct AccountsScreen: View {
             Section {
                 Picker(selection: $recentAccount) {
                     Text("All Accounts").tag("")
-                    ForEach(accounts) { Text($0["name"].string).tag($0.id) }
+                    ForEach(accounts.filter { !$0.valuedAccount }) { Text($0["name"].string).tag($0.id) }
                 } label: {
                     Text("Recent Activity").font(.title3.bold()).foregroundStyle(Color.budgetInk)
                 }
@@ -93,7 +93,7 @@ struct AccountsScreen: View {
                     } actions: {
                         if store.canEdit
                             && accounts.contains(where: {
-                                !$0["archived"].bool && (recentAccount.isEmpty || $0.id == recentAccount)
+                                !$0.valuedAccount && !$0["archived"].bool && (recentAccount.isEmpty || $0.id == recentAccount)
                             })
                         {
                             Button("Add Transaction", systemImage: "plus") { addTransaction = true }
@@ -389,30 +389,34 @@ private struct AccountDetails: View {
                 }
                 if account["providerId"].string.isEmpty {
                     LabeledContent(
-                        "Opening balance", value: store.money(account["balance"].int, account["currency"].string))
-                    LabeledContent("Opening date", value: dayLabel(account["date"].string))
+                        account.valuedAccount ? "Starting value" : "Opening balance", value: store.money(account["balance"].int, account["currency"].string))
+                    LabeledContent(account.valuedAccount ? "As of" : "Opening date", value: dayLabel(account["date"].string))
                 } else {
                     LabeledContent("Bank balance as of", value: dayLabel(account["date"].string))
                 }
             }
             .listRowBackground(Color.budgetCard)
             Section {
-                NavigationLink {
-                    TransactionRegister(accountID: id)
-                } label: {
-                    Label("Transactions", systemImage: "list.bullet")
+                if !account.valuedAccount {
+                    NavigationLink {
+                        TransactionRegister(accountID: id)
+                    } label: {
+                        Label("Transactions", systemImage: "list.bullet")
+                    }
                 }
                 if !account["archived"].bool && store.canEdit {
-                    Button {
-                        adding = true
-                    } label: {
-                        Label("Add Transaction", systemImage: "plus.circle")
+                    if !account.valuedAccount {
+                        Button {
+                            adding = true
+                        } label: {
+                            Label("Add Transaction", systemImage: "plus.circle")
+                        }
                     }
                     if account["providerId"].string.isEmpty {
                         Button {
                             reconciling = true
                         } label: {
-                            Label("Reconcile", systemImage: "checkmark.seal")
+                            Label(account.valuedAccount ? "Update Value" : "Reconcile", systemImage: "checkmark.seal")
                         }.disabled(!store.online)
                     }
                 }
@@ -422,7 +426,7 @@ private struct AccountDetails: View {
                 $0["date"].string > $1["date"].string
             }
             if !history.isEmpty {
-                Section("Statement balances") {
+                Section(account.valuedAccount ? "Value history" : "Statement balances") {
                     ForEach(history, id: \.self) { row in
                         LabeledContent(
                             dayLabel(row["date"].string),
@@ -467,6 +471,11 @@ struct AccountEditor: View {
     @State private var item: JSON = [:]
     @State private var opening = ""
     @State private var limit = ""
+    @State private var category = "sedan"
+    @State private var pattern = "average"
+    @State private var rate = 15.0
+    @State private var floor = 10.0
+    private var vehicle: Bool { item["kind"].string == "vehicle" }
     private var bank: Bool { !(account?["providerId"].string ?? "").isEmpty }
     var body: some View {
         LedgerForm(
@@ -476,8 +485,19 @@ struct AccountEditor: View {
             Section {
                 LedgerField("Account name", $item.ledgerString("name"), hint: "Required")
                 Picker("Type", selection: $item.ledgerString("kind")) {
-                    ForEach(["cash", "credit", "asset", "loan"], id: \.self) { key in
-                        Text(Ledger.kinds[key] ?? key).tag(key)
+                    if let account, account.valuedAccount {
+                        Text(Ledger.kinds[account["kind"].string] ?? "").tag(account["kind"].string)
+                    } else {
+                        ForEach(Ledger.accountGroups, id: \.0) { group in
+                            if account == nil || group.0 != "Things you own" {
+                                Section(group.0) {
+                                    ForEach(group.1, id: \.self) { key in
+                                        Text(Ledger.kinds[key] ?? key).tag(key)
+                                    }
+                                }
+                            }
+                        }
+                        if account?["kind"].string == "asset" { Text("Other asset").tag("asset") }
                     }
                 }
                 LedgerChooser(
@@ -491,15 +511,44 @@ struct AccountEditor: View {
                     .foregroundStyle(Color.budgetMuted)
             } else {
                 Section {
-                    LedgerField("Opening balance", $opening, hint: "0", keyboard: .numbersAndPunctuation)
+                    LedgerField(vehicle ? "Purchase price" : item.valuedAccount ? "Starting value" : "Opening balance", $opening, hint: "0", keyboard: .numbersAndPunctuation)
                     DatePicker(
-                        "Opening date", selection: $item.ledgerDate("date", fallback: store.today),
+                        vehicle ? "Purchase date" : item.valuedAccount ? "As of" : "Opening date", selection: $item.ledgerDate("date", fallback: store.today),
                         displayedComponents: .date)
                 } footer: {
-                    Text("Use the balance before transactions on the opening date. Use a minus sign for debt.")
+                    if item.valuedAccount {
+                        Text("Update the value by date. Transactions and transfers are unavailable.")
+                    } else if !item.budgetAccount {
+                        Text("Transactions appear in reports, outside your budget.")
+                    } else {
+                        Text("Use the balance before transactions on the opening date. Use a minus sign for debt.")
+                    }
+                }.disabled(account?.valuedAccount == true)
+            }
+            if vehicle {
+                Section("Depreciation") {
+                    Picker("Vehicle class", selection: $category) {
+                        Text("Sedan").tag("sedan")
+                        Text("SUV").tag("suv")
+                        Text("Truck").tag("truck")
+                        Text("Luxury").tag("luxury")
+                        Text("Electric vehicle").tag("ev")
+                        Text("Motorcycle").tag("motorcycle")
+                        Text("Other").tag("other")
+                    }
+                    Picker("Pattern", selection: $pattern) {
+                        Text("Class default").tag("average")
+                        Text("Slow").tag("slow")
+                        Text("Fast").tag("fast")
+                        Text("Custom rate").tag("custom")
+                    }
+                    if pattern == "custom" {
+                        Stepper("Annual loss · \(rate.formatted())%", value: $rate, in: 0...100, step: 0.5)
+                    }
+                    Stepper("Minimum retained · \(floor.formatted())%", value: $floor, in: 0...100)
                 }
             }
-            if item["kind"].string == "credit" {
+            if item.creditAccount {
                 Section {
                     LedgerField("Credit limit", $limit, keyboard: .decimalPad)
                     Toggle("Show Available Credit", isOn: $item.ledgerBool("includeCredit"))
@@ -516,10 +565,17 @@ struct AccountEditor: View {
             guard item.id.isEmpty else { return }
             item =
                 account ?? [
-                    "id": .string(newID()), "currency": .string(store.currency), "kind": "cash",
+                    "id": .string(newID()), "currency": .string(store.currency), "kind": "checking",
                     "date": .string(store.today),
                 ]
             let unit = item["currency"].string
+            if vehicle {
+                let settings = item["vehicle"]
+                category = settings["category"].string
+                pattern = settings["pattern"].string
+                rate = settings["rate"].double
+                floor = settings["floor"].double
+            }
             opening = moneyText(item["balance"].int, unit)
             if !item["creditLimit"].isNull { limit = moneyText(item["creditLimit"].int, unit) }
         }
@@ -537,8 +593,15 @@ struct AccountEditor: View {
         }
         value["precision"] = try store.evaluate("currencyDigits", [.string(currency)])
         if !bank { value["balance"] = .int(try Ledger.amount(opening, currency: currency, signed: true)) }
+        if item.valuedAccount && item["date"].string > store.today {
+            throw BudgetFailure("Choose today or an earlier date.")
+        }
+        if vehicle {
+            value["vehicle"] = ["category": .string(category), "pattern": .string(pattern),
+                                 "rate": .double(rate), "floor": .double(floor)]
+        }
         value.remove("creditLimit")
-        if item["kind"].string == "credit" && !limit.isEmpty {
+        if item.creditAccount && !limit.isEmpty {
             value["creditLimit"] = .int(try Ledger.amount(limit, currency: currency, signed: true))
         }
         try await store.save(["kind": "account", "value": value])
@@ -562,8 +625,8 @@ private struct ReconcileAccount: View {
     }
     var body: some View {
         LedgerForm(
-            title: "Reconcile", label: "Reconcile",
-            disabled: statement.isEmpty || isoDay(date) < account["date"].string,
+            title: account.valuedAccount ? "Update Value" : "Reconcile", label: account.valuedAccount ? "Save" : "Reconcile",
+            disabled: statement.isEmpty || isoDay(date) < account["date"].string || isoDay(date) > store.today,
             keyboardDone: true, action: {
                 let amount = try Ledger.amount(statement, currency: unit, signed: true)
                 try await store.save([
@@ -573,16 +636,18 @@ private struct ReconcileAccount: View {
             }
         ) {
             Section(account["name"].string) {
-                DatePicker("Statement date", selection: $date, displayedComponents: .date)
-                LedgerField("Statement balance", $statement, hint: unit, keyboard: .numbersAndPunctuation)
+                DatePicker(account.valuedAccount ? "As of" : "Statement date", selection: $date, displayedComponents: .date)
+                LedgerField(account.valuedAccount ? "Value" : "Statement balance", $statement, hint: unit, keyboard: .numbersAndPunctuation)
             }
-            Section {
-                LabeledContent("Posted balance", value: store.money(actual, unit))
-                if let amount = minorUnits(statement, unit) {
-                    LabeledContent("Adjustment", value: store.money(amount - actual, unit))
+            if !account.valuedAccount {
+                Section {
+                    LabeledContent("Posted balance", value: store.money(actual, unit))
+                    if let amount = minorUnits(statement, unit) {
+                        LabeledContent("Adjustment", value: store.money(amount - actual, unit))
+                    }
+                } footer: {
+                    Text("Budget records the difference as an adjustment. Pending entries are excluded.")
                 }
-            } footer: {
-                Text("Budget records the difference as an adjustment. Pending entries are excluded.")
             }
         }
         .onAppear { date = dayDate(store.today) }

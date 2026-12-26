@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { z } from "zod";
 import {
   detectCSVMapping,
@@ -140,7 +141,9 @@ type Row = {
 };
 export function previewCSV(data: Data, input: unknown) {
   const { text, accountId, mapping: requested } = csvInput.parse(input);
-  const master = data.accounts.find((a) => a.id === accountId && !a.archived);
+  const master = data.accounts.find(
+    (a) => a.id === accountId && !a.archived && canTransact(a),
+  );
   check(master, "Choose an active account.");
   const [headers, ...raw] = parseCSV(text);
   check(
@@ -190,12 +193,16 @@ export function previewCSV(data: Data, input: unknown) {
     try {
       const accountName = value(mapping.account);
       const byId = accountName
-        ? data.accounts.find((a) => a.id === accountName && !a.archived)
+        ? data.accounts.find(
+            (a) => a.id === accountName && !a.archived && canTransact(a),
+          )
         : undefined;
       const byName = accountName
         ? data.accounts.filter(
             (a) =>
-              !a.archived && a.name.toLowerCase() === accountName.toLowerCase(),
+              !a.archived &&
+              canTransact(a) &&
+              a.name.toLowerCase() === accountName.toLowerCase(),
           )
         : [];
       const explicitId = mapping.account === idx.get("account id");
@@ -488,6 +495,7 @@ export function applyImport(
         (a) =>
           a.id === t.accountId &&
           !a.archived &&
+          canTransact(a) &&
           (currency === undefined || currency === a.currency) &&
           supportedCurrency(a.currency, a.precision),
       ),

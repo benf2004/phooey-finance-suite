@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import {
   useLayoutEffect,
   useState,
@@ -355,9 +356,11 @@ export function Spreadsheet({
         a.id ===
           localStorage.getItem(
             "budget-default:" + household.id + ":" + session.userId,
-          ) && !a.archived,
+          ) &&
+        !a.archived &&
+        canTransact(a),
     )?.id ||
-    data.accounts.find((a) => !a.archived)?.id;
+    data.accounts.find((a) => !a.archived && canTransact(a))?.id;
   const fresh = (): Draft => ({
     date: today,
     type: "Expense",

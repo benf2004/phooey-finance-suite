@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { transactionCategories } from "../shared/transaction-tax";
 import {
   useId,
@@ -9,13 +10,7 @@ import {
 import {
   Check,
   ChevronDown,
-  Coins,
-  CreditCard,
   Landmark,
-  PiggyBank,
-  Receipt,
-  TrendingUp,
-  Wallet,
 } from "lucide-react";
 import { useWorkspace } from "./context";
 import { CategorySymbol } from "./CategorySymbol";
@@ -251,15 +246,7 @@ export function FinancePicker({
   );
 }
 
-const accountIcons = {
-  checking: Landmark,
-  savings: PiggyBank,
-  cash: Coins,
-  credit: CreditCard,
-  investment: TrendingUp,
-  loan: Receipt,
-  other: Wallet,
-};
+import { accountIcons } from "../../../../packages/shared/AccountFields";
 export function AccountSymbol({ kind }: { kind: Account["kind"] }) {
   const Icon = accountIcons[kind] ?? Landmark;
   return (
@@ -275,6 +262,7 @@ export function AccountPicker({
 }: PickerProps & { empty?: string; currency?: string }) {
   const { accounts } = useWorkspace();
   const choices: Choice[] = accounts
+    .filter(canTransact)
     .filter((a) => !currency || currency === a.currency)
     .map((a) => ({
       value: a.id,

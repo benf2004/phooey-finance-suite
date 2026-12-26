@@ -1,3 +1,10 @@
+import {
+  accountKinds,
+  vehicleSchema,
+  isValued,
+  canBudget,
+  canTransact,
+} from "../../../packages/shared/account-kinds";
 // Shared, deterministic restore preview. Only ledger records cross this
 // boundary. Membership, credentials, queued work and revision history never do.
 import { validateAllocation, validTransferAccounts } from "./transfers";
@@ -33,7 +40,8 @@ const account = z
     id: key,
     name: z.string().trim().min(1).max(100),
     currency: z.string().regex(/^[A-Z]{3}$/),
-    kind: z.enum(["cash", "credit", "asset", "loan"]),
+    kind: z.enum([...accountKinds, "asset"] as const),
+    vehicle: vehicleSchema.optional(),
     balance: minor,
     date: day,
     archived: z.boolean().optional(),
@@ -122,14 +130,25 @@ function unique(ids: string[], label: string) {
 }
 export function checkLinks(d: Data) {
   const accounts = new Map(d.accounts.map((a) => [a.id, a]));
+  for (const a of d.accounts) {
+    if (
+      isValued(a.kind) &&
+      (a.providerId || a.balance < 0 || (a.kind === "vehicle" && !a.vehicle))
+    )
+      throw Error("Invalid asset or vehicle in backup.");
+  }
   const cats = new Set(d.categories.map((c) => c.id));
   const requireAccount = (id?: string) => {
-    if (id && !accounts.has(id))
+    if (id && (!accounts.has(id) || !canTransact(accounts.get(id)!)))
       throw Error("A record references a missing account.");
   };
   const requirePlanAccount = (id?: string) => {
     requireAccount(id);
-    if (id && accounts.get(id)?.currency !== d.settings.currency)
+    if (
+      id &&
+      (!canBudget(accounts.get(id)!) ||
+        accounts.get(id)?.currency !== d.settings.currency)
+    )
       throw Error("A linked planning account uses a different currency.");
   };
   const requireCategory = (id?: string) => {
@@ -195,7 +214,11 @@ export function checkLinks(d: Data) {
     requireCategory(t.entry.categoryId);
     t.entry.splits?.forEach((s) => requireCategory(s.categoryId));
   }
-  for (const o of d.observations) requireAccount(o.accountId);
+  for (const o of d.observations) {
+    const a = accounts.get(o.accountId);
+    if (!a || (isValued(a.kind) && (o.balance < 0 || o.date < a.date)))
+      throw Error("Invalid balance observation.");
+  }
   const budgetIds = new Set(d.budgets?.map((b) => b.id));
   for (const b of d.budgets ?? []) {
     if (b.legacyCategoryId && (b.legacyCategoryId !== b.id || !cats.has(b.id)))
@@ -207,8 +230,8 @@ export function checkLinks(d: Data) {
     if (!budgetIds.has(o.categoryId)) requireCategory(o.categoryId);
   }
   for (const p of d.plans ?? [])
-    if (p.type === "accounts") p.accounts.forEach(requireAccount);
-  for (const f of d.funding ?? []) f.accounts.forEach(requireAccount);
+    if (p.type === "accounts") p.accounts.forEach(requirePlanAccount);
+  for (const f of d.funding ?? []) f.accounts.forEach(requirePlanAccount);
   for (const e of d.envelopes ?? []) e.categories.forEach(requireCategory);
   for (const p of d.payees ?? []) requireCategory(p.categoryId);
   for (const b of d.bills) {

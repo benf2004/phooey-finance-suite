@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { TagPills } from "../../../../packages/shared/TagInput";
 import { useMemo, useState } from "react";
 import {
@@ -131,10 +132,11 @@ export function TransactionForm({
     const accountId =
       seed?.accountId ??
       bill?.accountId ??
-      active(data.accounts).find(
-        (a) => a.id === localStorage.getItem("budget-default:" + key),
-      )?.id ??
-      active(data.accounts)[0]?.id ??
+      active(data.accounts)
+        .filter(canTransact)
+        .find((a) => a.id === localStorage.getItem("budget-default:" + key))
+        ?.id ??
+      active(data.accounts).filter(canTransact)[0]?.id ??
       "";
     const unit =
       data.accounts.find((a) => a.id === accountId)?.currency ??
@@ -1465,9 +1467,9 @@ export function TransactionForm({
                         {source?.name} covers the rest of this purchase.
                       </small>
                     )}
-                    {active(data.accounts).filter(
-                      (a) => a.currency === currency,
-                    ).length >
+                    {active(data.accounts)
+                      .filter(canTransact)
+                      .filter((a) => a.currency === currency).length >
                       funding.length + 1 && (
                       <button
                         className="quiet"

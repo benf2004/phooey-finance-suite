@@ -1,3 +1,8 @@
+import {
+  accountKinds,
+  accountLabels,
+  isValued,
+} from "../../../../packages/shared/account-kinds";
 import { CategorySymbol } from "./CategorySymbol";
 import type { Account, Category, Rule } from "../shared/models";
 import { amountInput, formatMoney, parseMoney } from "../shared/money";
@@ -53,15 +58,12 @@ export function CatalogGrid({
       field("name", "Account"),
       field("institution", "Institution"),
       field("kind", "Type", {
-        options: options([
-          "checking",
-          "savings",
-          "credit",
-          "cash",
-          "investment",
-          "loan",
-          "other",
-        ]),
+        options: [
+          ...accountKinds.filter((k) => !isValued(k)),
+          "other" as const,
+        ].map((value) => ({ value, label: accountLabels[value] })),
+        locked: (r) => isValued(r.kind),
+        display: (r) => accountLabels[r.kind],
       }),
       { key: "currency", title: "Currency", value: (r) => r.currency },
       field(
@@ -71,7 +73,7 @@ export function CatalogGrid({
           type: "number",
           value: (r) => amountInput(r.balance),
           display: (r) => formatMoney(r.balance, r.currency),
-          locked: (r) => r.source !== "manual",
+          locked: (r) => r.source !== "manual" || isValued(r.kind),
         },
         parseMoney,
       ),

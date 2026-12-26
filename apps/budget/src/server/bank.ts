@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { autoMatchTransfers } from "../transfers";
 import { matchScheduled } from "../planned-postings";
 import { currencyDigits, parseCurrency, supportedCurrency } from "../currency";
@@ -607,6 +608,7 @@ async function selectAccounts(ctx: JobContext, c: Connection, raw: unknown) {
       check(
         (!explicit && !account) ||
           (account?.currency === option.currency &&
+            canTransact(account) &&
             supportedCurrency(account.currency, account.precision)),
         "Choose an account with the same currency.",
       );
@@ -772,6 +774,7 @@ function importAccounts(
     if (earlier) {
       check(
         earlier.currency === account.currency &&
+          canTransact(earlier) &&
           supportedCurrency(earlier.currency, earlier.precision),
         "Bank currency changed. Review the linked account.",
         409,

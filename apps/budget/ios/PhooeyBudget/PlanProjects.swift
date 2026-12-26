@@ -99,7 +99,7 @@ struct GoalDetail: View {
 
     private func scenario(_ goal: JSON) throws -> JSON {
         let accounts = store.data["accounts"].array.filter {
-            !$0["excluded"].bool && $0["currency"].string == store.currency
+            $0.budgetAccount && !$0["excluded"].bool && $0["currency"].string == store.currency
         }
         let ids = Set(accounts.map(\.id))
         let posted = store.data["transactions"].array.filter {

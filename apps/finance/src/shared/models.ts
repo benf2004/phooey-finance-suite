@@ -1,3 +1,7 @@
+import {
+  accountKinds,
+  vehicleSchema,
+} from "../../../../packages/shared/account-kinds";
 import { z } from "zod";
 import {
   moneySchema,
@@ -28,17 +32,10 @@ export const categorySchema = z.object({
 export const accountSchema = z.object({
   name: z.string().trim().min(1).max(100),
   institution: z.string().max(100).default(""),
-  kind: z
-    .enum([
-      "checking",
-      "savings",
-      "credit",
-      "cash",
-      "investment",
-      "loan",
-      "other",
-    ])
-    .default("checking"),
+  kind: z.enum([...accountKinds, "other"] as const).default("checking"),
+  vehicle: vehicleSchema.optional(),
+  value_date: dateSchema.optional(),
+  credit_limit: moneySchema.nonnegative().nullish(),
   currency: z
     .string()
     .regex(/^[A-Z]{3}$/)

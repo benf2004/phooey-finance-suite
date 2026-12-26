@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { useMemo, useState } from "react";
 import type { Action, Transaction } from "../model";
 import {
@@ -267,7 +268,10 @@ export function SplitTransfer({
             >
               <option value="">All accounts</option>
               {data.accounts
-                .filter((a) => !a.archived && a.currency === currency)
+                .filter(
+                  (a) =>
+                    canTransact(a) && !a.archived && a.currency === currency,
+                )
                 .map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}

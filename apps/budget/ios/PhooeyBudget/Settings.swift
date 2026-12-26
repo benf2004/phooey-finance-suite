@@ -165,7 +165,7 @@ private struct PersonalPreferences: View {
             Section("Transactions") {
                 Picker("Default Account", selection: value("account")) {
                     Text("First Available").tag("")
-                    ForEach(store.data["accounts"].array.filter { !$0["archived"].bool }) { account in
+                    ForEach(store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool }) { account in
                         Text("\(account["name"].string) · \(account["currency"].string)").tag(account.id)
                     }
                     let selected = preferenceValue(store, "account")

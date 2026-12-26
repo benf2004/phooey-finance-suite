@@ -1,3 +1,4 @@
+import { isCash } from "../../../packages/shared/account-kinds";
 import { z } from "zod";
 import { budgetConflicts } from "./named";
 import {
@@ -120,7 +121,7 @@ function eligible(data: Data, id: string) {
   return data.accounts.find(
     (a) =>
       a.id === id &&
-      a.kind === "cash" &&
+      isCash(a.kind) &&
       !a.archived &&
       !a.excluded &&
       a.currency === data.settings.currency,

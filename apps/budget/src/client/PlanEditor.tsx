@@ -1,3 +1,4 @@
+import { canBudget } from "../../../../packages/shared/account-kinds";
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import { LimitPicker } from "./LimitPicker";
@@ -348,7 +349,7 @@ export function PlanEditor({
   const eligible = useMemo(
     () =>
       active(data.accounts).filter(
-        (a) => a.currency === currency && !a.excluded,
+        (a) => a.currency === currency && canBudget(a) && !a.excluded,
       ),
     [data, currency],
   );

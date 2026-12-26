@@ -368,7 +368,7 @@ private struct BankSelection: View {
                         Text("New Account").tag("")
                         ForEach(
                             store.data["accounts"].array.filter {
-                                $0["currency"].string == currency && !$0["archived"].bool
+                                !$0.valuedAccount && $0["currency"].string == currency && !$0["archived"].bool
                                     && !selected.contains($0["providerId"].string)
                             }
                         ) { target in

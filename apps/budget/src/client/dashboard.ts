@@ -1,3 +1,4 @@
+import { canBudget } from "../../../../packages/shared/account-kinds";
 import { budgetPortion } from "../transfers";
 import { addDays } from "../engine-calendar";
 import { allocations } from "../engine-reports";
@@ -67,7 +68,7 @@ export function budgetQuery(
   const { period, currency } = result;
   const accounts = new Set(
     data.accounts
-      .filter((a) => !a.excluded && a.currency === currency)
+      .filter((a) => canBudget(a) && !a.excluded && a.currency === currency)
       .map((a) => a.id),
   );
   const plan = planAccounts(data, period.start);

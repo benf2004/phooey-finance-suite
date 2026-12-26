@@ -399,7 +399,7 @@ private struct CellEditor: View {
                     }
                 } else if column == .accountId {
                     Picker("Account", selection: $value) {
-                        ForEach(store.data["accounts"].array.filter { !$0["archived"].bool }) { account in
+                        ForEach(store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool }) { account in
                             Text(account["name"].string).tag(account["name"].string)
                         }
                     }

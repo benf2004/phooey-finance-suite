@@ -1,3 +1,9 @@
+import {
+  accountLabels,
+  isValued,
+  isCredit,
+  defaultVehicle,
+} from "../../../../../packages/shared/account-kinds";
 import { requestSignIn } from "../preview";
 import { ViewSwitch, useGridView } from "../LedgerGrid";
 import { CatalogGrid } from "../CatalogGrid";
@@ -19,7 +25,11 @@ import {
 } from "../ui";
 import { formatMoney } from "../../shared/money";
 import type { Account } from "../../shared/models";
-import { formatEnumLabel } from "../labels";
+import {
+  AccountOptions,
+  AccountHint,
+  VehicleFields,
+} from "../../../../../packages/shared/AccountFields";
 import { AccountSymbol } from "../FinancePicker";
 export default function Accounts() {
   const view = useGridView("accounts");
@@ -64,23 +74,37 @@ export default function Accounts() {
               <h3>{a.name}</h3>
               <small>
                 {a.institution && a.institution + " · "}
-                {formatEnumLabel(a.kind)} · {a.currency}
+                {accountLabels[a.kind]} · {a.currency}
               </small>
               <div className="stat-value">
                 {formatMoney(a.balance, a.currency)}
               </div>
+              {isCredit(a.kind) && !!a.credit_limit && (
+                <small>
+                  Limit {formatMoney(a.credit_limit, a.currency)} · Available{" "}
+                  {formatMoney(a.credit_limit + a.balance, a.currency)}
+                </small>
+              )}
               <small className="account-balance-date">
                 {a.balance_at
-                  ? "Updated " + new Date(a.balance_at).toLocaleDateString()
+                  ? isValued(a.kind)
+                    ? "Last valuation " + a.balance_at
+                    : "Updated " + new Date(a.balance_at).toLocaleDateString()
                   : "Balance date unavailable"}
               </small>
               <div className="account-bottom">
-                <button
-                  className="text-link"
-                  onClick={() => navigate("/transactions?account=" + a.id)}
-                >
-                  View transactions <ArrowUpRight size={15} />
-                </button>
+                {isValued(a.kind) ? (
+                  <button className="text-link" onClick={() => setHistory(a)}>
+                    Value history
+                  </button>
+                ) : (
+                  <button
+                    className="text-link"
+                    onClick={() => navigate("/transactions?account=" + a.id)}
+                  >
+                    View transactions <ArrowUpRight size={15} />
+                  </button>
+                )}
                 <div className="actions">
                   <button
                     className="icon-button"
@@ -141,6 +165,11 @@ function AccountEditor({
   onSaved: () => void;
 }) {
   const submit = useSubmit();
+  const today = new Date().toISOString().slice(0, 10);
+  const [date, setDate] = useState(today);
+  const [record, setRecord] = useState(!account);
+  const [vehicle, setVehicle] = useState(account?.vehicle ?? defaultVehicle);
+  const [limit, setLimit] = useState(account?.credit_limit ?? 0);
   const [data, setData] = useState({
       name: account?.name ?? "",
       institution: account?.institution ?? "",
@@ -150,6 +179,7 @@ function AccountEditor({
     }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
+  const valued = isValued(data.kind);
   return (
     <Modal title={account ? "Edit account" : "Add account"} onClose={onClose}>
       <form
@@ -161,7 +191,12 @@ function AccountEditor({
           try {
             await submit(
               account ? "/accounts/" + account.id : "/accounts",
-              data,
+              {
+                ...data,
+                vehicle: data.kind === "vehicle" ? vehicle : undefined,
+                credit_limit: isCredit(data.kind) ? limit : undefined,
+                value_date: valued && record ? date : undefined,
+              },
               account ? "PUT" : "POST",
             );
             onSaved();
@@ -196,19 +231,7 @@ function AccountEditor({
                 setData({ ...data, kind: e.target.value as typeof data.kind })
               }
             >
-              {[
-                "checking",
-                "savings",
-                "cash",
-                "credit",
-                "investment",
-                "loan",
-                "other",
-              ].map((v) => (
-                <option key={v} value={v}>
-                  {formatEnumLabel(v)}
-                </option>
-              ))}
+              <AccountOptions existing={account?.kind} />
             </select>
           </Field>
           <Field label="Currency">
@@ -224,17 +247,70 @@ function AccountEditor({
             />
           </Field>
         </div>
-        <Field
-          label="Current balance"
-          hint="Use a negative balance for money you owe."
-        >
-          <MoneyInput
-            required
-            disabled={account?.source === "simplefin"}
-            value={data.balance}
-            onChange={(v) => setData({ ...data, balance: v })}
-          />
-        </Field>
+        <AccountHint kind={data.kind} />
+        {isCredit(data.kind) && (
+          <Field label="Credit limit">
+            <MoneyInput value={limit} onChange={setLimit} />
+          </Field>
+        )}
+        {data.kind === "vehicle" && (
+          <div className="field-row">
+            <VehicleFields value={vehicle} onChange={setVehicle} />
+          </div>
+        )}
+        {valued && account && (
+          <label>
+            <input
+              type="checkbox"
+              checked={record}
+              onChange={(e) => setRecord(e.target.checked)}
+            />{" "}
+            Record a dated value
+          </label>
+        )}
+        {valued && record && (
+          <Field
+            label={
+              data.kind === "vehicle" && !account ? "Purchase date" : "As of"
+            }
+            hint={
+              account
+                ? "Saving on an existing date replaces that value."
+                : undefined
+            }
+          >
+            <input
+              type="date"
+              required
+              max={today}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </Field>
+        )}
+        {(!valued || record) && (
+          <Field
+            label={
+              valued
+                ? data.kind === "vehicle" && !account
+                  ? "Purchase price"
+                  : "Value"
+                : "Current balance"
+            }
+            hint={
+              data.kind === "loan"
+                ? "Use a negative balance for money you owe."
+                : undefined
+            }
+          >
+            <MoneyInput
+              required
+              disabled={account?.source === "simplefin"}
+              value={data.balance}
+              onChange={(v) => setData({ ...data, balance: v })}
+            />
+          </Field>
+        )}
         <ErrorNotice error={error} />
         <div className="form-footer">
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -275,7 +351,11 @@ function AccountHistory({
         <tbody>
           {data?.map((h) => (
             <tr key={h.captured_at}>
-              <td>{new Date(h.captured_at).toLocaleString()}</td>
+              <td>
+                {isValued(account.kind)
+                  ? h.captured_at
+                  : new Date(h.captured_at).toLocaleString()}
+              </td>
               <td className="money">
                 {formatMoney(h.balance, account.currency)}
               </td>

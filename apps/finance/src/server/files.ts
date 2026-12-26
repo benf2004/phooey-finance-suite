@@ -1,3 +1,7 @@
+import {
+  canTransact,
+  isValued,
+} from "../../../../packages/shared/account-kinds";
 import { maxTransferParts } from "../shared/transfers";
 import { catalogSchema } from "./payees";
 import { z } from "zod";
@@ -14,6 +18,8 @@ import {
   transactionSchema,
   typeSchema,
   accountSchema,
+  dateSchema,
+  moneySchema,
   categorySchema,
   ruleSchema,
   paymentSchema,
@@ -44,7 +50,9 @@ function importedTransaction(row: CSVImportRow, account_id: string) {
 export async function previewImport(ledger: Ledger, input: unknown) {
   const data = importSchema.parse(input);
   assert(
-    (await ledger.accounts()).some((a) => a.id === data.account_id),
+    (await ledger.accounts()).some(
+      (a) => a.id === data.account_id && canTransact(a),
+    ),
     400,
     "Choose an account",
   );
@@ -611,7 +619,35 @@ export async function restore(ledger: Ledger, input: unknown) {
     409,
     "Restore requires an empty ledger. Use a fresh deployment to restore a backup.",
   );
-  for (const a of data.tables.accounts) accountSchema.parse(a);
+  const valued = new Set<unknown>();
+  for (const a of data.tables.accounts) {
+    const account = accountSchema.parse({
+      ...a,
+      vehicle: a.vehicle == null ? undefined : JSON.parse(String(a.vehicle)),
+    });
+    if (isValued(account.kind)) {
+      valued.add(a.id);
+      assert(
+        a.source === "manual" &&
+          !a.provider_id &&
+          account.balance >= 0 &&
+          (account.kind === "vehicle") === !!account.vehicle,
+        400,
+        "Invalid asset or vehicle",
+      );
+      dateSchema.parse(a.balance_at);
+    }
+  }
+  assert(
+    !data.tables.transactions.some((t) => valued.has(t.account_id)),
+    400,
+    "Assets and vehicles cannot have transactions.",
+  );
+  for (const row of data.tables.balance_snapshots)
+    if (valued.has(row.account_id)) {
+      dateSchema.parse(row.captured_at);
+      moneySchema.nonnegative().parse(row.balance);
+    }
   for (const c of data.tables.categories) categorySchema.parse(c);
   for (const r of data.tables.rules)
     ruleSchema.parse({ ...r, enabled: !!r.enabled });

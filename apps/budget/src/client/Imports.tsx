@@ -1,3 +1,4 @@
+import { canTransact } from "../../../../packages/shared/account-kinds";
 import { managedSyncNotice } from "../../../../packages/shared/managed-sync";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Data } from "../model";
@@ -559,7 +560,7 @@ function CSVForm({
       setError(describeError(e));
     }
   }
-  const accounts = active(data.accounts);
+  const accounts = active(data.accounts).filter(canTransact);
   const [accountId, setAccount] = useState(accounts[0]?.id ?? "");
   const account = accounts.find((item) => item.id === accountId);
   const [file, setFile] = useState<ReturnType<typeof readCSV>>();
@@ -1049,12 +1050,14 @@ function AccountLinks({
                           empty="New account"
                           disabled={busy}
                           value={links.get(item.id) ?? ""}
-                          accounts={active(data.accounts).filter(
-                            (a) =>
-                              a.currency === item.currency &&
-                              supportedCurrency(a.currency, a.precision) &&
-                              (!a.providerId || !selected.has(a.providerId)),
-                          )}
+                          accounts={active(data.accounts)
+                            .filter(canTransact)
+                            .filter(
+                              (a) =>
+                                a.currency === item.currency &&
+                                supportedCurrency(a.currency, a.precision) &&
+                                (!a.providerId || !selected.has(a.providerId)),
+                            )}
                           onChange={(id) =>
                             setLinks(new Map(links).set(item.id, id))
                           }

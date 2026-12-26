@@ -1,30 +1,23 @@
+import { isCredit, isValued } from "../../../../packages/shared/account-kinds";
 import { Context } from "./workspace";
 import { brandUrl, sampleBrand } from "../../../../packages/shared/brands";
 import { useContext, useState } from "react";
-import {
-  ArrowLeftRight,
-  Banknote,
-  CreditCard,
-  Ellipsis,
-  Landmark,
-  PiggyBank,
-  Split,
-  Store,
-  Wallet,
-} from "lucide-react";
+import { ArrowLeftRight, Banknote, Ellipsis, Split, Store } from "lucide-react";
 import type { Account, Data, Transaction } from "../model";
 import { findPayee } from "../server/categorization";
 import { CategoryIcon, IconBadge, avatarColor } from "./CategoryIcon";
 
-const accounts = {
-  cash: { icon: Wallet, color: "#3165e2" },
-  credit: { icon: CreditCard, color: "#7647c2" },
-  asset: { icon: PiggyBank, color: "#07826c" },
-  loan: { icon: Landmark, color: "#b65a12" },
-};
-
+import { accountIcons } from "../../../../packages/shared/AccountFields";
 export function AccountIcon({ account }: { account?: Pick<Account, "kind"> }) {
-  const { icon: Icon, color } = accounts[account?.kind ?? "cash"];
+  const kind = account?.kind ?? "cash";
+  const Icon = accountIcons[kind];
+  const color = isCredit(kind)
+    ? "#b65a12"
+    : isValued(kind)
+      ? "#7647c2"
+      : kind === "cash" || kind === "savings"
+        ? "#07826c"
+        : "#3165e2";
   return (
     <IconBadge color={color}>
       <Icon />

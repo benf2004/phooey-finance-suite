@@ -1,3 +1,4 @@
+import { isCredit } from "../../../../packages/shared/account-kinds";
 import { dateInZone } from "../engine-calendar";
 import { runFunding } from "../envelopes";
 import { budgetConflicts } from "../named";
@@ -30,7 +31,7 @@ function bankAccounts(data: Data) {
         (a) =>
           a.providerId &&
           (selected.has(a.id) ||
-            (a.kind === "credit" &&
+            (isCredit(a.kind) &&
               !a.archived &&
               !a.excluded &&
               a.currency === data.settings.currency)),

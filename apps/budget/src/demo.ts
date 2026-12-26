@@ -18,7 +18,7 @@ export function demo(): Data {
     {
       id: "checking",
       name: "Everyday checking",
-      kind: "cash",
+      kind: "checking",
       date: addDays(first, -1),
       currency: "USD",
       balance: 320000,
@@ -26,7 +26,7 @@ export function demo(): Data {
     {
       id: "savings",
       name: "Savings",
-      kind: "asset",
+      kind: "savings",
       date: addDays(first, -1),
       currency: "USD",
       balance: 780000,

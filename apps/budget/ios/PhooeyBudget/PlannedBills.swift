@@ -45,10 +45,10 @@ struct PlannedBills: View {
                 }
                 if store.canEdit {
                     Button("Add Scheduled Item", systemImage: "plus.circle") { editing = .object([:]) }
-                        .disabled(!store.planWritable || store.data["accounts"].array.isEmpty)
+                        .disabled(!store.planWritable || !store.data["accounts"].array.contains(where: { !$0.valuedAccount && !$0["archived"].bool }))
                 }
             } footer: {
-                if store.data["accounts"].array.isEmpty {
+                if !store.data["accounts"].array.contains(where: { !$0.valuedAccount && !$0["archived"].bool }) {
                     Text("Add an account before scheduling a payment.")
                 } else {
                     Text("Automatic posting only records transactions. Pay bills separately.")
@@ -94,7 +94,7 @@ private struct BillEditor: View {
 
     init(store: BudgetStore, bill: JSON) {
         original = bill
-        let first = store.data["accounts"].array.first { !$0["archived"].bool }
+        let first = store.data["accounts"].array.first { !$0.valuedAccount && !$0["archived"].bool }
         let account = bill.planText("accountId", or: first?.id ?? "")
         let currency = store.account(account)["currency"].string
         let day = bill.planText("due", or: store.today)
@@ -117,7 +117,7 @@ private struct BillEditor: View {
         _endDate = State(initialValue: bill.planText("ends", or: shifted(day, by: 366)))
     }
     private var currency: String { store.account(account)["currency"].string }
-    private var canPlan: Bool { type == "expense" && currency == store.currency }
+    private var canPlan: Bool { type == "expense" && store.account(account).budgetAccount && currency == store.currency }
 
     private func action() throws -> JSON {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -157,7 +157,7 @@ private struct BillEditor: View {
                 }
                 PlanMoney("Amount", $amount, currency)
                 Picker("Account", selection: $account) {
-                    ForEach(store.data["accounts"].array.filter { !$0["archived"].bool || $0.id == account }) {
+                    ForEach(store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool || $0.id == account }) {
                         Text("\($0.planName) · \($0["currency"].string)").tag($0.id)
                     }
                 }.onChange(of: account) { _, _ in destination = "" }
@@ -166,7 +166,7 @@ private struct BillEditor: View {
                         Text("Choose").tag("")
                         ForEach(
                             store.data["accounts"].array.filter {
-                                $0.id != account && $0["currency"].string == currency && !$0["archived"].bool
+                                $0.id != account && !$0.valuedAccount && $0["currency"].string == currency && !$0["archived"].bool
                             }
                         ) {
                             Text($0.planName).tag($0.id)

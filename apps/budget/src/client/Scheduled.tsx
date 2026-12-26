@@ -1,4 +1,8 @@
 import {
+  canTransact,
+  canBudget,
+} from "../../../../packages/shared/account-kinds";
+import {
   plannedAmount,
   repeatSuggestions,
   skipped,
@@ -36,7 +40,7 @@ export function BillForm({ bill }: { bill?: Bill }) {
         : "expense",
   );
   const [account, setAccount] = useState(
-    bill?.accountId ?? active(data.accounts)[0]?.id ?? "",
+    bill?.accountId ?? active(data.accounts).filter(canTransact)[0]?.id ?? "",
   );
   const [to, setTo] = useState(bill?.toAccountId ?? "");
   const [category, setCategory] = useState(bill?.categoryId ?? "");
@@ -62,7 +66,10 @@ export function BillForm({ bill }: { bill?: Bill }) {
   const currency =
     data.accounts.find((a) => a.id === account)?.currency ??
     data.settings.currency;
-  const canPlan = type === "expense" && currency === data.settings.currency;
+  const canPlan =
+    data.accounts.some((a) => a.id === account && canBudget(a)) &&
+    type === "expense" &&
+    currency === data.settings.currency;
   const planning = canPlan ? mode : "scheduled";
   const spreading = planning === "spread";
   const count =
@@ -575,7 +582,9 @@ export function Scheduled() {
       {!rows.length ? (
         <p className="empty">
           No scheduled items yet.{" "}
-          {edit && !active(data.accounts).length && "Add an account first."}
+          {edit &&
+            !active(data.accounts).filter(canTransact).length &&
+            "Add an account first."}
         </p>
       ) : (
         <table className="schedule-table" aria-label="Scheduled payments">

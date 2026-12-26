@@ -1,3 +1,4 @@
+import { isCash, isValued } from "../../../../packages/shared/account-kinds";
 import { DonutChart, donutSlices, Pivot, type Drill } from "./Insights";
 import { Watch } from "./Watchlist";
 import { valuation, principalOnly } from "../wealth";
@@ -749,7 +750,7 @@ function NetWorth({
   const { currency, trend, netWorth } = result;
   const [showCash, setShowCash] = useState(false);
   const rows = accountRows(data, result);
-  const hasCash = rows.some((a) => a.kind === "cash");
+  const hasCash = rows.some((a) => isCash(a.kind));
   const cashOnly = hasCash && showCash;
   const metric = cashOnly ? "Cash balance" : "Net worth";
   const assets = (data.assets ?? []).filter(
@@ -896,11 +897,13 @@ function NetWorth({
                       onClick={() =>
                         a.asset
                           ? go("wealth")
-                          : go("transactions", {
-                              account: a.accountId,
-                              end: day,
-                              status: "posted",
-                            })
+                          : "kind" in a && isValued(a.kind)
+                            ? go("accounts")
+                            : go("transactions", {
+                                account: a.accountId,
+                                end: day,
+                                status: "posted",
+                              })
                       }
                     >
                       {a.name}
@@ -1166,7 +1169,7 @@ function ReportFilters({
     (a) =>
       a.currency === currency &&
       (analytical || !a.archived) &&
-      (view !== "Forecast" || a.kind === "cash"),
+      (view !== "Forecast" || isCash(a.kind)),
   );
   return (
     <div className="rp-filters" role="group" aria-label="Report filters">
@@ -1304,7 +1307,7 @@ export function Reports({ selection = "month" }: { selection?: ReportRange }) {
     });
   const cash =
     result && view === "Forecast"
-      ? accountRows(data, result).filter((a) => a.kind === "cash")
+      ? accountRows(data, result).filter((a) => isCash(a.kind))
       : [];
   const missing =
     view === "Forecast" &&

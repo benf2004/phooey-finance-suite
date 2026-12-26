@@ -39,7 +39,7 @@ struct WealthAssetEditor: View {
     private var code: String { draft.assetCurrency }
     private var accounts: [JSON] {
         store.data["accounts"].array.filter {
-            $0.assetCurrency == code
+            !$0.valuedAccount && $0.assetCurrency == code
                 && ((!$0["archived"].bool && !$0["excluded"].bool) || $0["id"] == draft["accountId"])
         }
     }

@@ -1,3 +1,4 @@
+import { isCredit, canTransact } from "../../../packages/shared/account-kinds";
 import { z } from "zod";
 import type { Data, Action, BalanceRecord } from "./model";
 import { currencyDigits } from "./currency";
@@ -111,7 +112,8 @@ export function validateWealth(data: Data) {
     if (a.accountId)
       requireValue(
         data.accounts.some(
-          (v) => v.id === a.accountId && v.currency === a.currency,
+          (v) =>
+            v.id === a.accountId && canTransact(v) && v.currency === a.currency,
         ),
         "Select an account in the same currency.",
       );
@@ -410,7 +412,7 @@ export function portfolio(
       value,
       debt:
         value === null
-          ? account.kind === "loan" || account.kind === "credit"
+          ? account.kind === "loan" || isCredit(account.kind)
           : value < 0,
     })),
     ...items.map((item, i) => ({

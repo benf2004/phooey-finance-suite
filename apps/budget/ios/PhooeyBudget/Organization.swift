@@ -625,7 +625,7 @@ private struct RuleEditor: View {
             LedgerField("Note contains", $item.ledgerString("noteMatch"))
             LedgerChooser(
                 title: "Account", selection: $item.ledgerString("accountId"),
-                choices: store.data["accounts"].array.filter { !$0["archived"].bool }.map(\.ledgerOption), empty: "Any")
+                choices: store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool }.map(\.ledgerOption), empty: "Any")
             LedgerField("Account group", $item.ledgerString("groupId"))
             Picker("Type", selection: $item.ledgerString("type")) {
                 Text("Any").tag("")
