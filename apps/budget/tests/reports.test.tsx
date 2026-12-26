@@ -279,12 +279,44 @@ describe("Spending donut", () => {
           slices={slices}
           active={active}
           highlight={() => {}}
+          setFocused={() => {}}
         />,
       );
     expect(chart()).toContain("Net spending");
     expect(chart()).toContain("$0.20");
     expect(chart("house")).toContain("100.0%");
     expect(chart("house")).toContain("$10.20");
+    expect(chart()).toContain('aria-label="Spending shares by category"');
+    expect(chart()).toContain(
+      'aria-label="House, 100.0%, $10.20, view purchases"',
+    );
+    expect(chart()).not.toContain("Garden");
+  });
+  it("labels each payee in slice order and highlights by ID even when colors repeat", () => {
+    const slices = donutSlices([
+      { id: "a", name: "Market", amount: 750, color: "#128358" },
+      { id: "b", name: "Cafe", amount: 250, color: "#128358" },
+    ]);
+    const html = renderToStaticMarkup(
+      <DonutChart
+        result={calculate(household(), date)}
+        group="payee"
+        drill={() => {}}
+        slices={slices}
+        active="b"
+        highlight={() => {}}
+        setFocused={() => {}}
+      />,
+    );
+    expect(html).toContain('aria-label="Spending shares by payee"');
+    const legend = html.split('class="donut-legend"')[1];
+    expect(legend).toContain("<span>Market</span><span>75.0%</span>");
+    expect(legend).toContain("<span>Cafe</span><span>25.0%</span>");
+    expect(legend.indexOf("Market")).toBeLessThan(legend.indexOf("Cafe"));
+    expect(legend).toContain(
+      'class="active-slice" aria-label="Cafe, 25.0%, $2.50, view purchases"',
+    );
+    expect(legend.match(/background-color:#128358/g)).toHaveLength(2);
   });
   it("keeps segments in breakdown order and handles no positive spending", () => {
     const row = { id: "a", name: "A", color: "#2056d9", amount: 75 };
