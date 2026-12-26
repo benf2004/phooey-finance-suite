@@ -105,9 +105,19 @@ function bundle(file, product) {
         },
       ]),
     ),
+    // Include Budget's SPA router in service-binding requests, as in production.
+    ...(file === "budget" && {
+      assets: {
+        directory: c.assets.directory,
+        binding: c.assets.binding,
+        run_worker_first: c.assets.run_worker_first,
+        assetConfig: { not_found_handling: c.assets.not_found_handling },
+        routerConfig: { has_user_worker: true },
+      },
+    }),
     serviceBindings: {
       ...map(c.services, "service"),
-      ...(c.assets
+      ...(c.assets && file !== "budget"
         ? {
             ASSETS: (req) => {
               const path = new URL(req.url).pathname;
@@ -275,6 +285,11 @@ try {
       .bind(id, id === "west" ? 0 : Math.floor(Date.now() / 1000) + 7200, id)
       .run();
     homes.set(id, db);
+  }
+  const { BUDGET } = await mf.getBindings(workers[0].name);
+  for (const [id, expected] of [["fresh", 204], ["missing", 503]]) {
+    const probe = await BUDGET.fetch("https://budget-internal.invalid/ready/" + id);
+    assert.equal(probe.status, expected, "Budget readiness for " + id);
   }
   const scheduler = await mf.getWorker(workers[1].name);
   await scheduler.scheduled({ cron: "* * * * *" });

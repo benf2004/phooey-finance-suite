@@ -65,6 +65,8 @@ try {
   assert.ok(!Object.hasOwn(portal.vars, "FINANCE_GROUPS"));
   assert.equal(portal.routes.length, 4);
   const budget = config("budget");
+  assert.ok(budget.assets.run_worker_first.includes("/ready/*"),
+    "Budget readiness must reach the Worker before the SPA fallback");
   assert.equal(budget.d1_databases.length, slots.length + 1);
   assert.deepEqual(budget.triggers.crons, ["* * * * *"]);
   for (const product of ["finance", "invoicer"]) {
