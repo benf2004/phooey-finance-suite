@@ -138,7 +138,10 @@ export async function identity(req: Request, env: Env): Promise<Actor | null> {
     if (!raw) return null;
     return env
       .CONTROL!.prepare(
-        "SELECT c.id,coalesce(c.display_name,c.email) name,c.email FROM sessions s JOIN hosted_accounts c ON c.id=s.customer WHERE s.digest=? AND s.audience=? AND s.expires>?",
+        `SELECT c.id,coalesce(c.display_name,c.email) name,c.email
+         FROM sessions s JOIN hosted_accounts c ON c.id=s.customer
+         WHERE s.digest IN (?1, (SELECT device FROM budget_mobile_access WHERE digest=?1 AND expires>?3))
+           AND s.audience=?2 AND s.expires>?3`,
       )
       .bind(await hash(raw), env.BUDGET_ORIGIN!, now())
       .first<Actor>();
@@ -163,7 +166,10 @@ export async function logout(req: Request, env: Env) {
           JOIN sessions s ON s.digest=o.digest WHERE s.digest=? AND s.audience=?
         )`,
       ).bind(digest,env.BUDGET_ORIGIN!),
-      env.CONTROL!.prepare("DELETE FROM sessions WHERE digest=? AND audience=?")
+      env.CONTROL!.prepare(
+        `DELETE FROM sessions WHERE audience=?2 AND
+         digest IN (?1, (SELECT device FROM budget_mobile_access WHERE digest=?1))`,
+      )
         .bind(digest,env.BUDGET_ORIGIN!),
     ]);
     return Response.json(

@@ -40,6 +40,11 @@
         var verifyEmail = false
         var wrongSession = false
         var separateBudget = false
+        var renewalOffline = false
+        var deviceRevoked = false
+        var expireAccess = false
+        private var deviceKey: P256.Signing.PublicKey?
+        private var renewed = false
         private var mobileState = ""
         private var challenge = ""
 
@@ -58,7 +63,14 @@
             let nonce = String(repeating: "n", count: 43)
             let state = String(repeating: "s", count: 43)
             let ticket = String(repeating: "t", count: 43)
-            let token = String(repeating: "b", count: 43)
+            let token = String(repeating: renewed ? "r" : "b", count: 43)
+            let device = String(repeating: "d", count: 43)
+            func decodeProof(_ value: String) throws -> Data {
+                var raw = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+                while raw.count % 4 != 0 { raw += "=" }
+                guard let data = Data(base64Encoded: raw) else { throw URLError(.badURL) }
+                return data
+            }
             let key = String(repeating: "a", count: 64)
             let hosted = origin == budget
             let identity: JSON = [
@@ -79,7 +91,7 @@
             }
             guard url.absoluteString.hasPrefix(origin + "/"), [budget, portal, local].contains(origin),
                 request.httpMethod == (body.isNull && !path.hasSuffix("/logout") ? "GET" : "POST"),
-                body["password"].isNull || origin == portal, body["key"].isNull || origin == local
+                body["password"].isNull || origin == portal, body["key"].isNull || origin == local || (hosted && path.hasPrefix("/auth/mobile/"))
             else { throw URLError(.badURL) }
             let approved: JSON = [
                 "code": "fictionalIdentityCode", "state": .string(wrongState ? "bad" : state),
@@ -188,8 +200,34 @@
                     throw URLError(.badURL)
                 }
                 challenge = ""
+                deviceKey = try P256.Signing.PublicKey(x963Representation: decodeProof(body["key"].string))
                 return try response(
-                    ["expires": .int(Int(Date().timeIntervalSince1970) + 600)], set: "__Host-phooey_session=" + token)
+                    ["device": .string(device), "expires": .int(Int(Date().timeIntervalSince1970) + 600)],
+                    set: "__Host-phooey_session=" + token)
+            case (budget, "/auth/mobile/challenge"):
+                if renewalOffline { throw URLError(.notConnectedToInternet) }
+                guard cookie.isEmpty else { throw URLError(.badURL) }
+                return try response(["nonce": .string(nonce)])
+            case (budget, "/auth/mobile/refresh"), (budget, "/auth/mobile/revoke"):
+                let revoke = path.hasSuffix("/revoke")
+                let action = revoke ? "revoke" : body["nonce"].string
+                let message = Data("budget-ios:\(budget):\(device):\(action)".utf8)
+                let signature = try P256.Signing.ECDSASignature(rawRepresentation: decodeProof(body["signature"].string))
+                guard cookie.isEmpty, let deviceKey, body["device"].string == device,
+                    try decodeProof(body["key"].string) == deviceKey.x963Representation,
+                    revoke || action == nonce, deviceKey.isValidSignature(signature, for: message)
+                else { throw URLError(.badURL) }
+                if revoke {
+                    deviceRevoked = true
+                    return try response(status: 204)
+                }
+                if deviceRevoked { return try response(status: 401) }
+                renewed = true
+                expireAccess = false
+                return try response(
+                    ["userId": .string(wrongSession ? "changed" : "owner"),
+                     "expires": .int(Int(Date().timeIntervalSince1970) + 600)],
+                    set: "__Host-phooey_session=" + String(repeating: "r", count: 43))
             case (local, "/budget/api/bootstrap"), (local, "/api/bootstrap"):
                 guard cookie.isEmpty else { throw URLError(.badURL) }
                 return try response(["hosted": false, "loginUrl": ""])
@@ -198,7 +236,7 @@
                 return try response(identity, set: "__Host-budget=" + key)
             default:
                 let expected = hosted ? "__Host-phooey_session=" + token : "__Host-budget=" + key
-                guard cookie == expected else { return try response(status: 401) }
+                guard cookie == expected, !expireAccess else { return try response(status: 401) }
                 if path.hasSuffix("/api/session") { return try response(identity) }
                 if path.hasSuffix("/api/logout") { return try response(["ok": true]) }
                 if path.hasSuffix("/api/households/local/data") {

@@ -40,12 +40,12 @@ private struct BudgetRoot: View {
                 ProgressView()
             } else if !store.signedIn {
                 Welcome(join: $join)
-            } else if store.data.isNull {
+            } else if store.data.isNull || store.waitingForRenewal {
                 NavigationStack {
                     Group {
                         if store.busy {
                             ProgressView("Opening Budget…").foregroundStyle(Color.budgetMuted)
-                        } else if !store.online {
+                        } else if !store.online || store.waitingForRenewal {
                             ContentUnavailableView {
                                 Label("Can’t Reach Budget", systemImage: "wifi.slash")
                             } description: {

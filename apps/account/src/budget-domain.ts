@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { budgetDevice, deviceKey, registerBudgetDevice } from "./budget-device";
 import { budgetPage } from "../../budget/src/routes";
 import { budgetLoginFor, dedicatedBudgetEnabled } from "./suite-identities";
 import { checkOrigin, rateLimit } from "../../finance/src/server/auth";
@@ -88,9 +89,9 @@ async function budgetSession(
   env: HostedEnv,
   origin: string,
   grant: { customer: string; session: string; source?: string },
+  key?: string,
 ) {
   // Logout or a security reset can invalidate the portal session even after a handoff was issued.
-  const raw = randomToken();
   const personal = await budgetLoginFor(env, grant.customer, "personal");
   const sponsor = await budgetLoginFor(env, grant.customer, "sponsor");
   assert(!sponsor, 403, "Use your separate Budget sign-in.");
@@ -99,6 +100,9 @@ async function budgetSession(
       personal.state === "active" && personal.budget_audience === origin &&
       personal.portal_audience === portal(env) + "#budget_portal"
     : !grant.source, 403, "Restart Budget sign-in.");
+  if (key)
+    return registerBudgetDevice(env, origin, grant, personal?.portal_audience ?? portal(env), key);
+  const raw = randomToken();
   const digest = await hash(raw);
   const insert = env.CONTROL.prepare(
     `INSERT INTO sessions(digest,customer,audience,expires)
@@ -149,17 +153,17 @@ async function startNative(req: Request, url: URL, env: HostedEnv) {
 
 async function exchangeNative(req: Request, url: URL, env: HostedEnv) {
   checkOrigin(req);
-  const { code, verifier } = z
-    .object({ code: proof, verifier: proof })
+  const { code, verifier, key } = z
+    .object({ code: proof, verifier: proof, key: deviceKey.optional() })
     .parse(await readJSON(req, 1024));
   const grant = await consume(
     env,
     "budget-native-code:" + url.origin + ":" + (await pkceChallenge(verifier)),
     code,
   );
-  const { expires, value } = await budgetSession(env, url.origin, grant);
+  const { value, ...session } = await budgetSession(env, url.origin, grant, key);
   return Response.json(
-    { expires },
+    session,
     {
       headers: { "Cache-Control": "private, no-store", "Set-Cookie": value },
     },
@@ -185,6 +189,8 @@ export async function budgetDomain(req: Request, env: HostedEnv) {
       return startNative(req, url, env);
     if (url.pathname === "/auth/mobile/exchange" && req.method === "POST")
       return exchangeNative(req, url, env);
+    if (req.method === "POST" && ["/auth/mobile/challenge", "/auth/mobile/refresh", "/auth/mobile/revoke"].includes(url.pathname))
+      return budgetDevice(req, env, url);
     return new Response(null, { status: 405 });
   }
   if (

@@ -8,6 +8,8 @@ struct Credential: Codable {
     var household = ""
     // Existing build 2 sessions have no connection field and are always hosted.
     var connection: BudgetServer?
+    var device: BudgetDevice?
+    var canRenew: Bool { server.isHosted && device != nil }
     var server: BudgetServer { connection ?? .hosted }
     var validToken: Bool {
         let pattern = server.isHosted ? "^[A-Za-z0-9_-]{43}$" : "^[0-9a-f]{64}$"
@@ -46,7 +48,7 @@ struct SessionVault: CredentialStorage {
     func load() -> Credential? {
         let account = active
         guard let bytes = read(account), let value = try? JSONDecoder().decode(Credential.self, from: bytes),
-            value.server.namespace == account, value.validToken else { return nil }
+            value.server.namespace == account, value.validToken || value.canRenew else { return nil }
         return value
     }
     func save(_ value: Credential) throws {
