@@ -1,4 +1,5 @@
-import { DonutChart, donutSlices, Pivot, Watch } from "./Insights";
+import { DonutChart, donutSlices, Pivot, type Drill } from "./Insights";
+import { Watch } from "./Watchlist";
 import { valuation, principalOnly } from "../wealth";
 import { useMemo, useState } from "react";
 import { avatarColor, categoryAppearance, CategoryIcon } from "./CategoryIcon";
@@ -10,7 +11,6 @@ import {
   Waypoints,
   TableProperties,
   Eye,
-  Table2,
   Wallet,
   TrendingUp,
   ArrowLeftRight,
@@ -43,8 +43,6 @@ import type {
 import { ReportChart, type Series } from "./ReportChart";
 import { reportDates, reportDay, type ReportRange } from "./report-range";
 import "./reports.css";
-
-type Drill = (rows: Transaction[], categoryId?: string | string[]) => void;
 
 function trendLabels(trend: Result["trend"]) {
   const values = trend.map((p) => calendarDate(p.start));
@@ -265,7 +263,6 @@ const visuals = [
   ["Donut chart", Donut],
   ["Pivot", TableProperties],
   ["Watchlist", Eye],
-  ["Table only", Table2],
 ] as const;
 const reportIcons = {
   Spending: Wallet,
@@ -302,8 +299,8 @@ function Spending({
   const { report, currency } = result;
   const showPlan = group === "category" && compare;
   const plan = useMemo(
-    () => (showPlan ? reportLimits(result) : undefined),
-    [result, showPlan],
+    () => (compare ? reportLimits(result) : undefined),
+    [result, compare],
   );
   const rows = useMemo(
     () => breakdown(result, group, showPlan, plan),
@@ -347,7 +344,7 @@ function Spending({
   }
   return (
     <div
-      className="rp-spending"
+      className={chart === "Pivot" ? "rp-spending rp-wide" : "rp-spending"}
       onPointerMove={
         focused !== undefined
           ? (e) => {
@@ -358,7 +355,7 @@ function Spending({
     >
       <section>
         <div className="heading">
-          <h2>{chart}</h2>
+          <h2>{chart === "Pivot" ? "Pivot table" : chart}</h2>
           <div
             className="tools-tabs chart-choice"
             role="group"
@@ -401,7 +398,9 @@ function Spending({
             update={update}
           />
         )}
-        {chart === "Watchlist" && <Watch result={result} />}
+        {chart === "Watchlist" && (
+          <Watch result={result} filters={filters} drill={drill} plan={plan} />
+        )}
       </section>
       <section>
         <div className="heading">

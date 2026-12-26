@@ -1,15 +1,26 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { ArrowLeftRight, BookmarkPlus, Download, X } from "lucide-react";
 import { useBudget } from "./workspace";
-import { money, downloadCSV, describeError } from "./format";
+import {
+  money,
+  downloadCSV,
+  describeError,
+  calendarRange,
+  calendarMonth,
+} from "./format";
 import { inputFor } from "../currency";
 import { matchingPurchases, type SpendingGroup } from "./reports-data";
 import type { Data, Filters, Result, Transaction } from "../model";
-import { calculate, addDays, daysBetween } from "../engine";
+import { calculate } from "../engine";
+import { previousReportDates } from "./report-range";
 import { allocations } from "../engine-reports";
 import { pathAt } from "../planning";
 import type { View } from "../wealth";
 import { Dialog } from "./shared";
-type Drill = (rows: Transaction[], categoryId?: string | string[]) => void;
+export type Drill = (
+  rows: Transaction[],
+  categoryId?: string | string[],
+) => void;
 export type DonutSlice = {
   id: string;
   name: string;
@@ -166,6 +177,23 @@ export function pivot(
   }
   return { grid, columns: [...columns].sort() };
 }
+export function usePreviousReport(result: Result, filters: Filters) {
+  const { data } = useBudget();
+  const {
+    report: { start, end },
+    currency,
+  } = result;
+  return useMemo(() => {
+    const dates = previousReportDates({ start, end });
+    return calculate(data, dates.end, {
+      ...filters,
+      ...dates,
+      currency,
+      horizon: 1,
+    });
+  }, [data, start, end, currency, filters]);
+}
+
 function percentChange(a: number, b: number) {
   return !b
     ? a
@@ -173,7 +201,16 @@ function percentChange(a: number, b: number) {
       : "—"
     : (((a - b) / Math.abs(b)) * 100).toFixed(1) + "%";
 }
-const dimensions = ["category", "account", "payee", "month"] as const;
+const dimensions = {
+  category: "Category",
+  account: "Account",
+  payee: "Payee",
+  month: "Month",
+  type: "Type",
+};
+function axisLabel(axis: View["dimension"], value: string) {
+  return axis === "month" ? calendarMonth(value) : value || "Unknown";
+}
 export function Pivot({
   result,
   filters,
@@ -191,24 +228,63 @@ export function Pivot({
   const [row, rows] = useState<View["dimension"]>("category"),
     [column, cols] = useState<View["column"]>("month"),
     [heat, toggle] = useState(true);
-  const { grid, columns } = pivot(data, result, row, column);
-  const days = daysBetween(r.start, r.end) + 1;
-  const prior = calculate(data, addDays(r.start, -1), {
-    ...filters,
-    start: addDays(r.start, -days),
-    end: addDays(r.start, -1),
-    currency: c,
-    horizon: 1,
-  });
-  const baseline = pivot(data, prior, row, column).grid;
+  const prior = usePreviousReport(result, filters);
+  const { grid, columns } = useMemo(
+    () => pivot(data, result, row, column),
+    [data, result, row, column],
+  );
+  // Each row already identifies a month when the time axis is vertical.
+  const compare = row !== "month";
+  const baseline = useMemo(
+    () => (compare ? pivot(data, prior, row, column).grid : undefined),
+    [data, prior, row, column, compare],
+  );
+  const keys = [...new Set([...grid.keys(), ...(baseline?.keys() ?? [])])];
+  keys.sort((a, b) => a.localeCompare(b));
+  const showTotal = columns.length !== 1;
+  const columnLabels = columns.map((name) => axisLabel(column, name));
+  const columnTotals = new Map<string, number>();
+  let peak = 1;
+  for (const line of grid.values()) {
+    for (const [name, cell] of line) {
+      columnTotals.set(name, (columnTotals.get(name) ?? 0) + cell.amount);
+      peak = Math.max(peak, Math.abs(cell.amount));
+    }
+  }
   const total = (values: Map<string, { amount: number }>) =>
     [...values.values()].reduce((s, v) => s + v.amount, 0);
-  const peak = Math.max(
-    1,
-    ...[...grid.values()].map((v) =>
-      Math.max(...[...v.values()].map((i) => Math.abs(i.amount))),
-    ),
-  );
+  function swap() {
+    rows(column);
+    cols(row);
+  }
+  function axis(
+    label: string,
+    value: View["dimension"],
+    other: View["dimension"],
+    set: (v: View["dimension"]) => void,
+  ) {
+    return (
+      <label>
+        {label}
+        <select
+          value={value}
+          onChange={(event) => {
+            const next = event.target.value as View["dimension"];
+            if (next === other) swap();
+            else set(next);
+          }}
+        >
+          {Object.entries(dimensions).map(([key, title]) =>
+            key !== "type" || value === "type" ? (
+              <option key={key} value={key}>
+                {title}
+              </option>
+            ) : null,
+          )}
+        </select>
+      </label>
+    );
+  }
   function saveView() {
     let name = "";
     open(
@@ -244,223 +320,203 @@ export function Pivot({
     );
   }
   return (
-    <div className="stack">
-      <div className="row">
-        <label>
-          Rows
-          <select
-            value={row}
-            onChange={(e) => rows(e.target.value as View["dimension"])}
+    <div className="rp-pivot">
+      <div className="rp-pivot-tools">
+        <div className="rp-axes">
+          {axis("Rows", row, column, rows)}
+          <button
+            aria-label="Swap rows and columns"
+            title="Swap rows and columns"
+            onClick={swap}
           >
-            {dimensions.map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Columns
-          <select
-            value={column}
-            onChange={(e) => cols(e.target.value as View["column"])}
-          >
-            {dimensions.map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={heat}
-            onChange={(e) => toggle(e.target.checked)}
-          />
-          Heatmap
-        </label>
-        {edit && (
-          <button className="secondary" onClick={saveView}>
-            Save view
+            <ArrowLeftRight aria-hidden="true" />
           </button>
-        )}
-        <button
-          onClick={() =>
-            downloadCSV("spending-pivot.csv", [
-              [row, ...columns, "Total " + c],
-              ...[...grid].map(([k, v]) => [
-                k,
-                ...columns.map((col) => inputFor(v.get(col)?.amount ?? 0, c)),
-                inputFor(total(v), c),
-              ]),
-            ])
-          }
-        >
-          Export pivot
-        </button>
-      </div>
-      <div className="row">
-        {data.views?.map((v) => (
-          <span key={v.id}>
-            <button
-              onClick={() => {
-                rows(v.dimension);
-                cols(v.column);
-                toggle(v.heatmap);
-                update({
-                  currency: v.currency,
-                  accountId: v.accountId,
-                  categoryId: v.categoryId,
-                });
-              }}
-            >
-              {v.name}
+          {axis("Columns", column, row, cols)}
+        </div>
+        <div className="rp-actions">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={heat}
+              onChange={(e) => toggle(e.target.checked)}
+            />
+            Heatmap
+          </label>
+          {edit && (
+            <button onClick={saveView}>
+              <BookmarkPlus aria-hidden="true" />
+              Save view
             </button>
-            {edit && (
-              <button
-                aria-label={"Remove " + v.name}
-                onClick={() =>
-                  save({
-                    kind: "removeValue",
-                    collection: "views",
-                    id: v.id,
-                  }).catch((e) => notice(describeError(e)))
-                }
-              >
-                ×
-              </button>
-            )}
-          </span>
-        ))}
+          )}
+          <button
+            disabled={!grid.size}
+            onClick={() =>
+              downloadCSV("spending-pivot.csv", [
+                [row, ...columns, "Total " + c],
+                ...[...grid]
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([k, v]) => [
+                    k,
+                    ...columns.map((col) =>
+                      inputFor(v.get(col)?.amount ?? 0, c),
+                    ),
+                    inputFor(total(v), c),
+                  ]),
+              ])
+            }
+          >
+            <Download aria-hidden="true" /> Export pivot
+          </button>
+        </div>
       </div>
-      <div className="rp-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>{row}</th>
-              {columns.map((k) => (
-                <th key={k}>{k}</th>
-              ))}
-              <th>Total</th>
-              <th>Change</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...new Set([...grid.keys(), ...baseline.keys()])].map((k) => {
-              const v = grid.get(k) ?? new Map();
-              return (
-                <tr key={k}>
-                  <td>{k}</td>
-                  {columns.map((col) => {
-                    const cell = v.get(col);
-                    return (
-                      <td
-                        key={col}
-                        style={
-                          heat && cell
-                            ? {
-                                background:
-                                  "rgb(32 86 217 / " +
-                                  (Math.abs(cell.amount) / peak) * 0.19 +
-                                  ")",
-                              }
-                            : {}
-                        }
-                      >
-                        {cell ? (
-                          <button
-                            onClick={() =>
-                              drill(
-                                [...cell.transactions],
-                                [...cell.categories],
-                              )
+      {!!data.views?.length && (
+        <div className="rp-saved" role="group" aria-label="Saved views">
+          Saved views
+          {data.views.map((v) => (
+            <span key={v.id}>
+              <button
+                onClick={() => {
+                  rows(v.dimension);
+                  cols(v.column);
+                  toggle(v.heatmap);
+                  update({
+                    currency: v.currency,
+                    accountId: v.accountId,
+                    categoryId: v.categoryId,
+                  });
+                }}
+              >
+                {v.name}
+              </button>
+              {edit && (
+                <button
+                  aria-label={"Remove " + v.name}
+                  onClick={() =>
+                    save({
+                      kind: "removeValue",
+                      collection: "views",
+                      id: v.id,
+                    }).catch((e) => notice(describeError(e)))
+                  }
+                >
+                  <X aria-hidden="true" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
+      {keys.length ? (
+        <>
+          <div
+            className="rp-scroll"
+            role="region"
+            aria-label="Pivot table"
+            tabIndex={0}
+          >
+            <table aria-label={"Spending by " + row + " and " + column}>
+              <thead>
+                <tr>
+                  <th scope="col">{dimensions[row]}</th>
+                  {columns.map((k, i) => (
+                    <th scope="col" key={k}>
+                      {columnLabels[i]}
+                    </th>
+                  ))}
+                  {showTotal && <th scope="col">Total</th>}
+                  {compare && !showTotal && <th scope="col">Previous</th>}
+                  {compare && <th scope="col">Change</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {keys.map((k) => {
+                  const line = grid.get(k);
+                  const before = baseline?.get(k);
+                  const name = axisLabel(row, k);
+                  const amount = line ? total(line) : 0;
+                  const previous = before ? total(before) : 0;
+                  return (
+                    <tr key={k}>
+                      <th scope="row">{name}</th>
+                      {columns.map((col, i) => {
+                        const cell = line?.get(col);
+                        return (
+                          <td
+                            key={col}
+                            style={
+                              heat && cell
+                                ? {
+                                    backgroundColor: `color-mix(in srgb, var(--blue) ${(Math.abs(cell.amount) / peak) * 18}%, var(--paper))`,
+                                  }
+                                : undefined
                             }
                           >
-                            {money(cell.amount, c)}
-                          </button>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                    );
-                  })}
-                  <td>{money(total(v), c)}</td>
-                  <td>
-                    {percentChange(
-                      total(v),
-                      total(baseline.get(k) ?? new Map()),
-                    )}
-                  </td>
+                            {cell ? (
+                              <button
+                                className="rp-link"
+                                aria-label={[
+                                  name,
+                                  columnLabels[i],
+                                  money(cell.amount, c),
+                                  "view purchases",
+                                ].join(", ")}
+                                onClick={() =>
+                                  drill(
+                                    [...cell.transactions],
+                                    [...cell.categories],
+                                  )
+                                }
+                              >
+                                {money(cell.amount, c)}
+                              </button>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        );
+                      })}
+                      {showTotal && (
+                        <td>
+                          <strong>{money(amount, c)}</strong>
+                        </td>
+                      )}
+                      {compare && !showTotal && <td>{money(previous, c)}</td>}
+                      {compare && (
+                        <td className="muted">
+                          {percentChange(amount, previous)}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">Total</th>
+                  {columns.map((col) => (
+                    <td key={col}>{money(columnTotals.get(col)!, c)}</td>
+                  ))}
+                  {showTotal && <td>{money(r.expenses, c)}</td>}
+                  {compare && !showTotal && (
+                    <td>{money(prior.report.expenses, c)}</td>
+                  )}
+                  {compare && (
+                    <td>{percentChange(r.expenses, prior.report.expenses)}</td>
+                  )}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <small>
-        Change vs. the previous {days} days. “New” means the previous total was
-        zero.
-      </small>
-    </div>
-  );
-}
-export function Watch({ result }: { result: Result }) {
-  const { household, session, data } = useBudget();
-  const key = "budget-watch:" + household.id + ":" + session.userId;
-  const [prefs, change] = useState<Record<string, string>>(() =>
-    JSON.parse(localStorage.getItem(key) ?? "{}"),
-  );
-  const save = (k: string, v: string) => {
-    const next = { ...prefs, [k]: v };
-    change(next);
-    localStorage.setItem(key, JSON.stringify(next));
-  };
-  const r = result.report;
-  const spent = (k: string) =>
-    r.categories.find((c) => c.id === prefs[k])?.amount ?? 0;
-  const income = prefs.income
-    ? r.transactions
-        .filter((t) => t.type === "income")
-        .flatMap(allocations)
-        .filter((s) => s.categoryId === prefs.income)
-        .reduce((s, item) => s + item.amount, 0)
-    : r.income;
-  const percentage = (value: number) =>
-    income > 0 ? ((value / income) * 100).toFixed(1) + "%" : "—";
-  return (
-    <div className="stack">
-      <div className="pair">
-        {["income", "tax", "savings", "watch"].map((k) => (
-          <label key={k}>
-            {k[0].toUpperCase() + k.slice(1)} category
-            <select
-              value={prefs[k] ?? ""}
-              onChange={(e) => save(k, e.target.value)}
-            >
-              <option value="">
-                {k === "income" ? "All income" : "Select"}
-              </option>
-              {data.categories.map((c) => (
-                <option value={c.id} key={c.id}>
-                  {pathAt(data.categories, c.id)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-      </div>
-      <div className="pref-line">
-        <span>Average tax rate</span>
-        <strong>{prefs.tax ? percentage(spent("tax")) : "—"}</strong>
-      </div>
-      <div className="pref-line">
-        <span>Savings rate</span>
-        <strong>
-          {percentage(prefs.savings ? spent("savings") : income - r.expenses)}
-        </strong>
-      </div>
-      {prefs.watch && (
-        <div className="pref-line">
-          <span>{pathAt(data.categories, prefs.watch)}</span>
-          <strong>{money(spent("watch"), result.currency)}</strong>
-        </div>
+              </tfoot>
+            </table>
+          </div>
+          {compare && (
+            <small>
+              Change compares spending with{" "}
+              {calendarRange(prior.report.start, prior.report.end)}. “New” means
+              the previous total was zero.
+            </small>
+          )}
+        </>
+      ) : (
+        <p className="rp-note">No posted expenses match these filters.</p>
       )}
     </div>
   );

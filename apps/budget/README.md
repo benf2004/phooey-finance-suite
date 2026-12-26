@@ -27,6 +27,10 @@ The GitHub source link provides code. Back up financial data separately. Export 
 
 In **Reports**, choose **This month**, **Last month**, **This quarter**, **This year**, or **Custom**. The presets follow the household’s calendar, even if you budget weekly. Custom includes both dates. Clearing filters keeps the date range. Forecasts start today when the range includes today, or on the nearest selected date.
 
+In **Reports → Spending**, open **Watchlist** to compare up to three top spending categories with the previous period. Choose **Edit categories** to save your own list on this device. Select an amount to see the purchases behind it. Budget progress appears when the report covers one full budget period without filters.
+
+Open **Pivot** to group spending by category, account, payee or month. Use the arrows to swap rows and columns. Both views compare whole calendar months with the preceding months and partial ranges with the same number of preceding days.
+
 In **Reports → Net worth**, switch the chart to **Cash balance** to see cash by period. When you add or import posted transactions before an account’s first recorded balance, Budget works backward to the day before the earliest entry. For example, a $50 purchase before a $900 opening balance implies $950 before the purchase if there were no other transactions. Missing entries can affect the estimates. Pending entries stay out, and recorded balances stay fixed.
 
 In **Assets & debt**, select a date to see the accounts, assets and loans behind net worth. In **Overview**, select an asset in **Balance breakdown** to update its price or review past values. **Import prices** lets you preview a CSV when an investment or watchlist item has a symbol. **Exchange rates** appears when a balance included in net worth uses a different currency from the household currency. The **Growth & retirement** calculator uses the selected balance and leaves the ledger unchanged.
