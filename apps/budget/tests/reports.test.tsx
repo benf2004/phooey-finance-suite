@@ -343,11 +343,33 @@ describe("Report date ranges", () => {
     ["2028-02-03", "month", "2028-02-01", "2028-02-29"],
     ["2028-03-01", "lastMonth", "2028-02-01", "2028-02-29"],
     ["2027-01-08", "lastMonth", "2026-12-01", "2026-12-31"],
+    ["2028-02-03", "last3", "2027-12-01", "2028-02-29"],
+    ["2027-01-08", "last6", "2026-08-01", "2027-01-31"],
+    ["2027-01-08", "last12", "2026-02-01", "2027-01-31"],
+    ["2029-01-01", "previousYear", "2028-01-01", "2028-12-31"],
     ["2026-03-31", "quarter", "2026-01-01", "2026-03-31"],
     ["2026-04-01", "quarter", "2026-04-01", "2026-06-30"],
     ["2026-12-30", "year", "2026-01-01", "2026-12-31"],
   ] as const)("uses the household day %s for %s", (day, preset, start, end) => {
     expect(reportDates(day, preset)).toEqual({ start, end });
+  });
+
+  it("includes the full ledger and today for All time", () => {
+    const data = household();
+    expect(reportDates(date, "all", initial(date))).toEqual({
+      start: date,
+      end: date,
+    });
+    expect(reportDates(date, "all", data)).toEqual({
+      start: "2026-12-01",
+      end: date,
+    });
+    data.transactions[0].date = "2014-04-22";
+    data.transactions[2].date = "2027-01-01";
+    expect(reportDates(date, "all", data)).toEqual({
+      start: "2014-04-22",
+      end: "2027-01-01",
+    });
   });
 
   it("keeps the observation day inside the selected dates", () => {

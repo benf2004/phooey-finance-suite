@@ -1,7 +1,7 @@
 import { isCash, isValued } from "../../../../packages/shared/account-kinds";
 import { DonutChart, donutSlices, Pivot, type Drill } from "./Insights";
 import { Watch } from "./Watchlist";
-import { valuation, principalOnly } from "../wealth";
+import { valuation } from "../wealth";
 import { useMemo, useState } from "react";
 import { avatarColor, categoryAppearance, CategoryIcon } from "./CategoryIcon";
 import { PayeeIcon } from "./LedgerIcons";
@@ -26,7 +26,7 @@ import {
   PayeePicker,
 } from "./Pickers";
 import { useBudget } from "./workspace";
-import { calendarDate, downloadCSV, money, range } from "./format";
+import { calendarDate, downloadCSV, money, range, reportQuery } from "./format";
 import {
   breakdown,
   dailyChanges,
@@ -1252,8 +1252,8 @@ export function Reports({ selection = "month" }: { selection?: ReportRange }) {
   const [horizon, setHorizon] = useState(30);
   const analytical = view === "Spending" || view === "Cash flow";
   const dates = useMemo(
-    () => reportDates(today, selection),
-    [today, selection],
+    () => reportDates(today, selection, data),
+    [today, selection, data],
   );
   const date = reportDay(today, dates);
   const active = Object.values(filters).filter(Boolean).length;
@@ -1292,20 +1292,7 @@ export function Reports({ selection = "month" }: { selection?: ReportRange }) {
   const { result } = computed;
   const report = result?.report;
   const drill: Drill = (rows, categoryId = filters.categoryId) =>
-    go("transactions", {
-      sourceIds: rows.map((t) => t.id),
-      currency: result?.currency,
-      principal: Object.fromEntries(
-        rows.map((t) => [t.id, principalOnly(data, t.id)]),
-      ),
-      category: Array.isArray(categoryId)
-        ? undefined
-        : categoryId === ""
-          ? "uncategorized"
-          : categoryId,
-      categoryIds: Array.isArray(categoryId) ? categoryId : undefined,
-      status: "posted",
-    });
+    go("transactions", reportQuery(data, rows, result?.currency, categoryId));
   const cash =
     result && view === "Forecast"
       ? accountRows(data, result).filter((a) => isCash(a.kind))

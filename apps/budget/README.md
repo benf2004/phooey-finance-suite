@@ -25,7 +25,9 @@ The GitHub source link provides code. Back up financial data separately. Export 
 
 **Dashboard** opens at `#budget`. **Budget** keeps the existing `#plan` link. Use **Organize** for categories, payees, rules and tags. A category move takes effect at the start of the selected period.
 
-In **Reports**, choose **This month**, **Last month**, **This quarter**, **This year**, or **Custom**. The presets follow the household’s calendar, even if you budget weekly. Custom includes both dates. Clearing filters keeps the date range. Forecasts start today when the range includes today, or on the nearest selected date.
+**Dashboard** and **Reports** share a date range. Choose **This month**, **Last month**, the last 3, 6 or 12 months, **This quarter**, **This year**, **Previous year**, **All time**, or **Custom**. The rolling ranges include the current calendar month. Custom includes both dates.
+
+Dashboard shows spending limits and rollover for one complete budget period. For other ranges, it shows net cash flow, income and spending. Clearing report filters keeps the date range. Forecasts start today when the range includes today, or on the nearest selected date.
 
 In **Reports → Spending**, open **Watchlist** to compare up to three top spending categories with the previous period. Choose **Edit categories** to save your own list on this device. Select an amount to see the purchases behind it. Budget progress appears when the report covers one full budget period without filters.
 

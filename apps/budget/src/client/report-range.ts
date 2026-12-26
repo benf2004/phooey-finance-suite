@@ -1,3 +1,4 @@
+import type { Data } from "../model";
 import {
   addDays,
   daysBetween,
@@ -8,8 +9,13 @@ import {
 export const presets = {
   month: "This month",
   lastMonth: "Last month",
+  last3: "Last 3 months",
+  last6: "Last 6 months",
+  last12: "Last 12 months",
   quarter: "This quarter",
   year: "This year",
+  previousYear: "Previous year",
+  all: "All time",
 };
 
 export type ReportDates = { start: string; end: string };
@@ -20,12 +26,47 @@ export type ReportRange = keyof typeof presets | ReportDates;
 export function reportDates(
   today: string,
   selection: ReportRange,
+  data?: Data | null,
 ): ReportDates {
   if (typeof selection !== "string") return selection;
+  if (selection === "all") {
+    let start = today,
+      end = today;
+    for (const records of [
+      data?.transactions,
+      data?.accounts,
+      data?.observations,
+      data?.assets,
+    ]) {
+      for (const { date } of records ?? []) {
+        if (date < start) start = date;
+        if (date > end) end = date;
+      }
+    }
+    return { start, end };
+  }
   const month = today.slice(0, 7) + "-01";
+  const year = today.slice(0, 4) + "-01-01";
+  if (selection === "previousYear")
+    return previousReportDates({
+      start: year,
+      end: today.slice(0, 4) + "-12-31",
+    });
+  if (
+    selection === "last3" ||
+    selection === "last6" ||
+    selection === "last12"
+  ) {
+    const schedule = { anchor: month, unit: "month", interval: 1 } as const;
+    const months = selection === "last3" ? 3 : selection === "last6" ? 6 : 12;
+    return {
+      start: occurrenceDate(schedule, 1 - months),
+      end: addDays(occurrenceDate(schedule, 1), -1),
+    };
+  }
   const period = periodFor(
     {
-      anchor: today.slice(0, 4) + "-01-01",
+      anchor: year,
       unit: "month",
       interval: selection === "year" ? 12 : selection === "quarter" ? 3 : 1,
     },

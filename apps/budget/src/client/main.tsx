@@ -45,7 +45,7 @@ import { useLocation, useIdentity } from "./identity";
 import { Context, useRecords, type Page } from "./workspace";
 import { Brand, Dialog } from "./shared";
 import { ReportDatePicker } from "./ReportDatePicker";
-import type { ReportRange } from "./report-range";
+import { reportDates, type ReportRange } from "./report-range";
 import { active, describeError, range, type RegisterQuery } from "./format";
 import { Budget } from "./Budget";
 const Plan = lazy(async () => ({ default: (await import("./Plan")).Plan }));
@@ -193,6 +193,10 @@ function Frame({
   const [jump, setJump] = useState<string | null>(null);
   const close = () => open(null);
   const today = dateInZone(data?.settings.timeZone ?? "UTC");
+  const dates = useMemo(
+    () => reportDates(today, reportRange, data),
+    [today, reportRange, data],
+  );
   const day = selected || today;
   const result = useMemo(() => data && calculate(data, day), [data, day]);
   // Keep the originating report, plan or dashboard alive while inspecting
@@ -293,7 +297,7 @@ function Frame({
   const addAccount =
     !active(data.accounts).filter(canTransact).length || page === "accounts";
   const addBill = page === "scheduled" && !addAccount;
-  const showPeriod = ["budget", "plan", "organize"].includes(page);
+  const showPeriod = ["plan", "organize"].includes(page);
   const homeChoices = session.households.map((h) => (
     <button
       type="button"
@@ -455,9 +459,9 @@ function Frame({
             <h1 ref={pageHeading} tabIndex={-1}>
               {title}
             </h1>
-            {page === "reports" && (
+            {(page === "budget" || page === "reports") && (
               <ReportDatePicker
-                today={today}
+                dates={dates}
                 value={reportRange}
                 onChange={setReportRange}
               />
@@ -554,7 +558,7 @@ function Frame({
           <Suspense fallback={<p role="status">Loading {title}…</p>}>
             {(page === "budget" || origin?.page === "budget") && (
               <Activity mode={page === "budget" ? "visible" : "hidden"}>
-                <Budget />
+                <Budget dates={dates} />
               </Activity>
             )}
             {(page === "plan" || origin?.page === "plan") && (
@@ -574,7 +578,7 @@ function Frame({
             {(page === "reports" || origin?.page === "reports") && (
               <Activity mode={page === "reports" ? "visible" : "hidden"}>
                 <Suspense fallback={<p role="status">Loading reports…</p>}>
-                  <Reports selection={reportRange} />
+                  <Reports selection={dates} />
                 </Suspense>
               </Activity>
             )}
