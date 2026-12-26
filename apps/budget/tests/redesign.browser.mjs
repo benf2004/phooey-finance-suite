@@ -126,7 +126,18 @@ try {
         last,
       );
       await check("growth");
-      await button("Prices & rates").click();
+      await button("Overview").click();
+      assert.equal(await button("Prices & rates").count(), 0);
+      assert.equal(await role("heading", "Exchange rates").count(), 0);
+      await page
+        .locator(".worth-groups button")
+        .filter({ hasText: "Broad market fund" })
+        .click();
+      await dialog.getByText("Valuation history").waitFor();
+      await button("Update price", dialog).click();
+      await dialog.getByLabel("Price per unit").waitFor();
+      await close();
+      await button("Import prices").click();
       await page.locator("input[type=file]").setInputFiles({
         name: "prices.csv",
         mimeType: "text/csv",
@@ -134,9 +145,50 @@ try {
           "Symbol,Date,Price,Currency\nBAD,2026-12-02,20,USD",
         ),
       });
-      await button("Save prices").waitFor();
+      await dialog.getByText(/Choose a symbol and currency/).waitFor();
       assert(await button("Save prices").isDisabled());
       await check("prices");
+      const asOf = page.getByLabel("Value as of");
+      const today = await asOf.inputValue();
+      await dialog.locator("input[type=file]").setInputFiles({
+        name: "valid.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          "Symbol,Date,Price,Currency\nPARK," + today + ",125,USD",
+        ),
+      });
+      await button("Save prices").click();
+      await page.getByText(/140 × \$125/).waitFor();
+      await button("Add asset").click();
+      await dialog.getByLabel("Name", { exact: true }).fill("Euro fund");
+      await combo("Currency").fill("EUR");
+      await page.getByRole("option", { name: /EUR/ }).first().click();
+      await dialog.getByLabel("Total cost").fill("500");
+      await dialog.getByLabel("Opening unit price").fill("50");
+      await dialog.getByLabel("Units", { exact: true }).fill("10");
+      await button("Add asset", dialog).click();
+      const rates = page.locator(".worth-rates");
+      await button("Add rate", rates).click();
+      await dialog.getByLabel("1 EUR in USD").fill("1.1");
+      await button("Save changes", dialog).click();
+      await rates.locator("summary").filter({ hasText: "1 EUR = 1.1 USD" }).waitFor();
+      await page
+        .locator(".worth-groups button")
+        .filter({ hasText: "Euro fund" })
+        .getByText("$550.00")
+        .waitFor();
+      await rates.locator("summary").scrollIntoViewIfNeeded();
+      await check("exchange-rates");
+      const previous = new Date(today);
+      previous.setUTCDate(previous.getUTCDate() - 1);
+      await asOf.fill(previous.toISOString().slice(0, 10));
+      await rates.waitFor({ state: "detached" });
+      await button("Today").click();
+      await rates.locator("summary").click();
+      await rates.getByText(/In use/).waitFor();
+      await check("rate-history");
+      await button("Remove", rates).click();
+      await rates.getByText("No rate recorded").waitFor();
       await page.goto(base + "settings");
       await button("Preferences").click();
       await check("preferences");

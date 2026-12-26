@@ -14,7 +14,8 @@ import {
   CreditCard,
   Eye,
   ChartLine,
-  Coins,
+  Upload,
+  RefreshCw,
   ChevronRight,
   TriangleAlert,
 } from "lucide-react";
@@ -32,6 +33,7 @@ import {
   valueChange,
   paymentSchedule,
   type Asset,
+  type Rate,
 } from "../wealth";
 import { money, describeError, calendarDate, transactionLabel } from "./format";
 import { request } from "../api";
@@ -506,6 +508,12 @@ function Activity({
           />
         </label>
       </div>
+      {kind === "price" && (a.kind === "holding" || a.kind === "watch") && (
+        <small>
+          Budget uses your manual price from this date, even if you import newer
+          prices.
+        </small>
+      )}
       {kind === "repayment" && (
         <label>
           Interest included
@@ -531,14 +539,13 @@ function Activity({
     </Dialog>
   );
 }
-function Rates({ currency, asOf }: { currency?: string; asOf: string }) {
+function Rates({ currency, asOf }: { currency: string; asOf: string }) {
   const { data, close, save } = useBudget();
-  const [from, set] = useState(
-      currency ?? (data.settings.currency === "EUR" ? "USD" : "EUR"),
-    ),
-    [to, target] = useState(data.settings.currency),
+  const base = data.settings.currency;
+  const [from, set] = useState(currency),
     [date, day] = useState(asOf),
     [rate, value] = useState("");
+  const to = from === currency ? base : currency;
   return (
     <Dialog
       panel
@@ -551,16 +558,23 @@ function Rates({ currency, asOf }: { currency?: string; asOf: string }) {
         })
       }
     >
-      <div className="pair compact-fields">
-        <label>
-          From
-          <CurrencyPicker label="From" value={from} required onChange={set} />
-        </label>
-        <label>
-          To
-          <CurrencyPicker label="To" value={to} required onChange={target} />
-        </label>
-      </div>
+      <label>
+        Conversion
+        <select
+          value={from}
+          onChange={(event) => {
+            set(event.target.value);
+            value("");
+          }}
+        >
+          <option value={currency}>
+            {currency} to {base}
+          </option>
+          <option value={base}>
+            {base} to {currency}
+          </option>
+        </select>
+      </label>
       <div className="pair">
         <label>
           1 {from} in {to}
@@ -582,8 +596,11 @@ function Rates({ currency, asOf }: { currency?: string; asOf: string }) {
         </label>
       </div>
       <small>
-        Manual rates take priority over reference rates from the effective date
-        until removed.
+        Manual rates take priority over{" "}
+        <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">
+          ECB reference rates
+        </a>{" "}
+        from the effective date until removed.
       </small>
     </Dialog>
   );
@@ -715,7 +732,15 @@ function Breakdown({
   );
 }
 
-function ItemDetails({ row, day }: { row: WealthRow; day: string }) {
+function ItemDetails({
+  row,
+  day,
+  outsideNetWorth = false,
+}: {
+  row: WealthRow;
+  day: string;
+  outsideNetWorth?: boolean;
+}) {
   const { data, close, save, edit, notice, open, go } = useBudget();
   const c = data.settings.currency;
   const a = row.asset && data.assets?.find((x) => x.id === row.asset.id);
@@ -733,7 +758,7 @@ function ItemDetails({ row, day }: { row: WealthRow; day: string }) {
       : undefined);
   const opening = prior?.opening ?? (!source && !account?.providerId);
   const breakdown =
-    a && a.kind !== "watch"
+    a && !outsideNetWorth
       ? valueChange(data, a, addDays(periodAt(data, day).start, -1), day, c)
       : null;
   const fail = (e: unknown) => notice(describeError(e));
@@ -751,10 +776,10 @@ function ItemDetails({ row, day }: { row: WealthRow; day: string }) {
         </span>
         <strong>{fmt(row.value)}</strong>
       </div>
-      {row.currency !== c && !watch && (
+      {row.currency !== c && !outsideNetWorth && (
         <small>Household value · {money(row.amount, c)}</small>
       )}
-      {rowLabel(row) && !watch && (
+      {rowLabel(row) && !outsideNetWorth && (
         <div className="worth-problem">
           {rowLabel(row)}
           {edit && row.value !== null && (
@@ -807,7 +832,7 @@ function ItemDetails({ row, day }: { row: WealthRow; day: string }) {
       )}
       {a && v && (
         <>
-          {linked && (
+          {linked && !outsideNetWorth && (
             <small>
               Replaces the {linked.name} account balance in net worth.
             </small>
@@ -981,7 +1006,7 @@ function ItemDetails({ row, day }: { row: WealthRow; day: string }) {
                   <span>
                     {displayDate(p.date)}
                     <small>
-                      {p.source}
+                      {p.source === "manual" ? "Manual" : "Imported"}
                       {p.id === v.price?.id
                         ? " · In use"
                         : p.date > day
@@ -1108,9 +1133,27 @@ function Overview({ history }: { history: Snapshot[] }) {
   const inactive =
     data.assets?.filter(
       (a) =>
-        a.kind !== "watch" &&
-        !current.rows.some((row) => row.asset?.id === a.id),
+        a.date > day ||
+        (a.kind !== "watch" &&
+          !current.rows.some((row) => row.asset?.id === a.id)),
     ) ?? [];
+  function inspectUncounted(asset: Asset) {
+    open(
+      <ItemDetails
+        day={day}
+        outsideNetWorth
+        row={{
+          asset,
+          account: undefined,
+          name: asset.name,
+          currency: asset.currency,
+          value: valuation(data, asset, day).value,
+          amount: null,
+          debt: false,
+        }}
+      />,
+    );
+  }
   return (
     <>
       <div className="worth-metrics">
@@ -1244,7 +1287,14 @@ function Overview({ history }: { history: Snapshot[] }) {
                         )}
                         <span>
                           {row.name}
+                          {row.asset?.symbol && " · " + row.asset.symbol}
                           <small>
+                            {v?.price &&
+                              row.asset?.kind === "holding" &&
+                              v.units +
+                                " × " +
+                                money(v.price.amount, row.currency) +
+                                " · "}
                             {rowLabel(row) || displayDate(date)}
                             {v?.stale && " · Stale price"}
                             {row.currency !== c &&
@@ -1263,6 +1313,7 @@ function Overview({ history }: { history: Snapshot[] }) {
           </section>
         </div>
       )}
+      <ExchangeRates snapshot={current} />
       {!!watch.length && (
         <section className="worth-items">
           <h2>Watchlist</h2>
@@ -1270,28 +1321,11 @@ function Overview({ history }: { history: Snapshot[] }) {
           {watch.map((asset) => {
             const v = valuation(data, asset, day);
             return (
-              <button
-                key={asset.id}
-                onClick={() =>
-                  open(
-                    <ItemDetails
-                      day={day}
-                      row={{
-                        asset,
-                        account: undefined,
-                        debt: false,
-                        name: asset.name,
-                        currency: asset.currency,
-                        value: v.value,
-                        amount: v.value,
-                      }}
-                    />,
-                  )
-                }
-              >
+              <button key={asset.id} onClick={() => inspectUncounted(asset)}>
                 <Eye />
                 <span>
                   {asset.name}
+                  {asset.symbol && " · " + asset.symbol}
                   <small>
                     {v.price ? displayDate(v.price.date) : "Missing price"}
                     {v.stale && " · Stale price"}
@@ -1311,13 +1345,18 @@ function Overview({ history }: { history: Snapshot[] }) {
         <details>
           <summary>Other tracked items ({inactive.length})</summary>
           {inactive.map((a) => (
-            <div key={a.id} className="pref-line">
+            <div key={a.id} className="worth-other">
               <span>
                 {a.name} ·{" "}
                 {a.date > day
                   ? "Starts " + displayDate(a.date)
                   : "Linked account excluded"}
               </span>
+              {a.kind !== "loan" && (
+                <button className="quiet" onClick={() => inspectUncounted(a)}>
+                  View values
+                </button>
+              )}
               {edit && (
                 <button
                   className="quiet"
@@ -1334,14 +1373,11 @@ function Overview({ history }: { history: Snapshot[] }) {
   );
 }
 
-function Prices({ day }: { day: string }) {
-  const { data, edit, open, save, household, refresh, demo, notice } =
-    useBudget();
+function PriceImport() {
+  const { data, close, save, notice } = useBudget();
   const [preview, show] = useState<PricePreview[]>([]);
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
-  const [selected, choose] = useState("");
-  const records = data.assets?.filter((a) => a.kind !== "loan") ?? [];
   async function quotes(file?: File) {
     show([]);
     fail("");
@@ -1356,253 +1392,189 @@ function Prices({ day }: { day: string }) {
       wait(false);
     }
   }
-  const savePrices = async () => {
-    if (!preview.length || preview.some((p) => !p.value)) return;
-    wait(true);
-    try {
-      await save(preview.map((p) => ({ kind: "price", value: p.value! })));
-      notice(preview.length + " prices saved.");
-      show([]);
-    } catch (e) {
-      fail(describeError(e));
-    } finally {
-      wait(false);
-    }
-  };
-  const rates = data.rates ?? [];
-  const pairs = new Map<string, typeof rates>();
-  for (const rate of rates) {
-    const key = [rate.from, rate.to].sort().join("-");
-    if (!pairs.has(key)) pairs.set(key, []);
-    pairs.get(key)!.push(rate);
-  }
   return (
-    <>
-      <section className="worth-items">
-        <h2>Prices and valuations</h2>
-        <p>
-          Manual prices take priority over imported prices from their effective date.
-        </p>
-        {edit && records.length > 0 && (
-          <div className="row">
-            <select
-              aria-label="Select holding"
-              value={selected}
-              onChange={(e) => choose(e.target.value)}
-            >
-              <option value="">Choose an item</option>
-              {records.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} · {a.currency}
-                </option>
-              ))}
-            </select>
-            <button
-              disabled={!records.some((x) => x.id === selected)}
-              className="secondary"
-              onClick={() =>
-                open(
-                  <Activity
-                    asOf={day}
-                    a={records.find((x) => x.id === selected)!}
-                  />,
-                )
-              }
-            >
-              Add price
-            </button>
-          </div>
-        )}
-        {records.map((asset) => {
-          const v = valuation(data, asset, day);
-          const p = v.price;
-          return (
-            <button
-              key={asset.id}
-              onClick={() =>
-                open(
-                  <ItemDetails
-                    row={{
-                      name: asset.name,
-                      asset,
-                      account: undefined,
-                      value: v.value,
-                      currency: asset.currency,
-                      amount: v.value,
-                      debt: false,
-                    }}
-                    day={day}
-                  />,
-                )
-              }
-            >
-              <span>
-                {asset.name}
-                {asset.symbol && " · " + asset.symbol}
-                <small>
-                  {p
-                    ? displayDate(p.date) + " · " + p.source
-                    : asset.date > day
-                      ? "Starts " + displayDate(asset.date)
-                      : "Missing price"}
-                  {v.stale ? " · Stale price" : ""}
-                </small>
-              </span>
-              <strong>
-                {money(p?.amount ?? null, asset.currency)} {asset.currency}
-              </strong>
-              <ChevronRight />
-            </button>
-          );
-        })}
-        {!records.length && <small>Add an asset to record prices.</small>}
-        {edit && (
-          <div className="price-preview">
-            <label>
-              Import prices · CSV with Symbol, Date, Price, Currency
-              <input
-                type="file"
-                disabled={busy}
-                accept=".csv"
-                onChange={(e) => {
-                  void quotes(e.currentTarget.files?.[0]);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </label>
-            {!!preview.length && (
-              <>
-                <h3>Review {preview.length} prices</h3>
-                {preview.map((p) => (
-                  <p key={p.line} className={p.error ? "negative" : ""}>
-                    Row {p.line} · {p.label} {p.error && "— " + p.error}
-                    {p.override &&
-                      " · Overridden by manual price from " +
-                        displayDate(p.override)}
-                  </p>
-                ))}
-                <div className="row">
-                  <button
-                    disabled={busy || preview.some((p) => !p.value)}
-                    className="primary"
-                    onClick={savePrices}
-                  >
-                    Save prices
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      show([]);
-                      fail("");
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </section>
-      <section className="worth-items">
-        <h2>Exchange rates</h2>
-        <p>
-          Manual rates override{" "}
-          <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">
-            ECB reference rates
-          </a>{" "}
-          from their effective date.
-        </p>
-        {edit && (
-          <div className="row">
-            <button
-              className="secondary"
-              onClick={() => open(<Rates asOf={day} />)}
-            >
-              Add rate
-            </button>
-            {!demo && (
-              <button
-                className="quiet"
-                onClick={async () => {
-                  try {
-                    await request(household.id, "/rates", {});
-                    await refresh();
-                    notice("Reference rates updated.");
-                  } catch (e) {
-                    fail(describeError(e));
-                  }
-                }}
-              >
-                Refresh ECB rates
-              </button>
-            )}
-          </div>
-        )}
-        {!pairs.size && <small>No rates recorded.</small>}
-        {[...pairs].map(([key, list]) => {
-          const effective = observation(list, day);
-          return (
-            <details key={key}>
-              <summary>
-                {key} ·{" "}
-                {effective
-                  ? "1 " +
-                    effective.from +
-                    " = " +
-                    effective.value +
-                    " " +
-                    effective.to +
-                    " · " +
-                    effective.source +
-                    " · " +
-                    displayDate(effective.date)
-                  : "No rate on this date"}
-              </summary>
-              {list
-                .slice()
-                .sort((a, b) => b.date.localeCompare(a.date))
-                .map((r) => (
-                  <div className="pref-line" key={r.id}>
-                    <span>
-                      1 {r.from} = {r.value} {r.to}
-                      <small>
-                        {displayDate(r.date)} · {r.source}
-                        {r.id === effective?.id
-                          ? " · In use"
-                          : r.date > day
-                            ? " · Later"
-                            : effective?.source === "manual"
-                              ? " · Overridden by manual rate"
-                              : ""}
-                      </small>
-                    </span>
-                    {edit && (
-                      <button
-                        className="quiet"
-                        onClick={() =>
-                          save({
-                            kind: "removeValue",
-                            collection: "rates",
-                            id: r.id,
-                          }).catch((e) => fail(describeError(e)))
-                        }
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                ))}
-            </details>
-          );
-        })}
-      </section>
+    <Dialog
+      panel
+      title="Import prices"
+      close={close}
+      action="Save prices"
+      saveDisabled={busy || !preview.length || preview.some((p) => !p.value)}
+      onSave={async () => {
+        await save(preview.map((p) => ({ kind: "price", value: p.value! })));
+        notice(
+          preview.length === 1
+            ? "Price saved."
+            : preview.length + " prices saved.",
+        );
+      }}
+    >
+      <label>
+        Price file (CSV)
+        <small>
+          Use Symbol, Date, Price, Currency in that order. The symbol and
+          currency must match an investment or watchlist item.
+        </small>
+        <input
+          type="file"
+          data-focus
+          disabled={busy}
+          accept=".csv"
+          onChange={(e) => void quotes(e.currentTarget.files?.[0])}
+        />
+      </label>
       {error && (
         <p role="alert" className="error">
           {error}
         </p>
       )}
-    </>
+      {!!preview.length && (
+        <div className="price-preview">
+          <h3>
+            Review {preview.length} {preview.length === 1 ? "price" : "prices"}
+          </h3>
+          {preview.map((p) => (
+            <p key={p.line} className={p.error ? "negative" : ""}>
+              Row {p.line} · {p.label} {p.error && "— " + p.error}
+              {p.override &&
+                " · Overridden by manual price from " + displayDate(p.override)}
+            </p>
+          ))}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function rateLabel(rate: Rate) {
+  const value = rate.value.includes(".")
+    ? rate.value.replace(/\.?0+$/, "")
+    : rate.value;
+  return "1 " + rate.from + " = " + value + " " + rate.to;
+}
+
+function ExchangeRates({ snapshot }: { snapshot: Snapshot }) {
+  const { data, edit, open, save, household, refresh, demo, notice } =
+    useBudget();
+  const [error, fail] = useState("");
+  const [busy, wait] = useState(false);
+  const base = data.settings.currency;
+  const currencies = new Set(snapshot.rows.map((row) => row.currency));
+  currencies.delete(base);
+  if (!currencies.size) return null;
+
+  async function refreshRates() {
+    fail("");
+    wait(true);
+    try {
+      await request(household.id, "/rates", {});
+      await refresh();
+      notice("Reference rates updated.");
+    } catch (e) {
+      fail(describeError(e));
+    } finally {
+      wait(false);
+    }
+  }
+  async function removeRate(id: string) {
+    fail("");
+    try {
+      await save({ kind: "removeValue", collection: "rates", id });
+    } catch (e) {
+      fail(describeError(e));
+    }
+  }
+  return (
+    <section className="worth-rates">
+      <div className="worth-total">
+        <h2>Exchange rates</h2>
+        {edit && !demo && (
+          <button className="quiet" disabled={busy} onClick={refreshRates}>
+            <RefreshCw aria-hidden />
+            {busy ? "Refreshing…" : "Refresh ECB rates"}
+          </button>
+        )}
+      </div>
+      <small>
+        Budget converts foreign balances to {base} for your net worth.
+      </small>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {[...currencies].map((currency) => {
+        const list = (data.rates ?? []).filter(
+          (r) =>
+            (r.from === currency && r.to === base) ||
+            (r.from === base && r.to === currency),
+        );
+        const effective = observation(list, snapshot.day);
+        return (
+          <div key={currency} className="worth-rate">
+            {list.length ? (
+              <details>
+                <summary>
+                  {effective ? rateLabel(effective) : currency + " to " + base}
+                  <small>
+                    {effective
+                      ? (effective.source === "manual"
+                          ? "Manual"
+                          : "European Central Bank") +
+                        " · " +
+                        displayDate(effective.date)
+                      : "No rate on this date"}
+                  </small>
+                </summary>
+                {list
+                  .sort((a, b) => b.date.localeCompare(a.date))
+                  .map((r) => (
+                    <div className="worth-rate-history" key={r.id}>
+                      <span>
+                        {rateLabel(r)}
+                        <small>
+                          {displayDate(r.date)} ·{" "}
+                          {r.source === "manual" ? "Manual" : "ECB"}
+                          {r.id === effective?.id
+                            ? " · In use"
+                            : r.date > snapshot.day
+                              ? " · Later"
+                              : effective?.source === "manual" &&
+                                  r.source !== "manual"
+                                ? " · Overridden by manual rate"
+                                : ""}
+                        </small>
+                      </span>
+                      {edit && (
+                        <button
+                          className="quiet"
+                          onClick={() => removeRate(r.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  ))}
+              </details>
+            ) : (
+              <div>
+                {currency} to {base}
+                <small>No rate recorded</small>
+              </div>
+            )}
+            {edit && (
+              <button
+                className="secondary"
+                onClick={() =>
+                  open(<Rates currency={currency} asOf={snapshot.day} />)
+                }
+              >
+                <Plus aria-hidden /> Add rate
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -1745,7 +1717,6 @@ function Growth({ snapshot }: { snapshot: Snapshot }) {
 
 const sections = [
   ["Overview", Wallet],
-  ["Prices & rates", Coins],
   ["Growth & retirement", ChartLine],
 ] as const;
 export function Wealth() {
@@ -1795,6 +1766,12 @@ export function Wealth() {
         <small>{data.settings.currency}</small>
         {edit && tab === "Overview" && (
           <div className="row">
+            {data.assets?.some((a) => a.kind !== "loan" && a.symbol) && (
+              <button className="quiet" onClick={() => open(<PriceImport />)}>
+                <Upload aria-hidden />
+                Import prices
+              </button>
+            )}
             <button
               className="secondary"
               onClick={() => open(<AssetForm asOf={day} debt />)}
@@ -1813,7 +1790,6 @@ export function Wealth() {
         )}
       </div>
       {tab === "Overview" && <Overview history={history} />}
-      {tab === "Prices & rates" && <Prices day={day} />}
       <div hidden={tab !== "Growth & retirement"}>
         <Growth snapshot={history.at(-1)!} />
       </div>
