@@ -13,8 +13,6 @@ import {
   Wallet,
 } from "lucide-react";
 import {
-  accountGroups,
-  accountLabels,
   canBudget,
   isCredit,
   isValued,
@@ -41,30 +39,6 @@ export const accountIcons = {
   asset: PiggyBank,
   other: Wallet,
 };
-export function AccountOptions({ existing }: { existing?: AccountKind }) {
-  return (
-    <>
-      {accountGroups.map((group) => {
-        const choices = group.kinds.filter(
-          (k) =>
-            !existing || (isValued(existing) ? k === existing : !isValued(k)),
-        );
-        return choices.length ? (
-          <optgroup key={group.name} label={group.name}>
-            {choices.map((k) => (
-              <option key={k} value={k}>
-                {accountLabels[k]}
-              </option>
-            ))}
-          </optgroup>
-        ) : null;
-      })}
-      {(existing === "asset" || existing === "other") && (
-        <option value={existing}>{accountLabels[existing]}</option>
-      )}
-    </>
-  );
-}
 export function AccountHint({ kind }: { kind: AccountKind }) {
   if (isValued(kind))
     return (

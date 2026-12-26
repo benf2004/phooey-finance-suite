@@ -35,8 +35,18 @@ try {
         .first()
         .click();
       const dialog = page.getByRole("dialog");
-      const type = dialog.getByRole("combobox", { name: "Account type" });
-      await expect(type.locator("option")).toHaveText([
+      await expect(dialog).toHaveAccessibleName("Create account");
+      const groups = dialog
+        .getByRole("group")
+        .filter({ has: page.getByRole("heading") });
+      await expect(groups.getByRole("heading")).toHaveText([
+        "Everyday money",
+        "Credit",
+        "Other holdings",
+        "Things you own",
+      ]);
+      const tiles = dialog.locator(".account-type-choices button");
+      await expect(tiles).toHaveText([
         "General",
         "Cash",
         "Checking account",
@@ -49,13 +59,52 @@ try {
         "Crypto",
         "Asset",
         "Vehicle",
-        "Loan",
       ]);
-      await type.selectOption("overdraft");
+      const choose = (name) =>
+        dialog.getByRole("button", { name, exact: true }).click();
+      const change = dialog.getByRole("button", {
+        name: /Change account type/,
+      });
+      for (const [width, columns] of [
+        [1280, 4],
+        [320, 2],
+        [390, 2],
+      ]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => document.fonts.ready);
+        const firstRow = await tiles.evaluateAll(
+          (buttons) =>
+            buttons.filter((b) => b.offsetTop === buttons[0].offsetTop).length,
+        );
+        expect(firstRow).toBe(columns);
+        expect(
+          await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+      }
+      await choose("Checking account");
+      await expect(change).toHaveAccessibleName(
+        "Change account type, Checking account",
+      );
+      await change.click();
+      await choose("Loan");
+      await expect(change).toHaveAccessibleName("Change account type, Loan");
+      await dialog.getByLabel("Account name").fill("My account");
+      await change.click();
+      await choose("Overdraft");
+      await expect(dialog.getByLabel("Account name")).toHaveValue("My account");
       await expect(
         dialog.getByText("Credit limit", { exact: true }),
       ).toBeVisible();
-      await type.selectOption("vehicle");
+      await change.click();
+      await expect(
+        dialog.getByRole("button", { name: "Overdraft" }),
+      ).toHaveAttribute("aria-current", "true");
+      await page.keyboard.press("Escape");
+      await expect(change).toHaveAccessibleName(
+        "Change account type, Overdraft",
+      );
+      await change.click();
+      await choose("Vehicle");
       await dialog
         .getByRole("combobox", { name: "Depreciation" })
         .selectOption("custom");
@@ -75,7 +124,22 @@ try {
         await dialog.getByLabel("Value (USD)").fill("8500");
         await dialog.getByRole("button", { name: "Save value" }).click();
         await expect(row).toContainText("8,500");
+        await row.getByRole("button", { name: "Edit Test vehicle" }).click();
+        await expect(
+          dialog.getByRole("button", { name: "Vehicle" }),
+        ).toBeDisabled();
       }
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { name: /^Edit .*checking/i })
+        .first()
+        .click();
+      await change.click();
+      await expect(tiles).toHaveCount(10);
+      await expect(dialog.getByText("Things you own")).toHaveCount(0);
+      await choose("Cash");
+      await expect(change).toHaveAccessibleName("Change account type, Cash");
+      await page.keyboard.press("Escape");
       expect(errors).toEqual([]);
       await page.close();
       console.log("Account types passed for " + path);
