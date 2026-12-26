@@ -147,6 +147,18 @@ describe("real Worker and D1 integration", () => {
       409,
     );
   });
+  it("protects the calendar and returns only the requested month", async () => {
+    const path = "/api/calendar?month=2026-01&today=2026-01-15";
+    expect((await mf.dispatchFetch("http://127.0.0.1" + path)).status).toBe(401);
+    const { items, openings } = await json(path);
+    expect(openings).toHaveLength(2);
+    expect(items).toMatchObject([
+      { id: txId, account_id: account, amount: -10000, posted: "2026-01-02" },
+    ]);
+    expect(items[0]).not.toHaveProperty("raw_json");
+    expect((await json(path.replace("month=2026-01", "month=2026-02"))).items).toEqual([]);
+    expect((await req("/api/calendar?month=2026-99&today=2026-01-15")).status).toBe(400);
+  });
   it("supports full text search and compound filters", async () => {
     const results = await json(
       "/api/transactions?q=office&account=" + account + "&type=expense",

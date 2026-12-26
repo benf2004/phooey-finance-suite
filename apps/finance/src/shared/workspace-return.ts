@@ -1,5 +1,5 @@
 export const workspacePages = new Set([
-  "/accounts", "/transactions", "/tags", "/categories", "/taxes", "/settings",
+  "/calendar", "/accounts", "/transactions", "/tags", "/categories", "/taxes", "/settings",
   "/connections", "/payees", "/settings?tab=appearance",
   "/transactions?transfers=find",
   "/transactions?transfers=all",

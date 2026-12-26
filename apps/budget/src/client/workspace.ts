@@ -17,6 +17,7 @@ export type Page =
   | "budget"
   | "plan"
   | "transactions"
+  | "calendar"
   | "organize"
   | "rules"
   | "tags"

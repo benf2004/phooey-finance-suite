@@ -16,6 +16,7 @@ import {
   ArrowLeftRight,
   ChartNoAxesCombined,
   CalendarDays,
+  CalendarClock,
   LayoutDashboard,
   ListChecks,
   ReceiptText,
@@ -81,13 +82,15 @@ import "./style.css";
 import "../../../invoicer/src/suite/shell.css";
 import "./workspace.css";
 
+const Calendar = lazy(() => import("./Calendar"));
 const Reports = lazy(() => import("./Reports"));
 const pages = [
   ["budget", "Dashboard", LayoutDashboard],
   ["plan", "Budget", ListChecks],
   ["transactions", "Transactions", ArrowLeftRight],
+  ["calendar", "Calendar", CalendarDays],
   ["accounts", "Accounts", Landmark],
-  ["scheduled", "Scheduled", CalendarDays],
+  ["scheduled", "Scheduled", CalendarClock],
   ["reports", "Reports", ChartNoAxesCombined],
   ["wealth", "Assets & debt", WalletCards],
   ["organize", "Organize", Shapes],
@@ -455,7 +458,7 @@ function Frame({
           data-sample={demo || undefined}
           aria-label={demo ? "Sample budget" : undefined}
         >
-          <header className="page-title">
+          {page !== "calendar" && <header className="page-title">
             <h1 ref={pageHeading} tabIndex={-1}>
               {title}
             </h1>
@@ -530,7 +533,7 @@ function Frame({
                 </button>
               )}
             {demo && <span className="sample">Sample data</span>}
-          </header>
+          </header>}
           {!!problem && (
             <p className="error" role="alert">
               {problem} <button onClick={() => void refresh()}>Retry</button>
@@ -572,6 +575,9 @@ function Frame({
                 initial={filter}
                 backTo={origin?.page}
               />
+            )}
+            {page === "calendar" && (
+              <Calendar heading={<h1 ref={pageHeading} tabIndex={-1}>{title}</h1>} />
             )}
             {page === "accounts" && <Accounts />}
             {page === "scheduled" && <Scheduled />}

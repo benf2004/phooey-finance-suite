@@ -10,6 +10,7 @@ const pages = [
   "payees",
   "wealth",
   "transactions",
+  "calendar",
   "scheduled",
   "reports",
   "connections",

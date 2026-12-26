@@ -84,9 +84,9 @@ import {
 } from "../FinanceRegister";
 import { UploadFeedback, useAttachmentUpload } from "../AttachmentUpload";
 import { TransactionAttachments } from "../TransactionAttachments";
-const fresh = (account: string): TransactionInput => ({
+const fresh = (account: string, date = today()): TransactionInput => ({
   account_id: account,
-  posted: today(),
+  posted: date,
   amount: 0,
   description: "",
   merchant: "",
@@ -99,6 +99,8 @@ const fresh = (account: string): TransactionInput => ({
   splits: [],
 });
 export function TransactionEditor({
+  initialDate,
+  initialAccount,
   transactionId,
   onClose,
   focusAttachments = false,
@@ -108,6 +110,8 @@ export function TransactionEditor({
   back,
   preselected,
 }: {
+  initialDate?: string;
+  initialAccount?: string;
   transactionId?: string;
   onClose: () => void;
   focusAttachments?: boolean;
@@ -126,7 +130,9 @@ export function TransactionEditor({
     notify,
   } = useWorkspace();
   const accounts = allAccounts.filter(canTransact);
-  const [blank, setBlank] = useState(() => fresh(accounts[0]?.id ?? "")),
+  const [blank, setBlank] = useState(() =>
+    fresh(initialAccount ?? accounts[0]?.id ?? "", initialDate),
+  ),
     [draft, setDraft] = useState<Partial<TransactionInput>>({}),
     [findAfterSave, setFindAfterSave] = useState(false),
     [candidate, setCandidate] = useState<TransferCandidate | null>(null),

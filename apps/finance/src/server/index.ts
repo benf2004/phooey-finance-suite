@@ -34,6 +34,7 @@ import {
 import {readPayees, savePayee, undoCorrection} from "./payees";
 
 import { checkSyncHistory } from "./sync-history";
+import { readCalendar } from "./calendar";
 import { Ledger } from "./ledger";
 import { dismissTransfer, matchSchema, memberSchema, pairSchema, transferCandidates, transferMatches } from "./transfers";
 import { checkTransfers, runTransferScan, transferMessage, transferProgress } from "./transfer-scan";
@@ -294,6 +295,10 @@ app.put("/api/categories/:id", async (c) =>
       ),
   ),
 );
+app.get("/api/calendar", async (c) => {
+  requireScope(c.get("principal"), "finance:read");
+  return c.json(await readCalendar(c.env.DB, c.req.query("month") ?? "", c.req.query("today") ?? ""));
+});
 app.get("/api/transactions", async (c) =>
   c.json(await c.get("ledger").transactions(c.req.query())),
 );

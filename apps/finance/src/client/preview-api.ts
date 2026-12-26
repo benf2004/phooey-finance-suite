@@ -449,6 +449,22 @@ export function createPreviewApi(date: string) {
           return DEFAULT_COMPRESSION;
         case "/tags":
           return [...new Set(rows.flatMap((r) => r.tags))].sort();
+        case "/calendar": {
+          const month = params.get("month")!;
+          const start = month + "-01";
+          return {
+            openings: accounts.map(a => ({
+              id: a.id,
+              balance: rows.reduce((balance, t) => {
+                if (t.account_id !== a.id || t.pending) return balance;
+                if (t.posted >= start && t.posted <= date) return balance - t.amount;
+                if (t.posted < start && t.posted > date) return balance + t.amount;
+                return balance;
+              }, a.balance),
+            })),
+            items: rows.filter(t => t.posted.startsWith(month + "-")).map(transaction),
+          };
+        }
         case "/transactions":
           return transactions(rows, params);
         case "/report": {

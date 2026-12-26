@@ -72,11 +72,15 @@ const types = [
   ["refund", "Refund", Undo2],
 ] as const;
 type FormProps = {
+  initialDate?: string;
+  initialAccount?: string;
   prefill?: Transaction;
   transaction?: Transaction;
   scheduled?: { bill: Bill; date: string; occurrence: string };
 };
 export function TransactionForm({
+  initialDate,
+  initialAccount,
   transaction: t,
   scheduled,
   prefill,
@@ -150,6 +154,7 @@ export function TransactionForm({
     const accountId =
       seed?.accountId ??
       bill?.accountId ??
+      initialAccount ??
       active(data.accounts)
         .filter(canTransact)
         .find((a) => a.id === localStorage.getItem("budget-default:" + key))
@@ -177,6 +182,7 @@ export function TransactionForm({
         pair?.[0].date ??
         t?.date ??
         scheduled?.date ??
+        initialDate ??
         (today >= result.period.start && today < result.period.end
           ? today
           : day),
