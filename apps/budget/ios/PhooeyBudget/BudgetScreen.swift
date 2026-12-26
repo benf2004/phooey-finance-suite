@@ -10,10 +10,11 @@ struct BudgetScreen: View {
     @State private var selection: String?
     @State private var pushed: String?
     @State private var sheet: Editor?
+    @State private var configuring = false
     @State private var sort = 0
 
     private enum Editor: String, Identifiable {
-        case account, create, move, settings, order, assignments
+        case account, create, move, order, assignments
         var id: Self { self }
     }
 
@@ -101,6 +102,7 @@ struct BudgetScreen: View {
         .onChange(of: wantsWide) { updateColumns() }
         .onChange(of: editingDetail) { updateColumns() }
         .navigationTitle("Budget")
+        .navigationDestination(isPresented: $configuring) { PlanConfiguration() }
         .navigationDestination(item: $pushed) { id in BudgetBreakdown(id: id, embedded: false, editing: $editingDetail)
         }
         .sheet(item: $sheet) { route in
@@ -108,7 +110,6 @@ struct BudgetScreen: View {
             case .account: AccountEditor()
             case .create: LimitEditor(store: store)
             case .move: MoveLimit(store: store)
-            case .settings: PlanConfiguration(store: store)
             case .order: PlanOrder(store: store)
             case .assignments: AssignmentReview(rows: store.result["collisions"].array)
             }
@@ -136,7 +137,7 @@ struct BudgetScreen: View {
                     StartCategories()
                 }
                 Button {
-                    sheet = .settings
+                    configuring = true
                 } label: {
                     Label("Period & Accounts", systemImage: "calendar")
                 }
@@ -224,8 +225,8 @@ struct BudgetScreen: View {
                         if store.canEdit {
                             Divider()
                             Button("Move Limit", systemImage: "arrow.left.arrow.right") { sheet = .move }
-                            Button("Period & Accounts", systemImage: "calendar") { sheet = .settings }
-                            Button("Order & Trash", systemImage: "slider.horizontal.3") { sheet = .order }
+                            Button("Period & Accounts", systemImage: "calendar") { configuring = true }
+                            Button("Reorder Categories", systemImage: "arrow.up.arrow.down") { sheet = .order }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)

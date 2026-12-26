@@ -244,7 +244,7 @@ private struct MainTabs: View {
         }
     }
     private var addAction: some View {
-        let account = store.data["accounts"].array.isEmpty
+        let account = !store.data["accounts"].array.contains { !$0.valuedAccount && !$0["archived"].bool }
         return Button {
             sheet = account ? .account : .record
         } label: {

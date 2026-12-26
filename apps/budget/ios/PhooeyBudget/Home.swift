@@ -34,7 +34,6 @@ struct PeriodPicker: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
     @State private var picking = false
-    @State private var chosen = Date()
     private var start: String { store.result["period"]["start"].string }
     private var end: String { store.result["period"]["end"].string }
     private var label: String {
@@ -48,73 +47,84 @@ struct PeriodPicker: View {
     var body: some View {
         HStack(spacing: 4) {
             Button {
-                chosen = dayDate(store.day)
-                picking = true
+                picking.toggle()
             } label: {
                 HStack(spacing: 6) {
                     Text(label).font(.headline).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                    Image(systemName: picking ? "chevron.up" : "chevron.down").font(.caption.bold()).foregroundStyle(
+                        .secondary)
                 }.frame(minHeight: 44).contentShape(Rectangle())
-            }.foregroundStyle(.primary).accessibilityHint("Choose a date")
-                .accessibilityIdentifier("period.choose")
+            }.foregroundStyle(.primary).accessibilityHint("Choose a date").accessibilityIdentifier("period.choose")
             Spacer(minLength: 0)
             Button {
+                picking = false
                 store.day = shifted(start, by: -1)
             } label: {
                 Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Previous period")
             Button {
+                picking = false
                 store.day = end
             } label: {
                 Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Next period")
         }.buttonStyle(.borderless)
-            .sheet(isPresented: $picking) {
-                NavigationStack {
-                    ScrollView {
-                        DatePicker("Period containing", selection: $chosen, displayedComponents: .date)
-                            .datePickerStyle(.graphical).padding()
-                        Button("Today") {
-                            store.day = store.today
-                            picking = false
-                        }.buttonStyle(.bordered).controlSize(.large)
-                    }
-                    .navigationTitle("Choose Period").navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { picking = false } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") {
-                                store.day = isoDay(chosen)
-                                picking = false
-                            }
-                        }
-                    }
-                }.presentationDetents([.height(540), .large]).presentationDragIndicator(.visible)
-            }
+        if picking {
+            DatePicker(
+                "Period containing",
+                selection: Binding(
+                    get: { dayDate(store.day) },
+                    set: {
+                        store.day = isoDay($0)
+                        picking = false
+                    }), displayedComponents: .date
+            ).datePickerStyle(.graphical)
+            Button("Today") {
+                store.day = store.today
+                picking = false
+            }.buttonStyle(.bordered).controlSize(.large)
+        }
     }
 }
 
-private struct HomePart: Identifiable, Codable, Hashable {
+struct HomePart: Identifiable, Codable, Hashable {
     var id: String
     var visible: Bool
     var size = 4
     var label: String {
         [
             "balances": "Balances", "review": "Needs Review", "upcoming": "Upcoming payments",
-            "recent": "Recent Activity", "spending": "Spending by category",
-            "watch": "Watchlist", "goals": "Savings Envelopes", "reminders": "Reminders",
+            "recent": "Recent Activity", "spending": "Spending by category", "watch": "Watchlist",
+            "goals": "Savings Envelopes", "reminders": "Reminders",
         ][id] ?? id
     }
 }
-private struct HomeLayout: Codable {
+struct HomeLayout: Codable, Equatable {
     var widgets = [
         HomePart(id: "recent", visible: true), HomePart(id: "upcoming", visible: true),
         HomePart(id: "spending", visible: true), HomePart(id: "watch", visible: true),
-        HomePart(id: "balances", visible: true),
-        HomePart(id: "review", visible: false), HomePart(id: "goals", visible: false),
-        HomePart(id: "reminders", visible: false),
+        HomePart(id: "balances", visible: true), HomePart(id: "review", visible: false),
+        HomePart(id: "goals", visible: false), HomePart(id: "reminders", visible: false),
     ]
     var watch = Set<String>()
+    // Earlier layouts used an empty set for “all”. Keep an explicit choice
+    // separate so deselecting the final limit never changes the mode.
+    var usesSelection = false
+
+    init() {}
+
+    private enum CodingKeys: CodingKey { case widgets, watch, usesSelection }
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        widgets = try fields.decode([HomePart].self, forKey: .widgets)
+        watch = try fields.decode(Set<String>.self, forKey: .watch)
+        usesSelection = try fields.decodeIfPresent(Bool.self, forKey: .usesSelection) ?? !watch.isEmpty
+    }
+    var showsWatch: Bool { widgets.contains { $0.id == "watch" && $0.visible } }
+    func includes(_ id: String) -> Bool { !usesSelection || watch.contains(id) }
+    func needsSelection(_ rows: [JSON]) -> Bool {
+        showsWatch && usesSelection && !rows.contains { watch.contains($0.planLimitID) }
+    }
 }
 struct HomeScreen: View {
     @Environment(BudgetStore.self) var store
@@ -225,25 +235,25 @@ struct HomeScreen: View {
     private func heading(_ name: String) -> some View {
         HStack {
             Text(name).font(.title3.bold()).foregroundStyle(.primary)
-            Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Spacer()
-        }.frame(minHeight: 44).contentShape(Rectangle())
+        }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
     }
     @ViewBuilder private func destination(_ part: HomePart) -> some View {
         switch part.id {
         case "spending":
-            Button {
-                tab = .insights
+            NavigationLink {
+                InsightsScreen(report: store.result["report"])
             } label: {
                 heading(part.label)
-            }
+            }.accessibilityIdentifier("home.spending")
         case "recent":
             NavigationLink {
-                TransactionRegister()
+                TransactionRegister(period: store.result["period"])
             } label: {
                 heading(part.label)
-            }
+            }.accessibilityIdentifier("home.recent")
         case "balances":
             Button {
                 tab = .accounts
@@ -332,9 +342,15 @@ struct HomeScreen: View {
             }
         case "watch":
             let rows = Array(
-                store.planRows.filter { layout.watch.isEmpty || layout.watch.contains($0.planLimitID) }.prefix(
+                store.planRows.filter { layout.includes($0.planLimitID) }.prefix(
                     part.size))
-            if rows.isEmpty { Text("No limits selected").foregroundStyle(Color("SupportingText")) }
+            if rows.isEmpty {
+                if layout.usesSelection {
+                    Button("Choose Watchlist Limits") { editing = true }.frame(minHeight: 44)
+                } else {
+                    Text("No limits this period").foregroundStyle(Color("SupportingText"))
+                }
+            }
             ForEach(rows, id: \.planLimitID) { row in
                 NavigationLink {
                     BudgetBreakdown(id: row.planLimitID, embedded: false, editing: .constant(false))
@@ -483,13 +499,15 @@ private struct LayoutEditor: View {
     @Environment(\.dismiss) var dismiss
     @State var layout: HomeLayout
     var save: (HomeLayout) -> Void
+    @State private var initial: HomeLayout?
+    private var modified: Bool { initial != nil && layout != initial }
     var body: some View {
         NavigationStack {
             List {
                 Section("Sections") {
                     ForEach($layout.widgets) { $item in
                         VStack {
-                            Toggle(item.label, isOn: $item.visible)
+                            Toggle(item.label, isOn: $item.visible).accessibilityIdentifier("home.show." + item.id)
                             if item.visible && item.id != "balances" {
                                 Picker("Items", selection: $item.size) {
                                     ForEach([2, 4, 8, 12], id: \.self) { Text(String($0)) }
@@ -498,33 +516,45 @@ private struct LayoutEditor: View {
                         }
                     }.onMove { layout.widgets.move(fromOffsets: $0, toOffset: $1) }
                 }
-                Section("Watchlist") {
-                    ForEach(store.planRows, id: \.planLimitID) { row in
-                        Toggle(
-                            row.planName,
-                            isOn: Binding(
-                                get: { layout.watch.contains(row.planLimitID) },
-                                set: { value in
-                                    if value {
-                                        layout.watch.insert(row.planLimitID)
-                                    } else {
-                                        layout.watch.remove(row.planLimitID)
-                                    }
-                                }))
+                if layout.showsWatch {
+                    Section("Watchlist") {
+                        Picker("Show limits", selection: $layout.usesSelection) {
+                            Text("All limits").tag(false)
+                            Text("Selected").tag(true)
+                        }.pickerStyle(.segmented)
+                        if layout.usesSelection {
+                            if layout.needsSelection(store.planRows) {
+                                Text("Choose a limit, show all limits or turn off Watchlist.").foregroundStyle(
+                                    Color.budgetMuted)
+                            }
+                            ForEach(store.planRows, id: \.planLimitID) { row in
+                                let id = row.planLimitID
+                                Button {
+                                    if layout.watch.contains(id) { layout.watch.remove(id) }
+                                    else { layout.watch.insert(id) }
+                                } label: {
+                                    HStack {
+                                        Text(row.planName).foregroundStyle(.primary)
+                                        Spacer()
+                                        if layout.watch.contains(id) { Image(systemName: "checkmark") }
+                                    }.frame(minHeight: 44).contentShape(Rectangle())
+                                }
+                                .accessibilityAddTraits(layout.watch.contains(id) ? .isSelected : [])
+                                .accessibilityIdentifier("watch." + id)
+                            }
+                        }
                     }
                 }
-            }
-            .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { EditButton() }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        save(layout)
-                        dismiss()
+            }.environment(\.editMode, .constant(.active)).onAppear { if initial == nil { initial = layout } }
+                .draftCancellation(modified: modified) { dismiss() }
+                .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline).toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            save(layout)
+                            dismiss()
+                        }.disabled(layout.needsSelection(store.planRows))
                     }
                 }
-            }
-        }
+        }.interactiveDismissDisabled(modified)
     }
 }

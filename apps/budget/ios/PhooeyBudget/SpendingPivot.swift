@@ -62,7 +62,7 @@ struct SpendingPivot: View {
             }
             Section("Saved views") {
                 ForEach(store.data["views"].array) { item in
-                    Button(item["name"].string) {
+                    Button {
                         dimension = item["dimension"].string
                         column = item["column"].string
                         heat = item["heatmap"].bool
@@ -71,13 +71,37 @@ struct SpendingPivot: View {
                             if !item[key].isNull { next[key] = item[key] }
                         }
                         filters = next
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item["name"].string)
+                            Text(savedScope(item)).font(.subheadline).foregroundStyle(.secondary)
+                        }.frame(minHeight: 44)
                     }
                     .swipeActions(allowsFullSwipe: false) {
                         if store.planWritable { Button("Delete", role: .destructive) { removing = item } }
                     }
                 }
                 if store.canEdit {
-                    Button("Save View", systemImage: "plus") { saving = true }.disabled(!store.planWritable)
+                    if saving {
+                        TextField("View name", text: $name)
+                        Text("Share rows, columns, shading, currency, account and category with the household.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        HStack {
+                            Button("Cancel") {
+                                name = ""
+                                saving = false
+                            }
+                            Spacer()
+                            Button("Save View") { Task { await save() } }
+                                .disabled(!store.planWritable || name.ledgerTrim.isEmpty)
+                        }.buttonStyle(.borderless).frame(minHeight: 44).disabled(store.busy)
+                    } else {
+                        Button("Save View", systemImage: "plus") { saving = true }.disabled(!store.planWritable)
+                    }
+                }
+                if !store.data["views"].array.isEmpty {
+                    Text("Opening a view replaces the report filters and keeps the current dates.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
@@ -89,13 +113,6 @@ struct SpendingPivot: View {
         ) {
             do { table = try store.evaluate("pivot", [store.data, result, .string(dimension), .string(column)]) } catch
             { store.error = error.localizedDescription }
-        }
-        .alert("Save View", isPresented: $saving) {
-            TextField("Name", text: $name)
-            Button("Save") { Task { await save() } }.disabled(name.ledgerTrim.isEmpty)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Share this layout and filters with the household.")
         }
         .confirmationDialog(
             "Delete this saved view?",
@@ -136,6 +153,16 @@ struct SpendingPivot: View {
             }.buttonStyle(.borderless)
         }
     }
+    private func savedScope(_ item: JSON) -> String {
+        let account = item["accountId"].string
+        let category = item["categoryId"].string
+        return [
+            item["currency"].string,
+            account.isEmpty ? "All accounts" : store.account(account).planText("name", or: "Unavailable account"),
+            category.isEmpty ? "All categories" : store.planCategoryLabel(category),
+        ].joined(separator: " · ")
+    }
+
     private func save() async {
         var item: JSON = [
             "id": .string(newID()), "name": .string(name.ledgerTrim), "dimension": .string(dimension),
@@ -145,6 +172,7 @@ struct SpendingPivot: View {
         do {
             try await store.save(["kind": "view", "value": item])
             name = ""
+            saving = false
         } catch { store.error = error.localizedDescription }
     }
     private func download() {

@@ -33,3 +33,18 @@
 - Why: Source and 30 checked-in [previews](../../apps/budget/ios/Previews/) support an inspection of reachable controls and saved layouts. The previews can predate recent changes. They do not establish task frequency, live assistive technology behavior or observed usability. The browser checks exercise the guide alone.
 - Rejected: Mixing in the concurrent vendor-icon branch or treating saved images as current simulator captures would blur the baseline. No live native walkthrough, user study, private financial data or physical-device test was used.
 - Rests on: [Native views](../../apps/budget/ios/PhooeyBudget/), [widgets](../../apps/budget/ios/WidgetShared/BudgetPanel.swift), [synthetic test paths](../../apps/budget/ios/PhooeyBudgetUITests/) and [the four-tab layout](../../apps/budget/ios/PhooeyBudget/App.swift#L182).
+
+## 2026-12-26 · First implementation pass
+
+The project owner requested implementation and simulator testing after the review. The [guide](screen-guide.html) and [evaluation](evaluation-phooey-budget.md) describe the original experience. The following decisions apply to the first implementation.
+
+| User task | Decision and reason |
+| --- | --- |
+| Set household rules | [Period & Accounts](../../apps/budget/ios/PhooeyBudget/LimitEditors.swift) summarizes three independent edits. Each editor names the command it saves, so moving from Spending to Funding cannot silently drop a spending change. The funding estimate sits beside the protection interval because the interval changes what can be allocated. |
+| Finish an interrupted entry | [Ledger forms](../../apps/budget/ios/PhooeyBudget/LedgerControls.swift) and [planning forms](../../apps/budget/ios/PhooeyBudget/PlanSupport.swift) block interactive dismissal of changed drafts. Cancel offers Keep Editing or Discard Changes. For an ordinary transaction, limit or period setting, Review Changes lets a user retain a draft only if the same household still has the same underlying records. Reopening remains necessary after conflicting changes. No automatic merge occurs. |
+| Check a number from Home | [Recent Activity](../../apps/budget/ios/PhooeyBudget/Home.swift) opens the register with the last included day of the period. Removing that range leaves search intact. Spending opens an independent report with the displayed dates so the Insights tab retains its previous work. A watchlist with no matching selection can never silently show every limit. |
+| Categorize a purchase | [Entry](../../apps/budget/ios/PhooeyBudget/TransactionEditor.swift) puts payee suggestions below the focused name, Split next to Category and Pending beside Date. Short lists expand inline. Longer searches use the editor’s stack so Back returns to the same draft. The outer sheet still separates a new record from browsing. |
+| Narrow results | [Register filters](../../apps/budget/ios/PhooeyBudget/Transactions.swift) replace the results temporarily and show the match count. Apply commits the draft, Cancel abandons it, and removing an individual applied filter is immediate. A separate navigation push from the searchable register caused an iPhone toolbar hang in testing. |
+| Save a comparison | [Spending Pivot](../../apps/budget/ios/PhooeyBudget/SpendingPivot.swift) names views inline and shows the scope each view will restore. The current dates carry over. Payee and type are not saved by the existing view model. |
+
+[Unit coverage](../../apps/budget/ios/PhooeyBudgetTests/HomeFlowTests.swift) exercises migration, date boundaries and revision safety. [Simulator flows](../../apps/budget/ios/PhooeyBudgetUITests/FlowTests.swift) use the existing synthetic household. The remaining screen-by-screen suggestions are a backlog.

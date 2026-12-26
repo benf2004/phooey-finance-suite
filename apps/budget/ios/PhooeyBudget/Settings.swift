@@ -27,7 +27,6 @@ func hostedAccountURL(_ store: BudgetStore) -> URL? {
 
 struct HouseholdSettings: View {
     @Environment(BudgetStore.self) private var store
-    @State private var showCalendar = false
 
     var body: some View {
         List {
@@ -43,8 +42,8 @@ struct HouseholdSettings: View {
                 }
                 .accessibilityHint("Opens household details.")
                 if store.canEdit {
-                    Button {
-                        showCalendar = true
+                    NavigationLink {
+                        PlanConfiguration()
                     } label: {
                         Label("Period & Accounts", systemImage: "calendar")
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -127,7 +126,6 @@ struct HouseholdSettings: View {
         .listSectionSpacing(16)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showCalendar) { PlanConfiguration(store: store) }
     }
 }
 

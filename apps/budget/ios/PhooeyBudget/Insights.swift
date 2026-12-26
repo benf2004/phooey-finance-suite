@@ -23,6 +23,12 @@ struct InsightsScreen: View {
         ("quarter", "This Quarter"), ("year", "This Year"),
     ]
 
+    // Home opens an independent report so Back restores the dashboard and
+    // the Insights tab retains its own report, range and filters.
+    init(report: JSON) {
+        _selection = State(initialValue: ["start": report["start"], "end": report["end"]])
+    }
+
     init(monthToDate: String? = nil) {
         // The spending widget links to the same through-today amount it shows.
         if let day = monthToDate {
@@ -125,6 +131,11 @@ struct InsightsScreen: View {
                         picker.pickerStyle(.segmented)
                     }
                     if !filters.object.isEmpty {
+                        ForEach(["currency", "accountId", "categoryId", "type", "payee"], id: \.self) { key in
+                            if !filters[key].string.isEmpty {
+                                filterRow(key)
+                            }
+                        }
                         Button("Clear Filters (\(filters.object.count))", systemImage: "xmark.circle") { filters = [:] }
                     }
                     if let failure { Text(failure).foregroundStyle(Color("SupportingText")) }
@@ -180,12 +191,10 @@ struct InsightsScreen: View {
         .task(
             id: JSON.array([selection, filters, .int(horizon), .string(store.today), store.data["revision"]])
         ) { load() }
-        .sheet(isPresented: $editingDates) {
+        .navigationDestination(isPresented: $editingDates) {
             CustomReportDates(report: report) { selection = $0 }
-                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $editing) { ReportFilters(filters: filters) { filters = $0 } }
+        .navigationDestination(isPresented: $editing) { ReportFilters(filters: filters) { filters = $0 } }
         .fileExporter(
             isPresented: $showExport, document: export, contentType: .commaSeparatedText,
             defaultFilename: "Budget \(view)"
@@ -193,6 +202,26 @@ struct InsightsScreen: View {
             if case .failure(let error) = result { store.error = error.localizedDescription }
         }
     }
+    private func filterRow(_ key: String) -> some View {
+        let value = filters[key].string
+        let label: String
+        switch key {
+        case "accountId": label = store.account(value)["name"].string
+        case "categoryId": label = store.planCategoryLabel(value)
+        case "currency": label = value
+        case "payee": label = "Payee contains “\(value)”"
+        default: label = value.capitalized
+        }
+        let inactive = ["Net worth", "Forecast"].contains(view) && !["currency", "accountId"].contains(key)
+        return Button {
+            filters.remove(key)
+            if key == "currency" { filters.remove("accountId") }
+        } label: {
+            Label(inactive ? "\(label) · Posted activity only" : label, systemImage: "xmark.circle")
+                .frame(minHeight: 44)
+        }.accessibilityHint("Remove filter")
+    }
+
     private func load() {
         failure = nil
         var params = filters
@@ -218,27 +247,26 @@ private struct CustomReportDates: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    DatePicker("From", selection: $start, displayedComponents: .date)
-                    DatePicker("Through", selection: $end, displayedComponents: .date)
-                } footer: {
-                    if end < start { Text("Choose an end date on or after the start date.") }
-                }
-            }
-            .navigationTitle("Custom Date Range")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        apply(["start": .string(isoDay(start)), "end": .string(isoDay(end))])
-                        dismiss()
-                    }.disabled(end < start)
-                }
+        Form {
+            Section {
+                DatePicker("From", selection: $start, displayedComponents: .date)
+                DatePicker("Through", selection: $end, displayedComponents: .date)
+            } footer: {
+                if end < start { Text("Choose an end date on or after the start date.") }
             }
         }
+        .navigationTitle("Custom Date Range")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Apply") {
+                    apply(["start": .string(isoDay(start)), "end": .string(isoDay(end))])
+                    dismiss()
+                }.disabled(end < start)
+            }
+        }
+        .navigationBarBackButtonHidden()
     }
 }
 
@@ -257,49 +285,43 @@ private struct ReportFilters: View {
             })
     }
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Currency", selection: field("currency")) {
-                        Text(store.currency).tag("")
-                        ForEach(
-                            Set(store.data["accounts"].array.map { $0["currency"].string }).subtracting([store.currency]
-                            ).sorted(), id: \.self
-                        ) { Text($0) }
-                    }
-                    Picker("Account", selection: field("accountId")) {
-                        Text("All Accounts").tag("")
-                        ForEach(store.data["accounts"].array.filter { $0["currency"].string == code }) {
-                            Text($0["name"].string).tag($0.id)
-                        }
-                    }
-                    Picker("Category", selection: field("categoryId")) {
-                        Text("All Categories").tag("")
-                        Text("Uncategorized").tag("uncategorized")
-                        ForEach(store.data["categories"].array) { Text(store.planCategoryLabel($0.id)).tag($0.id) }
-                    }
-                    Picker("Type", selection: field("type")) {
-                        Text("All Types").tag("")
-                        ForEach(["income", "expense", "transfer"], id: \.self) { Text($0.capitalized) }
-                    }
-                    TextField("Payee contains", text: field("payee"))
-                } footer: {
-                    Text(
-                        "Filters apply to posted activity. Net worth and forecasts use account and currency filters."
-                    )
+        Form {
+            Section {
+                let accounts = store.data["accounts"].array
+                let currencies = Set(accounts.map { $0["currency"].string }).subtracting([store.currency])
+                if !currencies.isEmpty || code != store.currency {
+                    LedgerChooser(title: "Currency", selection: field("currency"),
+                                  choices: currencies.sorted().map { LedgerOption($0, $0) }, empty: store.currency)
                 }
-                Button("Reset Filters") { filters = [:] }
-            }.navigationTitle("Report Filters").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Apply") {
-                            apply(filters)
-                            dismiss()
-                        }
+                LedgerChooser(title: "Account", selection: field("accountId"),
+                              choices: accounts.filter { $0["currency"].string == code }.map(\.ledgerOption),
+                              empty: "All Accounts")
+                LedgerChooser(title: "Category", selection: field("categoryId"),
+                              choices: [LedgerOption("uncategorized", "Uncategorized")]
+                                + store.data["categories"].array.map { LedgerOption($0.id, store.planCategoryLabel($0.id)) },
+                              empty: "All Categories")
+                Picker("Type", selection: field("type")) {
+                    Text("All Types").tag("")
+                    ForEach(["income", "expense", "transfer"], id: \.self) { Text($0.capitalized) }
+                }
+                TextField("Payee contains", text: field("payee"))
+            } footer: {
+                Text(
+                    "Filters apply to posted activity. Net worth and forecasts use account and currency filters."
+                )
+            }
+            Button("Reset Filters") { filters = [:] }
+        }.navigationTitle("Report Filters").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        apply(filters)
+                        dismiss()
                     }
                 }
-        }
+            }
+        .navigationBarBackButtonHidden()
     }
 }
 

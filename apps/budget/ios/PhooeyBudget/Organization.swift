@@ -155,6 +155,7 @@ private struct CategoryEditor: View {
     var body: some View {
         LedgerForm(
             title: existing ? "Category" : "Add Category", disabled: item["name"].string.ledgerTrim.isEmpty,
+            draft: [item, .strings(tags, period, replacement)],
             action: {
                 var value = item
                 value["defaultTags"] = .array(Ledger.splitTags(tags).map(JSON.string))
@@ -322,6 +323,7 @@ private struct PayeeEditor: View {
     var body: some View {
         LedgerForm(
             title: existing ? "Payee" : "Add Payee", disabled: item["name"].string.ledgerTrim.isEmpty,
+            draft: [item, .strings(aliases, tags, destination)],
             action: {
                 var value = item
                 value.remove("observed")
@@ -446,7 +448,7 @@ private struct TagEditor: View {
     init(initial: JSON) { _item = State(initialValue: initial) }
     var body: some View {
         LedgerForm(
-            title: "Tag", disabled: item["name"].string.ledgerTrim.isEmpty,
+            title: "Tag", disabled: item["name"].string.ledgerTrim.isEmpty, draft: item,
             action: {
                 try await store.save(["kind": "tag", "value": item])
             }
@@ -592,7 +594,8 @@ private struct RuleEditor: View {
         return account.id.isEmpty ? store.currency : account["currency"].string
     }
     var body: some View {
-        LedgerForm(title: existing ? "Rule" : "Add Rule", action: save) {
+        LedgerForm(title: existing ? "Rule" : "Add Rule",
+                   draft: [item, .strings(tags, minimum, maximum, day)], action: save) {
             Group {
                 conditions
                 effects

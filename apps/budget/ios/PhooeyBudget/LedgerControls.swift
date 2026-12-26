@@ -1,6 +1,8 @@
 import SwiftUI
 
 extension JSON {
+    static func strings(_ values: String...) -> JSON { .array(values.map(JSON.string)) }
+
     var valuedAccount: Bool { ["real_asset", "vehicle"].contains(self["kind"].string) }
     var cashAccount: Bool { ["general", "cash", "checking", "savings"].contains(self["kind"].string) }
     var creditAccount: Bool { ["credit", "overdraft"].contains(self["kind"].string) }
@@ -167,76 +169,95 @@ struct LedgerChooser: View {
     var allowEmpty = true
     var symbol = ""
     var create: ((String) -> Void)?
-    @State private var showing = false
-    @State private var search = ""
-    private var visible: [LedgerOption] {
-        guard !search.isEmpty else { return choices }
-        return choices.filter { ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(search) }
+    @State private var expanded = false
+
+    private var selected: String {
+        choices.first { $0.id == selection }?.title ?? (selection.isEmpty ? empty : "Unavailable")
     }
+
     var body: some View {
-        let selected = choices.first { $0.id == selection }?.title ?? (selection.isEmpty ? empty : "Unavailable")
+        if create == nil && choices.count <= 4 {
+            if (choices.isEmpty && selection.isEmpty) ||
+                (!allowEmpty && choices.count == 1 && choices.first?.id == selection) {
+                summary.accessibilityElement(children: .combine)
+            } else {
+                Button { expanded.toggle() } label: {
+                    HStack {
+                        summary
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Color.budgetMuted)
+                    }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(selected)
+                .accessibilityHint(expanded ? "Collapse choices" : "Show choices")
+                if expanded {
+                    options(search: "") { expanded = false }
+                }
+            }
+        } else {
+            NavigationLink {
+                ChoiceList(chooser: self)
+            } label: {
+                summary
+            }.accessibilityLabel(title).accessibilityValue(selected)
+        }
+    }
+
+    private var summary: some View {
         let stacked = size >= .xxLarge
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 10))
-        Button {
-            search = ""
-            showing = true
-        } label: {
-            layout {
-                LedgerFieldLabel(title: title, symbol: symbol)
-                    .layoutPriority(1)
-                HStack(spacing: 7) {
-                    Text(selected)
-                        .foregroundStyle(selection.isEmpty ? Color.budgetMuted : Color.budgetInk)
-                        .multilineTextAlignment(stacked ? .leading : .trailing)
-                        .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Color.budgetMuted)
-                }
+        return layout {
+            LedgerFieldLabel(title: title, symbol: symbol).layoutPriority(1)
+            Text(selected)
+                .foregroundStyle(selection.isEmpty ? Color.budgetMuted : Color.budgetInk)
+                .multilineTextAlignment(stacked ? .leading : .trailing)
+                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
+        }.frame(minHeight: 44)
+    }
+
+    private struct ChoiceList: View {
+        @Environment(\.dismiss) private var dismiss
+        let chooser: LedgerChooser
+        @State private var search = ""
+
+        var body: some View {
+            List {
+                chooser.options(search: search.ledgerTrim) { dismiss() }
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityValue(selected)
-        .sheet(isPresented: $showing) {
-            NavigationStack {
-                List {
-                    if allowEmpty && search.isEmpty { option(LedgerOption("", empty)) }
-                    if let create, !search.ledgerTrim.isEmpty,
-                        !choices.contains(where: { $0.title.lowercased() == search.ledgerTrim.lowercased() })
-                    {
-                        Button {
-                            create(search.ledgerTrim)
-                            showing = false
-                        } label: {
-                            Label("Add “\(search.ledgerTrim)”", systemImage: "plus.circle.fill")
-                        }
-                    }
-                    ForEach(visible) { option($0) }
-                }
-                .overlay {
-                    if visible.isEmpty && create == nil && !search.isEmpty {
-                        ContentUnavailableView.search(text: search)
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .background(Color.budgetCanvas)
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showing = false } }
-                }
-            }
+            .scrollContentBackground(.hidden)
+            .background(Color.budgetCanvas)
+            .navigationTitle(chooser.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
         }
     }
-    private func option(_ choice: LedgerOption) -> some View {
+
+    @ViewBuilder private func options(search: String, finish: @escaping () -> Void) -> some View {
+        let visible = search.isEmpty ? choices : choices.filter {
+            ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(search)
+        }
+        if allowEmpty && search.isEmpty { option(LedgerOption("", empty), finish: finish) }
+        if let create, !search.isEmpty, !choices.contains(where: { $0.title.lowercased() == search.lowercased() }) {
+            Button {
+                create(search)
+                finish()
+            } label: {
+                Label("Add “\(search)”", systemImage: "plus.circle.fill")
+            }
+        } else if visible.isEmpty && !search.isEmpty {
+            ContentUnavailableView.search(text: search)
+        }
+        ForEach(visible) { option($0, finish: finish) }
+    }
+
+    private func option(_ choice: LedgerOption, finish: @escaping () -> Void) -> some View {
         Button {
             selection = choice.id
-            showing = false
+            finish()
         } label: {
             HStack(spacing: 12) {
                 if !choice.icon.isEmpty { LedgerSymbol(icon: choice.icon, color: choice.tint) }
@@ -340,6 +361,72 @@ extension Binding where Value == JSON {
     }
 }
 
+/// Only allow a draft to advance to a newer revision when the inputs it
+/// depends on are unchanged. Acknowledging the review never submits a command.
+struct DraftSnapshot {
+    let scope: String
+    let revision: JSON
+    let dependencies: JSON
+    let summary: String
+
+    func canResume(with latest: DraftSnapshot) -> Bool {
+        scope == latest.scope && !dependencies.isNull && dependencies == latest.dependencies
+    }
+}
+
+struct DraftReview: View {
+    @Environment(BudgetStore.self) private var store
+    let original: DraftSnapshot
+    let latest: DraftSnapshot
+    let resume: () -> Void
+
+    var body: some View {
+        Section {
+            Label("Budget changed", systemImage: "exclamationmark.triangle")
+            DisclosureGroup("Review Changes") {
+                LabeledContent("When opened", value: original.summary)
+                LabeledContent("Now", value: latest.summary)
+                if original.canResume(with: latest) {
+                    Text("The records this draft uses are unchanged. Check the amounts again before saving.")
+                    Button("Keep Draft and Review", action: resume).disabled(!store.planWritable)
+                } else {
+                    Text("The underlying records changed. Copy any details you need before closing and reopening this form.")
+                }
+            }
+        }
+    }
+}
+
+/// Present from the form, not a transient toolbar host. The host can be
+/// replaced when a keyboard or a compact navigation bar changes the layout.
+private struct DraftCancellation: ViewModifier {
+    let modified: Bool
+    let saving: Bool
+    let discard: () -> Void
+    @State private var confirming = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if modified { confirming = true } else { discard() }
+                    }.disabled(saving)
+                }
+            }
+            .alert("Discard your changes?", isPresented: $confirming) {
+                Button("Discard Changes", role: .destructive, action: discard)
+                Button("Keep Editing", role: .cancel) {}
+            }
+    }
+}
+
+extension View {
+    func draftCancellation(modified: Bool, saving: Bool = false, discard: @escaping () -> Void) -> some View {
+        modifier(DraftCancellation(modified: modified, saving: saving, discard: discard))
+    }
+}
+
 struct LedgerForm<Content: View>: View {
     @Environment(\.verticalSizeClass) private var height
     @Environment(BudgetStore.self) private var store
@@ -347,69 +434,99 @@ struct LedgerForm<Content: View>: View {
     @State private var error: String?
     @State private var saving = false
     @State private var originalRevision: JSON?
+    @State private var originalScope: String?
+    @State private var snapshot: DraftSnapshot?
     let title: String
     var label = "Save"
     var disabled = false
     var onlineOnly = true
     var checkRevision = true
     var keyboardDone = false
+    var embedded = false
+    var review: (() -> DraftSnapshot)? = nil
+    var modified = false
+    var draft: JSON? = nil
+    @State private var baseline: JSON?
+    private var hasChanges: Bool { modified || (baseline != nil && baseline != draft) }
     private var stale: Bool {
         checkRevision && !saving && originalRevision != nil && originalRevision != store.data["revision"]
     }
     let action: @MainActor () async throws -> Void
     @ViewBuilder let content: () -> Content
     var body: some View {
-        NavigationStack {
-            Form {
-                if stale {
-                    Section {
-                        Label(
-                            "Budget changed. Reopen to review the latest values.",
-                            systemImage: "exclamationmark.triangle")
-                    }
-                } else if onlineOnly && !store.online {
-                    Section { Label("Reconnect to save changes.", systemImage: "wifi.slash") }
+        Group {
+            if embedded { form } else { NavigationStack { form } }
+        }.interactiveDismissDisabled(saving || hasChanges)
+    }
+
+    private var form: some View {
+        Form {
+            if stale, let snapshot, let review {
+                let latest = review()
+                DraftReview(original: snapshot, latest: latest) {
+                    guard latest.revision == store.data["revision"], snapshot.canResume(with: latest),
+                          store.scope == latest.scope, store.planWritable else { return }
+                    self.snapshot = latest
+                    originalRevision = latest.revision
+                }.id(latest.revision)
+            } else if stale {
+                Section {
+                    Label("Budget changed. Reopen to review the latest values.", systemImage: "exclamationmark.triangle")
                 }
-                content()
+            } else if onlineOnly && !store.online {
+                Section { Label("Reconnect to save changes.", systemImage: "wifi.slash") }
             }
-            .onAppear { if originalRevision == nil { originalRevision = store.data["revision"] } }
-            .scrollContentBackground(.hidden)
-            .background(Color.budgetCanvas)
-            .listSectionSpacing(16)
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.budgetCanvas, for: .navigationBar)
-            .toolbarBackground(height == .compact ? .visible : .automatic, for: .navigationBar)
-            .toolbar {
-                if keyboardDone {
-                    ToolbarItem(placement: .keyboard) {
-                        Button("Done") {
-                            UIApplication.shared.sendAction(
-                                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                        }
-                    }
-                }
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(label) {
-                        saving = true
-                        Task {
-                            do {
-                                try await action()
-                                dismiss()
-                            } catch { self.error = error.localizedDescription }
-                            saving = false
-                        }
-                    }
-                    .disabled(
-                        disabled || stale || saving || store.busy || !store.canEdit || (onlineOnly && !store.online))
-                }
-            }
-            .disabled(saving)
-            .ledgerError($error)
+            content()
         }
-        .interactiveDismissDisabled(saving)
+        .onChange(of: draft, initial: true) { _, value in
+            if baseline == nil { baseline = value }
+        }
+        .onAppear {
+            if originalRevision == nil {
+                originalScope = store.scope
+                originalRevision = store.data["revision"]
+                snapshot = review?()
+            }
+        }
+        .onChange(of: store.scope) { dismiss() }
+        .scrollContentBackground(.hidden)
+        .background(Color.budgetCanvas)
+        .listSectionSpacing(16)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.budgetCanvas, for: .navigationBar)
+        .toolbarBackground(height == .compact ? .visible : .automatic, for: .navigationBar)
+        .toolbar {
+            if keyboardDone {
+                ToolbarItem(placement: .keyboard) {
+                    Button("Done") {
+                        UIApplication.shared.sendAction(
+                            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(label) {
+                    guard !saving, !stale, originalScope == store.scope else { return }
+                    let revision = store.data["revision"]
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        guard originalScope == store.scope, revision == store.data["revision"] else { return }
+                        do {
+                            try await action()
+                            dismiss()
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+                .disabled(
+                    disabled || stale || saving || store.busy || !store.canEdit || (onlineOnly && !store.online))
+            }
+        }
+        .disabled(saving)
+        .draftCancellation(modified: hasChanges, saving: saving) { dismiss() }
+        .ledgerError($error)
     }
 }
 

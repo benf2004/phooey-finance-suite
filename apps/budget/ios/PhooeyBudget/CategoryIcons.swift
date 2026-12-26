@@ -67,13 +67,9 @@ struct LedgerGlyph: View {
 
 struct CategoryIconPicker: View {
     @Binding var selection: String
-    @State private var showing = false
-    @State private var query = ""
-
     var body: some View {
-        Button {
-            query = ""
-            showing = true
+        NavigationLink {
+            IconGrid(selection: $selection)
         } label: {
             HStack {
                 Text("Icon")
@@ -83,47 +79,49 @@ struct CategoryIconPicker: View {
                 }
                 Text(CategoryIcons.options.first { $0.id == selection }?.label ?? "Automatic")
                     .foregroundStyle(.secondary)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .sheet(isPresented: $showing) {
-            NavigationStack {
-                let matches = CategoryIcons.matching(query)
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 8) {
-                        ForEach(matches) { option in
-                            let selected = selection == option.id
-                            Button {
-                                selection = selected ? "" : option.id
-                                showing = false
-                            } label: {
-                                LedgerGlyph(symbol: CategoryIcons.symbol(option.id) ?? "tag", size: 26)
-                                    .font(.title3)
-                                    .frame(width: 44, height: 44)
-                                    .background(selected ? Color.accentColor.opacity(0.16) : .clear, in: Circle())
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel(option.label)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                        }
-                    }.padding()
-                }
-                .id(query)
-                .scrollDismissesKeyboard(.interactively)
-                .overlay { if matches.isEmpty { ContentUnavailableView.search(text: query) } }
-                .navigationTitle("Category Icon")
-                .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search icons")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showing = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Automatic") {
-                            selection = ""
-                            showing = false
-                        }
+    }
+}
+
+private struct IconGrid: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: String
+    @State private var query = ""
+
+    var body: some View {
+        let matches = CategoryIcons.matching(query)
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 8) {
+                ForEach(matches) { option in
+                    let selected = selection == option.id
+                    Button {
+                        selection = option.id
+                        dismiss()
+                    } label: {
+                        LedgerGlyph(symbol: CategoryIcons.symbol(option.id) ?? "tag", size: 26)
+                            .font(.title3)
+                            .frame(width: 44, height: 44)
+                            .background(selected ? Color.accentColor.opacity(0.16) : .clear, in: Circle())
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(option.label)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.padding()
+        }
+        .id(query)
+        .scrollDismissesKeyboard(.interactively)
+        .overlay { if matches.isEmpty { ContentUnavailableView.search(text: query) } }
+        .navigationTitle("Category Icon")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search icons")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Automatic") {
+                    selection = ""
+                    dismiss()
                 }
             }
         }
