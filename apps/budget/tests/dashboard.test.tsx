@@ -227,6 +227,33 @@ describe("dashboard actions", () => {
       edit,
     } as Workspace;
   }
+  it("uses the selected dates for spending and activity, and only shows limits for a whole period", () => {
+    const ctx = sample(true);
+    ctx.data.transactions.push({
+      ...ctx.data.transactions[0],
+      id: "earlier",
+      payee: "Corner shop",
+      date: "2026-12-31",
+      amount: -1200,
+    });
+    const render = (start: string, end: string) =>
+      renderToStaticMarkup(
+        <Context.Provider value={ctx}>
+          <Budget dates={{ start, end }} />
+        </Context.Provider>,
+      );
+    const last = render("2026-12-01", "2026-12-31");
+    expect(last).toContain("View period spending, $12.00");
+    expect(last).toContain("Corner shop");
+    expect(last).not.toContain("Cafe");
+    const both = render("2026-12-31", day);
+    expect(both).toContain("Total spent<strong>$47.00");
+    expect(both).toContain("Corner shop");
+    expect(both).toContain("Cafe");
+    expect(both).not.toContain("Rollover");
+    expect(render(day, day)).toContain("Total spent<strong>$35.00");
+  });
+
   it("keeps shared purchases in a single target and only exposes edits to editors", () => {
     for (const edit of [false, true]) {
       const ctx = sample(edit);

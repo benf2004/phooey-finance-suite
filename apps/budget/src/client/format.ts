@@ -1,3 +1,4 @@
+import { principalOnly } from "../wealth";
 import { budgetPortion } from "../transfers";
 import { statementPayee } from "../server/categorization";
 import { parseMoney, amountInput } from "../../../../packages/shared/money";
@@ -152,6 +153,28 @@ export type RegisterQuery = {
   sourceIds?: string[];
   categoryIds?: string[];
 };
+export function reportQuery(
+  data: Data,
+  rows: Transaction[],
+  currency?: string,
+  categoryId?: string | string[],
+): RegisterQuery {
+  return {
+    sourceIds: rows.map((t) => t.id),
+    currency,
+    principal: Object.fromEntries(
+      rows.map((t) => [t.id, principalOnly(data, t.id)]),
+    ),
+    category: Array.isArray(categoryId)
+      ? undefined
+      : categoryId === ""
+        ? "uncategorized"
+        : categoryId,
+    categoryIds: Array.isArray(categoryId) ? categoryId : undefined,
+    status: "posted",
+  };
+}
+
 // Filtering must preserve the original entry for editing while displaying and
 // exporting just the matching allocations that contributed to a report.
 export function selectedParts(t: Transaction, query: RegisterQuery) {
