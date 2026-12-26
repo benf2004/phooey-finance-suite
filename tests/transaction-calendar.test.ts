@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { calendarMonth } from "../packages/shared/transaction-calendar";
+import {
+  calendarMonth,
+  visibleCalendarItems,
+} from "../packages/shared/transaction-calendar";
 import { readCalendar } from "../apps/finance/src/server/calendar";
 import {
   financeCalendar,
@@ -12,6 +15,17 @@ import type { Account } from "../apps/finance/src/shared/models";
 import { workspaceReturnPath } from "../apps/finance/src/shared/workspace-return";
 
 describe("Transaction calendar", () => {
+  it("uses the last row for a transaction whenever the full list fits", () => {
+    const visible = (items: number, height: number) =>
+      visibleCalendarItems(items, height, 18, 3);
+    expect(visible(3, 60)).toBe(3);
+    expect(visible(4, 60)).toBe(2);
+    expect(visible(5, 80.75)).toBe(2);
+    expect(visible(5, 81)).toBe(3);
+    expect(visible(4, 81)).toBe(4);
+    expect(visible(12, 102)).toBe(4);
+  });
+
   it("pads complete Sunday weeks including leap days and year boundaries", () => {
     const feb = calendarMonth("2024-02");
     expect(feb.leading).toEqual([28, 29, 30, 31]);

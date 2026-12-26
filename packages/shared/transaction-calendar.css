@@ -189,7 +189,7 @@
   min-width: 0;
   border-radius: 0;
   background: var(--suite-surface);
-  min-height: clamp(115px, 13cqw, 148px);
+  min-height: clamp(124px, 13cqw, 148px);
   gap: 3px;
   padding: 7px;
   font-size: 12px;
@@ -232,12 +232,23 @@
   background: var(--suite-brand);
   color: var(--suite-on-brand);
 }
+.tc-entries {
+  --tc-row-min: 18px;
+  display: grid;
+  grid-auto-rows: minmax(var(--tc-row-min), 20px);
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: inherit;
+  flex: 1 0 0px;
+  contain: size;
+  overflow: hidden;
+}
 .tc-chip {
   display: flex;
   align-items: center;
   gap: 4px;
   background: color-mix(in srgb, var(--suite-muted) 11%, transparent);
-  padding: 2px 6px 2px 2px;
+  padding: 0 6px 0 2px;
   border-radius: 20px;
   font-weight: 500;
 }
@@ -270,6 +281,8 @@
   font-size: 11px;
 }
 .tc-more {
+  align-self: center;
+  white-space: nowrap;
   padding-left: 4px;
   font-weight: 600;
   font-size: 11px;
@@ -471,8 +484,7 @@
   .tc-date > span {
     max-width: 100%;
   }
-  .tc-chip,
-  .tc-more {
+  .tc-entries {
     display: none;
   }
   .tc-dots {

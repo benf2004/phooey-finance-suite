@@ -38,6 +38,17 @@ export type CalendarEntry = {
   scheduled?: boolean;
 };
 
+export function visibleCalendarItems(
+  total: number,
+  height: number,
+  row: number,
+  gap: number,
+) {
+  // The overflow label takes one full row, only when some items won't fit.
+  const capacity = Math.floor((height + gap) / (row + gap));
+  return total <= capacity ? total : Math.max(0, capacity - 1);
+}
+
 // Recorded future entries already affect the ledger's closing balances.
 // Only unrecorded schedules need to be added to the projection.
 export function calendarTotals<T extends CalendarEntry>(

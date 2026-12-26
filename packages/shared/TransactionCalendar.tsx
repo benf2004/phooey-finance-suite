@@ -1,4 +1,10 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -11,6 +17,7 @@ import {
 import { Select } from "./Select";
 import {
   calendarMonth,
+  visibleCalendarItems,
   type CalendarEntry,
   type calendarTotals,
 } from "./transaction-calendar";
@@ -68,6 +75,50 @@ function fullDay(date: string) {
     month: "long",
     timeZone: "UTC",
   });
+}
+
+function DayTransactions<T extends CalendarEntry>({
+  items,
+  children,
+}: {
+  items: T[];
+  children: (item: T) => ReactNode;
+}) {
+  const list = useRef<HTMLSpanElement>(null);
+  const [limit, setLimit] = useState(1);
+  const total = items.length;
+  useLayoutEffect(() => {
+    if (total <= 1) return;
+    const element = list.current!;
+    const fit = (height: number) => {
+      if (!height) return; // Compact calendars show dots instead.
+      const style = getComputedStyle(element);
+      setLimit(
+        visibleCalendarItems(
+          total,
+          height,
+          parseFloat(style.getPropertyValue("--tc-row-min")),
+          parseFloat(style.rowGap),
+        ),
+      );
+    };
+    fit(element.getBoundingClientRect().height);
+    const observer = new ResizeObserver(([entry]) =>
+      fit(entry.contentRect.height),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [total]);
+
+  const visible = total === 1 ? 1 : limit;
+  return (
+    <span className="tc-entries" ref={list}>
+      {items.slice(0, visible).map(children)}
+      {total > visible && (
+        <span className="tc-more">+{total - visible} more</span>
+      )}
+    </span>
+  );
 }
 
 type Props<T extends CalendarEntry> = {
@@ -299,26 +350,29 @@ export function TransactionCalendar<T extends CalendarEntry>({
                       </span>
                     )}
                   </span>
-                  {items.slice(0, 2).map((item) => (
-                    <span
-                      key={item.id}
-                      className={"tc-chip" + (item.amount > 0 ? " tc-in" : "")}
-                      data-status={state(item)}
-                      title={[
-                        state(item),
-                        caption(item),
-                        other(item),
-                        money(item.amount),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    >
-                      {icon(item)}
-                      <span>{caption(item)}</span>
-                    </span>
-                  ))}
-                  {items.length > 2 && (
-                    <span className="tc-more">+{items.length - 2} more</span>
+                  {items.length > 0 && (
+                    <DayTransactions items={items}>
+                      {(item) => (
+                        <span
+                          key={item.id}
+                          className={
+                            "tc-chip" + (item.amount > 0 ? " tc-in" : "")
+                          }
+                          data-status={state(item)}
+                          title={[
+                            state(item),
+                            caption(item),
+                            other(item),
+                            money(item.amount),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        >
+                          {icon(item)}
+                          <span>{caption(item)}</span>
+                        </span>
+                      )}
+                    </DayTransactions>
                   )}
                   {items.length > 0 && (
                     <span className="tc-dots" aria-hidden>
