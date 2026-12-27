@@ -224,6 +224,44 @@ try {
       assert.equal(await role("option", "Household").count(), 1);
       await group.press("Escape");
       await close();
+      await button("Accounts", page.locator(".worth-tabs")).click();
+      const household = role("rowgroup", "Household");
+      const heading = household.getByRole("button", {
+        name: /Household.*2 accounts/,
+      });
+      await heading.waitFor();
+      const groupTotal = household.locator(".account-group-total strong");
+      const checking = await household
+        .getByRole("row")
+        .filter({ hasText: "Everyday checking" })
+        .locator("td.credit")
+        .innerText();
+      const expected = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+      }).format(Number(checking.replace(/[$,]/g, "")) - 50);
+      assert.equal(await groupTotal.innerText(), expected);
+      await check("accounts-expanded");
+      await heading.click();
+      assert.equal(await heading.getAttribute("aria-expanded"), "false");
+      assert.equal(await groupTotal.innerText(), expected);
+      assert.equal(await household.getByRole("row").count(), 1);
+      await role("rowgroup", "Reserves")
+        .getByText("Savings", { exact: true })
+        .waitFor();
+      await check("accounts-collapsed");
+      await heading.press("Enter");
+      assert.equal(await household.getByRole("row").count(), 3);
+      await button("Edit New test card", household).click();
+      await showOptions();
+      await group.click();
+      await role("option", "No group").click();
+      await button("Save account", dialog).click();
+      await role("rowgroup", "Ungrouped")
+        .getByText("New test card", { exact: true })
+        .waitFor();
+      assert.equal(await groupTotal.innerText(), checking);
+      await button("Overview").click();
       await role("img", "Net worth history").waitFor();
       await page
         .locator(".worth-metrics")

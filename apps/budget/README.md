@@ -41,6 +41,8 @@ In **Reports → Net worth**, switch the chart to **Cash balance** to see cash b
 
 Open **Accounts** to see the accounts, assets and loans behind net worth. Selecting an account in **Balance breakdown** opens its settings for editors. **Assets & loans** lets you search by name or symbol, update values, record payments and correct individual history entries. **Add loan** tracks principal and interest. A separate payment changes only the loan. Match a posted expense to link the payment to the ledger. Use **Add asset** to track an investment, property, vehicle or other item by value. Vehicles can depreciate automatically from the last recorded value.
 
+On the **Accounts** tab, select a group heading to collapse or expand its accounts. Group totals combine active account balances in the same currency, including accounts excluded from budgeting. Debts reduce the total. Archived accounts and pending transactions stay out. To move an account, edit **Account options → Account group**. Choose **No group** to move it to **Ungrouped**.
+
 The overview estimates earlier account balances from posted transactions. **Balances by date** flags estimates and lists accounts without history when you select a date. A first import covering only part of a period can show daily values for the last week. Missing prices or exchange rates still leave gaps.
 
 In **Overview**, select an asset in **Balance breakdown** to update its price or review past values. **Import prices** lets you preview a CSV when an investment or watchlist item has a symbol. **Exchange rates** appears when a balance included in net worth uses a different currency from the household currency. The **Growth & retirement** calculator uses the selected balance and leaves the ledger unchanged.

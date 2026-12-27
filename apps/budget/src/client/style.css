@@ -688,6 +688,60 @@ button.line:hover {
   font-size: 17px;
   font-weight: 650;
 }
+.account-table {
+  table-layout: fixed;
+}
+.account-table .account-actions-heading {
+  width: clamp(210px, 26%, 282px);
+}
+.account-table thead th:nth-child(2) {
+  width: 29%;
+}
+.account-table .account-group-heading {
+  position: relative;
+}
+.account-table .account-group-heading > :is(th, td) {
+  background: color-mix(in srgb, var(--tint) 65%, var(--paper));
+  color: var(--ink);
+  font-size: 14px;
+  padding-block: 0;
+  overflow-wrap: anywhere;
+}
+.account-group-heading button {
+  text-align: start;
+  padding: 8px 0;
+  min-height: 46px;
+  font-weight: 650;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.account-group-heading button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.account-group-heading button:hover {
+  background: transparent;
+  color: var(--blue);
+}
+.account-group-heading svg {
+  color: var(--blue);
+  flex: none;
+}
+.account-group-heading button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.account-group-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+.account-group-total strong {
+  font-weight: 650;
+}
+.account-table tbody tr:not(.account-group-heading) td:first-child {
+  padding-inline-start: 35px;
+}
 .account-table .danger-action {
   color: var(--red);
 }
@@ -940,6 +994,31 @@ button.line:hover {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     border-bottom: 1px solid var(--line);
+  }
+  .account-table thead th:nth-child(2) {
+    width: auto;
+  }
+  .account-table .account-group-spacer {
+    display: none;
+  }
+  .account-table .account-group-heading {
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    align-items: center;
+    background: color-mix(in srgb, var(--tint) 65%, var(--paper));
+  }
+  .account-table .account-group-heading > :is(th, td) {
+    background: transparent;
+  }
+  .account-group-heading button {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 5px;
+  }
+  .account-group-heading svg {
+    grid-row: span 2;
+  }
+  .account-table tbody tr:not(.account-group-heading) td:first-child {
+    padding-inline-start: 12px;
   }
   .account-table .account-actions-heading {
     position: absolute;

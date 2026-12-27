@@ -9,10 +9,10 @@ import {
   defaultVehicle,
 } from "../../../../packages/shared/account-kinds";
 import { accountImpact } from "../wealth";
-import { balancesAt } from "../engine-reports";
+import { groupedBalances, type AccountGroup } from "./account-groups";
 import { inputFor, parseCurrency, currencyDigits } from "../currency";
-import { House, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, House, Pencil, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
 import { calculate } from "../engine";
 import type { Account } from "../model";
 import { calendarDate, money } from "./format";
@@ -477,15 +477,25 @@ function RemoveAccount({ account }: { account: Account }) {
   );
 }
 export function Accounts() {
-  const { data, today, go, edit, open, owner, household, session, demo } =
-    useBudget();
-  const currencies = [...new Set(data.accounts.map((a) => a.currency))];
+  const { data, today, edit, owner, household, session, demo } = useBudget();
+  const hideArchived =
+    localStorage.getItem(
+      "budget-archive:" + household.id + ":" + session.userId,
+    ) === "hide";
+  const accounts = data.accounts.filter((a) => !hideArchived || !a.archived);
+  const currencies = [...new Set(accounts.map((a) => a.currency))];
   return (
     <div className="stack sections">
       {!currencies.length && (
         <p className="empty">
-          No accounts yet. Add a manual account
-          {!demo && owner && " or connect your bank below"}.
+          {data.accounts.length ? (
+            "All accounts are archived and hidden."
+          ) : (
+            <>
+              No accounts yet. Add a manual account
+              {!demo && owner && " or connect your bank below"}.
+            </>
+          )}
         </p>
       )}
       {currencies.map((currency) => {
@@ -493,13 +503,7 @@ export function Accounts() {
           currency,
           horizon: 1,
         });
-        const { balances } = balancesAt(
-          data,
-          data.accounts.filter((a) => a.currency === currency),
-          data.transactions.filter((t) => !t.pending),
-          today,
-          currency,
-        );
+        const groups = groupedBalances(data, accounts, today, currency);
         return (
           <section key={currency}>
             <div className="heading">
@@ -537,122 +541,13 @@ export function Accounts() {
                     )}
                   </tr>
                 </thead>
-                <tbody role="rowgroup">
-                  {data.accounts
-                    .filter(
-                      (a) =>
-                        a.currency === currency &&
-                        (!a.archived ||
-                          localStorage.getItem(
-                            "budget-archive:" +
-                              household.id +
-                              ":" +
-                              session.userId,
-                          ) !== "hide"),
-                    )
-                    .sort((a, b) =>
-                      (a.groupId ?? "").localeCompare(b.groupId ?? ""),
-                    )
-                    .map((account) => {
-                      const balance =
-                        balances.find((b) => b.accountId === account.id)
-                          ?.balance ?? null;
-                      return (
-                        <tr key={account.id} role="row">
-                          <td role="cell">
-                            <button
-                              className="link"
-                              disabled={
-                                isValued(account.kind) &&
-                                (!edit || account.archived)
-                              }
-                              onClick={() =>
-                                isValued(account.kind)
-                                  ? open(<Reconcile account={account} />)
-                                  : go("transactions", { account: account.id })
-                              }
-                            >
-                              {account.logo ? (
-                                <b className="mark">{account.logo}</b>
-                              ) : (
-                                <AccountIcon account={account} />
-                              )}
-                              {account.name}
-                            </button>
-                            <small>
-                              {account.groupId && account.groupId + " · "}
-                              {account.excluded && "Excluded · "}
-                              {accountLabels[account.kind]} ·{" "}
-                              {account.providerId ? "Connected" : "Manual"}
-                              {account.archived ? " · Archived" : ""}
-                            </small>
-                          </td>
-                          <td
-                            role="cell"
-                            className={
-                              balance != null && balance < 0
-                                ? "debit"
-                                : "credit"
-                            }
-                          >
-                            {money(balance, currency)}
-                            {account.creditLimit != null && (
-                              <small>
-                                Limit {money(account.creditLimit, currency)}{" "}
-                                {account.includeCredit &&
-                                  balance !== null &&
-                                  " · Available " +
-                                    money(
-                                      account.creditLimit + balance,
-                                      currency,
-                                    )}
-                              </small>
-                            )}
-                          </td>
-                          {edit && (
-                            <td role="cell" className="account-actions">
-                              {!account.archived && !account.providerId && (
-                                <button
-                                  className="quiet"
-                                  onClick={() =>
-                                    open(<Reconcile account={account} />)
-                                  }
-                                >
-                                  {isValued(account.kind)
-                                    ? "Update value"
-                                    : "Reconcile"}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="quiet account-action-icon"
-                                aria-label={"Edit " + account.name}
-                                title="Edit account"
-                                onClick={() =>
-                                  open(<AccountForm account={account} />)
-                                }
-                              >
-                                <Pencil aria-hidden="true" />
-                              </button>
-                              {owner && (
-                                <button
-                                  type="button"
-                                  className="quiet account-action-icon danger-action"
-                                  aria-label={"Delete " + account.name}
-                                  title="Delete account"
-                                  onClick={() =>
-                                    open(<RemoveAccount account={account} />)
-                                  }
-                                >
-                                  <Trash2 aria-hidden="true" />
-                                </button>
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                </tbody>
+                {groups.map((group) => (
+                  <AccountGroupRows
+                    key={group.name}
+                    group={group}
+                    currency={currency}
+                  />
+                ))}
               </table>
             </div>
           </section>
@@ -660,5 +555,127 @@ export function Accounts() {
       })}
       <Bank />
     </div>
+  );
+}
+
+function AccountGroupRows({
+  group,
+  currency,
+}: {
+  group: AccountGroup;
+  currency: string;
+}) {
+  const { go, edit, open, owner } = useBudget();
+  const [expanded, setExpanded] = useState(true);
+  const { name, rows, total } = group;
+  const label = name || "Ungrouped";
+  const hasArchived = rows.some(({ account }) => account.archived);
+  const totalId = useId();
+  return (
+    <tbody role="rowgroup" aria-label={label}>
+      <tr role="row" className="account-group-heading">
+        <th scope="rowgroup" role="rowheader">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-describedby={totalId}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronRight aria-hidden />
+            <span>{label}</span>
+            <span className="account-group-count">
+              {rows.length} {rows.length === 1 ? "account" : "accounts"}
+            </span>
+          </button>
+        </th>
+        <td role="cell" className="account-group-total" id={totalId}>
+          <strong className={total !== null && total < 0 ? "debit" : undefined}>
+            {money(total, currency)}
+          </strong>
+          {total === null ? (
+            <small>Missing balance</small>
+          ) : (
+            hasArchived && <small>Active accounts only</small>
+          )}
+        </td>
+        {edit && <td className="account-group-spacer" role="cell" />}
+      </tr>
+      {expanded &&
+        rows.map(({ account, balance }) => (
+          <tr key={account.id} role="row">
+            <td role="cell">
+              <button
+                className="link"
+                disabled={isValued(account.kind) && (!edit || account.archived)}
+                onClick={() =>
+                  isValued(account.kind)
+                    ? open(<Reconcile account={account} />)
+                    : go("transactions", { account: account.id })
+                }
+              >
+                {account.logo ? (
+                  <b className="mark">{account.logo}</b>
+                ) : (
+                  <AccountIcon account={account} />
+                )}
+                {account.name}
+              </button>
+              <small>
+                {account.excluded && "Excluded · "}
+                {accountLabels[account.kind]} ·{" "}
+                {account.providerId ? "Connected" : "Manual"}
+                {account.archived ? " · Archived" : ""}
+              </small>
+            </td>
+            <td
+              role="cell"
+              className={balance != null && balance < 0 ? "debit" : "credit"}
+            >
+              {money(balance, currency)}
+              {account.creditLimit != null && (
+                <small>
+                  Limit {money(account.creditLimit, currency)}{" "}
+                  {account.includeCredit &&
+                    balance !== null &&
+                    " · Available " +
+                      money(account.creditLimit + balance, currency)}
+                </small>
+              )}
+            </td>
+            {edit && (
+              <td role="cell" className="account-actions">
+                {!account.archived && !account.providerId && (
+                  <button
+                    className="quiet"
+                    onClick={() => open(<Reconcile account={account} />)}
+                  >
+                    {isValued(account.kind) ? "Update value" : "Reconcile"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="quiet account-action-icon"
+                  aria-label={"Edit " + account.name}
+                  title="Edit account"
+                  onClick={() => open(<AccountForm account={account} />)}
+                >
+                  <Pencil aria-hidden="true" />
+                </button>
+                {owner && (
+                  <button
+                    type="button"
+                    className="quiet account-action-icon danger-action"
+                    aria-label={"Delete " + account.name}
+                    title="Delete account"
+                    onClick={() => open(<RemoveAccount account={account} />)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </button>
+                )}
+              </td>
+            )}
+          </tr>
+        ))}
+    </tbody>
   );
 }
