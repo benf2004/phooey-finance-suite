@@ -138,7 +138,7 @@ describe('Hosted Apple web callback', () => {
     expect(res.status).toBe(302)
     const [url, request] = vi.mocked(fetch).mock.calls[0]
     expect(url).toBe(apple + '/auth/token')
-    expect(request).toMatchObject({ method: 'POST', redirect: 'error' })
+    expect(request).toMatchObject({ method: 'POST', redirect: 'manual' })
     expect(Object.fromEntries(new URLSearchParams(String(request?.body)))).toEqual({
       grant_type: 'authorization_code', client_id: service, client_secret: 'synthetic-secret',
       redirect_uri: origin + '/identity/v1/authorize-apple', code,
