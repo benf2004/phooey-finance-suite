@@ -679,7 +679,7 @@ export function EnvelopeSection({ categoryId }: { categoryId?: string }) {
   const rows = history ? archived : active;
   const configure = () => open(<PeriodAccounts initial="funding" />);
   return (
-    <div className="pp-layout env-layout" data-open={!!row}>
+    <div className="pp-layout env-layout">
       <section className="pp-sheet env-sheet" aria-labelledby="env-title">
         <div className="pp-heading">
           <div className="env-heading">

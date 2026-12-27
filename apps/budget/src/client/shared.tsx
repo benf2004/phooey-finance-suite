@@ -48,7 +48,6 @@ type DialogProps = {
   danger?: boolean;
   saveDisabled?: boolean;
   wide?: boolean;
-  panel?: boolean;
   step?: string;
   secondaryActions?: ReactNode;
 };
@@ -61,7 +60,6 @@ export function Dialog({
   danger,
   saveDisabled,
   wide,
-  panel,
   step,
   secondaryActions,
 }: DialogProps) {
@@ -103,13 +101,7 @@ export function Dialog({
     <dialog
       ref={ref}
       className={
-        panel
-          ? "dialog-edit edit-drawer"
-          : wide
-            ? "dialog-wide"
-            : onSave && !danger
-              ? "dialog-edit"
-              : undefined
+        wide ? "dialog-wide" : onSave && !danger ? "dialog-edit" : undefined
       }
       aria-labelledby={heading}
       onCancel={(e) => {

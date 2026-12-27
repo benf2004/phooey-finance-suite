@@ -836,7 +836,7 @@ function PlanScreen() {
           </div>
         </dl>
       )}
-      <div className="pp-layout" data-open={!!selected}>
+      <div className="pp-layout">
         <div className="pp-main">
           {existing && (
             <section aria-labelledby="pp-limits" className="pp-sheet">

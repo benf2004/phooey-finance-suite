@@ -141,6 +141,23 @@ try {
       await page.goto(base + "wealth");
       await page.getByText("Everyday checking").first().waitFor();
       await check("wealth");
+      // A newly opened account must not erase the household's earlier points.
+      await button("Add account").click();
+      await button("Credit card", dialog).click();
+      await dialog.getByLabel("Account name").fill("New test card");
+      await dialog.getByLabel("Opening balance").fill("-50");
+      await button("Add account", dialog).click();
+      await page.locator(".worth-groups").getByText("New test card").waitFor();
+      await role("img", "Net worth history").waitFor();
+      await page.locator(".worth-metrics").getByText(/Estimated since/).waitFor();
+      await page.getByText("Balances by date", { exact: true }).click();
+      const estimates = page.locator(".worth-graph button").filter({ hasText: "Estimated" });
+      assert.equal(await estimates.count(), 6);
+      await estimates.last().click();
+      await dialog.getByText(/No balance history for New test card/).waitFor();
+      await close();
+      await page.getByText("Balances by date", { exact: true }).click();
+      await check("estimated-wealth");
       await page
         .locator(".worth-items button")
         .filter({ hasText: "Home loan" })
@@ -199,6 +216,20 @@ try {
       await button("Save prices").click();
       await page.getByText(/140 × \$125/).waitFor();
       await button("Add asset").click();
+      assert(
+        await dialog.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return (
+            el.matches(":modal") &&
+            Math.abs(box.x * 2 + box.width - innerWidth) < 2 &&
+            Math.abs(box.y * 2 + box.height - innerHeight) < 2
+          );
+        }),
+      );
+      await combo("Type").click();
+      assert.equal(await dialog.locator('[role="option"] > svg:first-child').count(), 6);
+      await check("asset-types");
+      await page.keyboard.press("Escape");
       await dialog.getByLabel("Name", { exact: true }).fill("Euro fund");
       await combo("Currency").fill("EUR");
       await page.getByRole("option", { name: /EUR/ }).first().click();

@@ -4,7 +4,7 @@ Before starting, [set up SimpleFIN Bridge](../simplefin.md) and copy a new setup
 
 ## Connect the account
 
-Open **Connections** in the sidebar. You can also find bank sync on the **Accounts** page.
+Open **Connections** in the sidebar. You can also find bank sync under **Accounts & assets → Accounts**.
 
 Paste your **SimpleFIN setup token** and select **Connect SimpleFIN**.
 

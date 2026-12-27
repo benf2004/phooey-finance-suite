@@ -15,7 +15,6 @@
 .pp-actions,
 .pp-top,
 .pp-heading,
-.pp-panel .heading,
 .pp-sort,
 .pf-calendar,
 .pf-label,
@@ -28,7 +27,6 @@
 }
 .pp-top,
 .pp-heading,
-.pp-panel .heading,
 .pf-label {
   justify-content: space-between;
 }
@@ -131,11 +129,6 @@
 }
 .pp-layout:has(.pp-main:empty) {
   display: none;
-}
-@media (min-width: 801px) {
-  .pp-layout[data-open="true"] {
-    grid-template-columns: minmax(0, 1fr) clamp(304px, 29%, 390px);
-  }
 }
 .pp-main {
   min-width: 0;
@@ -340,40 +333,10 @@
   max-width: 42%;
   text-align: end;
 }
-/* Dock the detail pane in the grid, only locking page scroll for the phone drawer or a form. */
-body:has(dialog.pp-panel[open]):not(:has(dialog:modal)) {
-  overflow: visible;
-}
-:root dialog.pp-panel[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  width: 100%;
-  background: var(--paper);
-  color: var(--ink);
-  border-color: var(--line);
-  overflow: hidden;
-  padding: 0;
-}
-.pp-panel .heading {
-  margin: 0;
-  padding: 10px 12px 10px 16px;
-  background: var(--canvas);
-  border-bottom: 1px solid var(--line);
-  flex-wrap: nowrap;
-}
-.pp-panel .heading h2 {
-  font-size: 17px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .pp-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 16px;
 }
 .pp-content h3 {
   font-weight: 620;
@@ -406,13 +369,6 @@ body:has(dialog.pp-panel[open]):not(:has(dialog:modal)) {
   flex-shrink: 0;
 }
 @media (max-width: 800px) {
-  :root dialog.pp-panel:modal {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  :root dialog.pp-panel:modal::before {
-    display: none;
-  }
-  .pp-panel .heading button,
   .pp-part,
   .pp-line button,
   .pp-columns button,

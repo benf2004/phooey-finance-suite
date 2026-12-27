@@ -11,13 +11,14 @@ import {
 import { accountImpact } from "../wealth";
 import { balancesAt } from "../engine-reports";
 import { inputFor, parseCurrency, currencyDigits } from "../currency";
-import { Pencil, Trash2 } from "lucide-react";
+import { House, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { calculate } from "../engine";
 import type { Account } from "../model";
 import { calendarDate, money } from "./format";
 import { AccountIcon } from "./LedgerIcons";
 import { CurrencyPicker } from "./Pickers";
+import { AssetForm } from "./AssetForm";
 import { Bank } from "./Imports";
 import { Dialog } from "./shared";
 import { useBudget } from "./workspace";
@@ -28,7 +29,7 @@ import {
   VehicleFields,
 } from "../../../../packages/shared/AccountFields";
 export function AccountForm({ account }: { account?: Account }) {
-  const { data, save, close, today } = useBudget();
+  const { data, save, close, today, open, go } = useBudget();
   const [name, setName] = useState(account?.name ?? "");
   const [kind, setKind] = useState<Account["kind"]>(
     account?.kind ?? "checking",
@@ -63,6 +64,7 @@ export function AccountForm({ account }: { account?: Account }) {
         close={picker === "create" ? close : () => setPicker(null)}
       >
         <AccountTypeGrid
+          includeValued={false}
           existing={account?.kind}
           selected={picker === "change" ? kind : undefined}
           onSelect={(kind) => {
@@ -70,6 +72,21 @@ export function AccountForm({ account }: { account?: Account }) {
             setPicker(null);
           }}
         />
+        {picker === "create" && (
+          <div className="account-asset-link">
+            <small>
+              Track the value of a home, vehicle or investment without a
+              transaction account.
+            </small>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => open(<AssetForm onCreated={() => go("wealth")} />)}
+            >
+              <House aria-hidden /> Add asset
+            </button>
+          </div>
+        )}
       </Dialog>
     );
   return (
@@ -278,7 +295,7 @@ export function AccountForm({ account }: { account?: Account }) {
   );
 }
 
-function Reconcile({ account }: { account: Account }) {
+export function Reconcile({ account }: { account: Account }) {
   const { today, save, close, data } = useBudget();
   const valued = isValued(account.kind);
   const [date, setDate] = useState(today);

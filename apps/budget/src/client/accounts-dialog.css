@@ -28,3 +28,17 @@
     padding-inline: 4px;
   }
 }
+
+.account-asset-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.account-asset-link small {
+  flex: 1 1 230px;
+  color: var(--muted);
+  line-height: 1.5;
+}

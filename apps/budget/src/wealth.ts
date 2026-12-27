@@ -1,4 +1,9 @@
-import { isCredit, canTransact } from "../../../packages/shared/account-kinds";
+import {
+  isCredit,
+  canTransact,
+  vehicleSchema,
+  vehicleValue,
+} from "../../../packages/shared/account-kinds";
 import { z } from "zod";
 import type { Data, Action, BalanceRecord } from "./model";
 import { currencyDigits } from "./currency";
@@ -44,6 +49,7 @@ export const asset = z.object({
   currency: code,
   date: z.iso.date(),
   cost: money,
+  vehicle: vehicleSchema.optional(),
   units: decimal.optional(),
   accountId: key.optional(),
   symbol: text.optional(),
@@ -104,6 +110,10 @@ export function validateWealth(data: Data) {
   const linked = new Set<string>();
   for (const a of data.assets ?? []) {
     asset.parse(a);
+    requireValue(
+      !a.vehicle || a.kind === "vehicle",
+      "Only vehicles can depreciate.",
+    );
     if (a.kind === "loan" && a.accountId)
       requireValue(
         !data.assets?.some((v) => v.id !== a.id && v.accountId === a.accountId),
@@ -328,16 +338,18 @@ export function valuation(d: Data, a: Asset, day: string) {
     (d.prices ?? []).filter((v) => v.assetId === a.id),
     day,
   );
-  const value =
-    day < a.date
-      ? null
-      : a.kind === "loan"
-        ? -basis
-        : !units
-          ? 0
-          : p
-            ? round(BigInt(p.amount) * units, scale)
-            : null;
+  const depreciation = a.kind === "vehicle" ? a.vehicle : undefined;
+  let value: number | null = null;
+  if (day >= a.date) {
+    if (a.kind === "loan") value = -basis;
+    else if (!units) value = 0;
+    else if (p) {
+      const recorded = round(BigInt(p.amount) * units, scale);
+      value = depreciation
+        ? vehicleValue(recorded, p.date, day, depreciation)
+        : recorded;
+    }
+  }
   const stale = !!p && daysBetween(p.date, day) > 7;
   return {
     id: a.id,
@@ -351,8 +363,12 @@ export function valuation(d: Data, a: Asset, day: string) {
     value,
     unrealized: value == null || a.kind === "loan" ? null : value - basis,
     price: p,
-    stale,
-    alert: !!p && !stale && a.alert !== undefined && p.amount >= a.alert,
+    stale: !depreciation && stale,
+    alert:
+      !!p &&
+      !stale &&
+      a.alert !== undefined &&
+      (depreciation ? (value ?? 0) : p.amount) >= a.alert,
   };
 }
 export function principalOnly(d: Data, id: string) {

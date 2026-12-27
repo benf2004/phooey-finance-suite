@@ -1075,9 +1075,6 @@ nav button[data-page="budget"] {
 nav button[data-page="transactions"] {
   --nav-tone: #07836f;
 }
-nav button[data-page="accounts"] {
-  --nav-tone: #7252c7;
-}
 nav button[data-page="scheduled"] {
   --nav-tone: #c45516;
 }

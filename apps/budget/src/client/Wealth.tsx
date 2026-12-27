@@ -1,11 +1,7 @@
 import { Select } from "../../../../packages/shared/Select";
-import {
-  isValued,
-  canTransact,
-} from "../../../../packages/shared/account-kinds";
+import { isValued } from "../../../../packages/shared/account-kinds";
 import { useState, useMemo } from "react";
 import {
-  SlidersHorizontal,
   ArrowRight,
   ArrowUpRight,
   ArrowDownRight,
@@ -24,12 +20,11 @@ import {
   ChevronRight,
   TriangleAlert,
 } from "lucide-react";
-import "./payee-dialog.css";
 import { Dialog } from "./shared";
-import { CurrencyPicker, RecordPicker, AccountPicker } from "./Pickers";
+import { RecordPicker } from "./Pickers";
 import { useBudget } from "./workspace";
 import { inputFor, parseCurrency } from "../currency";
-import { AccountForm } from "./Accounts";
+import { AccountForm, Accounts, Reconcile } from "./Accounts";
 import { addDays, periodAt } from "../engine-calendar";
 import {
   observation,
@@ -54,294 +49,8 @@ import {
   type PricePreview,
 } from "./wealth-view";
 import "./wealth.css";
-const types = {
-  holding: "Investment",
-  property: "Property",
-  vehicle: "Vehicle",
-  valuable: "Valuable",
-  loan: "Loan",
-  venture: "Venture",
-  watch: "Watchlist",
-};
+import { AssetForm } from "./AssetForm";
 const uid = () => crypto.randomUUID();
-function AssetForm({
-  item,
-  debt = false,
-  asOf,
-}: {
-  item?: Asset;
-  debt?: boolean;
-  asOf?: string;
-}) {
-  const { data, save, close, today } = useBudget();
-  const [a, set] = useState<Asset>(
-    item ?? {
-      id: uid(),
-      name: "",
-      date: asOf ?? today,
-      kind: debt ? "loan" : "holding",
-      cost: 0,
-      currency: data.settings.currency,
-    },
-  );
-  const change = (values: Partial<Asset>) => set({ ...a, ...values });
-  const [cost, edit] = useState(inputFor(a.cost, a.currency)),
-    [alert, warn] = useState(
-      a.alert === undefined ? "" : inputFor(a.alert, a.currency),
-    ),
-    [quote, price] = useState("");
-  const loan = a.kind === "loan",
-    holding = ["holding", "watch"].includes(a.kind);
-  const linkedAccount = (
-    <label>
-      Replace account balance in net worth
-      <AccountPicker
-        label="Replace account balance in net worth"
-        empty="Separate from accounts"
-        accounts={data.accounts.filter(
-          (x) =>
-            canTransact(x) &&
-            x.currency === a.currency &&
-            ((!x.excluded && !x.archived) || x.id === a.accountId),
-        )}
-        value={a.accountId ?? ""}
-        onChange={(accountId) => change({ accountId: accountId || undefined })}
-      />
-      <small>
-        {a.accountId
-          ? "This item replaces the linked account balance in net worth from " +
-            (a.date || "its start date") +
-            ". The account stays in your ledger."
-          : "Link an account only if its balance already includes this item."}
-      </small>
-    </label>
-  );
-  return (
-    <Dialog
-      panel
-      title={item ? "Edit " + item.name : loan ? "Add debt" : "Add asset"}
-      action={item ? "Save changes" : loan ? "Add debt" : "Add asset"}
-      close={close}
-      onSave={async () => {
-        await save([
-          {
-            kind: "asset",
-            value: {
-              ...a,
-              cost: parseCurrency(cost, a.currency),
-              alert: alert ? parseCurrency(alert, a.currency) : undefined,
-            },
-          },
-          ...(!loan && quote
-            ? [
-                {
-                  kind: "price" as const,
-                  value: {
-                    id: uid(),
-                    assetId: a.id,
-                    date: a.date,
-                    amount: parseCurrency(quote, a.currency),
-                    source: "manual" as const,
-                  },
-                },
-              ]
-            : []),
-        ]);
-      }}
-    >
-      <div className="pair compact-fields">
-        <label>
-          Name
-          <input
-            data-focus
-            required
-            maxLength={120}
-            value={a.name}
-            onChange={(e) => change({ name: e.target.value })}
-          />
-        </label>
-        {!loan && (
-          <label>
-            Type
-            <Select
-              disabled={!!item}
-              value={a.kind}
-              onChange={(choice) =>
-                change({
-                  kind: choice as Asset["kind"],
-                  units: undefined,
-                  symbol: undefined,
-                  loanId: undefined,
-                  accountId: undefined,
-                  platform: undefined,
-                  status: undefined,
-                })
-              }
-              options={Object.entries(types)
-                .filter(([k]) => k !== "loan")
-                .map(([k, n]) => ({ value: k, label: n }))}
-            />
-          </label>
-        )}
-        <label>
-          Start date
-          <input
-            type="date"
-            value={a.date}
-            required
-            onChange={(e) => change({ date: e.target.value })}
-          />
-        </label>
-        <label>
-          Currency
-          <CurrencyPicker
-            label="Currency"
-            value={a.currency}
-            disabled={!!item}
-            required
-            onChange={(currency) => change({ currency, accountId: undefined })}
-          />
-        </label>
-        {a.kind !== "watch" && (
-          <label>
-            {loan ? "Principal" : "Total cost"}
-            <input
-              required
-              inputMode="decimal"
-              value={cost}
-              onChange={(e) => edit(e.target.value)}
-            />
-          </label>
-        )}
-        {!loan && !item && (
-          <label>
-            Opening {holding ? "unit price" : "value"}
-            <input
-              inputMode="decimal"
-              value={quote}
-              onChange={(e) => price(e.target.value)}
-            />
-          </label>
-        )}
-        {holding && (
-          <>
-            <label>
-              Symbol
-              <input
-                value={a.symbol ?? ""}
-                onChange={(e) =>
-                  change({ symbol: e.target.value || undefined })
-                }
-              />
-            </label>
-            <label>
-              Units
-              <input
-                required
-                inputMode="decimal"
-                value={a.units ?? "1"}
-                onChange={(e) => change({ units: e.target.value })}
-              />
-            </label>
-          </>
-        )}
-        {loan && (
-          <>
-            <label>
-              Term in months
-              <input
-                type="number"
-                min={1}
-                max={1200}
-                value={a.months ?? ""}
-                onChange={(e) =>
-                  change({ months: Number(e.target.value) || undefined })
-                }
-              />
-            </label>
-            <label>
-              Annual interest (%)
-              <input
-                type="number"
-                step="any"
-                min={0}
-                max={100}
-                value={a.annualRate ?? ""}
-                onChange={(e) => change({ annualRate: Number(e.target.value) })}
-              />
-            </label>
-          </>
-        )}
-      </div>
-      {loan ? (
-        linkedAccount
-      ) : (
-        <details className="dialog-fold">
-          <summary>
-            <SlidersHorizontal aria-hidden="true" />
-            {a.kind === "venture"
-              ? "Venture details, alerts & financing"
-              : a.kind === "watch"
-                ? "Price alerts"
-                : "Alerts, financing & accounts"}
-          </summary>
-          <div className="stack">
-            <div className="pair">
-              {a.kind === "venture" && (
-                <>
-                  <label>
-                    Platform
-                    <input
-                      value={a.platform ?? ""}
-                      onChange={(e) =>
-                        change({ platform: e.target.value || undefined })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Deal status
-                    <input
-                      value={a.status ?? ""}
-                      onChange={(e) =>
-                        change({ status: e.target.value || undefined })
-                      }
-                    />
-                  </label>
-                </>
-              )}
-              <label>
-                Alert when {holding ? "price" : "value"} reaches
-                <input
-                  inputMode="decimal"
-                  value={alert}
-                  onChange={(e) => warn(e.target.value)}
-                />
-              </label>
-              {a.kind !== "watch" && (
-                <label>
-                  Financing
-                  <Select
-                    value={a.loanId ?? ""}
-                    onChange={(choice) =>
-                      change({ loanId: choice || undefined })
-                    }
-                    options={[
-                      { value: "", label: "No loan" },
-                      ...(data.assets
-                        ?.filter((x) => x.kind === "loan")
-                        .map((x) => ({ value: x.id, label: x.name })) ?? []),
-                    ]}
-                  />
-                </label>
-              )}
-            </div>
-            {a.kind !== "watch" && linkedAccount}
-          </div>
-        </details>
-      )}
-    </Dialog>
-  );
-}
 function Activity({
   a,
   asOf,
@@ -352,6 +61,7 @@ function Activity({
   activity?: boolean;
 }) {
   const { data, close, save } = useBudget();
+  const unitPrice = a.kind === "holding" || a.kind === "watch";
   const [date, day] = useState(asOf < a.date ? a.date : asOf),
     [kind, set] = useState(
       a.kind === "loan" ? "repayment" : activity ? "buy" : "price",
@@ -378,11 +88,12 @@ function Activity({
     .sort((a, b) => b.date.localeCompare(a.date));
   return (
     <Dialog
-      panel
       title={a.name + " · " + a.currency}
       action={
         kind === "price"
-          ? "Save price"
+          ? unitPrice
+            ? "Save price"
+            : "Save value"
           : kind === "repayment"
             ? "Record payment"
             : "Save activity"
@@ -492,7 +203,7 @@ function Activity({
         </label>
         <label>
           {kind === "price"
-            ? a.kind === "holding" || a.kind === "watch"
+            ? unitPrice
               ? "Price per unit"
               : "Value"
             : "Amount"}
@@ -505,7 +216,7 @@ function Activity({
           />
         </label>
       </div>
-      {kind === "price" && (a.kind === "holding" || a.kind === "watch") && (
+      {kind === "price" && unitPrice && (
         <small>
           Budget uses your manual price from this date, even if you import newer
           prices.
@@ -545,7 +256,6 @@ function Rates({ currency, asOf }: { currency: string; asOf: string }) {
   const to = from === currency ? base : currency;
   return (
     <Dialog
-      panel
       title="Exchange rate"
       close={close}
       onSave={() =>
@@ -611,7 +321,11 @@ const groups = {
 type Group = keyof typeof groups;
 function groupOf(row: WealthRow): Group {
   if (row.debt) return "loan";
-  if (row.account) return "accounts";
+  if (row.account) {
+    if (row.account.kind === "vehicle") return "vehicle";
+    if (row.account.kind === "real_asset") return "other";
+    return "accounts";
+  }
   const kind = row.asset.kind;
   return kind === "holding" || kind === "property" || kind === "vehicle"
     ? kind
@@ -661,16 +375,25 @@ function Breakdown({
       ]
     : rows;
   return (
-    <Dialog
-      panel
-      title={mode + " · " + displayDate(snapshot.day)}
-      close={close}
-    >
+    <Dialog title={mode + " · " + displayDate(snapshot.day)} close={close}>
       {previous && (
         <p>
           From {money(previous.total, c)} on {displayDate(previous.day)} to{" "}
           {money(total, c)} on {displayDate(snapshot.day)}.
         </p>
+      )}
+      {[previous, snapshot].map(
+        (s) =>
+          s?.estimated && (
+            <small key={s.day}>
+              {displayDate(s.day)} ·{" "}
+              {s.omitted.length
+                ? "No balance history for " +
+                  s.omitted.map((a) => a.name).join(", ") +
+                  ". These accounts are left out."
+                : "Estimated from posted transactions and recorded balances."}
+            </small>
+          ),
       )}
       <div className="worth-items">
         {all.map((row) => {
@@ -696,7 +419,14 @@ function Breakdown({
             >
               <span>
                 {row.name}
-                <small>{rowLabel(row) || groups[groupOf(row)][0]}</small>
+                <small>
+                  {previous?.omitted.some((a) => a.id === row.account?.id)
+                    ? "First available balance"
+                    : rowLabel(row) ||
+                      (row.account && row.reconstructedFrom
+                        ? "Estimated"
+                        : groups[groupOf(row)][0])}
+                </small>
               </span>
               <strong>{delta ? signed(amount, c) : money(amount, c)}</strong>
               <ChevronRight aria-hidden />
@@ -763,7 +493,7 @@ function ItemDetails({
       ?.filter((p) => p.assetId === a?.id)
       .sort((a, b) => b.date.localeCompare(a.date)) ?? [];
   return (
-    <Dialog panel title={row.name} close={close}>
+    <Dialog title={row.name} close={close}>
       <div className="worth-total">
         <span>
           {displayDate(day)} · {row.currency}
@@ -805,21 +535,30 @@ function ItemDetails({
                   "."}
           </small>
           <div className="row">
-            <button
-              className="secondary"
-              onClick={() =>
-                isValued(account.kind)
-                  ? go("accounts")
-                  : go("transactions", {
-                      account: account.id,
-                      end: day,
-                      status: "posted",
-                    })
-              }
-            >
-              {isValued(account.kind) ? "View accounts" : "View transactions"}{" "}
-              <ArrowRight />
-            </button>
+            {isValued(account.kind) ? (
+              edit &&
+              !account.archived && (
+                <button
+                  className="secondary"
+                  onClick={() => open(<Reconcile account={account} />)}
+                >
+                  Update value
+                </button>
+              )
+            ) : (
+              <button
+                className="secondary"
+                onClick={() =>
+                  go("transactions", {
+                    account: account.id,
+                    end: day,
+                    status: "posted",
+                  })
+                }
+              >
+                View transactions <ArrowRight />
+              </button>
+            )}
             {edit && (
               <button
                 className="quiet"
@@ -863,6 +602,10 @@ function ItemDetails({
                 {v.price
                   ? fmt(v.price.amount) + " on " + displayDate(v.price.date)
                   : "No price available"}
+                {a.vehicle &&
+                  v.price &&
+                  v.price.date < day &&
+                  " · Depreciation applied since this date"}
                 {v.stale && " · Stale price"}
                 {v.alert && " · Target reached"}
               </p>
@@ -880,7 +623,11 @@ function ItemDetails({
                 className="primary"
                 onClick={() => open(<Activity a={a} asOf={day} />)}
               >
-                {loan ? "Record payment" : "Update price"}
+                {loan
+                  ? "Record payment"
+                  : a.kind === "holding" || watch
+                    ? "Update price"
+                    : "Update value"}
               </button>
               {!loan && !watch && (
                 <button
@@ -1124,6 +871,11 @@ function Overview({ history }: { history: Snapshot[] }) {
   const current = history.at(-1)!,
     previous = history.at(-2)!;
   const { total, assets, debts, day } = current;
+  const estimated = history.some((s) => s.estimated && s.total !== null);
+  const firstPoint = history.findIndex(
+    (s) => s.rows.length && s.total !== null,
+  );
+  const chart = firstPoint < 0 ? [] : history.slice(firstPoint);
   const c = data.settings.currency;
   const diff =
     total === null || previous.total === null ? null : total - previous.total;
@@ -1199,9 +951,13 @@ function Overview({ history }: { history: Snapshot[] }) {
             </strong>
             <small>
               {name === "Change"
-                ? "Since " + displayDate(previous.day)
+                ? (diff !== null && (previous.estimated || current.estimated)
+                    ? "Estimated since "
+                    : "Since ") + displayDate(previous.day)
                 : name === "Net worth"
-                  ? "Assets less debts"
+                  ? current.estimated
+                    ? "Estimated from available balances"
+                    : "Assets less debts"
                   : name === "Assets"
                     ? "Positive balances"
                     : "Outstanding balances"}
@@ -1210,45 +966,61 @@ function Overview({ history }: { history: Snapshot[] }) {
         ))}
       </div>
       <Repair snapshot={current} />
-      {!current.rows.length ? (
+      {current.omitted.length > 0 && (
+        <small>
+          No balance history on {displayDate(day)} for{" "}
+          {current.omitted.map((a) => a.name).join(", ")}. These accounts are
+          left out.
+        </small>
+      )}
+      {!current.rows.length && !current.omitted.length ? (
         <div className="pp-empty">
           <h2>What do you own and owe?</h2>
           <p>
             Start with a checking account, investment, property or loan to see
             your net worth.
           </p>
-          {edit && (
-            <button className="secondary" onClick={() => open(<AccountForm />)}>
-              <Plus /> Add account
-            </button>
-          )}
         </div>
       ) : (
         <div className="worth-grid">
           <section className="worth-graph">
             <h2>Net worth over time</h2>
             <small>
-              Period-end balances in {c}, through {displayDate(day)}.
+              {estimated
+                ? "Estimates use posted transactions and skip accounts without balance history."
+                : "Balances in " + c + " through " + displayDate(day) + "."}
             </small>
-            <ReportChart
-              label="Net worth history"
-              currency={c}
-              labels={history.map((s) => calendarDate(s.day))}
-              series={[
-                {
-                  name: "Net worth",
-                  token: "--blue",
-                  points: history.map((s) => s.total),
-                },
-              ]}
-              onSelect={(i) => inspect(history[i])}
-            />
+            {chart.filter((s) => s.total !== null).length > 1 ? (
+              <ReportChart
+                label="Net worth history"
+                currency={c}
+                labels={chart.map((s) => calendarDate(s.day))}
+                series={[
+                  {
+                    name: "Net worth",
+                    token: "--blue",
+                    points: chart.map((s) => s.total),
+                  },
+                ]}
+                onSelect={(i) => inspect(chart[i])}
+              />
+            ) : (
+              <p className="empty">
+                The chart needs balances on at least two dates. Import older
+                posted transactions or add earlier values to see the trend.
+              </p>
+            )}
             <details>
               <summary>Balances by date</summary>
               <div className="worth-items">
                 {history.map((s) => (
                   <button key={s.day} onClick={() => inspect(s)}>
-                    <span>{displayDate(s.day)}</span>
+                    <span>
+                      {displayDate(s.day)}
+                      {s.estimated && s.total !== null && (
+                        <small>Estimated</small>
+                      )}
+                    </span>
                     <strong>
                       {s.total === null ? "Incomplete" : money(s.total, c)}
                     </strong>
@@ -1297,6 +1069,12 @@ function Overview({ history }: { history: Snapshot[] }) {
                                 money(v.price.amount, row.currency) +
                                 " · "}
                             {rowLabel(row) || displayDate(date)}
+                            {row.account &&
+                              row.reconstructedFrom &&
+                              " · Estimated"}
+                            {row.asset?.vehicle &&
+                              date < day &&
+                              " · Depreciated"}
                             {v?.stale && " · Stale price"}
                             {row.currency !== c &&
                               " · " + money(row.value, row.currency)}
@@ -1395,7 +1173,6 @@ function PriceImport() {
   }
   return (
     <Dialog
-      panel
       title="Import prices"
       close={close}
       action="Save prices"
@@ -1718,82 +1495,136 @@ function Growth({ snapshot }: { snapshot: Snapshot }) {
 
 const sections = [
   ["Overview", Wallet],
+  ["Accounts", Landmark],
   ["Growth & retirement", ChartLine],
 ] as const;
-export function Wealth() {
-  const { data, today, edit, open } = useBudget();
+export function Wealth({ accounts = false }: { accounts?: boolean }) {
+  const { data, today, edit, open, go } = useBudget();
   const [date, change] = useState(today);
   const day =
     date && date >= "0005-01-01" && date <= "9997-12-31" ? date : today;
-  const [tab, select] = useState<string>("Overview");
-  const history = useMemo(() => wealthHistory(data, day), [data, day]);
+  const [section, select] = useState<"Overview" | "Growth & retirement">(
+    "Overview",
+  );
+  const tab = accounts ? "Accounts" : section;
+  const history = useMemo(
+    () => (accounts ? [] : wealthHistory(data, day)),
+    [accounts, data, day],
+  );
   return (
     <div className="wealth-root">
       <div
         className="worth-tabs"
         role="group"
-        aria-label="Assets and debt sections"
+        aria-label="Accounts and assets sections"
       >
         {sections.map(([name, Icon]) => (
           <button
             key={name}
             aria-pressed={tab === name}
-            onClick={() => select(name)}
+            onClick={() => {
+              if (name === "Accounts") change(today);
+              select(name === "Accounts" ? "Overview" : name);
+              if (accounts !== (name === "Accounts"))
+                go(name === "Accounts" ? "accounts" : "wealth");
+            }}
           >
             <Icon aria-hidden />
             {name}
           </button>
         ))}
       </div>
-      <div className="worth-toolbar">
-        <label>
-          As of
-          <input
-            aria-label="Value as of"
-            required
-            type="date"
-            min="0005-01-01"
-            max="9997-12-31"
-            value={date}
-            onChange={(e) => change(e.target.value)}
-            onBlur={() => change(day)}
-          />
-        </label>
-        {day !== today && (
-          <button className="quiet" onClick={() => change(today)}>
-            Today
-          </button>
-        )}
-        <small>{data.settings.currency}</small>
-        {edit && tab === "Overview" && (
-          <div className="row">
-            {data.assets?.some((a) => a.kind !== "loan" && a.symbol) && (
-              <button className="quiet" onClick={() => open(<PriceImport />)}>
-                <Upload aria-hidden />
-                Import prices
+      {accounts ? (
+        <>
+          {edit && (
+            <div className="worth-toolbar">
+              <div className="row">
+                <button
+                  className="secondary"
+                  onClick={() =>
+                    open(
+                      <AssetForm
+                        onCreated={() => {
+                          change(today);
+                          select("Overview");
+                          go("wealth");
+                        }}
+                      />,
+                    )
+                  }
+                >
+                  <Plus aria-hidden /> Add asset
+                </button>
+                <button
+                  className="primary"
+                  onClick={() => open(<AccountForm />)}
+                >
+                  <Plus aria-hidden /> Add account
+                </button>
+              </div>
+            </div>
+          )}
+          <Accounts />
+        </>
+      ) : (
+        <div className="worth-toolbar">
+          <label>
+            As of
+            <input
+              aria-label="Value as of"
+              required
+              type="date"
+              min="0005-01-01"
+              max="9997-12-31"
+              value={date}
+              onChange={(e) => change(e.target.value)}
+              onBlur={() => change(day)}
+            />
+          </label>
+          {day !== today && (
+            <button className="quiet" onClick={() => change(today)}>
+              Today
+            </button>
+          )}
+          <small>{data.settings.currency}</small>
+          {edit && tab === "Overview" && (
+            <div className="row">
+              {data.assets?.some((a) => a.kind !== "loan" && a.symbol) && (
+                <button className="quiet" onClick={() => open(<PriceImport />)}>
+                  <Upload aria-hidden />
+                  Import prices
+                </button>
+              )}
+              <button
+                className="secondary"
+                onClick={() => open(<AccountForm />)}
+              >
+                <Plus aria-hidden /> Add account
               </button>
-            )}
-            <button
-              className="secondary"
-              onClick={() => open(<AssetForm asOf={day} debt />)}
-            >
-              <Plus aria-hidden />
-              Add debt
-            </button>
-            <button
-              className="primary"
-              onClick={() => open(<AssetForm asOf={day} />)}
-            >
-              <Plus aria-hidden />
-              Add asset
-            </button>
-          </div>
-        )}
-      </div>
+              <button
+                className="secondary"
+                onClick={() => open(<AssetForm asOf={day} debt />)}
+              >
+                <Plus aria-hidden />
+                Add debt
+              </button>
+              <button
+                className="primary"
+                onClick={() => open(<AssetForm asOf={day} />)}
+              >
+                <Plus aria-hidden />
+                Add asset
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {tab === "Overview" && <Overview history={history} />}
-      <div hidden={tab !== "Growth & retirement"}>
-        <Growth snapshot={history.at(-1)!} />
-      </div>
+      {!accounts && (
+        <div hidden={tab !== "Growth & retirement"}>
+          <Growth snapshot={history.at(-1)!} />
+        </div>
+      )}
     </div>
   );
 }

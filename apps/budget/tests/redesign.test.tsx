@@ -148,6 +148,148 @@ describe("Budget data templates", () => {
 });
 
 describe("One dated portfolio for charts and detail", () => {
+  it("uses available history even if a new card has no earlier balance", () => {
+    const d = initial(day);
+    d.accounts = [
+      {
+        id: "bank",
+        name: "Checking",
+        kind: "checking",
+        providerId: "feed",
+        currency: "USD",
+        date: day,
+        balance: 100000,
+      },
+      {
+        id: "card",
+        name: "New card",
+        kind: "credit",
+        currency: "USD",
+        date: day,
+        balance: -7500,
+      },
+      {
+        id: "hidden",
+        name: "Excluded",
+        kind: "savings",
+        currency: "USD",
+        date: day,
+        balance: 4500,
+        excluded: true,
+      },
+    ];
+    d.transactions = [
+      {
+        id: "1",
+        accountId: "bank",
+        date: "2026-10-20",
+        amount: 20000,
+        payee: "Pay",
+        type: "income",
+      },
+      {
+        id: "2",
+        accountId: "bank",
+        date: day,
+        amount: -5000,
+        payee: "Food",
+        type: "expense",
+      },
+      {
+        id: "3",
+        accountId: "bank",
+        date: day,
+        amount: -2000,
+        payee: "Fuel",
+        type: "expense",
+        pending: true,
+      },
+    ];
+    const before = structuredClone(d);
+    const history = wealthHistory(d, day);
+    expect(history.map((s) => s.total)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      105000,
+      105000,
+      92500,
+    ]);
+    expect(history.at(-2)).toMatchObject({
+      estimated: true,
+      omitted: [{ id: "card" }],
+      assets: 105000,
+      debts: 0,
+      rows: [{ name: "Checking", reconstructedFrom: { date: day } }],
+    });
+    expect(history.at(-1)).toMatchObject({
+      estimated: false,
+      omitted: [],
+      debts: 7500,
+    });
+    expect(d).toEqual(before);
+    d.transactions[0].date = "2026-12-22";
+    const recent = wealthHistory(d, day);
+    expect(recent.at(-2)).toMatchObject({ day: "2026-12-22", total: 105000 });
+    expect(recent.at(-3)!.total).toBe(85000);
+    d.transactions = [];
+    expect(wealthHistory(d, day).filter((s) => s.total !== null)).toHaveLength(
+      1,
+    );
+  });
+
+  it("depreciates an opted-in vehicle from its latest dated valuation", () => {
+    const d = initial(day);
+    const car = {
+      id: "car",
+      name: "Car",
+      kind: "vehicle" as const,
+      date: "2024-12-23",
+      currency: "USD",
+      cost: 1000000,
+    };
+    applyActions(d, [
+      {
+        kind: "asset",
+        value: {
+          ...car,
+          vehicle: {
+            category: "sedan",
+            pattern: "custom",
+            rate: 10,
+            floor: 20,
+          },
+        },
+      },
+      {
+        kind: "price",
+        value: {
+          id: "purchase",
+          date: car.date,
+          assetId: car.id,
+          amount: car.cost,
+          source: "manual",
+        },
+      },
+      {
+        kind: "price",
+        value: {
+          id: "update",
+          date: "2025-12-23",
+          assetId: car.id,
+          amount: 800000,
+          source: "manual",
+        },
+      },
+    ]);
+    expect(datedWealth(d, day).total).toBe(720000);
+    expect(calculate(d, day).netWorth).toBe(720000);
+    expect(datedWealth(d, "2025-12-23").total).toBe(800000);
+    applyActions(d, { kind: "asset", value: car });
+    expect(datedWealth(d, day).total).toBe(800000);
+  });
+
   it("reconciles the original accounts and the sample investment, property and amortizing debt", () => {
     const data = sample();
     validateWealth(data);

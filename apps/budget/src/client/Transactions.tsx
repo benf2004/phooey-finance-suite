@@ -439,7 +439,7 @@ export function Transactions({
                 : backTo === "plan"
                   ? "Budget"
                   : backTo === "wealth"
-                    ? "Assets & debt"
+                    ? "Accounts & assets"
                     : "Organize"}
           </button>
           <strong>{query.budgetScope}</strong>

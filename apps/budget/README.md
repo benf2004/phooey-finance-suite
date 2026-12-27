@@ -39,7 +39,11 @@ Open **Pivot** to group spending by category, account, payee or month. Use the a
 
 In **Reports → Net worth**, switch the chart to **Cash balance** to see cash by period. When you add or import posted transactions before an account’s first recorded balance, Budget works backward to the day before the earliest entry. For example, a $50 purchase before a $900 opening balance implies $950 before the purchase if there were no other transactions. Missing entries can affect the estimates. Pending entries stay out, and recorded balances stay fixed.
 
-In **Assets & debt**, select a date to see the accounts, assets and loans behind net worth. In **Overview**, select an asset in **Balance breakdown** to update its price or review past values. **Import prices** lets you preview a CSV when an investment or watchlist item has a symbol. **Exchange rates** appears when a balance included in net worth uses a different currency from the household currency. The **Growth & retirement** calculator uses the selected balance and leaves the ledger unchanged.
+Open **Accounts & assets** to see the accounts, assets and loans behind net worth. **Accounts** lists transaction accounts and lets you manage older asset records. Use **Add asset** to track an investment, property, vehicle or other item by value. Vehicles can depreciate automatically from the last recorded value.
+
+The overview estimates earlier account balances from posted transactions. **Balances by date** flags estimates and lists accounts without history when you select a date. A first import covering only part of a period can show daily values for the last week. Missing prices or exchange rates still leave gaps.
+
+In **Overview**, select an asset in **Balance breakdown** to update its price or review past values. **Import prices** lets you preview a CSV when an investment or watchlist item has a symbol. **Exchange rates** appears when a balance included in net worth uses a different currency from the household currency. The **Growth & retirement** calculator uses the selected balance and leaves the ledger unchanged.
 
 Under **Settings → Data**, download an empty CSV or Excel template. Enter expenses as negative amounts and income as positive amounts. Leave Account blank to use the import selection, or enter another active account’s name. Review the matched columns, duplicates and errors before importing.
 

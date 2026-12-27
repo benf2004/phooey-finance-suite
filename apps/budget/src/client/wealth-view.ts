@@ -2,29 +2,75 @@ import { parseCSV } from "../../../../packages/shared/csv";
 import type { Data } from "../model";
 import { portfolio, price, projection, type Price } from "../wealth";
 import { parseCurrency } from "../currency";
-import { balancesAt } from "../engine-reports";
+import { balancesAt, historicalOpenings } from "../engine-reports";
 import { addDays, periodAt } from "../engine-calendar";
 
-export function datedWealth(data: Data, day: string) {
+// Share the dashboard's posted-entry reconstruction across every chart point.
+// Keep balances in their own currency until portfolio applies links and rates.
+function wealthReader(data: Data) {
   const { currency } = data.settings;
-  // Derive all account balances in their original currencies. Only portfolio
-  // applies replacements and converts a dated balance into household currency.
-  const { balances } = balancesAt(
-    { ...data, assets: undefined },
-    data.accounts,
-    data.transactions.filter((t) => !t.pending),
-    day,
-  );
-  const values = portfolio(data, day, currency, balances);
-  return { day, ...values, balances };
+  const accounts = data.accounts.filter((a) => !a.archived && !a.excluded);
+  const posted = data.transactions.filter((t) => !t.pending);
+  const ledger = { ...data, assets: undefined };
+  const openings = historicalOpenings(ledger, accounts, posted);
+  return (day: string) => {
+    const { balances } = balancesAt(
+      ledger,
+      accounts,
+      posted,
+      day,
+      currency,
+      undefined,
+      openings,
+    );
+    // An account without history shouldn't erase the other balances. Never
+    // count future purchases, or substitute zero for a missing price or rate.
+    const available = balances.filter((b) => b.date !== null);
+    const values = portfolio(data, day, currency, available);
+    const replaced = new Set(values.rows.map((r) => r.asset?.accountId));
+    const omitted = accounts.filter(
+      (a, i) => balances[i].balance === null && !replaced.has(a.id),
+    );
+    const estimated =
+      omitted.length > 0 ||
+      values.rows.some((r) => r.account && r.reconstructedFrom);
+    const unknown =
+      !values.rows.length &&
+      (omitted.length > 0 || accounts.some((a) => a.date > day));
+    return {
+      day,
+      ...values,
+      balances,
+      omitted,
+      estimated,
+      ...(unknown ? { total: null, assets: null, debts: null } : {}),
+    };
+  };
+}
+export function datedWealth(data: Data, day: string) {
+  return wealthReader(data)(day);
 }
 export type Snapshot = ReturnType<typeof datedWealth>;
 export type WealthRow = Snapshot["rows"][number];
 export function wealthHistory(data: Data, day: string) {
+  const read = wealthReader(data);
   const dates = [day];
   for (let i = 1; i < 7; i++)
     dates.unshift(addDays(periodAt(data, dates[0]).start, -1));
-  return dates.map((date) => datedWealth(data, date));
+  const history = dates.map(read);
+  // A first import can cover part of one period. Show recent daily balances
+  // until there are two period ends to compare.
+  if (
+    history.slice(0, -1).every((s) => !s.rows.length) &&
+    history.at(-1)!.rows.length
+  ) {
+    const recent = Array.from({ length: 6 }, (_, i) =>
+      read(addDays(day, i - 6)),
+    );
+    if (recent.some((s) => s.total !== null && s.rows.length))
+      return [...recent, history.at(-1)!];
+  }
+  return history;
 }
 
 export function projectionSeries(

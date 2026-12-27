@@ -4,9 +4,6 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
-.home-layout.inspecting {
-  grid-template-columns: minmax(0, 1fr) minmax(275px, 30%);
-}
 .home-body {
   container: dashboard / inline-size;
   min-width: 0;
@@ -365,9 +362,6 @@
   color: var(--ink);
   font-weight: 600;
 }
-.budget-panel .primary {
-  justify-content: center;
-}
 @container dashboard (max-width: 1030px) {
   .home-widget {
     padding-inline: 15px;
@@ -433,12 +427,6 @@
     min-height: 44px;
   }
 }
-@media (max-width: 800px) {
-  .home-layout.inspecting {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .home-stats button[aria-expanded="true"] {
   color: var(--blue);
   background: var(--tint);
@@ -447,7 +435,7 @@
   font-size: 1.8rem;
   overflow-wrap: anywhere;
 }
-.budget-panel .home-drill {
+.home-drill {
   display: flex;
   align-items: center;
   gap: 10px;

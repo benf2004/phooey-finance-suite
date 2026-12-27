@@ -49,7 +49,6 @@ import {
   spendingPlan,
 } from "../named";
 import { envelopeSummary } from "../envelopes";
-import { SidePanel } from "./SidePanel";
 import "./planning.css";
 import "./dashboard-actions.css";
 import "./home.css";
@@ -531,7 +530,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
     <div className="budget-home">
       {tools ? createPortal(control, tools) : control}
       <StartingPoint />
-      <div className={"home-layout" + (detail ? " inspecting" : "")}>
+      <div className="home-layout">
         <div className="home-body">
           <div className="home-columns">
             <div className="home-main">
@@ -625,7 +624,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
           )}
         </div>
         {detail && sections && (
-          <SidePanel
+          <Dialog
             title={
               detail === "outside"
                 ? "Outside budget"
@@ -633,7 +632,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
                   ? "Rollover"
                   : "Period breakdown"
             }
-            onClose={() => showDetail(undefined)}
+            close={() => showDetail(undefined)}
           >
             <p className="muted">
               {calendarDate(period.start)} –{" "}
@@ -703,7 +702,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
             <button className="primary" onClick={() => openPlan(go)}>
               Open budget <ArrowRight />
             </button>
-          </SidePanel>
+          </Dialog>
         )}
       </div>
     </div>

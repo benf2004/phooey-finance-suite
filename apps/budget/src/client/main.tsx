@@ -20,7 +20,6 @@ import {
   LayoutDashboard,
   ListChecks,
   CircleUserRound,
-  Landmark,
   Shapes,
   Plug,
   Settings2,
@@ -52,9 +51,6 @@ const Plan = lazy(async () => ({ default: (await import("./Plan")).Plan }));
 import { TransactionForm, loadEntry } from "./transaction-editor";
 const Transactions = lazy(async () => ({
   default: (await import("./Transactions")).Transactions,
-}));
-const Accounts = lazy(async () => ({
-  default: (await import("./Accounts")).Accounts,
 }));
 const AccountForm = lazy(async () => ({
   default: (await import("./Accounts")).AccountForm,
@@ -88,10 +84,9 @@ const pages = [
   ["plan", "Budget", ListChecks],
   ["transactions", "Transactions", ArrowLeftRight],
   ["calendar", "Calendar", CalendarDays],
-  ["accounts", "Accounts", Landmark],
+  ["wealth", "Accounts & assets", WalletCards],
   ["scheduled", "Scheduled", CalendarClock],
   ["reports", "Reports", ChartNoAxesCombined],
-  ["wealth", "Assets & debt", WalletCards],
   ["organize", "Organize", Shapes],
   ["connections", "Connections", Plug],
 ] as const;
@@ -255,7 +250,11 @@ function Frame({
     close();
     change((demo ? "#demo/" : "#") + target);
   };
-  const navPage = isDirectory(page) ? "organize" : page;
+  const navPage = isDirectory(page)
+    ? "organize"
+    : page === "accounts"
+      ? "wealth"
+      : page;
   const directory = isDirectory(page)
     ? page
     : isDirectory(origin?.page)
@@ -305,8 +304,7 @@ function Frame({
         ? ""
         : date,
     );
-  const addAccount =
-    !active(data.accounts).filter(canTransact).length || page === "accounts";
+  const addAccount = !active(data.accounts).some(canTransact);
   const addBill = page === "scheduled" && !addAccount;
   const showPeriod = page === "plan";
   const homeChoices = session.households.map((h) => (
@@ -505,7 +503,6 @@ function Frame({
               "budget",
               "plan",
               "transactions",
-              "accounts",
               "scheduled",
             ].includes(page) &&
               edit && (
@@ -582,7 +579,6 @@ function Frame({
             {page === "calendar" && (
               <Calendar heading={<h1 ref={pageHeading} tabIndex={-1}>{title}</h1>} />
             )}
-            {page === "accounts" && <Accounts />}
             {page === "scheduled" && <Scheduled />}
             {(page === "reports" || origin?.page === "reports") && (
               <Activity mode={page === "reports" ? "visible" : "hidden"}>
@@ -591,9 +587,9 @@ function Frame({
                 </Suspense>
               </Activity>
             )}
-            {(page === "wealth" || origin?.page === "wealth") && (
-              <Activity mode={page === "wealth" ? "visible" : "hidden"}>
-                <Wealth />
+            {(navPage === "wealth" || origin?.page === "wealth") && (
+              <Activity mode={navPage === "wealth" ? "visible" : "hidden"}>
+                <Wealth accounts={page === "accounts"} />
               </Activity>
             )}
             {directory && (

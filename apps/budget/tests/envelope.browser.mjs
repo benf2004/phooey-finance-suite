@@ -141,7 +141,7 @@ try {
       await button("Release funds", form).click();
       await panel.getByText("$140.00", { exact: true }).first().waitFor();
       await check("adjustment");
-      await button("Close details", panel).click();
+      await button("Close dialog", panel).click();
       await button("Period & accounts").click();
       await button("Envelope funding", form).click();
       assert.equal(

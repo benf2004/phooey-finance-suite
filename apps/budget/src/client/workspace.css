@@ -181,14 +181,14 @@ textarea {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-:root dialog:not(.suite-panel) {
+:root dialog {
   background: var(--paper);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 20px;
   box-shadow: 0 24px 72px #07173529;
 }
-:root dialog:not(.suite-panel)::backdrop {
+:root dialog::backdrop {
   background: #10213b60;
 }
 dialog .actions {
@@ -295,20 +295,6 @@ dialog .heading button[aria-label="Close dialog"]:hover {
 }
 .shell .ledger-main .register-count .quiet:enabled {
   color: var(--blue);
-}
-:root .budget-panel {
-  display: grid;
-  gap: 16px;
-  width: 100%;
-}
-:root .budget-panel:not([open]) {
-  display: none;
-}
-.budget-panel .heading {
-  justify-content: space-between;
-}
-.budget-panel p {
-  line-height: 1.6;
 }
 .shell main > .stack:not(.ledger-main),
 .shell .setup,
@@ -652,31 +638,5 @@ main.welcome article > section {
     .shell .transaction-list .accountId {
       display: none;
     }
-  }
-}
-
-:root dialog.edit-drawer[open] {
-  position: fixed;
-  inset: 0 0 0 auto;
-  margin: 0;
-  width: min(530px, 100%);
-  max-width: 100%;
-  height: 100dvh;
-  max-height: 100dvh;
-  border-radius: 16px 0 0 16px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-html:has(dialog.edit-drawer[open]) {
-  overflow: hidden;
-}
-@media (max-width: 800px) {
-  :root dialog.edit-drawer[open] {
-    inset: auto 0 0;
-    width: 100%;
-    max-height: 88dvh;
-    height: auto;
-    border-radius: 20px 20px 0 0;
-    padding-bottom: max(14px, env(safe-area-inset-bottom));
   }
 }
