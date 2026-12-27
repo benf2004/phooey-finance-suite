@@ -1,3 +1,10 @@
+dialog:has(.account-group-name) {
+  width: min(420px, calc(100vw - 24px));
+}
+.account-group-fields + small[role="status"],
+.account-group-name + small {
+  overflow-wrap: anywhere;
+}
 .account-credit .check {
   align-self: end;
   align-items: center;

@@ -46,6 +46,7 @@ export function AccountForm({ account }: { account?: Account }) {
   const [archived, setArchived] = useState(!!account?.archived);
   const [group, setGroup] = useState(account?.groupId ?? "");
   const [newGroup, setNewGroup] = useState<string | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const groups = [
     ...new Set(
       [...data.accounts.map((a) => a.groupId), group].filter(
@@ -63,6 +64,41 @@ export function AccountForm({ account }: { account?: Account }) {
   const [picker, setPicker] = useState<"create" | "change" | null>(
     account ? null : "create",
   );
+  if (newGroup !== null) {
+    const trimmed = newGroup.trim();
+    const existing = groups.find(
+      (g) => g.toLowerCase() === trimmed.toLowerCase(),
+    );
+    return (
+      <Dialog
+        key="new-group"
+        title="New account group"
+        action={existing ? "Use existing group" : "Create group"}
+        saveDisabled={!trimmed}
+        close={() => setNewGroup(null)}
+        onSave={async () => {
+          setGroup(existing ?? trimmed);
+        }}
+      >
+        <label className="account-group-name">
+          Group name
+          <input
+            data-focus
+            required
+            maxLength={120}
+            placeholder="Household"
+            value={newGroup}
+            onChange={(e) => setNewGroup(e.target.value)}
+          />
+        </label>
+        <small role="status">
+          {existing
+            ? `“${existing}” already exists. You can use it for this account.`
+            : "You can reuse this group after you save the account."}
+        </small>
+      </Dialog>
+    );
+  }
   if (picker)
     return (
       <Dialog
@@ -120,11 +156,6 @@ export function AccountForm({ account }: { account?: Account }) {
           throw new Error(
             "Move upcoming scheduled items to another account first.",
           );
-        const nameToAdd = newGroup?.trim();
-        const groupId = nameToAdd
-          ? (groups.find((g) => g.toLowerCase() === nameToAdd.toLowerCase()) ??
-            nameToAdd)
-          : group;
         await save({
           kind: "account",
           value: {
@@ -133,7 +164,7 @@ export function AccountForm({ account }: { account?: Account }) {
             kind,
             currency,
             precision,
-            groupId: groupId || undefined,
+            groupId: group || undefined,
             logo: logo.trim() || undefined,
             excluded,
             vehicle: kind === "vehicle" ? vehicle : undefined,
@@ -152,7 +183,7 @@ export function AccountForm({ account }: { account?: Account }) {
       <label>
         Account name
         <input
-          data-focus
+          data-focus={optionsOpen ? undefined : true}
           required
           maxLength={100}
           value={name}
@@ -252,7 +283,11 @@ export function AccountForm({ account }: { account?: Account }) {
           separate currency reports.
         </small>
       )}
-      <details className="dialog-fold">
+      <details
+        className="dialog-fold"
+        open={optionsOpen}
+        onToggle={(e) => setOptionsOpen(e.currentTarget.open)}
+      >
         <summary>
           Account options
           {excluded && " · Excluded"}
@@ -260,42 +295,19 @@ export function AccountForm({ account }: { account?: Account }) {
         </summary>
         <div className="stack">
           <div className="pair account-group-fields">
-            {newGroup === null ? (
-              <label>
-                Account group
-                <AccountGroupPicker
-                  label="Account group"
-                  groups={groups}
-                  value={group}
-                  onChange={setGroup}
-                  onCreate={(name) =>
-                    name ? setGroup(name) : setNewGroup("")
-                  }
-                />
-              </label>
-            ) : (
-              <div>
-                <label>
-                  New group name
-                  <input
-                    autoFocus
-                    required
-                    pattern=".*\S.*"
-                    maxLength={120}
-                    placeholder="Household"
-                    value={newGroup}
-                    onChange={(e) => setNewGroup(e.target.value)}
-                  />
-                </label>
-                <button
-                  className="quiet"
-                  type="button"
-                  onClick={() => setNewGroup(null)}
-                >
-                  Cancel new group
-                </button>
-              </div>
-            )}
+            <label>
+              Account group
+              <AccountGroupPicker
+                data-focus={optionsOpen || undefined}
+                label="Account group"
+                groups={groups}
+                value={group}
+                onChange={setGroup}
+                onCreate={(query) =>
+                  query ? setGroup(query) : setNewGroup("")
+                }
+              />
+            </label>
             <label>
               Logo initials
               <input
@@ -305,6 +317,11 @@ export function AccountForm({ account }: { account?: Account }) {
               />
             </label>
           </div>
+          {group && !data.accounts.some((a) => a.groupId === group) && (
+            <small role="status">
+              New group “{group}” will be saved with this account.
+            </small>
+          )}
           <label className="check">
             <input
               type="checkbox"

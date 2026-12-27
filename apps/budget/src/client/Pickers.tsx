@@ -385,7 +385,7 @@ function Picker({
                   </div>
                 );
               })}
-              {!matches.length && (
+              {!matches.length && !(kind === "group" && canCreate) && (
                 <div className="picker-message" role="status">
                   {query
                     ? "No matches"

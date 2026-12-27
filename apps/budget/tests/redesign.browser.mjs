@@ -169,7 +169,16 @@ try {
       await showOptions();
       await group.click();
       await role("option", "New group").click();
-      await dialog.getByLabel("New group name").fill("  Household  ");
+      const groupName = dialog.getByLabel("Group name", { exact: true });
+      await groupName.fill("   ");
+      assert(await button("Create group", dialog).isDisabled());
+      await groupName.fill("  Household  ");
+      await check("new-account-group");
+      await button("Create group", dialog).click();
+      await group.waitFor();
+      assert.equal(await group.inputValue(), "Household");
+      await dialog.getByText(/will be saved with this account/).waitFor();
+      await check("selected-account-group");
       await button("Save account", dialog).click();
       await dialog.waitFor({ state: "hidden" });
       // A newly opened account must not erase the household's earlier points.
@@ -191,8 +200,22 @@ try {
       await role("option", "Household").click();
       await group.click();
       await role("option", "New group").click();
-      await button("Cancel new group", dialog).click();
+      await groupName.fill("Never saved");
+      await button("Cancel", dialog).click();
       assert.equal(await group.inputValue(), "Household");
+      await group.click();
+      await role("option", "New group").click();
+      await groupName.fill("  household  ");
+      await button("Use existing group", dialog).click();
+      assert.equal(await group.inputValue(), "Household");
+      assert.equal(
+        await dialog.getByLabel("Account name").inputValue(),
+        "New test card",
+      );
+      assert.equal(
+        await dialog.getByLabel("Opening balance").inputValue(),
+        "-50",
+      );
       await button("Add account", dialog).click();
       await page.locator(".worth-groups").getByText("New test card").click();
       await showOptions();
