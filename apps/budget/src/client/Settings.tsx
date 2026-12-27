@@ -672,12 +672,10 @@ const tabs = [
 ] as const;
 export function Settings({
   homes,
-  products,
   sharing,
   onRemoved,
 }: {
   homes: ReactNode;
-  products: ReactNode;
   sharing: boolean;
   onRemoved: () => void;
 }) {
@@ -738,7 +736,6 @@ export function Settings({
               )}
             </div>
           </section>
-          {products}
           <section className="row">
             <a className="settings-link" href={source}>
               Source on GitHub <ExternalLink aria-hidden="true" />

@@ -14,6 +14,7 @@ const pages = [
   "scheduled",
   "reports",
   "connections",
+  "hub",
   "settings",
   "household",
 ] as const;

@@ -28,6 +28,7 @@ export type Page =
   | "reports"
   | "household"
   | "connections"
+  | "hub"
   | "settings";
 export type Workspace = {
   data: Data;

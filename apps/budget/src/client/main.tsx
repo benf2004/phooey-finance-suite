@@ -18,6 +18,8 @@ import {
   CalendarDays,
   CalendarClock,
   LayoutDashboard,
+  LayoutGrid,
+  ArrowUpRight,
   ListChecks,
   ReceiptText,
   ChartPie,
@@ -95,6 +97,7 @@ const pages = [
   ["wealth", "Assets & debt", WalletCards],
   ["organize", "Organize", Shapes],
   ["connections", "Connections", Plug],
+  ["hub", "Other products", LayoutGrid],
 ] as const;
 const demoUser: Session = {
   name: "Sample household",
@@ -123,9 +126,32 @@ function isDirectory(
     page === "tags"
   );
 }
+function HubLink({
+  href,
+  icon,
+  name,
+  children,
+}: {
+  href: string;
+  icon: ReactNode;
+  name: string;
+  children: ReactNode;
+}) {
+  return (
+    <a href={href} aria-label={name}>
+      {icon}
+      <span>
+        <strong>{name}</strong>
+        {children}
+      </span>
+      <ArrowUpRight aria-hidden />
+    </a>
+  );
+}
+
 function Frame({
   demo,
-  page,
+  page: requestedPage,
   session,
   household,
   change,
@@ -133,6 +159,12 @@ function Frame({
   signOut,
   onExpired,
 }: FrameProps) {
+  const bundled = import.meta.env.BASE_URL === "/budget/";
+  const portal = bundled ? undefined : session.portal;
+  const accountUrl =
+    portal && (session.accountUrl || portal + "/cloud/account?plan=budget");
+  const hasHub = !session.budgetOnly && (bundled || !!session.financeUrl);
+  const page = requestedPage === "hub" && !hasHub ? "budget" : requestedPage;
   const { data, replaceDemo, problem, save, refresh, notice, message } =
     useRecords(household.id, demo, onExpired);
   const preferenceKey = household.id + ":" + session.userId;
@@ -254,7 +286,10 @@ function Frame({
     : isDirectory(origin?.page)
       ? origin.page
       : undefined;
-  const title = pages.find(([id]) => id === navPage)?.[1] ?? "Settings";
+  const title =
+    page === "hub"
+      ? "phooey! hub"
+      : pages.find(([id]) => id === navPage)?.[1] ?? "Settings";
   useEffect(() => {
     document.title = title + " · phooey! budget";
     setMenu(false);
@@ -316,27 +351,7 @@ function Frame({
       <small>{h.role}</small>
     </button>
   ));
-  const bundled = import.meta.env.BASE_URL === "/budget/";
-  const portal = bundled ? undefined : session.portal;
-  const accountLabel = session.budgetOnly ? "Budget sign-in" : "Phooey account";
-  const suiteAccount = portal && (
-    <a aria-label={accountLabel} href={session.accountUrl || portal + "/cloud/account?plan=budget"}>
-      <CircleUserRound aria-hidden />
-      <span>{accountLabel}</span>
-    </a>
-  );
-  const appLinks = !session.budgetOnly && (bundled || session.financeUrl) && (
-    <>
-      <a aria-label="Finance" href={bundled ? "/" : (session.financeUrl || portal) + "/cloud/open"}>
-        <ChartPie aria-hidden />
-        <span>Finance</span>
-      </a>
-      <a aria-label="Invoicer" href={(session.financeUrl || portal || "") + "/invoicer/"}>
-        <ReceiptText aria-hidden />
-        <span>Invoicer</span>
-      </a>
-    </>
-  );
+  const accountLabel = session.budgetOnly ? "Budget sign-in" : "phooey! account";
   const settingsActive = page === "settings" || page === "household";
   const themeLabel = darkMode ? "Switch to light mode" : "Switch to dark mode";
   const user = (
@@ -361,7 +376,12 @@ function Frame({
       >
         {darkMode ? <Sun aria-hidden /> : <Moon aria-hidden />}
       </button>
-      {suiteAccount}
+      {!hasHub && accountUrl && (
+        <a aria-label={accountLabel} href={accountUrl}>
+          <CircleUserRound aria-hidden />
+          <span>{accountLabel}</span>
+        </a>
+      )}
       <button
         aria-label={demo ? "Exit sample" : "Sign out"}
         title={demo ? "Exit sample" : "Sign out"}
@@ -436,21 +456,22 @@ function Frame({
             {menu ? <X /> : <Menu />}
           </button>
           <nav id="navigation" aria-label="Budget">
-            {pages.map(([id, label, Icon]) => (
-              <button
-                key={id}
-                data-page={id}
-                aria-label={label}
-                title={collapsed ? label : undefined}
-                aria-current={navPage === id ? "page" : undefined}
-                className={navPage === id ? "selected" : ""}
-                onClick={() => go(id)}
-              >
-                <Icon aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            ))}
-            {appLinks && <div className="app-links">{appLinks}</div>}
+            {pages.map(([id, label, Icon]) =>
+              id === "hub" && !hasHub ? null : (
+                <button
+                  key={id}
+                  data-page={id}
+                  aria-label={label}
+                  title={collapsed ? label : undefined}
+                  aria-current={navPage === id ? "page" : undefined}
+                  className={navPage === id ? "selected" : ""}
+                  onClick={() => go(id)}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              ),
+            )}
           </nav>
           {user}
         </aside>
@@ -607,19 +628,40 @@ function Frame({
               </Activity>
             )}
             {page === "connections" && <Connections />}
+            {page === "hub" && (
+              <div className="product-hub">
+                {accountUrl && (
+                  <HubLink
+                    href={accountUrl}
+                    icon={<CircleUserRound aria-hidden />}
+                    name={accountLabel}
+                  >
+                    Manage your sign-in and subscription.
+                  </HubLink>
+                )}
+                <HubLink
+                  href={bundled ? "/" : session.financeUrl + "/cloud/open"}
+                  icon={<ChartPie aria-hidden />}
+                  name="Finance"
+                >
+                  Track business income and expenses.
+                </HubLink>
+                <HubLink
+                  href={
+                    bundled ? "/invoicer/" : session.financeUrl + "/invoicer/"
+                  }
+                  icon={<ReceiptText aria-hidden />}
+                  name="Invoicer"
+                >
+                  Send invoices and track payments.
+                </HubLink>
+              </div>
+            )}
             {(page === "settings" || page === "household") && (
               <Settings
                 key={location.hash}
                 sharing={page === "household"}
                 homes={homeChoices}
-                products={
-                  appLinks && (
-                    <div className="products">
-                      {suiteAccount}
-                      {appLinks}
-                    </div>
-                  )
-                }
                 onRemoved={onExpired}
               />
             )}

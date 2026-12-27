@@ -608,13 +608,6 @@ dialog .split {
 .choice small {
   text-transform: capitalize;
 }
-.products {
-  padding: 12px 0;
-  border-block: 1px solid var(--line);
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
-}
 .mobile-menu,
 .compact,
 .compact-target {

@@ -131,12 +131,42 @@ body {
 .user small {
   padding: 0 12px 6px;
 }
-.app-links {
-  display: grid;
-  gap: 3px;
-  margin-top: 12px;
+.product-hub {
+  max-width: 680px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--suite-radius);
+  overflow: hidden;
 }
-.app-links a,
+.product-hub a {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 18px clamp(14px, 2vw, 24px);
+  color: var(--muted);
+  text-decoration: none;
+}
+.product-hub a + a {
+  border-top: 1px solid var(--line);
+}
+.product-hub a:is(:hover, :focus-visible) {
+  background: var(--tint);
+  outline-offset: -3px;
+}
+.product-hub strong {
+  display: block;
+  color: var(--ink);
+  font-size: 16px;
+  margin-bottom: 2px;
+}
+.product-hub svg:first-child {
+  color: var(--blue);
+}
+.product-hub svg:last-child {
+  width: 18px;
+  height: 18px;
+}
 .user :is(a, button) {
   font-size: 14px;
   font-weight: 550;
@@ -148,13 +178,11 @@ body {
   color: var(--muted);
   border-radius: 10px;
 }
-.app-links a:hover,
 .user :is(a, button):hover,
 .user [aria-current="page"] {
   background: var(--tint);
   color: var(--blue);
 }
-.app-links svg,
 .user svg {
   flex: none;
   width: 18px;
@@ -203,6 +231,10 @@ body {
   color: var(--blue);
   font-weight: 700;
   background: var(--tint);
+}
+.shell #navigation button[data-page="hub"] {
+  --nav-tone: #7252c7;
+  grid-column: 1 / -1;
 }
 .shell #navigation button[data-page="plan"] {
   --nav-tone: #5363c6;
@@ -488,7 +520,6 @@ main.welcome article > section {
   .collapsed .user .theme-toggle {
     justify-self: center;
   }
-  .collapsed .app-links a,
   .collapsed .user :is(a, button) {
     justify-content: center;
   }
@@ -502,7 +533,6 @@ main.welcome article > section {
     gap: 3px;
   }
   .shell #navigation button,
-  .app-links a,
   .user :is(a, button) {
     min-height: 34px;
     padding-block: 6px;
@@ -522,15 +552,9 @@ main.welcome article > section {
     justify-content: center;
     padding: 0;
   }
-  .app-links {
-    margin: 0;
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .user small {
     padding: 0 8px;
   }
-  .app-links a,
   .user :is(a, button) {
     gap: 8px;
     padding-inline: 8px;
