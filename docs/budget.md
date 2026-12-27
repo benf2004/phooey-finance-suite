@@ -6,11 +6,11 @@ Budget is a separate app in this repository. It shares parsers, a few bank trans
 | --- | --- | --- | --- |
 | [Standalone](../apps/budget/README.md) | Worker root | Local Owner and member keys | One household D1, private R2 and queue |
 | Optional self-hosted suite | `/budget/` | Local Owner and member keys, separate Budget cookie | Dedicated Budget bindings in the suite Worker |
-| Hosted | Configured Budget domain | Portal handoff and a Budget-only session | Shared private Budget Worker, one bound D1 per household, shared private R2 and queue |
+| Hosted | Configured Budget domain | Portal handoff and a Budget-only session | Private Budget Worker, separate household tables on [shared Budget shards](sharded-storage.md), household file paths in private R2 and a shared queue |
 
 ## Local suite
 
-For a first installation, see the [step-by-step guide](self-hosted.md#run-on-your-computer). It also covers [Budget alone on Cloudflare](self-hosted.md#put-budget-online).
+For Budget alone, follow the [Cloudflare deployment guide](budget-cloudflare.md) or the [local development instructions](../apps/budget/README.md#local-setup).
 
 Use Node 24.11 or newer and run the following from the repository root.
 
@@ -38,13 +38,13 @@ For envelope funding, follow the [Budget walkthrough](../apps/budget/README.md#p
 
 ## Upgrade a self-hosted suite
 
-Use this section to add Budget at `/budget/` on an existing Finance and Invoicer site. The [single-key business login](self-hosted.md#finance-and-invoicer-on-cloudflare) is deprecated. If you only need Budget, use the [standalone setup](self-hosted.md#put-budget-online).
+Use this section to add Budget at `/budget/` on an existing Finance and Invoicer site. For a fresh [three-app suite](self-hosted.md) or [Budget alone](budget-cloudflare.md), use the corresponding setup guide.
 
 ### 1. Save the working site settings
 
-[Back up](self-hosted.md#back-up-your-data) both business databases, the Finance bucket and your keys. Keep the previous build and two-app configuration. Note the last invoice number, account balances and last bank refresh so you can compare them later.
+Back up the [Finance ledger](operations.md#portable-backups), both business databases, the Finance bucket and your keys. Keep the previous build and two-app configuration. Note the last invoice number, account balances and last bank refresh so you can compare them later.
 
-Follow [Install the tools](self-hosted.md#install-the-tools) if needed. From the top `phooey` folder, run `npx wrangler whoami` and verify the Cloudflare account. Check that the three Budget names in step 2 are unused.
+Follow the [repository install steps](../README.md#1-install) if needed. From the top `phooey` folder, run `npx wrangler whoami` and verify the Cloudflare account. Check that the three Budget names in step 2 are unused.
 
 Open `wrangler.suite.jsonc` alongside your working `wrangler.self-hosted.jsonc`. Copy your Worker name, routes, Finance and Invoicer database IDs, Finance bucket and queue names, compatibility settings and custom settings into the matching fields in the suite file. Keep the suite's own `main`, Budget entries and both schedules. Using the same Worker keeps the existing `ADMIN_KEY` and `ENCRYPTION_KEY` in place. Keep secret values out of both files.
 
@@ -94,7 +94,13 @@ If you need to disable Budget, stop new Budget jobs, drain or pause its queue co
 
 ## Hosted rollout
 
+For [shared D1 storage](sharded-storage.md), Account maps each household to a set of tables on a Budget shard. Keep the existing household file paths, queue and Budget secret. Use the [coordinated migration procedure](sharded-storage.md#coordinated-maintenance-window) to switch an existing hosted service. The self-hosted suite keeps its own `BUDGET_DB` binding.
+
 The public portal handles identity, verification, additional factors and entitlement. The Budget Worker has no public route. It receives the control database, Budget databases, dedicated R2, queue and Budget secret. It checks the portal session audience, household membership, active Owner entitlement and database identity on each financial request. The ID and expected binding must agree with the assigned workspace. Expiry suspends access and sync. Renewal restores access to retained data. Household deletion is separate from cancellation.
+
+### Legacy hosted setup with one database per household
+
+Use the following manifest and launcher steps only for the older layout. Running them against a sharded service can replace its storage bindings.
 
 Use the [existing launch guide](hosted-launch.md) and a private manifest. Leave `budgetOrigin` absent to operate only Finance and Invoicer. For the three-product deployment use a distinct HTTPS Budget origin and the suite app origin. Provide one unique `budgetDatabaseId` for each slot, alongside the existing Finance and Invoicer IDs. The example below shows the additional fields only. Do not overwrite the rest of the manifest.
 
@@ -148,6 +154,8 @@ Monitor the `budget_capacity` and `budget_storage_failed` portal alerts. Alert o
 If a job stops, check whether the member still has permission and whether the connection generation matches. Resume paused imports as the Owner. A completed row batch and its cursor commit together. Reconnect SimpleFIN only when appropriate and explicitly map existing accounts. An empty refresh and an unsuccessful refresh have different meanings.
 
 ## Backup, restore and deletion
+
+For one household on a shared shard, restore the backup to an isolated copy and recover only the verified household's tables and files. Restoring the whole shard in place would also roll back other households. Follow the [shared storage recovery procedure](sharded-storage.md#coordinated-maintenance-window).
 
 See the [file reference](budget-files.md) for the application restore flow and retention. Owner JSON exports include the live ledger, observations, categories, rules, category limits and their history, bills, funding settings, envelopes, allocations and reviews. They exclude secrets, pending jobs and membership. They are portable data copies. Full service recovery requires the corresponding database and configuration.
 

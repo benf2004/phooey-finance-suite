@@ -4,13 +4,7 @@ Track accounts, categorize transactions, plan a household budget and create invo
 
 ## Self-hosting
 
-**[Step-by-step self-hosting guide](docs/self-hosted.md)**
-
-Follow the guide to install the tools, find your sign-in key, check that your records are saved and make a backup.
-
-- [Run Phooey on your computer](docs/self-hosted.md#run-on-your-computer) without a Cloudflare account. Choose Budget, Finance with Invoicer, or all three.
-- [Put Budget online](docs/self-hosted.md#put-budget-online) for one household using your own Cloudflare account.
-- [Maintain Finance and Invoicer on Cloudflare](docs/self-hosted.md#finance-and-invoicer-on-cloudflare) or [upgrade an existing installation](docs/self-hosted.md#existing-installations). The Finance password, standalone Invoicer admin login and shared key in both bundles are deprecated. For a service with individual account sign-ins, see the [Account stack](docs/hosted-launch.md).
+[Self-host Finance, Invoicer and Budget on Cloudflare](docs/self-hosted.md). Choose the [Deploy to Cloudflare button for one owner](docs/self-hosted.md#one-owner-key) or [set up individual accounts](docs/self-hosted-account.md) with email verification, password recovery and private workspaces. You can also [run Budget alone](docs/budget-cloudflare.md).
 
 ## Quick start
 
@@ -40,7 +34,7 @@ For another port, use `PHOOEY_PREVIEW_PORT=5175 npm run preview:demo`.
 
 ### 3. Run your own local workspace
 
-For Finance and Invoicer together, stop the demo with Ctrl+C and run the following commands. For [Budget alone or all three apps](docs/self-hosted.md#run-on-your-computer), use the corresponding commands in the guide instead.
+For local Finance and Invoicer development, stop the demo with Ctrl+C and run the following commands. See the separate development instructions for [Budget alone](apps/budget/README.md#local-setup) or [all three apps](docs/budget.md#local-suite).
 
 ```sh
 npm run setup:local
@@ -50,7 +44,7 @@ npm run dev:self-hosted
 
 Open the printed URL and sign in with `ADMIN_KEY` from `.dev.vars`. Open Invoicer from the sidebar, or visit `/invoicer/`.
 
-Your data stays in local Cloudflare storage under `.wrangler/`. Restart the development command after frontend changes. The setup command preserves existing secrets. See the [upgrade notes](docs/self-hosted.md#existing-installations) if you already have an installation.
+Your data stays in local Cloudflare storage under `.wrangler/`. Restart the development command after frontend changes. The setup command preserves existing secrets. See [operations and recovery](docs/operations.md) for an existing Finance installation.
 
 ### 4. Add your first records
 

@@ -47,7 +47,7 @@ await mkdir("dist/client", { recursive: true });
 await copyFile("LICENSE", "dist/client/LICENSE.txt");
 const result = spawnSync(
   "tar",
-  ["--exclude=node_modules", "--exclude=.private", "--exclude=xcuserdata", "--exclude=.DS_Store", "--exclude=.dev.vars", "--exclude=.env", "--exclude=.env.*", "--exclude=*.local.xcconfig", "--exclude=*.mobileprovision", "--exclude=*.xcarchive", "-czf", "dist/client/source.tar.gz", ...paths],
+  ["--exclude=deployment/suite/source", "--exclude=.wrangler", "--exclude=node_modules", "--exclude=.private", "--exclude=xcuserdata", "--exclude=.DS_Store", "--exclude=.dev.vars", "--exclude=.env", "--exclude=.env.*", "--exclude=*.local.xcconfig", "--exclude=*.mobileprovision", "--exclude=*.xcarchive", "-czf", "dist/client/source.tar.gz", ...paths],
   { stdio: "inherit" },
 );
 if (result.status !== 0) throw new Error("Source archive creation failed");
