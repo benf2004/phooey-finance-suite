@@ -534,6 +534,39 @@ it("only counts primary passkeys as an alternative login and never restores a re
   ).toBe("owner");
 });
 
+it.each([
+  [503, "temporarily unavailable"],
+  [502, "temporarily unavailable"],
+  [401, "Start again"],
+] as const)(
+  "explains Apple exchange failure %i without disclosing provider data",
+  async (status, advice) => {
+    const f = portal();
+    const session = await f.session();
+    f.env.MELODY = {
+      async fetch(_req: Request) {
+        return new Response("sensitive details", { status });
+      },
+    } as Fetcher;
+    const failure = await f.request(app + "/identity/v1/authorize-apple", {
+      method: "POST",
+      headers: { Accept: "text/html", Origin: providers.apple.issuer },
+      body: new URLSearchParams({
+        code: "private-code",
+        state: "private-state",
+      }),
+    });
+    expect(failure.status).toBe(status);
+    expect(failure.headers.get("Cache-Control")).toBe("no-store");
+    const html = await failure.text();
+    expect(html).toContain(advice);
+    expect(html).not.toMatch(/sensitive details|private-code|private-state/);
+    expect(cookie(failure)).toBe("");
+    expect(f.linked(subject("apple"))).toBeUndefined();
+    expect(await f.signedIn(session)).toBe("owner");
+  },
+);
+
 it("recovers from a cancelled Apple browser handoff without linking or signing in", async () => {
   const f = portal();
   const session = await f.session();
