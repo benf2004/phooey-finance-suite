@@ -14,14 +14,11 @@ import {
   LayoutDashboard,
   CalendarDays,
   Plug,
-  FileText,
   Shapes,
   Ellipsis,
-  ArrowUpRight,
   PanelLeftClose,
   PanelLeftOpen,
   Building2,
-  Wallet,
   ArrowLeftRight,
   Landmark,
   Tags,
@@ -42,6 +39,7 @@ import "./styles.css";
 import "./workspace.css";
 import "../../../invoicer/src/suite/shell.css";
 import "./finance.css";
+import { ProductHub } from "../../../../packages/shared/ProductHub";
 import { canLeaveTransaction } from "./FinancePanel";
 import { api, post } from "./api";
 import {
@@ -369,7 +367,7 @@ function App() {
     document.body.style.overflow = "hidden";
     sidebar?.querySelector<HTMLButtonElement>(".mobile-nav-close")?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]")) return;
+      if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
       if (event.key === "Escape") {
         event.preventDefault();
         setMobile(false);
@@ -685,33 +683,6 @@ function App() {
                 </a>
               ))}
             </nav>
-            {(session.budgetUrl || session.invoicerUrl) && (
-              <nav className="finance-apps" aria-label="Switch apps">
-                <span className="nav-label">Other apps</span>
-                {session.budgetUrl && (
-                  <a
-                    {...privateLink(session.budgetUrl)}
-                    title="Budget"
-                    aria-label="Budget"
-                  >
-                    <Wallet size={18} />
-                    <span className="nav-label">Budget</span>
-                    <ArrowUpRight size={15} />
-                  </a>
-                )}
-                {session.invoicerUrl && (
-                  <a
-                    {...privateLink(session.invoicerUrl)}
-                    title="Invoicer"
-                    aria-label="Invoicer"
-                  >
-                    <FileText size={18} />
-                    <span className="nav-label">Invoicer</span>
-                    <ArrowUpRight size={15} />
-                  </a>
-                )}
-              </nav>
-            )}
             <div className="sidebar-bottom">
               <div className="profile">
                 <a
@@ -738,27 +709,42 @@ function App() {
                   </span>
                   <span className="account-name">
                     {accountName}
-                    <small>Account settings</small>
+                    <small>Finance settings</small>
                   </span>
                 </a>
-                <button
-                  className="icon-button"
-                  aria-label={isPreview ? "Sign in" : "Sign out"}
-                  title={isPreview ? "Sign in" : "Sign out"}
-                  onClick={async () => {
-                    if (!canLeaveTransaction()) return;
-                    if (isPreview) return location.assign(signInUrl);
-                    await post("/logout", {});
-                    window.dispatchEvent(new Event("finance-sign-out"));
-                    setPayees([]);
-                    setSession(null);
-                    if (session.hosted) location.replace("/");
-                    else location.reload();
-                  }}
-                >
-                  {isPreview ? <LogIn size={16} /> : <LogOut size={16} />}
-                </button>
               </div>
+              {(session.budgetUrl ||
+                session.invoicerUrl ||
+                session.accountUrl) && (
+                <ProductHub
+                  key={active}
+                  accountUrl={session.accountUrl}
+                  budgetUrl={session.budgetUrl}
+                  invoicerUrl={session.invoicerUrl}
+                  collapsed={sidebarCollapsed && !compactNavigation}
+                  linkProps={privateLink}
+                />
+              )}
+              <button
+                className="finance-logout"
+                aria-label={isPreview ? "Sign in" : "Sign out"}
+                title={isPreview ? "Sign in" : "Sign out"}
+                onClick={async () => {
+                  if (!canLeaveTransaction()) return;
+                  if (isPreview) return location.assign(signInUrl);
+                  await post("/logout", {});
+                  window.dispatchEvent(new Event("finance-sign-out"));
+                  setPayees([]);
+                  setSession(null);
+                  if (session.hosted) location.replace("/");
+                  else location.reload();
+                }}
+              >
+                {isPreview ? <LogIn size={18} /> : <LogOut size={18} />}
+                <span className="nav-label">
+                  {isPreview ? "Sign in" : "Sign out"}
+                </span>
+              </button>
             </div>
           </aside>
           <div className="main" inert={compactNavigation && mobile}>

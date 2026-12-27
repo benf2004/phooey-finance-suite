@@ -86,6 +86,7 @@
 }
 .suite-nav nav a,
 .more-nav nav a,
+.nav-bottom > a,
 .logout,
 .theme-picker {
   display: flex;
@@ -99,7 +100,8 @@
   text-decoration: none;
 }
 .suite-nav nav [aria-current="page"],
-.more-nav nav [aria-current="page"] {
+.more-nav nav [aria-current="page"],
+.nav-bottom > [aria-current="page"] {
   background: var(--tint);
   color: var(--accent);
   font-weight: 680;
@@ -110,18 +112,11 @@
 }
 .suite-nav nav a:hover,
 .more-nav nav a:hover,
+.nav-bottom > a:hover,
 .logout:hover,
 .theme-picker:hover {
   background: var(--quiet);
   color: var(--accent);
-}
-.suite-nav .app-links,
-.more-nav .app-links {
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-.app-links a svg:last-child {
-  margin-left: auto;
 }
 .nav-bottom {
   margin-top: auto;
@@ -143,10 +138,10 @@
 .is-collapsed .suite-nav {
   padding-inline: 11px;
 }
-.is-collapsed .suite-nav :is(nav a, .logout, .theme-picker, .nav-heading) {
+.is-collapsed .suite-nav :is(nav a, .nav-bottom > a, .logout, .product-hub button, .theme-picker, .nav-heading) {
   justify-content: center;
 }
-.is-collapsed .suite-nav :is(.suite-brand, span, .app-links svg:last-child) {
+.is-collapsed .suite-nav :is(.suite-brand, span, .product-hub button svg:last-child) {
   display: none;
 }
 .workspace-context {
@@ -764,7 +759,9 @@
     color: var(--accent);
     stroke-width: 2.5;
   }
-  .more-nav .app-links,
+  .more-nav .product-hub {
+    justify-self: start;
+  }
   .more-nav .nav-bottom {
     margin-top: 12px;
   }

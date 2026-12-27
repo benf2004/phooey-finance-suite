@@ -1,3 +1,4 @@
+import { ProductHub } from "@shared/ProductHub";
 import { Select } from "@shared/Select";
 import {
   invoicePath,
@@ -27,9 +28,6 @@ import {
   PanelLeftOpen,
   PanelLeftClose,
   Building2,
-  CircleUserRound,
-  Wallet,
-  Landmark,
   Monitor,
   Moon,
   Sun,
@@ -56,7 +54,6 @@ const nav = [
   { path: "/", label: "Invoices", icon: FileText },
   { path: "/customers", label: "Customers", icon: Users },
   { path: "/presets", label: "Branding presets", icon: Palette },
-  { path: "/settings", label: "Business settings", icon: Settings },
   { path: "/api", label: "API & MCP", icon: Code2 },
 ];
 const themeChoices = [
@@ -220,7 +217,7 @@ function App() {
   }, [path, newInvoiceKey]);
   const selectedBusiness =
     businesses.find((b) => b.id === businessId)?.name || "My business";
-  const destinations = nav.map((n) => (
+  const destination = (n: (typeof nav)[number]) => (
     <a
       key={n.path}
       href={invoicePath(n.path)}
@@ -236,29 +233,21 @@ function App() {
       <n.icon size={19} />
       <span>{n.label}</span>
     </a>
-  ));
-  const switches = (budgetUrl || financeUrl || accountUrl) && (
-    <nav className="app-links" aria-label="Other apps">
-      {budgetUrl && (
-        <a href={budgetUrl} title="Budget" aria-label="Budget">
-          <Wallet size={18} />
-          <span>Budget</span>
-          <ArrowRight size={15} />
-        </a>
-      )}
-      {accountUrl && (
-        <a href={accountUrl} aria-label="Phooey account" title="Phooey account">
-          <CircleUserRound size={18} /><span>Account</span><ArrowRight size={15} />
-        </a>
-      )}
-      {financeUrl && (
-        <a href={financeUrl} title="Finance" aria-label="Finance">
-          <Landmark size={18} />
-          <span>Finance</span>
-          <ArrowRight size={15} />
-        </a>
-      )}
-    </nav>
+  );
+  const destinations = nav.map(destination);
+  const businessSettings = destination({
+    path: "/settings",
+    label: "Business settings",
+    icon: Settings,
+  });
+  const hub = (budgetUrl || financeUrl || accountUrl) && (
+    <ProductHub
+      key={path}
+      accountUrl={accountUrl}
+      budgetUrl={budgetUrl}
+      financeUrl={financeUrl}
+      collapsed={collapsed && !mobileMenu}
+    />
   );
   const signOut = (
     <button
@@ -299,6 +288,14 @@ function App() {
       <theme.icon size={18} />
       <span>{theme.label}</span>
     </Select>
+  );
+  const sidebarBottom = (
+    <div className="nav-bottom">
+      {themePicker}
+      {businessSettings}
+      {hub}
+      {signOut}
+    </div>
   );
   function switchBusiness(id: string, target: string) {
     listView.current = blankList;
@@ -353,11 +350,7 @@ function App() {
             <nav id="invoice-nav" aria-label="Workspace">
               {destinations}
             </nav>
-            {switches}
-            <div className="nav-bottom">
-              {themePicker}
-              {signOut}
-            </div>
+            {sidebarBottom}
           </aside>
           <div className="invoice-main">
             <header className="workspace-context">
@@ -464,11 +457,7 @@ function App() {
                 <nav aria-label="More destinations">
                   {destinations.slice(2)}
                 </nav>
-                {switches}
-                <div className="nav-bottom">
-                  {themePicker}
-                  {signOut}
-                </div>
+                {sidebarBottom}
               </div>
             </Modal>
           )}

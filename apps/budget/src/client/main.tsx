@@ -47,7 +47,7 @@ import { ReportDatePicker } from "./ReportDatePicker";
 import { reportDates, type ReportRange } from "./report-range";
 import { active, describeError, range, type RegisterQuery } from "./format";
 import { Budget } from "./Budget";
-import { ProductHub } from "./ProductHub";
+import { ProductHub } from "../../../../packages/shared/ProductHub";
 const Plan = lazy(async () => ({ default: (await import("./Plan")).Plan }));
 import { TransactionForm, loadEntry } from "./transaction-editor";
 const Transactions = lazy(async () => ({
@@ -353,7 +353,8 @@ function Frame({
         <ProductHub
           key={requestedPage}
           accountUrl={accountUrl}
-          financeUrl={bundled ? undefined : session.financeUrl}
+          financeUrl={bundled ? "/" : session.financeUrl + "/cloud/open"}
+          invoicerUrl={bundled ? "/invoicer/" : session.financeUrl + "/invoicer/"}
           collapsed={collapsed}
           initiallyOpen={requestedPage === "hub"}
         />
