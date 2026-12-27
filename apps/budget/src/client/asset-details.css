@@ -1,0 +1,237 @@
+dialog:has(.asset-manager) {
+  width: min(640px, calc(100vw - 24px));
+}
+.asset-manager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.asset-manager small,
+.asset-manager dt,
+.loan-progress,
+.asset-type,
+.payment-split {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.45;
+}
+.asset-manager svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.asset-summary,
+.loan-progress > div,
+.asset-lines > div,
+.schedule-nav,
+.payment-split {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.asset-summary {
+  align-items: flex-start;
+}
+.asset-summary > div {
+  flex: 1 1 170px;
+}
+.asset-type,
+.asset-actions,
+.asset-tabs,
+.record-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.asset-type svg {
+  color: var(--blue);
+}
+.asset-amount {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  margin-block: 3px 1px;
+}
+.loan-progress progress {
+  display: block;
+  appearance: none;
+  margin-top: 6px;
+  height: 5px;
+  width: 100%;
+  border-radius: 4px;
+  border: 0;
+  background: var(--line);
+  overflow: hidden;
+}
+.loan-progress progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.loan-progress progress::-webkit-progress-value {
+  background: var(--blue);
+}
+.loan-progress progress::-moz-progress-bar {
+  background: var(--blue);
+}
+.asset-facts,
+.asset-lines {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.asset-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.asset-manager dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: end;
+}
+.asset-facts dd {
+  text-align: start;
+  font-size: 16px;
+  margin-top: 3px;
+}
+.asset-actions {
+  flex-wrap: wrap;
+}
+.asset-tabs {
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin-top: 6px;
+}
+.asset-tabs button {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 10px 12px;
+  border-radius: 8px 8px 0 0;
+  transition: background-color 160ms ease-out;
+}
+.asset-tabs button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--blue);
+  box-shadow: inset 0 -2px var(--blue);
+}
+.asset-manager h3 {
+  margin: 4px 0 0;
+  font-size: 15px;
+}
+.asset-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px 14px;
+  align-items: center;
+  padding-block: 11px;
+  font-size: 13px;
+}
+.asset-record:first-child {
+  padding-top: 0;
+}
+.asset-record + .asset-record {
+  border-top: 1px solid var(--line);
+}
+.asset-record small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.asset-record strong {
+  font-weight: 550;
+}
+.asset-record b {
+  font-weight: 650;
+  text-align: end;
+  font-size: 14px;
+}
+.asset-record .record-actions {
+  gap: 2px;
+  justify-content: flex-end;
+  min-width: 70px;
+}
+.record-actions button {
+  padding: 9px;
+  color: var(--muted);
+}
+.record-actions button:hover,
+.asset-tabs button:hover {
+  color: var(--blue);
+  background: var(--tint);
+}
+.record-actions button:last-child:hover,
+.asset-manager .asset-remove {
+  color: var(--red);
+}
+.asset-remove {
+  justify-self: start;
+  margin-top: 8px;
+}
+.schedule-nav {
+  font-size: 13px;
+}
+.asset-manager .valuation-table th[scope="row"] {
+  background: transparent;
+}
+.payment-split {
+  padding: 12px;
+  background: var(--canvas);
+  border-radius: var(--suite-control);
+}
+.payment-split b {
+  display: block;
+  color: var(--ink);
+  font-size: 16px;
+}
+@container (max-width: 465px) {
+  .asset-tabs button {
+    padding: 10px 4px;
+    min-height: 44px;
+    flex: 1 1 auto;
+    font-size: 12px;
+  }
+  .asset-tabs svg {
+    display: none;
+  }
+  .asset-amount {
+    font-size: 24px;
+  }
+  .asset-summary .quiet {
+    padding: 6px 0;
+  }
+  .asset-record {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: 2px 8px;
+  }
+  .asset-record > div:first-child {
+    grid-row: span 2;
+  }
+  .asset-record b {
+    font-size: 13px;
+  }
+  .record-actions button {
+    padding: 10px;
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .asset-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .asset-facts dd {
+    font-size: 14px;
+  }
+  .asset-actions button {
+    flex: 1 1 auto;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .asset-manager .valuation-table :is(th, td) {
+    padding: 8px 4px;
+  }
+}

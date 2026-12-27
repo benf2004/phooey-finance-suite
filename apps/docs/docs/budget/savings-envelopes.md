@@ -7,7 +7,7 @@ Say you're saving $600 for a cabin weekend. You set aside $200 today and add $50
 ## Create your first envelope
 
 1. Open **Budget**, scroll to **Savings envelopes**, and select **Add envelope**.
-2. If you see **Choose funding accounts**, select the cash accounts your household wants to use. Choose how many days of upcoming payments to protect (30 by default), then select **Continue**. If the list is empty, add a cash account in your planning currency under **Accounts & assets**.
+2. If you see **Choose funding accounts**, select the cash accounts your household wants to use. Choose how many days of upcoming payments to protect (30 by default), then select **Continue**. If the list is empty, add a cash account in your planning currency under **Accounts**.
 3. Enter a **Name** and a **Goal**. You can add a **Deadline**. Under **Set aside now**, enter the amount you want to reserve today or leave it blank to start at zero.
 4. Under **Categories**, select at least one category for purchases. To create one just for this trip, type **Cabin bookings** and select **Create**. A category already covered by a spending limit or another envelope is unavailable.
 5. Choose **Manual** to add money yourself. For **Automatic**, enter a **Contribution**, choose a **Start date**, and set how often to repeat it. The first contribution is separate from **Set aside now**, so choose a future date if you've already put in today's amount.

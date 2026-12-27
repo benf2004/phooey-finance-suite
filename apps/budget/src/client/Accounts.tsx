@@ -68,6 +68,10 @@ export function AccountForm({ account }: { account?: Account }) {
           existing={account?.kind}
           selected={picker === "change" ? kind : undefined}
           onSelect={(kind) => {
+            if (picker === "create" && kind === "loan") {
+              open(<AssetForm debt onCreated={() => go("assets")} />);
+              return;
+            }
             setKind(kind);
             setPicker(null);
           }}
@@ -81,7 +85,7 @@ export function AccountForm({ account }: { account?: Account }) {
             <button
               type="button"
               className="secondary"
-              onClick={() => open(<AssetForm onCreated={() => go("wealth")} />)}
+              onClick={() => open(<AssetForm onCreated={() => go("assets")} />)}
             >
               <House aria-hidden /> Add asset
             </button>

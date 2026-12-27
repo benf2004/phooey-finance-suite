@@ -141,6 +141,26 @@ try {
       await page.goto(base + "wealth");
       await page.getByText("Everyday checking").first().waitFor();
       await check("wealth");
+      assert(
+        await button("Add account").evaluate((el) =>
+          el.classList.contains("primary"),
+        ),
+      );
+      assert(
+        await button("Add asset").evaluate((el) =>
+          el.classList.contains("secondary"),
+        ),
+      );
+      await page
+        .locator(".worth-groups button")
+        .filter({ hasText: "Everyday checking" })
+        .click();
+      await role("heading", "Edit account", dialog).waitFor();
+      assert.equal(
+        await dialog.getByLabel("Account name").inputValue(),
+        "Everyday checking",
+      );
+      await close();
       // A newly opened account must not erase the household's earlier points.
       await button("Add account").click();
       await button("Credit card", dialog).click();
@@ -149,9 +169,14 @@ try {
       await button("Add account", dialog).click();
       await page.locator(".worth-groups").getByText("New test card").waitFor();
       await role("img", "Net worth history").waitFor();
-      await page.locator(".worth-metrics").getByText(/Estimated since/).waitFor();
+      await page
+        .locator(".worth-metrics")
+        .getByText(/Estimated since/)
+        .waitFor();
       await page.getByText("Balances by date", { exact: true }).click();
-      const estimates = page.locator(".worth-graph button").filter({ hasText: "Estimated" });
+      const estimates = page
+        .locator(".worth-graph button")
+        .filter({ hasText: "Estimated" });
       assert.equal(await estimates.count(), 6);
       await estimates.last().click();
       await dialog.getByText(/No balance history for New test card/).waitFor();
@@ -162,12 +187,84 @@ try {
         .locator(".worth-items button")
         .filter({ hasText: "Home loan" })
         .click();
-      await dialog.getByText("Original repayment schedule").click();
       await check("loan");
+      await button("Schedule", dialog).click();
+      await dialog.getByText("Months 1–12 of 240").waitFor();
+      await button("Next", dialog).click();
+      await dialog.getByText("Months 13–24 of 240").waitFor();
+      await check("schedule");
+      await button("Payment history", dialog).click();
       await button("Record payment", dialog).click();
       await combo("Match ledger entry").fill("42.50");
       await page.getByRole("option", { name: /Market House/ }).click();
       await check("payment");
+      await button("Cancel", dialog).click();
+      const principal = dialog.locator(".asset-amount");
+      const original = await principal.innerText();
+      await button("Record payment", dialog).click();
+      await dialog.getByLabel("Amount", { exact: true }).fill("1000");
+      await dialog.getByLabel("Interest included").fill("1001");
+      await dialog.getByText(/Interest must be between/).waitFor();
+      await dialog.getByLabel("Interest included").fill("100");
+      await dialog.locator(".payment-split").getByText("$900.00").waitFor();
+      await check("principal-preview");
+      await button("Record payment", dialog).click();
+      await dialog.getByText(/\$900.00 principal/).waitFor();
+      assert.notEqual(await principal.innerText(), original);
+      await dialog
+        .getByRole("button", { name: /Edit Payment on/ })
+        .first()
+        .click();
+      await dialog.getByLabel("Interest included").fill("250");
+      await button("Save payment", dialog).click();
+      await dialog.getByText(/\$750.00 principal/).waitFor();
+      await dialog
+        .getByRole("button", { name: /Remove Payment on/ })
+        .first()
+        .click();
+      await button("Remove", dialog).click();
+      await principal.waitFor();
+      assert.equal(await principal.innerText(), original);
+      await close();
+      await button("Assets & loans").click();
+      const assetSearch = page.getByRole("searchbox", {
+        name: "Search assets and loans",
+      });
+      await assetSearch.waitFor();
+      assert(page.url().endsWith("#demo/assets"));
+      await check("assets");
+      await role("heading", "Accounts").waitFor();
+      await button("Add account").click();
+      await button("Add a loan", dialog).click();
+      await dialog.getByLabel("Name", { exact: true }).fill("Test loan");
+      await dialog.getByLabel("Principal", { exact: true }).fill("800");
+      await dialog.getByLabel("Term in months").fill("8");
+      await button("Add loan", dialog).click();
+      const trial = page
+        .locator(".asset-open")
+        .filter({ hasText: "Test loan" });
+      await trial.click();
+      await dialog.getByText("$100.00").waitFor();
+      await button("Details", dialog).click();
+      await button("Remove loan", dialog).click();
+      await button("Remove", dialog).click();
+      await trial.waitFor({ state: "hidden" });
+      await assetSearch.fill("nothing here");
+      await page.getByText(/No matches. Try a different/).waitFor();
+      await assetSearch.fill("PARK");
+      assert.equal(await page.locator(".asset-open").count(), 1);
+      await button("Update price").click();
+      await dialog.getByLabel("Price per unit").waitFor();
+      await close();
+      await assetSearch.fill("");
+      await role("combobox", "Filter by type").click();
+      await role("option", "Loans").click();
+      assert.equal(await page.locator(".asset-open").count(), 1);
+      await button("Record payment").click();
+      await dialog.getByLabel("Interest included").waitFor();
+      await close();
+      await page.locator(".asset-open").click();
+      assert.equal(await principal.innerText(), original);
       await close();
       await button("Growth & retirement").click();
       await page.getByLabel("Annual contribution").fill("1500");
@@ -190,8 +287,29 @@ try {
         .filter({ hasText: "Broad market fund" })
         .click();
       await dialog.getByText("Valuation history").waitFor();
+      await check("investment");
+      await button("Activity", dialog).click();
+      await dialog.getByText("Purchase · 20 units").waitFor();
+      await button("Details", dialog).click();
+      await dialog.getByText("Change this period").waitFor();
+      await button("Valuation history", dialog).click();
       await button("Update price", dialog).click();
-      await dialog.getByLabel("Price per unit").waitFor();
+      await dialog.getByLabel("Price per unit").fill("121");
+      await button("Save price", dialog).click();
+      await dialog.getByText("$16,940.00").waitFor();
+      await dialog
+        .getByRole("button", { name: /Edit price on/ })
+        .first()
+        .click();
+      await dialog.getByLabel("Price per unit").fill("120");
+      await button("Save price", dialog).click();
+      await dialog.getByText("$16,800.00").waitFor();
+      await dialog
+        .getByRole("button", { name: /Remove price on/ })
+        .first()
+        .click();
+      await button("Remove", dialog).click();
+      await dialog.getByText("$16,240.00").waitFor();
       await close();
       await button("Import prices").click();
       await page.locator("input[type=file]").setInputFiles({
@@ -227,7 +345,10 @@ try {
         }),
       );
       await combo("Type").click();
-      assert.equal(await dialog.locator('[role="option"] > svg:first-child').count(), 6);
+      assert.equal(
+        await dialog.locator('[role="option"] > svg:first-child').count(),
+        6,
+      );
       await check("asset-types");
       await page.keyboard.press("Escape");
       await dialog.getByLabel("Name", { exact: true }).fill("Euro fund");
@@ -241,7 +362,10 @@ try {
       await button("Add rate", rates).click();
       await dialog.getByLabel("1 EUR in USD").fill("1.1");
       await button("Save changes", dialog).click();
-      await rates.locator("summary").filter({ hasText: "1 EUR = 1.1 USD" }).waitFor();
+      await rates
+        .locator("summary")
+        .filter({ hasText: "1 EUR = 1.1 USD" })
+        .waitFor();
       await page
         .locator(".worth-groups button")
         .filter({ hasText: "Euro fund" })
@@ -262,7 +386,10 @@ try {
       await page.goto(base + "settings");
       await button("Preferences").click();
       await check("preferences");
-      assert.equal(await button("Connections", page.locator("main")).count(), 0);
+      assert.equal(
+        await button("Connections", page.locator("main")).count(),
+        0,
+      );
       if (width === 390) await button("More pages").click();
       await button("Connections").click();
       await role("heading", "Assistant connections").waitFor();
@@ -412,7 +539,9 @@ try {
       await page.getByText("137 transactions", { exact: true }).waitFor();
       const rows = page.locator(".transaction-list tbody tr");
       const scrollDown = (selector) =>
-        page.locator(selector).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        page
+          .locator(selector)
+          .evaluate((el) => el.scrollTo(0, el.scrollHeight));
       assert.equal(await rows.count(), 50);
       assert.equal(await button("Next page").count(), 0);
       await scrollDown(".register-scroll");

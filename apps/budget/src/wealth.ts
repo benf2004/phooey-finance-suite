@@ -381,6 +381,17 @@ export function principalOnly(d: Data, id: string) {
     }
   return 0;
 }
+export function includedAsset(d: Data, a: Asset, day: string) {
+  return (
+    a.kind !== "watch" &&
+    a.date <= day &&
+    (!a.accountId ||
+      d.accounts.some(
+        (ac) => ac.id === a.accountId && !ac.archived && !ac.excluded,
+      ))
+  );
+}
+
 export function portfolio(
   d: Data,
   day: string,
@@ -393,14 +404,7 @@ export function portfolio(
   account?: string,
 ) {
   const assets = (d.assets ?? []).filter(
-    (a) =>
-      a.kind !== "watch" &&
-      a.date <= day &&
-      (!account || a.accountId === account) &&
-      (!a.accountId ||
-        d.accounts.some(
-          (ac) => ac.id === a.accountId && !ac.archived && !ac.excluded,
-        )),
+    (a) => includedAsset(d, a, day) && (!account || a.accountId === account),
   );
   const linked = new Set(assets.map((a) => a.accountId));
   const items = assets.map((a) => valuation(d, a, day));

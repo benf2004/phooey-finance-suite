@@ -137,13 +137,15 @@ try {
         await dialog.getByLabel("Opening value").fill("10000");
         await choose("Add asset");
         const row = page
-          .locator(".worth-groups button")
+          .locator(".asset-open")
           .filter({ hasText: "Test vehicle" });
         await expect(row).toContainText("10,000");
         await row.click();
         await choose("Update value");
         await dialog.getByLabel("Value", { exact: true }).fill("8500");
         await choose("Save value");
+        await expect(dialog.locator(".asset-amount")).toHaveText("$8,500.00");
+        await choose("Close dialog");
         await expect(row).toContainText("8,500");
         await page
           .getByRole("button", { name: "Accounts", exact: true })

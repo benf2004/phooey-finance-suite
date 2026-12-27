@@ -39,6 +39,9 @@ describe("Organize, register and matching", () => {
       for (const page of [
         "budget",
         "plan",
+        "wealth",
+        "assets",
+        "accounts",
         "payees",
         "organize",
         "tags",
@@ -91,12 +94,14 @@ describe("Organize, register and matching", () => {
         <Payees tab="payees" />
         <Payees tab="tags" />
         <Wealth />
+        <Wealth page="assets" />
       </Context.Provider>,
     );
     expect(html).toContain("Juniper Café");
     expect(html).toContain("Home loan");
+    expect(html).toContain("Search assets and loans");
     expect(html).not.toMatch(
-      /Add (category|rule|payee|tag|asset|debt)|Rename Housing|Move up|role="switch"/,
+      /Add (category|rule|payee|tag|asset|loan|account)|Record payment|Update (price|value)|Rename Housing|Move up|role="switch"/,
     );
   });
 });

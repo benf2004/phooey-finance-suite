@@ -21,7 +21,7 @@ import { Dialog } from "./shared";
 import { useBudget } from "./workspace";
 import "./payee-dialog.css";
 
-const types = [
+export const assetTypes = [
   { value: "holding", label: "Investment", icon: ChartNoAxesCombined },
   { value: "property", label: "Property", icon: House },
   { value: "vehicle", label: "Vehicle", icon: Car },
@@ -35,11 +35,13 @@ export function AssetForm({
   debt = false,
   asOf,
   onCreated,
+  onClose,
 }: {
   item?: Asset;
   debt?: boolean;
   asOf?: string;
   onCreated?: () => void;
+  onClose?: () => void;
 }) {
   const { data, save, close, today } = useBudget();
   const [a, set] = useState<Asset>(
@@ -86,9 +88,9 @@ export function AssetForm({
   );
   return (
     <Dialog
-      title={item ? "Edit " + item.name : loan ? "Add debt" : "Add asset"}
-      action={item ? "Save changes" : loan ? "Add debt" : "Add asset"}
-      close={close}
+      title={item ? "Edit " + item.name : loan ? "Add loan" : "Add asset"}
+      action={item ? "Save changes" : loan ? "Add loan" : "Add asset"}
+      close={onClose ?? close}
       onSave={async () => {
         await save([
           {
@@ -152,7 +154,7 @@ export function AssetForm({
                   vehicle: choice === "vehicle" ? defaultVehicle : undefined,
                 });
               }}
-              options={types}
+              options={assetTypes}
             />
           </label>
         )}
@@ -241,7 +243,13 @@ export function AssetForm({
                 min={0}
                 max={100}
                 value={a.annualRate ?? ""}
-                onChange={(e) => change({ annualRate: Number(e.target.value) })}
+                onChange={(e) =>
+                  change({
+                    annualRate: e.target.value
+                      ? Number(e.target.value)
+                      : undefined,
+                  })
+                }
               />
             </label>
           </>
@@ -249,8 +257,8 @@ export function AssetForm({
       </div>
       {a.kind === "holding" && !item && (
         <small>
-          Track one investment by unit price. To track a brokerage account
-          with deposits and withdrawals, use Add account.
+          Track one investment by unit price. To track a brokerage account with
+          deposits and withdrawals, use Add account.
         </small>
       )}
       {a.kind === "watch" && (
@@ -281,7 +289,13 @@ export function AssetForm({
         </>
       )}
       {loan ? (
-        linkedAccount
+        <>
+          <small>
+            Enter the amount owed on the start date as a positive number. Add a
+            term to see the payment schedule.
+          </small>
+          {linkedAccount}
+        </>
       ) : (
         <details className="dialog-fold">
           <summary>

@@ -25,7 +25,7 @@ import {
   Settings2,
   Moon,
   Sun,
-  WalletCards,
+  Landmark,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -84,7 +84,7 @@ const pages = [
   ["plan", "Budget", ListChecks],
   ["transactions", "Transactions", ArrowLeftRight],
   ["calendar", "Calendar", CalendarDays],
-  ["wealth", "Accounts & assets", WalletCards],
+  ["wealth", "Accounts", Landmark],
   ["scheduled", "Scheduled", CalendarClock],
   ["reports", "Reports", ChartNoAxesCombined],
   ["organize", "Organize", Shapes],
@@ -252,7 +252,7 @@ function Frame({
   };
   const navPage = isDirectory(page)
     ? "organize"
-    : page === "accounts"
+    : page === "accounts" || page === "assets"
       ? "wealth"
       : page;
   const directory = isDirectory(page)
@@ -589,7 +589,7 @@ function Frame({
             )}
             {(navPage === "wealth" || origin?.page === "wealth") && (
               <Activity mode={navPage === "wealth" ? "visible" : "hidden"}>
-                <Wealth accounts={page === "accounts"} />
+                <Wealth page={page === "accounts" || page === "assets" ? page : "wealth"} />
               </Activity>
             )}
             {directory && (
