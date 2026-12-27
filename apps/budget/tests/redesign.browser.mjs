@@ -160,14 +160,47 @@ try {
         await dialog.getByLabel("Account name").inputValue(),
         "Everyday checking",
       );
-      await close();
+      const group = combo("Account group");
+      const showOptions = () =>
+        dialog
+          .locator("summary")
+          .filter({ hasText: "Account options" })
+          .click();
+      await showOptions();
+      await group.click();
+      await role("option", "New group").click();
+      await dialog.getByLabel("New group name").fill("  Household  ");
+      await button("Save account", dialog).click();
+      await dialog.waitFor({ state: "hidden" });
       // A newly opened account must not erase the household's earlier points.
       await button("Add account").click();
       await button("Credit card", dialog).click();
       await dialog.getByLabel("Account name").fill("New test card");
       await dialog.getByLabel("Opening balance").fill("-50");
+      await showOptions();
+      await group.click();
+      await role("option", "Household").waitFor();
+      await check("account-groups");
+      await group.fill("Work");
+      await role("option", "Create group “Work”").click();
+      assert.equal(await group.inputValue(), "Work");
+      await group.click();
+      await role("option", "No group").click();
+      assert.equal(await group.inputValue(), "");
+      await group.click();
+      await role("option", "Household").click();
+      await group.click();
+      await role("option", "New group").click();
+      await button("Cancel new group", dialog).click();
+      assert.equal(await group.inputValue(), "Household");
       await button("Add account", dialog).click();
-      await page.locator(".worth-groups").getByText("New test card").waitFor();
+      await page.locator(".worth-groups").getByText("New test card").click();
+      await showOptions();
+      assert.equal(await group.inputValue(), "Household");
+      await group.click();
+      assert.equal(await role("option", "Household").count(), 1);
+      await group.press("Escape");
+      await close();
       await role("img", "Net worth history").waitFor();
       await page
         .locator(".worth-metrics")

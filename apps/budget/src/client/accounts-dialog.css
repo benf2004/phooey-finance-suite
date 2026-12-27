@@ -18,6 +18,9 @@
   dialog:has(.account-kind-field, .schedule-repeat) .pair:not(.bill-accounts) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  dialog:has(.account-kind-field) .pair.account-group-fields {
+    grid-template-columns: minmax(0, 1fr) 104px;
+  }
   dialog .pair:has(.account-kind-field) {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   }

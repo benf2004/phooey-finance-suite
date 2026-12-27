@@ -17,7 +17,7 @@ import { calculate } from "../engine";
 import type { Account } from "../model";
 import { calendarDate, money } from "./format";
 import { AccountIcon } from "./LedgerIcons";
-import { CurrencyPicker } from "./Pickers";
+import { AccountGroupPicker, CurrencyPicker } from "./Pickers";
 import { AssetForm } from "./AssetForm";
 import { Bank } from "./Imports";
 import { Dialog } from "./shared";
@@ -45,6 +45,14 @@ export function AccountForm({ account }: { account?: Account }) {
   const [date, setDate] = useState(account?.date ?? today);
   const [archived, setArchived] = useState(!!account?.archived);
   const [group, setGroup] = useState(account?.groupId ?? "");
+  const [newGroup, setNewGroup] = useState<string | null>(null);
+  const groups = [
+    ...new Set(
+      [...data.accounts.map((a) => a.groupId), group].filter(
+        (name): name is string => !!name,
+      ),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
   const [logo, setLogo] = useState(account?.logo ?? "");
   const [excluded, setExcluded] = useState(!!account?.excluded);
   const [credit, setCredit] = useState(
@@ -112,6 +120,11 @@ export function AccountForm({ account }: { account?: Account }) {
           throw new Error(
             "Move upcoming scheduled items to another account first.",
           );
+        const nameToAdd = newGroup?.trim();
+        const groupId = nameToAdd
+          ? (groups.find((g) => g.toLowerCase() === nameToAdd.toLowerCase()) ??
+            nameToAdd)
+          : group;
         await save({
           kind: "account",
           value: {
@@ -120,7 +133,7 @@ export function AccountForm({ account }: { account?: Account }) {
             kind,
             currency,
             precision,
-            groupId: group.trim() || undefined,
+            groupId: groupId || undefined,
             logo: logo.trim() || undefined,
             excluded,
             vehicle: kind === "vehicle" ? vehicle : undefined,
@@ -246,26 +259,43 @@ export function AccountForm({ account }: { account?: Account }) {
           {archived && " · Archived"}
         </summary>
         <div className="stack">
-          <div className="pair">
-            <label>
-              Group path
-              <input
-                list="groups"
-                placeholder="Home / Checking"
-                value={group}
-                maxLength={120}
-                onChange={(e) => setGroup(e.target.value)}
-              />
-              <datalist id="groups">
-                {[
-                  ...new Set(
-                    data.accounts.map((a) => a.groupId).filter(Boolean),
-                  ),
-                ].map((g) => (
-                  <option key={g} value={g} />
-                ))}
-              </datalist>
-            </label>
+          <div className="pair account-group-fields">
+            {newGroup === null ? (
+              <label>
+                Account group
+                <AccountGroupPicker
+                  label="Account group"
+                  groups={groups}
+                  value={group}
+                  onChange={setGroup}
+                  onCreate={(name) =>
+                    name ? setGroup(name) : setNewGroup("")
+                  }
+                />
+              </label>
+            ) : (
+              <div>
+                <label>
+                  New group name
+                  <input
+                    autoFocus
+                    required
+                    pattern=".*\S.*"
+                    maxLength={120}
+                    placeholder="Household"
+                    value={newGroup}
+                    onChange={(e) => setNewGroup(e.target.value)}
+                  />
+                </label>
+                <button
+                  className="quiet"
+                  type="button"
+                  onClick={() => setNewGroup(null)}
+                >
+                  Cancel new group
+                </button>
+              </div>
+            )}
             <label>
               Logo initials
               <input

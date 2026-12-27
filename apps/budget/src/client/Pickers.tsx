@@ -18,6 +18,7 @@ import {
   Wallet,
   Coins,
   Globe,
+  Folder,
   ReceiptText,
 } from "lucide-react";
 import type { Category, Account, Payee } from "../model";
@@ -73,7 +74,13 @@ type PickerProps = Field &
   Create & {
     options: Option[];
     kind:
-      "category" | "account" | "payee" | "currency" | "time zone" | "record";
+      | "category"
+      | "account"
+      | "group"
+      | "payee"
+      | "currency"
+      | "time zone"
+      | "record";
     fallback: ReactNode;
     freeText?: boolean;
     maxLength?: number;
@@ -155,7 +162,9 @@ function Picker({
     query ||
     (freeText && !known?.has(value.trim().toLowerCase()) ? value.trim() : "");
   const canCreate =
-    onCreate && newName.length <= 100 && !known?.has(newName.toLowerCase());
+    onCreate &&
+    newName.length <= (kind === "group" ? 120 : 100) &&
+    !known?.has(newName.toLowerCase());
   if (canCreate)
     rows.push({
       create: true,
@@ -456,6 +465,23 @@ export function CategoryPicker({
           <Shapes />
         )
       }
+    />
+  );
+}
+
+export function AccountGroupPicker({
+  groups,
+  ...field
+}: Field & Create & { groups: string[] }) {
+  return (
+    <Picker
+      {...field}
+      kind="group"
+      empty="No group"
+      maxLength={120}
+      options={groups.map((name) => ({ value: name, label: name }))}
+      known={new Set(groups.map((name) => name.toLowerCase()))}
+      fallback={<Folder />}
     />
   );
 }

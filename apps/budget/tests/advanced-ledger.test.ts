@@ -53,6 +53,22 @@ function household() {
   return d;
 }
 describe("Budget ledger extensions", () => {
+  it("accepts the full account group name in categorization rules", () => {
+    const d = household();
+    const groupId = "a".repeat(120);
+    applyActions(d, [
+      { kind: "account", value: { ...d.accounts[0], groupId } },
+      {
+        kind: "rule",
+        value: { id: "a", match: "market", categoryId: "Food", groupId },
+      },
+      {
+        kind: "transaction",
+        value: { ...purchase, accountId: d.accounts[0].id },
+      },
+    ]);
+    expect(d.transactions[0].categoryId).toBe("Food");
+  });
   it("resolves aliases, stores original bank text, preserves manual defaults and updates merged references", () => {
     const d = household();
     d.categories[0].defaultTags = ["Groceries"];
