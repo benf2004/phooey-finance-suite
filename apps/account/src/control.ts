@@ -684,11 +684,20 @@ export async function socialChangeResult(
   );
   // Notification failure must not imply that the committed change failed.
   if (env.MELODY) {
-    const sent = await env.MELODY.fetch(new Request("https://finance-internal.invalid/account", {
-      method: "POST", redirect: "error",
-      body: JSON.stringify({ action: "notify", email: owner.email, provider, change }),
-    })).catch(() => null);
-    if (!sent?.ok) console.warn("Sign-in method notification failed");
+    let sent = false;
+    try {
+      const result = await env.MELODY.fetch(
+        new Request("https://finance-internal.invalid/account", {
+          method: "POST",
+          redirect: "manual",
+          body: JSON.stringify({ action: "notify", email: owner.email, provider, change }),
+        }),
+      );
+      sent = result.ok;
+    } catch {
+      // Request construction and service calls can throw before returning a promise.
+    }
+    if (!sent) console.warn("Sign-in method notification failed");
   }
   response.headers.set(
     "Location",

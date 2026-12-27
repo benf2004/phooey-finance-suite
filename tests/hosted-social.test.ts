@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { customer, issueSession } from "../apps/account/src/control";
 import { hash } from "../apps/finance/src/server/util";
 import { app, fixture, market } from "./fixtures/hosted";
@@ -312,6 +312,22 @@ it.each(["google", "apple"] as const)(
     expect(await f.account(unlinked)).toContain(`aria-label="Link ${name}"`);
   },
 );
+
+it("keeps the replacement session when the notification call throws synchronously", async () => {
+  const f = portal();
+  const original = await f.session();
+  const start = await f.settings("link", "apple", original);
+  const pending = await f.callback(start, profile("apple"), original, "text/html");
+  const review = await f.review(pending, original);
+  const notify = vi.spyOn(f.env.MELODY!, "fetch").mockImplementationOnce(() => {
+    throw new TypeError("Notification service unavailable");
+  });
+  const fresh = accountRedirect(await review.decide("link"));
+  expect(notify).toHaveBeenCalledOnce();
+  expect(f.linked(subject("apple"))).toBe("owner");
+  expect(await f.signedIn(original)).toBeUndefined();
+  expect(await f.signedIn(fresh)).toBe("owner");
+});
 
 it("uses a linked provider's distinct address to prevent duplicate accounts until it is unlinked", async () => {
   const f = portal();
