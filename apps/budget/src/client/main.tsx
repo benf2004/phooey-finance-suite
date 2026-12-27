@@ -260,7 +260,10 @@ function Frame({
     : isDirectory(origin?.page)
       ? origin.page
       : undefined;
-  const title = pages.find(([id]) => id === navPage)?.[1] ?? "Settings";
+  const title =
+    navPage === "wealth"
+      ? "Accounts & assets"
+      : (pages.find(([id]) => id === navPage)?.[1] ?? "Settings");
   useEffect(() => {
     document.title = title + " · phooey! budget";
     const showHub = hasHub && requestedPage === "hub";

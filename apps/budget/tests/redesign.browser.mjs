@@ -233,7 +233,9 @@ try {
       await assetSearch.waitFor();
       assert(page.url().endsWith("#demo/assets"));
       await check("assets");
-      await role("heading", "Accounts").waitFor();
+      await role("heading", "Accounts & assets").waitFor();
+      if (width === 1360)
+        await button("Accounts", page.locator("#navigation")).waitFor();
       await button("Add account").click();
       await button("Add a loan", dialog).click();
       await dialog.getByLabel("Name", { exact: true }).fill("Test loan");
