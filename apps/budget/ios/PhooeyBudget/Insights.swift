@@ -347,7 +347,8 @@ private struct SpendingReport: View {
         return nil
     }
     private func tint(_ item: JSON) -> Color {
-        categoryColor(payee ? item : store.category(item.id))
+        if payee { return Ledger.color(CategoryIcons.familyColor(item["name"].string) ?? "") ?? .accentColor }
+        return store.categoryAppearance(store.category(item.id), on: report["start"].string).tint()
     }
     private var summary: some View {
         VStack(spacing: 4) {

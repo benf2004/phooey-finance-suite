@@ -83,7 +83,7 @@ private struct CategoryLibrary: View {
                         selected = category
                     } label: {
                         HStack(spacing: 12) {
-                            CategoryIcon(category: category, size: 32)
+                            CategoryIcon(category: category, size: 32, date: date)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(category["name"].string)
                                 if category["archived"].bool {
@@ -153,7 +153,8 @@ private struct CategoryEditor: View {
     }
     private var canEdit: Bool { store.canEdit && store.online }
     var body: some View {
-        LedgerForm(
+        let appearance = store.categoryAppearance(item, on: period, draft: true)
+        return LedgerForm(
             title: existing ? "Category" : "Add Category", disabled: item["name"].string.ledgerTrim.isEmpty,
             draft: [item, .strings(tags, period, replacement)],
             action: {
@@ -164,7 +165,7 @@ private struct CategoryEditor: View {
         ) {
             Section {
                 HStack {
-                    CategoryIcon(category: item)
+                    CategoryBadge(appearance: appearance, size: 36)
                     TextField("Name", text: $item.ledgerString("name"))
                 }
                 LedgerChooser(
@@ -176,11 +177,11 @@ private struct CategoryEditor: View {
                 }
             }.disabled(!canEdit)
             Section("Appearance") {
-                CategoryIconPicker(selection: $item.ledgerString("icon"))
+                CategoryIconPicker(selection: $item.ledgerString("icon"), appearance: appearance)
                 ColorPicker(
                     "Color",
                     selection: Binding(
-                        get: { Ledger.color(item["color"].string) ?? .blue },
+                        get: { appearance.tint() },
                         set: { item["color"] = .string(Ledger.hex($0)) }), supportsOpacity: false)
                 Button("Reset Appearance") {
                     item.remove("icon")

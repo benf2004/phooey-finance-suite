@@ -10,7 +10,7 @@ private struct TransactionSymbol: View {
         let split = !entry["splits"].array.isEmpty
         let category = store.category(entry["categoryId"].string)
         if !transfer && !split && !category.isNull {
-            CategoryIcon(category: category, size: size)
+            CategoryIcon(category: category, size: size, date: entry["date"].string)
         } else {
             let tint = transfer ? Color.budgetInk : Color.budgetMuted
             let icon = transfer ? "arrow.left.arrow.right" : split ? "arrow.triangle.branch" : "tag"

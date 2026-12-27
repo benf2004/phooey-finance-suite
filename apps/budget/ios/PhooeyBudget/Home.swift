@@ -1,35 +1,6 @@
 import Charts
 import SwiftUI
 
-func categoryColor(_ category: JSON) -> Color {
-    if let color = Ledger.color(category["color"].string) { return color }
-    let palette: [Color] = [.accentColor, .teal, .purple, .orange, .indigo, .pink, .cyan, .brown, .mint, .yellow]
-    let name = category["name"].string.lowercased()
-    if let key = Ledger.inferred[name],
-        let color = [
-            "house": Color.accentColor, "cart": .teal, "coffee": .orange, "car": .indigo, "heart": .pink, "zap": .brown,
-            "film": .purple, "shirt": .cyan, "plane": .mint, "gift": .red,
-        ][key]
-    {
-        return color
-    }
-    return palette[category.id.utf8.reduce(0) { ($0 + Int($1)) % palette.count }]
-}
-struct CategoryIcon: View {
-    let category: JSON
-    var size: CGFloat = 36
-    @Environment(\.colorSchemeContrast) private var contrast
-    var body: some View {
-        let tint = categoryColor(category)
-        let glyph =
-            CategoryIcons.symbol(category["icon"].string) ?? Ledger.symbols[
-                Ledger.inferred[category["name"].string.lowercased()] ?? ""] ?? "tag.fill"
-        LedgerGlyph(symbol: glyph, size: size * 0.55)
-            .font(.system(size: size * 0.44, weight: .medium)).frame(width: size, height: size)
-            .foregroundStyle(contrast == .increased ? Color.primary : tint)
-            .background(tint.opacity(0.13), in: Circle()).accessibilityHidden(true)
-    }
-}
 struct PeriodPicker: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size

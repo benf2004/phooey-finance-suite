@@ -204,12 +204,18 @@ extension FlowTests {
         let grid = app.navigationBars["Category Icon"]
         XCTAssertTrue(grid.waitForExistence(timeout: 6))
         capture("CategoryIcons")
+        tap(app.buttons["House"])
+        XCTAssertTrue(grid.waitForNonExistence(timeout: 6))
+        let house = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Icon' AND label CONTAINS 'House'")).firstMatch
+        XCTAssertTrue(house.waitForExistence(timeout: 6))
+        capture("CategoryHouse")
+        tap(house)
         let search = app.searchFields.firstMatch
         tap(search)
         search.typeText("gas pump")
-        tap(app.buttons["Gas Pump"])
+        tap(app.buttons["Gas pump"])
         XCTAssertTrue(grid.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Gas Pump'")).firstMatch.exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Gas pump'")).firstMatch.exists)
     }
 
     func testRecentActivityScope() {

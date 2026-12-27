@@ -14,6 +14,8 @@ open apps/budget/ios/PhooeyBudget.xcodeproj
 
 Pick an iPhone or iPad simulator and press Command-R. For a physical device, choose a development team in Signing & Capabilities.
 
+The Xcode build generates category icons from [Budget's web symbols and colors](../src/categorySymbols.ts) and the [shared catalog](../../../packages/shared/icons/catalog.ts). Make changes there to update both pickers. [The generator](Engine/category-icons.ts) uses the installed Node dependencies to render Lucide templates and packages the shared Fluent font alongside them. Keep the generated resources out of Git.
+
 Sign in from the welcome screen, or choose **Sign up** to create an account. For a private installation, use **Connect to your server**.
 
 | Destination | What to try |

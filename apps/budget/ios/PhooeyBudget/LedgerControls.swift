@@ -12,20 +12,6 @@ extension JSON {
 }
 
 enum Ledger {
-    static let symbols: [String: String] = [
-        "house": "house.fill", "utensils": "fork.knife", "cart": "cart.fill", "coffee": "cup.and.saucer.fill",
-        "car": "car.fill", "zap": "bolt.fill", "heart": "heart.fill", "shirt": "tshirt.fill",
-        "film": "film.fill", "plane": "airplane", "gift": "gift.fill", "money": "banknote.fill",
-        "paw": "pawprint.fill", "work": "briefcase.fill", "book": "book.fill", "shopping": "bag.fill",
-        "garden": "leaf.fill", "education": "graduationcap.fill", "baby": "figure.child",
-        "bus": "bus.fill", "bike": "bicycle", "gym": "dumbbell.fill", "music": "music.note",
-        "savings": "building.columns.fill", "phone": "iphone", "other": "circle.dotted",
-    ]
-    static let inferred = [
-        "rent": "house", "housing": "house", "groceries": "cart", "food": "utensils", "dining out": "coffee",
-        "transport": "car", "utilities": "zap", "health": "heart", "clothing": "shirt", "personal": "shirt",
-        "entertainment": "film", "travel": "plane", "gifts": "gift", "salary": "money",
-    ]
     static let accountGroups = [
         ("Everyday money", ["general", "cash", "checking", "savings"]),
         ("Credit", ["credit", "overdraft"]),
@@ -310,21 +296,18 @@ extension Ledger {
         return list.compactMap { category -> LedgerOption? in
             guard !category["archived"].bool && category.id != except else { return nil }
             let name = category["name"].string
-            var path = [String]()
+            var ancestors = [JSON]()
             var current = category
-            var symbol = category["icon"].string
-            var color = category["color"].string
-            for _ in 0..<2 {
+            for _ in 0..<3 {
                 guard let parent = byID[current.parent(on: date)] else { break }
                 if parent.id == except { return nil }
-                path.insert(parent["name"].string, at: 0)
+                ancestors.append(parent)
                 current = parent
-                if symbol.isEmpty { symbol = parent["icon"].string }
-                if color.isEmpty { color = parent["color"].string }
             }
-            let icon = CategoryIcons.symbol(symbol.isEmpty ? inferred[name.lowercased()] ?? "other" : symbol) ?? "tag.fill"
-            return LedgerOption(
-                category.id, name, path.joined(separator: " › "), icon: icon, tint: Ledger.color(color) ?? .accentColor)
+            let path = ancestors.reversed().map { $0["name"].string }.joined(separator: " › ")
+            let appearance = CategoryAppearance(category, ancestors: ancestors)
+            let icon = CategoryIcons.byID[appearance.id]?.symbol ?? "tag.fill"
+            return LedgerOption(category.id, name, path, icon: icon, tint: appearance.tint())
         }.sorted { ($0.subtitle + $0.title).localizedStandardCompare($1.subtitle + $1.title) == .orderedAscending }
     }
     static let currencies: [LedgerOption] = Locale.Currency.isoCurrencies.map {
