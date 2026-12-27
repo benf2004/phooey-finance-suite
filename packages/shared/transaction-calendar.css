@@ -28,12 +28,6 @@
   font-weight: 720;
   letter-spacing: -0.04em;
 }
-.tc-toolbar h1::after {
-  content: "/";
-  margin-inline: 15px 4px;
-  font-weight: 400;
-  color: color-mix(in srgb, var(--suite-muted) 60%, transparent);
-}
 .tx-calendar :is(.tc-control, .ph-select),
 .tc-month {
   display: inline-flex;
@@ -403,9 +397,6 @@
     font-size: 23px;
   }
   .tc-toolbar .sample {
-    display: none;
-  }
-  .tc-toolbar h1::after {
     display: none;
   }
   .tc-toolbar .ph-select {

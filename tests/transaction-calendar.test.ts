@@ -5,6 +5,7 @@ import {
   calendarMonth,
   visibleCalendarItems,
 } from "../packages/shared/transaction-calendar";
+import { calendarAccountScope } from "../packages/shared/TransactionCalendar";
 import { readCalendar } from "../apps/finance/src/server/calendar";
 import {
   financeCalendar,
@@ -15,6 +16,31 @@ import type { Account } from "../apps/finance/src/shared/models";
 import { workspaceReturnPath } from "../apps/finance/src/shared/workspace-return";
 
 describe("Transaction calendar", () => {
+  it("toggles a subset of accounts and resets without mixing currencies", () => {
+    const accounts = [
+      { id: "e", name: "Travel", currency: "EUR" },
+      { id: "a", name: "Checking", currency: "USD" },
+      { id: "b", name: "Savings", currency: "USD" },
+      { id: "c", name: "Credit", currency: "USD" },
+    ];
+    let scope = calendarAccountScope(accounts, "USD");
+    function toggle(value: string) {
+      scope = calendarAccountScope(accounts, "USD", scope.toggle(value));
+      return scope.included.map((a) => a.id);
+    }
+    expect(scope.values).toEqual(["currency:USD"]);
+    expect(toggle("account:a")).toEqual(["a"]);
+    expect(toggle("account:c")).toEqual(["a", "c"]);
+    expect(scope.choice.label).toBe("2 USD accounts");
+    expect(scope.values).toEqual(["account:a", "account:c"]);
+    expect(toggle("account:a")).toEqual(["c"]);
+    expect(scope.choice.accountId).toBe("c");
+    expect(toggle("account:c")).toEqual(["a", "b", "c"]);
+    expect(toggle("account:b")).toEqual(["b"]);
+    expect(toggle("account:e")).toEqual(["e"]);
+    expect(toggle("currency:USD")).toEqual(["a", "b", "c"]);
+  });
+
   it("uses the last row for a transaction whenever the full list fits", () => {
     const visible = (items: number, height: number) =>
       visibleCalendarItems(items, height, 18, 3);
