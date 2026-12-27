@@ -19,11 +19,13 @@ export type GridRowCreation<R> = {
 type Item<R> = { id: string; record: R } | { id: string; values: GridDraft };
 
 export function CreatableLedgerGrid<R extends { id: string }>({
+  scrollRef,
   rows,
   columns,
   label,
   creation,
 }: {
+  scrollRef?: React.Ref<HTMLDivElement>;
   rows: R[];
   columns: GridColumn<R>[];
   label: string;
@@ -151,6 +153,7 @@ export function CreatableLedgerGrid<R extends { id: string }>({
   });
   return (
     <LedgerGrid
+      scrollRef={scrollRef}
       rows={items}
       columns={mapped}
       label={label}

@@ -271,7 +271,7 @@ function Paste({
 type Props = Preferences & {
   rows: Transaction[];
   all: Transaction[];
-  offset: number;
+  scrollRef: React.Ref<HTMLDivElement>;
   selected: string[];
   check: (ids: string[]) => void;
   accountId?: string;
@@ -298,7 +298,7 @@ function numeric(column: Column) {
 export function Spreadsheet({
   rows,
   all,
-  offset,
+  scrollRef,
   prefs,
   change,
   check,
@@ -371,6 +371,7 @@ export function Spreadsheet({
   });
   const [blank, write] = useState<Draft>(fresh);
   const columns = cols.map((key) => ({ key }));
+  const checked = new Set(selected);
   const slots = edit ? [...rows, { id: NEW }] : rows;
   const active =
     focus &&
@@ -648,9 +649,9 @@ export function Spreadsheet({
     open(
       <Paste
         start={left}
-        rowOffset={offset + upper}
+        rowOffset={upper}
         columns={cols.slice(left)}
-        rows={upper >= rows.length ? [] : all.slice(offset + upper)}
+        rows={upper >= rows.length ? [] : all.slice(upper)}
         raw={raw}
         accountId={current}
       />,
@@ -659,9 +660,7 @@ export function Spreadsheet({
     <div className="stack tight budget-grid compact-sheet">
       <div className="heading">
         <div className="sheet-status muted">
-          {here.r >= 0
-            ? columnLetter(here.c) + (offset + here.r + 1)
-            : "No rows"}
+          {here.r >= 0 ? columnLetter(here.c) + (here.r + 1) : "No rows"}
           {busy ? (
             " · Saving…"
           ) : !edit ? (
@@ -705,7 +704,7 @@ export function Spreadsheet({
           {error}
         </p>
       )}
-      <div className="sheet-scroll">
+      <div className="sheet-scroll" ref={scrollRef}>
         <table
           ref={table}
           aria-label="Transactions spreadsheet"
@@ -745,11 +744,13 @@ export function Spreadsheet({
                   <input
                     type="checkbox"
                     disabled={!rows.length}
-                    aria-label="Select page"
-                    checked={
-                      !!rows.length &&
-                      rows.every((t) => selected.includes(t.id))
-                    }
+                    aria-label="Select loaded transactions"
+                    checked={!!rows.length && rows.length === checked.size}
+                    ref={(input) => {
+                      if (input)
+                        input.indeterminate =
+                          checked.size > 0 && checked.size < rows.length;
+                    }}
                     onChange={(e) =>
                       check(e.target.checked ? rows.map((t) => t.id) : [])
                     }
@@ -800,11 +801,7 @@ export function Spreadsheet({
                 <tr
                   key={id}
                   className={
-                    t
-                      ? selected.includes(id)
-                        ? "checked"
-                        : undefined
-                      : "new-entry"
+                    t ? (checked.has(id) ? "checked" : undefined) : "new-entry"
                   }
                 >
                   <th scope="row">
@@ -814,7 +811,7 @@ export function Spreadsheet({
                           <input
                             aria-label={"Select " + t.payee}
                             type="checkbox"
-                            checked={selected.includes(id)}
+                            checked={checked.has(id)}
                             onChange={(e) =>
                               check(
                                 e.target.checked
@@ -831,7 +828,7 @@ export function Spreadsheet({
                             open(<TransactionForm transaction={t} />)
                           }
                         >
-                          {offset + i + 1}
+                          {i + 1}
                         </button>
                       </div>
                     ) : (

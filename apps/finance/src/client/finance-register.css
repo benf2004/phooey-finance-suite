@@ -1,6 +1,4 @@
-.ledger-workspace .ledger-pages,
 .correction-notice,
-.ledger-workspace .ledger-pages button,
 .correction-notice button,
 .transactions-table .cell-content,
 .transactions-table th button,
@@ -224,27 +222,10 @@
 .transactions-table tbody tr:is(:hover, :focus-within, [data-checked]) {
   background: var(--green-soft);
 }
-.ledger-workspace .ledger-pages {
-  gap: 4px;
-  font-size: 13px;
+.ledger-workspace .register-count {
   padding-block: 10px;
-  flex-wrap: wrap;
-}
-.ledger-pages span {
-  margin-right: auto;
+  font-size: 13px;
   color: var(--muted);
-}
-.ledger-workspace .ledger-pages button {
-  min-width: 32px;
-  min-height: 32px;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 7px;
-}
-.ledger-pages button:is([aria-current], :enabled:hover) {
-  color: var(--green);
-  background: var(--green-soft);
-  font-weight: 700;
 }
 .correction-notice {
   padding: 6px 10px;
@@ -405,20 +386,6 @@
   .app .ledger-workspace .view-switch button span,
   .app .ledger-workspace .toolbar .action-label {
     display: none;
-  }
-  .ledger-workspace .ledger-pages {
-    justify-content: flex-end;
-  }
-  .ledger-workspace .ledger-pages span {
-    margin-right: auto;
-  }
-  .ledger-workspace .ledger-pages:has(button:nth-of-type(6)) span {
-    flex-basis: 100%;
-    text-align: center;
-  }
-  .ledger-workspace .ledger-pages button {
-    min-height: 44px;
-    min-width: 36px;
   }
   .app .ledger-workspace .toolbar :is(.button, .view-switch button) {
     min-width: 44px;

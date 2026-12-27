@@ -378,36 +378,52 @@ try {
         });
       });
       await page.reload();
-      await page.getByText("1–50 of 137").waitFor();
-      await button("Next page").click();
-      await page.getByText("51–100 of 137").waitFor();
-      const quick = page.locator(".quick-category").first();
+      await page.getByText("137 transactions", { exact: true }).waitFor();
+      const rows = page.locator(".transaction-list tbody tr");
+      const scrollDown = (selector) =>
+        page.locator(selector).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      assert.equal(await rows.count(), 50);
+      assert.equal(await button("Next page").count(), 0);
+      await scrollDown(".register-scroll");
+      await rows.nth(99).waitFor();
+      assert.equal(await rows.count(), 100);
+      const quick = rows.nth(50).locator(".quick-category");
       await quick.click();
       await page
         .getByRole("combobox", { name: /Category for Purchase/ })
         .fill("dining");
       await role("option", "Dining out").click();
       await button("Undo").click();
-      await page.getByText("51–100 of 137").waitFor();
-      await role("checkbox", "Select page").check();
-      await button("Next page").click();
-      await page.getByText("101–137 of 137").waitFor();
-      assert(!(await role("checkbox", "Select page").isChecked()));
+      assert.equal(await rows.count(), 100);
+      const selectAll = role("checkbox", "Select loaded transactions");
+      await selectAll.check();
+      await scrollDown(".register-scroll");
+      await rows.nth(136).waitFor();
+      assert.equal(await rows.count(), 137);
+      assert.equal(await rows.locator("input:checked").count(), 100);
+      assert(!(await selectAll.isChecked()));
       await button("Spreadsheet").click();
       await page.locator(".compact-sheet").waitFor();
       await check("sheet");
       const entries = page.locator(
         ".compact-sheet tbody button[aria-label^='Open Purchase']",
       );
-      assert.equal(await entries.count(), 37);
+      assert.equal(await entries.count(), 137);
       assert.equal(await entries.last().innerText(), "137");
       const payee = (await entries.last().getAttribute("aria-label")).slice(5);
       await entries.last().click();
       assert.equal(await combo("Payee").inputValue(), payee);
       await close();
-      await page.getByText("101–137 of 137").waitFor();
-      await page.getByLabel("Search transactions").fill("Purchase 123");
-      await page.getByText("1–1 of 1").waitFor();
+      const transactionSearch = page.getByLabel("Search transactions");
+      await transactionSearch.fill("Purchase 123");
+      await entries.nth(1).waitFor({ state: "detached" });
+      assert.equal(await entries.count(), 1);
+      await transactionSearch.clear();
+      await entries.nth(49).waitFor();
+      assert.equal(await entries.count(), 50);
+      await scrollDown(".compact-sheet .sheet-scroll");
+      await entries.nth(99).waitFor();
+      assert.equal(await entries.last().innerText(), "100");
       console.log("Budget redesign checks passed at", width);
     } catch (e) {
       console.error(
