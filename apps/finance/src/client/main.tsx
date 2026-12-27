@@ -1,3 +1,4 @@
+import { AccountBrand } from "../../../../packages/shared/AccountBrand";
 import type { Payee } from "../shared/payees";
 import React, {
   Suspense,
@@ -85,7 +86,7 @@ const nav = [
 const quickNav = ["/", "/accounts", "/transactions", "/payees"].map(
   (path) => nav.find((item) => item.path === path)!,
 );
-function Wordmark({ onHome }: { onHome?: () => void }) {
+function Wordmark({ onHome }: { onHome: () => void }) {
   return (
     <div className="wordmark">
       <div className="brand-lockup">
@@ -101,7 +102,6 @@ function Wordmark({ onHome }: { onHome?: () => void }) {
         <a
           href={workspaceHref("/")}
           onClick={(event) => {
-            if (!onHome) return;
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
               return;
             event.preventDefault();
@@ -128,8 +128,8 @@ function Login({ onLogin }: { onLogin: () => void }) {
     <main className="login-page">
       <div className="login-form">
         <div className="login-box">
-          <Wordmark />
-          <h2>Sign in</h2>
+          <AccountBrand logo="/business/assets/phooey.svg" />
+          <h2>Sign in to Finance</h2>
           <form
             onSubmit={async (e) => {
               e.preventDefault();

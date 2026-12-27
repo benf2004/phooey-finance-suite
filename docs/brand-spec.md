@@ -1,5 +1,7 @@
 # Phooey Finance and Invoicer
 
+> This is the original redesign brief. The [web visual guidelines](../VISUAL_GUIDELINES.md) supersede its colors, dimensions and branding for web apps, sign-in and Account.
+
 Use lowercase **phooey! finance**, **phooey! invoicer**, and **phooey!** for the standalone wordmark. The outlined lettering is based on Bricolage Grotesque; preserve the exclamation mark.
 
 Reference: https://adsonbread.com/, inspected November 21, 2026. Large medium-weight sans-serif headings, warm off-white, thin rules, restrained rectangular actions, generous space, minimal ornament.

@@ -293,3 +293,57 @@ describe("browser and API sign-out",()=>{
   }finally{await browser.close();f.db.raw.close();}
  });
 });
+
+it.skipIf(!process.env.PHOOEY_AUTH_BROWSER)("keeps account settings, edits and security readable at desktop and phone widths", async () => {
+  const { chromium } = await import("@playwright/test");
+  const f = mock();
+  const browser = await chromium.launch({ executablePath: process.env.PHOOEY_AUTH_BROWSER });
+  try {
+    const [name, value] = (await issueSession(f.env, "owner", account)).split(";")[0].split("=");
+    const context = await browser.newContext({ reducedMotion: "reduce" });
+    await context.addCookies([{ name, value, url: account, secure: true, httpOnly: true }]);
+    const page = await context.newPage();
+    page.setDefaultTimeout(4000);
+    await page.route("**/*", async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin !== account || req.method() !== "GET") return route.abort();
+      if (url.pathname.startsWith("/business/"))
+        return route.fulfill({ path: "apps/finance/public" + url.pathname });
+      if (url.pathname === "/finance-security.js")
+        return route.fulfill({ contentType: "text/javascript", body: "" });
+      const response = await f.request(req.url(), { headers: await req.allHeaders() });
+      return route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
+    });
+    for (const [width, colorScheme] of [[1440, "light"], [390, "dark"], [320, "light"]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      const check = async (screen: string) => {
+        await page.evaluate(() => document.fonts.ready);
+        expect(await page.locator(".finance-wordmark").innerText()).toBe("account");
+        expect(await page.locator(".finance-wordmark img").getAttribute("alt")).toBe("phooey!");
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        if (process.env.ACCOUNT_SNAPSHOTS)
+          await page.screenshot({ path: process.env.ACCOUNT_SNAPSHOTS + "/" + screen + "-" + width + ".png", fullPage: screen !== "profile" });
+      };
+      await page.goto(account + "/cloud/account");
+      await check("settings");
+      await page.locator(".name-row button").click();
+      await page.getByRole("dialog").waitFor();
+      await check("profile");
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      for (const screen of ["security", "sessions", "security/passkey", "closure"]) {
+        await page.goto(account + "/cloud/" + screen);
+        await check(screen.replace("/", "-"));
+      }
+    }
+  } finally {
+    await browser.close();
+    f.db.raw.close();
+  }
+});

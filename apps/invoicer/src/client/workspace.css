@@ -44,8 +44,7 @@
   justify-content: space-between;
   min-height: 40px;
 }
-.suite-brand,
-.login-wordmark {
+.suite-brand {
   font-size: 19px;
   letter-spacing: -0.04em;
   color: var(--ink);
@@ -54,7 +53,7 @@
   gap: 5px;
   font-weight: 520;
 }
-:is(.suite-brand, .login-wordmark) > a {
+.suite-brand > a {
   display: flex;
   color: inherit;
 }
@@ -62,19 +61,12 @@
   width: 78px;
   height: auto;
 }
-.login-wordmark img {
-  width: 104px;
-}
-.login-wordmark {
-  font-size: 25px;
-  line-height: 1.1;
-}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) :is(.suite-brand, .login-wordmark) img {
+  :root:not([data-theme="light"]) .suite-brand img {
     filter: brightness(0) invert(0.94);
   }
 }
-[data-theme="dark"] :is(.suite-brand, .login-wordmark) img {
+[data-theme="dark"] .suite-brand img {
   filter: brightness(0) invert(0.94);
 }
 .suite-nav nav,
@@ -682,15 +674,12 @@
   padding: 18px;
 }
 .login-form {
-  max-width: 410px;
+  max-width: 456px;
   width: 100%;
-  padding: clamp(20px, 4vw, 36px);
+  padding: clamp(16px, 4vw, 32px);
   background: var(--paper);
-  border-radius: 20px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-}
-.login-form .login-wordmark {
-  margin-bottom: 32px;
 }
 .login-form h1 {
   font-size: 28px;

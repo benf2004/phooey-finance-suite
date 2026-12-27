@@ -14,10 +14,6 @@ export function page(
   status = 200,
   layout: "account" | "security" | "settings" = "account",
 ) {
-  const stylesheet =
-    layout === "settings"
-      ? '<link rel="stylesheet" href="/business/assets/account.css">'
-      : "";
   const extra =
     layout === "settings"
       ? form("/cloud/logout", "Sign out everywhere")
@@ -25,7 +21,7 @@ export function page(
         ? '<a class="account-back" href="/cloud/account">Back to account <span aria-hidden="true">↗</span></a>'
         : "";
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · Phooey Account</title><link rel="stylesheet" href="/business/brand.css">${stylesheet}<body class="account-page${layout === "account" ? "" : " " + layout + "-page"}"><header><div class="finance-wordmark"><a href="https://phooey.foo/" aria-label="Phooey home"><img src="/business/assets/phooey.svg" alt="phooey!"></a><a href="/cloud/account">account</a></div>${extra}</header><main class="account-main"><h1>${escape(title)}</h1>${content}</main><footer><a href="https://legal.phooey.foo/contact/">Contact</a><a href="https://legal.phooey.foo/privacy/">Privacy policy</a><a href="https://legal.phooey.foo/terms/">Terms of service</a></footer></body></html>`,
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · phooey! account</title><link rel="stylesheet" href="/business/brand.css"><link rel="stylesheet" href="/business/assets/account-theme.css"><link rel="stylesheet" href="/business/assets/account.css"><body class="account-page${layout === "account" ? "" : " " + layout + "-page"}"><header><div class="finance-wordmark" role="group" aria-label="phooey! account"><a href="https://phooey.foo/" aria-label="Phooey home"><img src="/business/assets/phooey.svg" alt="phooey!"></a><a href="/cloud/account">account</a></div>${extra}</header><main class="account-main"><h1>${escape(title)}</h1>${content}</main><footer><a href="https://legal.phooey.foo/contact/">Contact</a><a href="https://legal.phooey.foo/privacy/">Privacy policy</a><a href="https://legal.phooey.foo/terms/">Terms of service</a></footer></body></html>`,
     {
       status,
       headers: {

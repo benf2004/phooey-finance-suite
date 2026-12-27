@@ -50,7 +50,11 @@ export function install(directory = dir) {
   copyFileSync(join(overlay, "FinanceSignupView.tsx"), join(server, "src/pages/views/SignUp.tsx"));
   copyFileSync(join(overlay, "FinanceSignupView.test.tsx"), join(server, "src/pages/views/SignUp.test.tsx"));
   copyFileSync(join(overlay, "FinanceSignup.ts"), join(server, "src/FinanceSignup.ts"));
-  copyFileSync(join(overlay, "finance.css"), join(server, "src/pages/finance.css"));
+  // Bundle the portal's theme with Melody, including in standalone installations.
+  writeFileSync(join(server, "src/pages/finance.css"), [
+    readFileSync(join(root, "apps/finance/public/business/assets/account-theme.css"), "utf8"),
+    readFileSync(join(overlay, "finance.css"), "utf8"),
+  ].join("\n"));
   copyFileSync(join(overlay, "FinanceEmailLayout.tsx"), join(server, "src/templates/components/Layout.tsx"));
   // The 4x PNG pairs phooey.svg with the sign-in header’s DM Sans lettering.
   writeFileSync(join(server, "src/templates/financeWordmark.json"), JSON.stringify({

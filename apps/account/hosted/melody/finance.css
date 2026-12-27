@@ -1,87 +1,52 @@
 @font-face {
-  font-family: "Finance Sans";
+  font-family: "DM Sans";
   src: url("/business/fonts/dm-sans-latin.woff2") format("woff2");
-  font-weight: 100 900;
+  font-weight: 100 1000;
   font-display: swap;
 }
 .finance-auth {
-  --ink: #382c36;
-  --muted: #70636d;
-  --rule: #ded5dc;
-  --paper: #f8f5f6;
+  --rule: var(--line);
   --text-width: 100%;
-  --primary-button-color: var(--ink);
-  --primary-button-border-color: var(--ink);
-  --primary-button-label-color: white;
-  --critical-indicator-color: #9b3c22;
+  --primary-button-color: var(--brand);
+  --primary-button-border-color: var(--brand);
+  --primary-button-label-color: var(--on-brand);
+  --critical-indicator-color: var(--error);
+  --label-color: var(--ink);
   min-height: 100svh;
-  background: var(--paper);
-  color: var(--ink);
-  font:
-    16px/1.5 "Finance Sans",
-    system-ui,
-    sans-serif;
-  padding: 0 clamp(20px, 5vw, 64px) 40px;
-  caret-color: var(--ink);
-}
-.finance-auth ::selection {
-  background: #f7d8cc;
-}
-.finance-brand {
-  max-width: 1080px;
-  margin: auto;
-  min-height: 72px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--rule);
-}
-.finance-wordmark {
-  display: flex;
-  align-items: center;
-  min-height: 36px;
-  gap: 6px;
-  color: #4b2948;
-  font-size: 25px;
-  line-height: 1.6;
-  letter-spacing: -0.04em;
-  text-decoration: none;
-}
-.finance-wordmark img {
-  width: 100px;
-  height: auto;
-}
-@media (max-width: 380px) {
-  .finance-wordmark {
-    font-size: 22px;
-  }
-  .finance-wordmark img {
-    width: 85px;
-  }
+  padding-bottom: 32px;
 }
 .finance-brand select {
   min-height: 44px;
+  max-width: 100%;
   padding-inline: 8px;
   color: var(--muted);
+  background: var(--paper);
+  font-size: 14px;
 }
 .finance-content {
-  width: min(100%, 400px);
-  margin-inline: auto;
-}
-.finance-content {
-  display: grid;
-  gap: 16px;
-  padding-top: clamp(32px, 6vh, 68px);
+  width: min(456px, 100% - 32px);
+  margin: clamp(20px, 5vh, 56px) auto 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  padding: clamp(16px, 4vw, 32px);
 }
 .finance-content h1 {
   text-align: left;
-  font:
-    500 clamp(34px, 5vw, 42px)/1.12 "Finance Sans",
-    Helvetica,
-    sans-serif;
-  letter-spacing: -0.045em;
-  text-wrap: balance;
-  margin: 0 0 8px;
+  margin: 0 0 4px;
+}
+.finance-content :is(input, button, a) {
+  font-family: inherit;
+}
+.finance-content h1[tabindex="-1"]:focus {
+  /* The router focuses headings to announce each step. They are not controls. */
+  outline: none;
+}
+.finance-content :where(input, button) {
+  color: var(--ink);
+}
+.finance-content input::placeholder {
+  color: var(--muted);
 }
 .finance-methods {
   display: grid;
@@ -130,9 +95,9 @@
   align-items: center;
   min-height: 44px;
   width: 100%;
-  border: 1px solid #a48a9e;
-  border-radius: 3px;
-  background: white;
+  border: 1px solid var(--field-line);
+  border-radius: var(--control);
+  background: var(--paper);
   font-weight: 600;
   cursor: pointer;
 }
@@ -141,7 +106,7 @@
   height: 20px;
 }
 .finance-passkey:hover {
-  background: #f3edf2;
+  background: var(--canvas);
 }
 .finance-divider {
   display: flex;
@@ -168,17 +133,21 @@
   font-size: 0.9375rem;
 }
 .finance-content input:not([type="checkbox"]):not([type="radio"]) {
-  border-color: #a48a9e;
-  border-radius: 3px;
+  border-color: var(--field-line);
+  border-radius: var(--control);
   min-width: 0;
 }
-.finance-content button[type="submit"] {
+.finance-content button.bg-primaryButtonColor {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
   min-height: 46px;
-  border-radius: 3px;
+  border-radius: var(--control);
   margin-top: 4px;
 }
-.finance-content button[type="submit"]:hover {
-  filter: brightness(1.12);
+.finance-content button.bg-primaryButtonColor:hover {
+  background: color-mix(in srgb, var(--brand) 88%, var(--ink));
 }
 .finance-content button:disabled {
   opacity: 0.65;
@@ -197,11 +166,6 @@
   text-underline-offset: 4px;
   min-height: 40px;
 }
-.finance-auth :is(button, a, input, select, summary):focus-visible {
-  outline: 3px solid #7b4775;
-  outline-offset: 3px;
-}
-
 .finance-intro {
   color: var(--muted);
   font-size: 15px;
@@ -229,27 +193,19 @@
   font-size: 22px;
 }
 .finance-content form [role="alert"] {
-  background: #f8eae2;
-  color: #963c28;
+  background: var(--alert);
+  color: var(--error);
   font-size: 14px;
 }
 .finance-content label {
   font-weight: 500;
 }
 .finance-content input {
-  min-height: 48px;
-  background: #fffdfb;
+  min-height: 44px;
+  background: var(--paper);
 }
 .finance-content :is(button, a) {
   transition: background 0.15s;
-}
-@media (max-width: 480px) {
-  .finance-content {
-    padding-top: 32px;
-  }
-  .finance-brand {
-    min-height: 72px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .finance-auth * {
@@ -282,7 +238,7 @@
   margin-left: 8px;
 }
 .reset-progress [data-filled="true"] {
-  background: #4b2948;
+  background: var(--brand);
 }
 .finance-reset .finance-intro {
   overflow-wrap: anywhere;
@@ -294,13 +250,6 @@
 .finance-reset [role="status"] {
   color: var(--muted);
   font-size: 14px;
-}
-.finance-reset button.bg-primaryButtonColor {
-  background: #4b2948;
-  border-color: #4b2948;
-  color: white;
-  border-radius: 3px;
-  min-height: 46px;
 }
 .finance-reset .reset-actions {
   display: flex;
@@ -316,7 +265,7 @@
 .finance-reset [role="alert"] {
   margin: 0;
   padding: 8px 12px;
-  border-radius: 3px;
+  border-radius: var(--control);
 }
 .finance-content :is(#password-row, #confirmPassword-row) input {
   padding-right: 44px;
@@ -330,7 +279,7 @@
   flex-shrink: 0;
 }
 :is(.finance-reset, .finance-signup) input:focus-visible {
-  outline: 2px solid #7b4775;
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -363,11 +312,11 @@
   align-items: center;
   gap: 12px;
   grid-column: 1 / -1;
-  min-height: 48px;
+  min-height: 44px;
   padding: 10px 14px;
-  border: 1px solid #eadfce;
+  border: 1px solid var(--line);
   border-radius: 14px;
-  background: #fdf9f1;
+  background: var(--canvas);
   cursor: pointer;
 }
 .finance-signup .signup-mfa input {
@@ -377,7 +326,7 @@
   min-height: 0;
   margin: 0;
   padding: 0;
-  accent-color: #4b2948;
+  accent-color: var(--brand);
   cursor: pointer;
 }
 .finance-signup .signup-mfa input:focus-visible {
@@ -397,27 +346,19 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.finance-signup button[type="submit"] {
-  background: #4b2948;
-  border-color: #4b2948;
-  min-height: 48px;
-  color: white;
-}
-.finance-signup button[type="submit"]:hover {
-  background: #3b2039;
-  filter: none;
-}
 .finance-signup form [role="alert"] {
   margin: 0;
   padding: 8px 12px;
-  border-radius: 3px;
+  border-radius: var(--control);
   overflow-wrap: anywhere;
 }
 .finance-signup #signup-code {
-  border: 1px solid;
+  border: 1px solid var(--field-line);
   margin-top: -8px;
   padding: 10px 0 10px 0.45em;
-  font: 500 24px/1.4 "Finance Sans", sans-serif;
+  font:
+    500 24px/1.4 "DM Sans",
+    sans-serif;
   font-variant-numeric: tabular-nums;
   text-align: center;
   letter-spacing: 0.45em;

@@ -1,0 +1,103 @@
+/* Shared by the Account gateway and the separately built identity screens. */
+:root:has(.account-page, .finance-auth) {
+  color-scheme: light dark;
+  --ink: light-dark(#152238, #e5eaf6);
+  --muted: light-dark(#57667b, #b2bfd5);
+  --line: light-dark(#dfe5ee, #324055);
+  --paper: light-dark(#fff, #192333);
+  --canvas: light-dark(#f4f7fc, #101825);
+  --brand: light-dark(#4b2948, #ffc2ab);
+  --on-brand: light-dark(#fff, #391e30);
+  --tint: light-dark(#f3e7ee, #483342);
+  --field-line: light-dark(#a3afbf, #718198);
+  --focus: light-dark(#784671, #ffbea3);
+  --error: light-dark(#a7383b, #ffacb5);
+  --alert: light-dark(#fceceb, #432930);
+  --control: 10px;
+  --panel: 16px;
+  --gutter: clamp(16px, 4vw, 44px);
+  --green: var(--brand);
+  color: var(--ink);
+  background: var(--canvas);
+  scrollbar-color: var(--field-line) var(--canvas);
+}
+:is(.account-page, .finance-auth) {
+  color: var(--ink);
+  background: var(--canvas);
+  font:
+    15px/1.5 "DM Sans",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+:is(.account-page, .finance-auth) ::selection {
+  color: #4b2948;
+  background: #f9d5c8;
+}
+:is(.account-page, .finance-auth) > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 68px;
+  max-width: none;
+  padding: 10px max(var(--gutter), (100% - 1040px) / 2);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+:is(.account-page, .finance-auth) .finance-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  font-size: 21px;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  font-weight: 520;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.finance-wordmark img {
+  display: block;
+  width: 86px;
+  height: auto;
+}
+:is(.account-page, .finance-auth) h1 {
+  color: var(--ink);
+  font:
+    650 clamp(24px, 3vw, 30px)/1.18 "DM Sans",
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+:is(.account-page, .finance-auth)
+  :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+:is(.account-page, .finance-auth) input {
+  caret-color: var(--ink);
+  accent-color: var(--brand);
+}
+@media (prefers-color-scheme: dark) {
+  .finance-wordmark img {
+    content: url("/business/assets/phooey-dark.svg");
+  }
+}
+@media (max-width: 520px) {
+  :is(.account-page, .finance-auth) > header {
+    padding-block: 6px;
+    min-height: 58px;
+  }
+  :is(.account-page, .finance-auth) .finance-wordmark {
+    font-size: 18px;
+    gap: 4px;
+  }
+  .finance-wordmark img {
+    width: 73px;
+  }
+}

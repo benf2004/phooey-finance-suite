@@ -1,3 +1,4 @@
+import { AccountBrand } from "@shared/AccountBrand";
 import { ProductHub } from "@shared/ProductHub";
 import { Select } from "@shared/Select";
 import { watchSession } from "@shared/watch-session";
@@ -621,16 +622,15 @@ function App() {
     </>
   );
 }
-function Wordmark({ onHome }: { onHome?: () => void }) {
+function Wordmark({ onHome }: { onHome: () => void }) {
   return (
-    <div className={onHome ? "suite-brand" : "login-wordmark"}>
+    <div className="suite-brand">
       <a href="https://phooey.foo/" aria-label="Phooey home">
         <img src={invoicePath("/phooey-wordmark.svg")} alt="phooey!" />
       </a>
       <a
         href={invoicePath("/")}
         onClick={(event) => {
-          if (!onHome) return;
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
             return;
           event.preventDefault();
@@ -670,7 +670,7 @@ function Login({ onLogin }: { onLogin: (csrf: string) => void }) {
     return (
       <main className="invoice-login">
         <div className="login-form">
-          <Wordmark />
+          <AccountBrand logo={invoicePath("/phooey-wordmark.svg")} />
           <h1>Sign in to Invoicer</h1>
           <a className="button primary" href={loginUrl}>
             Continue to sign in <ArrowRight size={17} />
@@ -681,7 +681,7 @@ function Login({ onLogin }: { onLogin: (csrf: string) => void }) {
   return (
     <main className="invoice-login">
       <form className="login-form" onSubmit={(e) => void login(e)}>
-        <Wordmark />
+        <AccountBrand logo={invoicePath("/phooey-wordmark.svg")} />
         <h1>Sign in to Invoicer</h1>
         <p>Create invoices, download PDFs, and track payments.</p>
         <label className="field">
