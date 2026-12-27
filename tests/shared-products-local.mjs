@@ -159,7 +159,13 @@ try {
   });
   const sharded=join(dir,"shards");
   const inventory=products.map(product=>({product,id:token(),databaseId:randomUUID(),name:"phooey-test-"+product}));
-  configure(dir,sharded,inventory,"test");
+  configure(dir,sharded,inventory,"test",manifest);
+  const alias=JSON.parse(readFileSync(join(sharded,"alias.west.json"),"utf8"));
+  assert.deepEqual(alias.vars,{ORIGIN:slots[0].origin});
+  assert.deepEqual(alias.services,[{binding:"GATEWAY",service:config("portal").name}]);
+  assert(!alias.d1_databases && !alias.r2_buckets && !alias.queues);
+  const routes=JSON.parse(readFileSync(join(sharded,"portal.json"),"utf8")).routes;
+  for(const id of ["east","canary"])assert.equal(routes.filter(r=>r.pattern===id+".example.test" && r.custom_domain).length,1);
   for(const name of ["portal",...products]){
     const file=join(sharded,name+".json");
     const overlay=JSON.parse(readFileSync(file,"utf8"));

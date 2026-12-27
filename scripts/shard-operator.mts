@@ -18,6 +18,7 @@ import {
   token,
   growth,
   digest,
+  type Inventory,
   type Room,
   type Query,
 } from "./shard-provision.mts";
@@ -44,6 +45,21 @@ type Approval = {
   >;
 };
 const idPattern = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
+// A delayed trigger can recover on the next tick, but a missing, stale
+// or incomplete destination remains closed even after an operator restart.
+export async function finishAfterProbe(control: Query, pending: Inventory) {
+  const [ready] = await control(
+    `UPDATE storage_shards SET status='ready'
+     WHERE id=? AND product=? AND capacity=? AND status='building'
+       AND capacity=(SELECT count(*) FROM shard_cells WHERE shard=storage_shards.id AND workspace IS NULL)
+       AND EXISTS(SELECT 1 FROM shard_probes WHERE shard=storage_shards.id
+                  AND checked BETWEEN unixepoch()-300 AND unixepoch())
+     RETURNING id`,
+    [pending.id, pending.product, pending.capacity],
+  );
+  assert(ready?.id === pending.id, "Destination probe missing or incomplete");
+}
+
 export async function tick(path: string, target = 500) {
   const dir = dirname(resolve(path));
   const load = (p: string) => readFileSync(p, "utf8");
@@ -147,16 +163,11 @@ export async function tick(path: string, target = 500) {
       const cfg = job.products[p];
       assert(cfg.size <= 250, "Shard size exceeds reviewed maximum");
       const limit = growth(room, cfg.size, target);
-      if (
-        (
-          await control(
-            "SELECT id FROM storage_shards WHERE product=? AND status='building'",
-            [p],
-          )
-        ).length
-      )
-        throw Error("Reconcile interrupted job");
-      if (!limit) {
+      const [building] = await control(
+        "SELECT id, capacity FROM storage_shards WHERE product=? AND status='building'",
+        [p],
+      );
+      if (!building && !limit) {
         await notify(p, "provisioning", "ok");
         continue;
       }
@@ -190,6 +201,51 @@ export async function tick(path: string, target = 500) {
         )?.database_id === job.control,
       );
       assert((await check()) === cfg.version);
+      if (building) {
+        // A verified deployment can precede the first scheduled check. Never
+        // repeat creation, schema installation or deployment in this branch.
+        const id = String(building.id);
+        assert(/^[0-9a-f]{16}$/.test(id));
+        const pending = JSON.parse(load(resolve(dir, id + ".job.json")));
+        assert(
+          pending.id === id &&
+            pending.product === p &&
+            pending.capacity === building.capacity &&
+            pending.name === "phooey-" + p + "-" + id &&
+            idPattern.test(pending.uuid) &&
+            idPattern.test(pending.version) &&
+            pending.version !== cfg.version,
+          "Reconcile interrupted job",
+        );
+        // The pinned config and runner state are persisted only after
+        // validating the previous bindings and the newly deployed version.
+        assert(
+          config.d1_databases.some(
+            (d: {
+              binding: string;
+              database_id: string;
+              database_name: string;
+            }) =>
+              d.binding === "SHARD_" + id &&
+              d.database_id === pending.uuid &&
+              d.database_name === pending.name,
+          ),
+          "Reconcile interrupted deployment",
+        );
+        const destination = await api("/d1/database/" + pending.uuid);
+        assert(
+          destination.name === pending.name &&
+            destination.uuid === pending.uuid,
+        );
+        const [stamp] = await database(pending.uuid)(
+          "SELECT * FROM shard_identity WHERE version=1",
+        );
+        assert(stamp?.shard === id && stamp.product === p);
+        assert((await check()) === cfg.version);
+        await finishAfterProbe(control, pending);
+        await notify(p, "provisioning", "ok");
+        continue;
+      }
       const master =
         p === "finance"
           ? process.env.LEDGER_WRAP_KEY
@@ -284,12 +340,15 @@ export async function tick(path: string, target = 500) {
             for (let retry = 0; retry < 30; retry++) {
               if (
                 (
-                  await control("SELECT 1 FROM shard_probes WHERE shard=?", [
-                    s.id,
-                  ])
+                  await control(
+                    "SELECT 1 FROM shard_probes WHERE shard=? AND checked BETWEEN unixepoch()-300 AND unixepoch()",
+                    [s.id],
+                  )
                 ).length
-              )
+              ) {
+                assert((await check()) === cfg.version);
                 return;
+              }
               await new Promise((resolve) => setTimeout(resolve, 10000));
             }
             throw Error("Destination probe timed out");

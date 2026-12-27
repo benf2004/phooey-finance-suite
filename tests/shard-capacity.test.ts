@@ -207,3 +207,38 @@ it("rechecks D1 after throttling and never replays a partial schema, claim or am
   );
   await expect(fail(sql)).rejects.toThrow("connection lost");
 });
+
+it("opens a previously deployed shard only after a recent probe and complete inventory", async () => {
+  const { finishAfterProbe } = await import("../scripts/shard-operator.mts");
+  const { raw } = sqlite("apps/account/hosted/migrations");
+  const shard = { id: token(), product: "budget" as const, capacity: 1 };
+  const resume = () =>
+    finishAfterProbe(
+      async (sql, params) => raw.prepare(sql).all(...(params ?? [])),
+      shard,
+    );
+  try {
+    raw
+      .prepare("INSERT INTO storage_shards VALUES(?,'budget','building',1)")
+      .run(shard.id);
+    await expect(resume()).rejects.toThrow(/probe/);
+    raw.prepare("INSERT INTO shard_probes VALUES(?,unixepoch())").run(shard.id);
+    await expect(resume()).rejects.toThrow(/probe/);
+    raw
+      .prepare(registerCell)
+      .run(token(), shard.id, "budget", null, null, null);
+    raw.exec("UPDATE shard_probes SET checked=unixepoch()-301");
+    await expect(resume()).rejects.toThrow(/probe/);
+    expect(
+      raw.prepare("SELECT count(*) n FROM shard_free_cells").get()?.n,
+    ).toBe(0);
+    raw.exec("UPDATE shard_probes SET checked=unixepoch()");
+    await resume();
+    expect(
+      raw.prepare("SELECT count(*) n FROM shard_free_cells").get()?.n,
+    ).toBe(1);
+    await expect(resume()).rejects.toThrow(/probe/);
+  } finally {
+    raw.close();
+  }
+});

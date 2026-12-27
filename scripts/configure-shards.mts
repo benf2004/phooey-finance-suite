@@ -14,6 +14,10 @@ export function configure(
     name: string;
   }[],
   group: string,
+  resources: {
+    controlDatabaseId: string;
+    slots: { id: string; origin?: string; databaseId: string }[];
+  },
 ) {
   const read = (file: string) =>
     JSON.parse(readFileSync(resolve(source, file + ".json"), "utf8"));
@@ -47,6 +51,52 @@ export function configure(
   const files: Record<string, typeof gateway> = { portal: gateway };
   const invoice = "phooey-group-invoicer-shards",
     finance = "phooey-group-finance-shards";
+  // Move historical public origins to the same authenticated gateway. Never
+  // leave an old dedicated Worker serving an obsolete customer database.
+  assert.equal(resources.controlDatabaseId, control.database_id);
+  const services = gateway.services.filter((s: { binding: string }) =>
+    s.binding.startsWith("WORKSPACE_SERVICE_"),
+  );
+  const remaining = new Set(
+    services.map((s: { service: string }) => s.service),
+  );
+  for (const { id, origin, databaseId } of resources.slots) {
+    assert(/^[a-z][a-z0-9-]{0,23}$/.test(id));
+    const name = "phooey-hosted-" + id;
+    const dedicated = remaining.delete(name);
+    if (!origin) continue;
+    const { hostname, protocol, origin: exact } = new URL(origin);
+    assert(protocol === "https:" && exact === origin);
+    const descriptor = read(id);
+    assert(
+      descriptor.d1_databases.some(
+        (d: { database_id: string }) => d.database_id === databaseId,
+      ),
+    );
+    if (hostname.endsWith(".workers.dev")) {
+      assert(hostname.startsWith(name + "."));
+      files["alias." + id] = {
+        name,
+        main: resolve("apps/account/src/workspace-alias.ts"),
+        compatibility_date: gateway.compatibility_date,
+        workers_dev: true,
+        preview_urls: false,
+        vars: { ORIGIN: origin },
+        services: [{ binding: "GATEWAY", service: gateway.name }],
+      };
+    } else if (dedicated) {
+      (gateway.routes ??= []).push({ pattern: hostname, custom_domain: true });
+    } else {
+      assert(
+        gateway.routes?.some(
+          (r: { pattern: string; custom_domain: boolean }) =>
+            r.pattern === hostname && r.custom_domain,
+        ),
+        "Missing legacy custom domain",
+      );
+    }
+  }
+  assert(!remaining.size, "Missing dedicated workspace in resource manifest");
   gateway.vars.SHARDED = "true";
   gateway.services = gateway.services.filter(
     (s: { binding: string }) =>
@@ -115,10 +165,16 @@ export function configure(
     });
 }
 if (import.meta.main) {
-  const [source, out, path, group] = process.argv.slice(2);
+  const [source, out, path, group, manifest] = process.argv.slice(2);
   assert(
-    source && out && path && group,
-    "Pass generated configs, fresh directory, verified shard inventory JSON and group name",
+    source && out && path && group && manifest,
+    "Pass generated configs, fresh directory, verified shard inventory JSON group name and original resources manifest",
   );
-  configure(source, out, JSON.parse(readFileSync(path, "utf8")), group);
+  configure(
+    source,
+    out,
+    JSON.parse(readFileSync(path, "utf8")),
+    group,
+    JSON.parse(readFileSync(manifest, "utf8")),
+  );
 }
