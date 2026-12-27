@@ -35,22 +35,24 @@ try {
     return route.abort();
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const hub = button("Other products");
+  const hub = button("phooey! hub");
   const heading = page.getByRole("heading", { level: 1 });
-  const links = page.getByRole("main").getByRole("link");
+  const links = page
+    .getByRole("navigation", { name: "Budget" })
+    .getByRole("link");
   for (const width of [1120, 390]) {
     await page.setViewportSize({ width, height: 820 });
     await page.goto(origin + "/#budget");
     if (width < 850) await button("More pages").click();
-    await expect(
-      page
-        .locator("aside")
-        .getByRole("link", { name: /account|finance|invoicer/i }),
-    ).toHaveCount(0);
+    await expect(hub).toHaveAttribute("aria-expanded", "false");
+    await expect(links).toHaveCount(0);
     await hub.click();
-    await expect(heading).toHaveText("phooey! hub");
-    await expect(page).toHaveURL(origin + "/#hub");
-    await expect(links).toHaveText([/phooey! account/, /Finance/, /Invoicer/]);
+    await expect(hub).toHaveAttribute("aria-expanded", "true");
+    await expect(heading).toHaveText("Dashboard");
+    await expect(page).toHaveURL(origin + "/#budget");
+    await expect(links).toHaveText(["Account settings", "Finance", "Invoicer"]);
+    await expect(links.last()).toBeInViewport({ ratio: 1 });
+    await expect(button("Dashboard")).toBeInViewport({ ratio: 1 });
     await expect(links.nth(0)).toHaveAttribute("href", session.accountUrl);
     await expect(links.nth(1)).toHaveAttribute(
       "href",
@@ -63,19 +65,27 @@ try {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(width);
+    await hub.press("Tab");
+    await expect(links.first()).toBeFocused();
+    await links.first().press("Escape");
+    await expect(hub).toBeFocused();
+    await expect(links).toHaveCount(0);
     if (width > 850) {
       await button("Collapse sidebar").click();
-      await expect(hub).toHaveAttribute("aria-current", "page");
+      await hub.press("Enter");
+      await expect(links.first()).toBeVisible();
+      await hub.click();
+      await expect(button("Expand sidebar")).toBeVisible();
       await button("Switch to dark mode").click();
     } else {
-      await expect(heading).toBeFocused();
+      await button("Menu").click();
     }
-    await page.goBack();
-    await expect(heading).toHaveText("Dashboard");
   }
 
-  delete session.financeUrl;
   await page.goto(origin + "/#hub");
+  await expect(links).toHaveText(["Account settings", "Finance", "Invoicer"]);
+  await expect(heading).toHaveText("Dashboard");
+  delete session.financeUrl;
   await page.reload();
   await expect(heading).toHaveText("Dashboard");
   await button("More pages").click();
