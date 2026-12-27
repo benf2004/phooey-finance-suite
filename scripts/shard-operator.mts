@@ -12,6 +12,8 @@ import {
 import { resolve, dirname } from "node:path";
 import {
   products,
+  D1Overloaded,
+  pacedDatabase,
   provision,
   token,
   growth,
@@ -84,8 +86,18 @@ export async function tick(path: string, target = 500) {
         body: payload ? JSON.stringify(payload) : undefined,
       },
     );
+    const body = (await res.json()) as {
+      success: boolean;
+      result: any;
+      errors?: { message?: string }[];
+    };
+    if (
+      route.endsWith("/query") &&
+      (!res.ok || !body.success) &&
+      body.errors?.some((e) => /D1 DB is overloaded/i.test(e.message ?? ""))
+    )
+      throw new D1Overloaded("D1 resource window exceeded");
     if (!res.ok) throw Error("Provider status " + res.status);
-    const body = (await res.json()) as { success: boolean; result: any };
     if (!body.success) throw Error("Provider request failed");
     return body.result;
   }
@@ -99,7 +111,7 @@ export async function tick(path: string, target = 500) {
       );
       return batch[batch.length - 1].results;
     };
-  const control = database(job.control);
+  const control = pacedDatabase(database(job.control));
   const alert = alertSender(control, job, async (payload, key) => {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -200,7 +212,14 @@ export async function tick(path: string, target = 500) {
               uuid,
               version: cfg.version,
             });
-            return database(uuid);
+            const run = pacedDatabase(database(uuid));
+            // Finance has the largest schema. Space out DDL so creating a
+            // namespace cannot consume a full D1 resource window in a burst.
+            return async (sql, params) => {
+              if (sql.startsWith("CREATE ") && p === "finance")
+                await new Promise((resolve) => setTimeout(resolve, 300));
+              return run(sql, params);
+            };
           },
           async bindAndVerify() {
             assert((await check()) === cfg.version);

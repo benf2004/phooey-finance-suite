@@ -78,6 +78,7 @@ it("copies two complete workspaces with colliding IDs, checks all files, refuses
             .prepare("INSERT INTO product_identity VALUES(1,?,?,?,1)")
             .run(product, w, product === "finance" ? e.financeId : e.invoiceId);
           if (product === "finance") {
+            if (w === "one") data.exec("CREATE TABLE hosted_workbook(id TEXT)");
             data
               .prepare("INSERT INTO accounts(id,name) VALUES('same',?)")
               .run(w);
@@ -191,6 +192,12 @@ it("copies two complete workspaces with colliding IDs, checks all files, refuses
       );
       src.close();
     }
+    const legacy = new DatabaseSync(entries[0].finance);
+    legacy.exec("INSERT INTO hosted_workbook VALUES ('preserve')");
+    legacy.close();
+    expect(() =>
+      rehearse(control, entries, join(dir, "unexpected")),
+    ).toThrow(/Unrecognized source tables/);
     expect(() =>
       rehearse(
         control,

@@ -170,3 +170,40 @@ it("keeps capacity email pending after a failed send and delivers recovery in or
     raw.close();
   }
 });
+
+it("rechecks D1 after throttling and never replays a partial schema, claim or ambiguous write", async () => {
+  const { D1Overloaded, pacedDatabase } =
+    await import("../scripts/shard-provision.mts");
+  const { template } = await import("../scripts/shard-schema.mts");
+  const sql = template("finance").namespace("abcdef0123456789").join(";\n");
+  let calls = 0,
+    checks = 0;
+  const sleep = async (ms: number) => {
+    expect(ms).toBeGreaterThan(10000);
+  };
+  const run = pacedDatabase(async (statement, params) => {
+    if (statement.startsWith("SELECT 1 FROM sqlite_master")) {
+      expect(params).toEqual(["px_abcdef0123456789_*"]);
+      checks++;
+      return checks === 1 ? [] : [{ found: 1 }];
+    }
+    if (++calls !== 2) throw new D1Overloaded();
+    return [];
+  }, sleep);
+  await run(sql);
+  expect([calls, checks]).toEqual([2, 1]);
+  await expect(run(sql)).rejects.toThrow(/interrupted namespace/);
+  await expect(
+    run("INSERT INTO shard_claim VALUES(?,?,?,?)"),
+  ).rejects.toBeInstanceOf(D1Overloaded);
+  expect([calls, checks]).toEqual([4, 2]);
+  const fail = pacedDatabase(
+    async () => {
+      throw Error("connection lost");
+    },
+    async () => {
+      throw Error("unsafe retry");
+    },
+  );
+  await expect(fail(sql)).rejects.toThrow("connection lost");
+});

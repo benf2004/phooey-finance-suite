@@ -113,7 +113,13 @@ export function copyNamespace(
   assert(
     extras
       .filter((r) => String(r.name).startsWith(from))
-      .every((r) => schema.copy.includes(String(r.name).slice(from.length))),
+      .every((r) => {
+        // Some original dedicated ledgers retain this obsolete table. Never
+        // omit data or relax the inventory check for a shard recovery.
+        if (!from && product === "finance" && r.name === "hosted_workbook")
+          return !source.prepare("SELECT 1 FROM hosted_workbook LIMIT 1").get();
+        return schema.copy.includes(String(r.name).slice(from.length));
+      }),
     "Unrecognized source tables",
   );
   const report: Record<string, ReturnType<typeof fingerprint>> = {};

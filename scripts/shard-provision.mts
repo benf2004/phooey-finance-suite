@@ -93,6 +93,43 @@ export type Query = (
   sql: string,
   params?: (string | number | null)[],
 ) => Promise<Record<string, unknown>[]>;
+// Keep D1 resource throttling distinct from ambiguous network failures.
+// Retry reads and unstarted schema installs only. A partially applied
+// namespace stays unpublished for reconciliation by the operator.
+export class D1Overloaded extends Error {}
+export function pacedDatabase(
+  run: Query,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((done) => setTimeout(done, ms)),
+): Query {
+  return async (sql, params) => {
+    const readOnly = /^SELECT\b/i.test(sql);
+    const cell = /^CREATE (?:VIRTUAL )?TABLE px_([0-9a-f]{16})_/i.exec(
+      sql,
+    )?.[1];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await run(sql, params);
+      } catch (error) {
+        if (
+          !(error instanceof D1Overloaded) ||
+          (!cell && !readOnly) ||
+          attempt >= 3
+        )
+          throw error;
+        await sleep(12000 * (attempt + 1));
+        if (cell) {
+          const existing = await run(
+            "SELECT 1 FROM sqlite_master WHERE name GLOB ? LIMIT 1",
+            ["px_" + cell + "_*"],
+          );
+          if (existing.length)
+            throw Error("Inspect interrupted namespace before resuming");
+        }
+      }
+    }
+  };
+}
 export interface Provisioner {
   control: Query;
   // Precondition: hold the private deployment lock. No provider credentials
