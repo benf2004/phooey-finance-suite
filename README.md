@@ -24,8 +24,8 @@
 How much can you spend on groceries before payday? Budget shows what you planned, what you spent, and what's left. You can plan on your own or share a budget with your household.
 
 <picture>
-  <source media="(max-width: 540px)" srcset="apps/finance/public/business/assets/budget-plan-mobile.png">
-  <img src="apps/finance/public/business/assets/budget-plan.png" alt="December budget showing $269.15 left for groceries and $145.61 left for transport">
+  <source media="(max-width: 540px)" srcset="docs/readme/budget-dashboard-mobile.png">
+  <img src="docs/readme/budget-dashboard.png" alt="Budget dashboard showing the cash balance over December and $841.11 left to spend">
 </picture>
 
 - Set spending limits and choose whether unused money rolls over to next month.
@@ -39,8 +39,8 @@ How much can you spend on groceries before payday? Budget shows what you planned
 See what your business earned after expenses. Finance brings your bank and card transactions together so you can follow your profit month by month and find the receipts behind the numbers.
 
 <picture>
-  <source media="(max-width: 540px)" srcset="apps/finance/public/business/assets/finance-overview-mobile.png">
-  <img src="apps/finance/public/business/assets/finance-overview.png" alt="A studio’s yearly overview showing $77,500 in income, $14,924 in expenses, and $62,576 in profit">
+  <source media="(max-width: 540px)" srcset="docs/readme/finance-overview-mobile.png">
+  <img src="docs/readme/finance-overview.png" alt="Finance overview comparing monthly income and expenses, with $62,576 in net cash flow for the year to date">
 </picture>
 
 - Enter transactions by hand, import a bank statement, or connect your bank through SimpleFIN.
@@ -55,8 +55,8 @@ See what your business earned after expenses. Finance brings your bank and card 
 Turn a list of hours, materials, or services into a PDF you can send to a client. When a payment comes in, record it in Invoicer to see who still owes you money.
 
 <picture>
-  <source media="(max-width: 540px)" srcset="apps/finance/public/business/assets/invoice-editor-mobile.png">
-  <img src="apps/finance/public/business/assets/invoice-editor.png" alt="Northline Studio preparing an invoice for Cedar &amp; Co. with a due date and payment terms">
+  <source media="(max-width: 540px)" srcset="docs/readme/invoicer-invoices-mobile.png">
+  <img src="docs/readme/invoicer-invoices.png" alt="Invoicer showing draft, overdue, paid, and issued invoices with $2,900 outstanding">
 </picture>
 
 - Save customer details and reuse your logo and layout on the next invoice.
