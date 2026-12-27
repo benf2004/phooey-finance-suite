@@ -26,6 +26,9 @@ export function ReportDatePicker<Key extends string>({
   summary,
   presets,
   Dialog,
+  disabled,
+  min,
+  max = "9999-12-31",
 }: {
   dates: Dates;
   value: Key | Dates;
@@ -33,6 +36,9 @@ export function ReportDatePicker<Key extends string>({
   summary: string;
   presets: Record<Key, string>;
   Dialog: ComponentType<RangeDialogProps>;
+  disabled?: boolean;
+  min?: string;
+  max?: string;
 }) {
   const options = [
     ...Object.keys(presets).map((value) => ({
@@ -57,6 +63,7 @@ export function ReportDatePicker<Key extends string>({
       <div className="range-picker">
         <Select
           className="report-range"
+          disabled={disabled}
           ref={trigger}
           aria-label="Date range"
           aria-describedby={description}
@@ -91,7 +98,8 @@ export function ReportDatePicker<Key extends string>({
               From
               <input
                 type="date"
-                max="9999-12-31"
+                min={min}
+                max={max}
                 required
                 data-focus
                 value={draft.start}
@@ -102,7 +110,8 @@ export function ReportDatePicker<Key extends string>({
               Through
               <input
                 type="date"
-                max="9999-12-31"
+                min={min}
+                max={max}
                 required
                 value={draft.end}
                 onChange={(e) => setDraft({ ...draft, end: e.target.value })}

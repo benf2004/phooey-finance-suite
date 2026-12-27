@@ -1385,10 +1385,10 @@ export function Wealth({
           )}
         </div>
       )}
-      {tab === "Overview" && <Overview history={history} />}
       {(tab === "Overview" || accounts) && (
         <Bank view={accounts ? "accounts" : "overview"} />
       )}
+      {tab === "Overview" && <Overview history={history} />}
       {assets && <AssetList key={data.assets?.length} snapshot={history[0]} />}
       {!accounts && !assets && (
         <div hidden={tab !== "Growth & retirement"}>

@@ -142,10 +142,12 @@ try {
       await page.getByText("Everyday checking").first().waitFor();
       await check("wealth");
       const sampleRange = role("group", "One-time sync");
-      const sampleEnd = await sampleRange.getByLabel("End date").inputValue();
-      await sampleRange.getByLabel("Start date").fill(sampleEnd);
+      const syncPeriod = role("combobox", "Date range", sampleRange);
+      await syncPeriod.click();
+      await role("option", "Last 7 days").click();
+      assert.equal(await syncPeriod.getAttribute("value"), "week");
       await button("Sync range", sampleRange).click();
-      await page.getByText(/Simulated sync from/).waitFor();
+      await page.getByText(/Simulated sync ·/).waitFor();
       await page.getByText("Earlier syncs (2)").waitFor();
       assert(
         await button("Add account").evaluate((el) =>
@@ -247,7 +249,7 @@ try {
         currency: "USD",
       }).format(Number(checking.replace(/[$,]/g, "")) - 50);
       assert.equal(await groupTotal.innerText(), expected);
-      await page.getByText(/Simulated sync from/).waitFor();
+      await page.getByText(/Simulated sync ·/).waitFor();
       await check("accounts-expanded");
       await heading.click();
       assert.equal(await heading.getAttribute("aria-expanded"), "false");

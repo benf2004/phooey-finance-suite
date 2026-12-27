@@ -12,6 +12,8 @@ import {
 import type { Data } from "../model";
 import {
   CalendarDays,
+  CircleCheck,
+  CircleAlert,
   ChevronRight,
   Clock3,
   ExternalLink,
@@ -24,7 +26,16 @@ import {
 import { addDays } from "../engine-calendar";
 import { bankCurrency } from "../statement-money";
 import { supportedCurrency } from "../currency";
-import { active, calendarDate, describeError, money } from "./format";
+import {
+  active,
+  calendarDate,
+  calendarRange,
+  describeError,
+  money,
+} from "./format";
+import { ReportDatePicker } from "../../../../packages/shared/ReportDatePicker";
+import { Dialog } from "./shared";
+import { reportDates } from "./report-range";
 import { AccountPicker } from "./Pickers";
 import { useBudget } from "./workspace";
 import {
@@ -200,6 +211,12 @@ function JobRows({
     const batches =
       job.totalBatches && job.totalBatches > 1 ? job.totalBatches : 0;
     const label = kind === "sync" ? "Bank sync" : "CSV import";
+    const Icon =
+      job.retryAt || inProgress(job)
+        ? Clock3
+        : job.status === "complete" && !job.error
+          ? CircleCheck
+          : CircleAlert;
     const status = job.retryAt
       ? "Waiting"
       : kind === "sync" && job.status === "complete" && job.error
@@ -209,6 +226,14 @@ function JobRows({
       <div className="job-row" key={job.id}>
         <div>
           <strong>
+            {kind === "sync" && (
+              <Icon
+                className={
+                  Icon === CircleCheck ? "sync-success" : "sync-status"
+                }
+                aria-hidden
+              />
+            )}
             {latest ? "Latest sync" : label}
             {(!latest || job.status !== "complete") && " · " + status}
           </strong>
@@ -224,6 +249,13 @@ function JobRows({
             <span>
               {job.completedBatches} of {batches} batches complete ·{" "}
               {job.processed} rows processed
+            </span>
+          ) : kind === "sync" &&
+            job.status === "complete" &&
+            job.total === job.processed ? (
+            <span>
+              {job.processed.toLocaleString()}{" "}
+              {job.processed === 1 ? "row" : "rows"}
             </span>
           ) : (
             job.total > 0 && (
@@ -1282,7 +1314,28 @@ const bankLabels: Record<string, string> = {
   attention: "Needs attention",
   paused: "Paused",
 };
-function OneTimeSync({
+const syncPresets = {
+  week: "Last 7 days",
+  month: "Last 30 days",
+  current: "This month",
+  lastMonth: "Last month",
+};
+
+type SyncPeriod = keyof typeof syncPresets | SyncRange;
+
+function syncDates(today: string, period: SyncPeriod): SyncRange {
+  if (typeof period !== "string") return period;
+  if (period === "lastMonth") return reportDates(today, period);
+  return {
+    start:
+      period === "current"
+        ? today.slice(0, 8) + "01"
+        : addDays(today, period === "week" ? -6 : -29),
+    end: today,
+  };
+}
+
+function QuickSync({
   disabled,
   submit,
 }: {
@@ -1290,6 +1343,46 @@ function OneTimeSync({
   submit: (range: SyncRange) => void;
 }) {
   const { today, demo } = useBudget();
+  const [period, select] = useState<SyncPeriod>("month");
+  const dates = syncDates(today, period);
+  return (
+    <div className="bank-quick-sync" role="group" aria-label="One-time sync">
+      <h3>
+        <Landmark aria-hidden />
+        One-time sync
+        {demo && <small>Simulation</small>}
+      </h3>
+      <ReportDatePicker
+        dates={dates}
+        value={period}
+        onChange={select}
+        presets={syncPresets}
+        summary={calendarRange(dates.start, dates.end)}
+        Dialog={Dialog}
+        min="1970-01-03"
+        max={today}
+        disabled={disabled}
+      />
+      <button
+        type="button"
+        className="secondary"
+        disabled={disabled}
+        onClick={() => submit(dates)}
+      >
+        <RefreshCw aria-hidden /> Sync range
+      </button>
+    </div>
+  );
+}
+
+function OneTimeSync({
+  disabled,
+  submit,
+}: {
+  disabled: boolean;
+  submit: (range: SyncRange) => void;
+}) {
+  const { today } = useBudget();
   return (
     <div className="bank-range" role="group" aria-label="One-time sync">
       <h3>
@@ -1306,11 +1399,7 @@ function OneTimeSync({
           Sync range
         </button>
       </SyncRangeForm>
-      <small>
-        {demo
-          ? "Simulation only. No bank will be contacted."
-          : "Includes both dates."}
-      </small>
+      <small>Includes both dates.</small>
     </div>
   );
 }
@@ -1323,15 +1412,21 @@ function BankOverview({
   range?: ReactNode;
 }) {
   return (
-    <div className="bank-controls bank-overview">
-      <div className="bank-activity">
-        <h3>
-          <Landmark aria-hidden />
-          Recent bank syncs
-        </h3>
+    <div className="bank-overview">
+      {range}
+      <div
+        className="bank-activity"
+        role="group"
+        aria-label="Recent bank syncs"
+      >
+        {!range && (
+          <h3>
+            <Landmark aria-hidden />
+            Bank sync
+          </h3>
+        )}
         {children}
       </div>
-      {range}
     </div>
   );
 }
@@ -1412,11 +1507,12 @@ function BankPanel({ overview }: { overview: boolean }) {
       </p>
     )
   );
+  const Range = overview ? QuickSync : OneTimeSync;
   const range = connection?.connected &&
     owner &&
     count > 0 &&
     connection.status !== "selecting" && (
-      <OneTimeSync
+      <Range
         key={connection.generation}
         disabled={syncDisabled}
         submit={({ start, end }) =>
@@ -1711,16 +1807,18 @@ function SampleBank() {
   function simulate(range: SyncRange) {
     const job = sampleJob(range, 0);
     setJobs((previous) => [job, ...previous].slice(0, 50));
-    setResult(
-      `Simulated sync from ${calendarDate(range.start, true)} to ${calendarDate(range.end, true)}. ${job.total} sample ${job.total === 1 ? "row" : "rows"} in this range.`,
-    );
+    setResult("Simulated sync · " + calendarRange(range.start, range.end));
   }
   return (
     <BankOverview
-      range={owner && <OneTimeSync disabled={false} submit={simulate} />}
+      range={owner && <QuickSync disabled={false} submit={simulate} />}
     >
       <JobRows jobs={jobs} kind="sync" />
-      {result && <small role="status">{result}</small>}
+      {result && (
+        <small role="status" className="sync-receipt">
+          {result}
+        </small>
+      )}
     </BankOverview>
   );
 }

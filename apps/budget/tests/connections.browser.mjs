@@ -230,7 +230,7 @@ try {
       // on Accounts, while owners can start a range sync on either tab.
       const overview = url.replace("#connections", "#wealth");
       await page.goto(overview);
-      await page.getByRole("heading", { name: "Recent bank syncs" }).waitFor();
+      await page.getByRole("group", { name: "Recent bank syncs" }).waitFor();
       await page.getByText("Latest sync", { exact: true }).waitFor();
       assert.equal(await page.getByText(warning).count(), 1);
       assert.equal(await page.getByLabel("First sync time").count(), 0);
@@ -238,10 +238,14 @@ try {
       assert.equal(await range.count(), 1);
       await page.getByText("Earlier syncs (1)").click();
       await page.getByText("Bank sync · Complete").waitFor();
-      await range.getByLabel("Start date").fill("2025-05-01");
-      await range.getByLabel("End date").fill("2025-04-30");
-      assert.equal(await range.locator("form").evaluate(form => form.checkValidity()), false);
-      await range.getByLabel("End date").fill("2025-05-01");
+      const periodPicker = range.getByRole("combobox", { name: "Date range" });
+      await chooseOption(periodPicker, "custom");
+      await dialog.getByLabel("From").fill("2025-05-01");
+      await dialog.getByLabel("Through").fill("2025-04-30");
+      assert(await button("Apply").isDisabled());
+      await dialog.getByLabel("Through").fill("2025-05-01");
+      await button("Apply").click();
+      await dialog.waitFor({ state: "hidden" });
       await check("overview-sync");
       await Promise.all([
         page.waitForResponse("**/connection/refresh"),
@@ -333,7 +337,7 @@ try {
       await page.goto(overview);
       await page.getByText("Latest sync · Waiting").waitFor();
       assert(await button("Sync range").isDisabled());
-      assert(await range.getByLabel("Start date").isDisabled());
+      assert(await periodPicker.isDisabled());
       fixtures.jobs.jobs[0] = previous;
       fixtures.connection = connected;
       fixtures.session.households[0].role = "viewer";
