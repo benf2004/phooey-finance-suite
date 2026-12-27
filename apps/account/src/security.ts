@@ -118,6 +118,12 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   const isPost = req.method === "POST";
   assert(isPost || req.method === "GET", 405, "Use GET or POST.");
   if (isPost) checkOrigin(req);
+  const connect=/^\/budget-link\/(apple|google)\/(options|finish)$/.exec(path);
+  if(connect && isPost && env.BUDGET_ORIGIN){
+    const start=connect[2]==="options";
+    const result=await budgetProvider(env,req,connect[1]==="apple"?"apple":"google",start,true);
+    return start?result:browserResult(result);
+  }
   const native = /^\/budget\/(apple|google)\/(options|finish)$/.exec(path);
   if (native && isPost && env.BUDGET_ORIGIN) {
     const provider = native[1] === "apple" ? "apple" : "google";
@@ -334,7 +340,11 @@ export async function securityRoute(req: Request, env: HostedEnv) {
       url.searchParams.set("next", "/cloud/security");
     return startIdentity(env, new Request(url, req));
   }
-  const c = await customer(env, req);
+  // A separate Budget sign-in may manage only its own factors. Never
+  // exchange it for a suite session or use it for identity linking.
+  const scoped = isPost && ["/register/options","/register/finish","/remove-key","/rename-key","/setup-code","/confirm-code","/remove-code"].includes(path)
+    && !readCookie(req,"session") && !!readCookie(req,"budget_portal");
+  const c = await customer(env, req, scoped?"budget_portal":"session");
   const setupNext = path === "/setup" ? url.searchParams.get("next") : null;
   const resumeSetup = setupNext
     ? encodeURIComponent(setupDestination(setupNext))
@@ -352,7 +362,7 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   )
     .bind(c.id)
     .first();
-  const session = await hash(readCookie(req, "session"));
+  const session = await hash(readCookie(req, scoped?"budget_portal":"session"));
   const fresh = await freshSession(env, session);
   if (!isPost && path === "/setup") {
     const next = setupReturnDestination(setupNext ?? "/cloud/account");
@@ -675,8 +685,9 @@ export async function activeSessions(
   req: Request,
   env: HostedEnv,
   c: Customer,
+  cookieName: "session"|"budget_portal"="session",
 ) {
-  const current = await hash(readCookie(req, "session"));
+  const current = await hash(readCookie(req, cookieName));
   const rows = (
     await env.CONTROL.prepare(
       "SELECT digest,audience,expires FROM sessions WHERE customer=? AND expires>? ORDER BY expires DESC,digest",

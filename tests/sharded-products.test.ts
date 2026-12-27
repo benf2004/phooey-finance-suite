@@ -400,7 +400,7 @@ for (const mode of ["budget", "mixed"]) {
             return Response.json({ id: form.get("metadata[phooey_customer]") });
           if (path === "/v1/checkout/sessions") {
             const user = form.get("customer")!;
-            expect(form.get("subscription_data[trial_period_days]")).toBe("30");
+            expect(form.get("subscription_data[trial_period_days]")).toBeNull();
             expect(trials.has(user)).toBe(false);
             trials.set(user, form.get("metadata[plan]") as Plan);
             return Response.json({

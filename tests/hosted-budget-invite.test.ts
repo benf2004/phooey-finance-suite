@@ -171,7 +171,7 @@ describe("optional signup invitation", () => {
     const account = await f.request(destination, {
       headers: { Cookie: cookie(done, "session") },
     });
-    expect(await account.text()).toContain("/cloud/checkout?plan=" + plan);
+    expect(await account.text()).toContain("/cloud/trial?plan=" + plan);
   });
 
   it("leaves ordinary signup unchanged when unchecked; does not send mail", async () => {

@@ -26,6 +26,7 @@ extension HostedSignIn.Step {
 
 struct Welcome: View {
     @Binding var join: Bool
+    var confirmAccount: ((String) async throws -> Void)? = nil
     @Environment(\.authorizationController) private var controller
     private var keyOnly: Bool { stage == .authenticator && auth?.allowsCode == false }
     @Environment(\.dynamicTypeSize) private var textSize
@@ -62,7 +63,7 @@ struct Welcome: View {
         .sheet(isPresented: $serverSheet) { ServerSignIn() }
         .onAppear {
             guard store.server.isHosted, preparedGoogle == nil, !busy else { return }
-            let client = HostedSignIn(http: store.http)
+            let client = HostedSignIn(http: store.http, accountOnly: confirmAccount != nil)
             client.prepareGoogle()
             preparedGoogle = client
         }
@@ -125,7 +126,7 @@ struct Welcome: View {
                     }
                 }
                 .disabled(activeProvider != nil)
-                if stage == .signIn {
+                if stage == .signIn && confirmAccount == nil {
                     Button {
                         field = nil
                         password = ""
@@ -257,11 +258,11 @@ struct Welcome: View {
         } label: {
             Text("Forgot Password?").frame(minHeight: 44).contentShape(Rectangle())
         }
-        Button {
+        if confirmAccount == nil { Button {
             reset(to: .signUp)
         } label: {
             Text("Sign up").bold().frame(minHeight: 44).contentShape(Rectangle())
-        }
+        } }
     }
 
     private func reset(to step: HostedSignIn.Step) {
@@ -300,7 +301,7 @@ struct Welcome: View {
             client = preparedGoogle
             self.preparedGoogle = nil
         } else {
-            client = HostedSignIn(http: store.http)
+            client = HostedSignIn(http: store.http, accountOnly: confirmAccount != nil)
         }
         auth = client
         run(provider: method) { try await apply(client.provider(method, authorize: authorize)) }
@@ -308,7 +309,7 @@ struct Welcome: View {
 
     private func submit(_ step: HostedSignIn.Step) {
         guard !busy else { return }
-        let client = auth ?? HostedSignIn(http: store.http)
+        let client = auth ?? HostedSignIn(http: store.http, accountOnly: confirmAccount != nil)
         auth = client
         run {
             try await apply(client.submit(step, address: email, password: password, code: code, name: name))
@@ -323,6 +324,7 @@ struct Welcome: View {
         case .next(let next):
             if stage == next { notice = "New code sent." }
             stage = next
+        case .confirmedAccount(let cookie): try await confirmAccount?(cookie)
         case .session(let value): try await store.signIn(value)
         case .returnToLogin(let text):
             reset(to: .signIn)

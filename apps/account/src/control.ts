@@ -51,6 +51,11 @@ export type HostedEnv = AppEnv & {
   IDENTITY_ORIGIN: string;
   IDENTITY_CLIENT: string;
   IDENTITY_SECRET: string;
+  STOREKIT_KEY_ID?:string;
+  STOREKIT_ISSUER?:string;
+  STOREKIT_PRIVATE_KEY?:string;
+  STOREKIT_SANDBOX_CUSTOMERS?:string;
+  STOREKIT_ENVIRONMENT?:"Production"|"Sandbox";
   STRIPE_SECRET: string;
   STRIPE_WEBHOOK_SECRET: string;
   STRIPE_PRICE: string;
@@ -79,6 +84,11 @@ export type Customer = {
   complimentary: number;
   free_plan: Plan | null;
   is_admin: number;
+  apple_until?:number;
+  apple_plan?:"budget"|"bundle"|null;
+  apple_renew?:number;
+  trial_until?:number;
+  trial_plan?:Plan|null;
   stripe_customer: string | null;
   subscription: string | null;
   plan: Plan;

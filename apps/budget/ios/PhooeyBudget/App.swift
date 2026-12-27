@@ -27,8 +27,8 @@ private struct BudgetRoot: View {
     @State private var invitationText = ""
 
     @ViewBuilder private var accountActions: some View {
-        if store.server.isHosted, let url = hostedAccountURL(store) {
-            Link(store.session["budgetOnly"].bool ? "Manage Budget Sign-In" : "Manage Phooey Account", destination: url)
+        if store.server.isHosted {
+            NavigationLink("Create Household or View Plans") { PhooeyAccount() }
         }
         Button("Sign Out") { Task { await store.signOut() } }
     }
@@ -63,7 +63,7 @@ private struct BudgetRoot: View {
                                 Label("Open a Household", systemImage: "person.2")
                             } description: {
                                 if store.session["ownUnavailable"].bool {
-                                    Text("Check your subscription or accept an invitation.")
+                                    Text("Check your plan or use an invitation to join a household.")
                                 }
                             } actions: {
                                 if store.server.isHosted {
@@ -94,6 +94,7 @@ private struct BudgetRoot: View {
             if !store.authenticated { widgetRoute = nil }
         }
         .onChange(of: store.authenticated) { if !store.authenticated { widgetRoute = nil } }
+        .task(id: store.session["userId"].string) { await BudgetPurchases.listen(store) }
         .task(id: phase) {
             guard phase == .active else { return }
             store.checkExpiry()

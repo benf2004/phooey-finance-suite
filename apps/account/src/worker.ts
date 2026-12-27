@@ -55,6 +55,9 @@ import {budgetDomain, budgetHandoff} from "./budget-domain";
 import { invoiceAlias, invoiceDomain, invoiceEntry, invoiceHandoff, invoiceOrigin } from "./invoicer-domain";
 import { forwardInvoice, publicInvoiceRead } from "./invoicer";
 import { socialProviders, startSocial, finishSocial } from "./social";
+import { nativeProfile } from "./native-account";
+import { appleNotice,refreshApple } from "./storekit";
+import { startTrial } from "./trials";
 import { addBudget, checkout, billingPortal, webhook, refreshCheckout, refreshHeldCheckouts, switchTrial } from "./billing";
 import { accountPage, accountUpdate, saveHostedName } from "./account";
 import { finishSignup, signupBody } from "./signup";
@@ -344,6 +347,24 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     }
   }
   if(isApp&&p==="/cloud/closure/status"&&read)return closureStatus(req,env);
+  if(isApp && req.method==="POST" && p==="/cloud/storekit/notifications")return appleNotice(req,env);
+  if(isApp && req.method==="POST" && p==="/cloud/native/profile")return nativeProfile(req,env);
+  if (isApp && p.startsWith("/cloud/native/personal/") && req.method==="POST") {
+    checkOrigin(req);
+    const personal=await customer(env,req,"budget_portal");
+    assert(personal && await budgetLoginFor(env,personal.id,"personal"),401,"Confirm your Budget identity again.");
+    const action=p.slice("/cloud/native/personal/".length);
+    if(action==="sessions")return activeSessions(req,env,personal,"budget_portal");
+    assert(["name","backup-email","backup-phone"].includes(action),404,"Unknown setting.");
+    return accountUpdate(new Request(portal(env)+"/cloud/account/"+action,req),env,personal);
+  }
+  if(isApp && p==="/cloud/native/closure"){
+    if(!read)checkOrigin(req);
+    const personal=await customer(env,req,"budget_portal");
+    const account=personal??await customer(env,req);
+    assert(account,401,"Confirm your identity again.");
+    return closurePage(req,env,account,ctx,true,!!personal);
+  }
   if (isPortal && p === "/cloud/webhook" && req.method === "POST")
     return webhook(env, req);
   if (p === "/sheets" || p.startsWith("/addon/") || p.startsWith("/cloud/sheets/") || p === "/cloud/google/callback")
@@ -562,6 +583,11 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if(isApp&&(p==="/cloud/gifts"||p.startsWith("/cloud/gifts/")))return giftPage(req,env,c);
     if(isApp&&p==="/cloud/closure")return closurePage(req,env,c,ctx);
     if (p === "/cloud/mobile/authorize" && req.method === "POST") return authorizeMobile(env, req, c);
+    if (p === "/cloud/trial" && req.method === "POST") {
+      const plan=url.searchParams.get("plan");
+      await startTrial(env,c,plan);
+      return redirect("/cloud/account?plan="+plan);
+    }
     if (p === "/cloud/checkout" && req.method === "POST") {
       const plan = url.searchParams.size === 1 ? url.searchParams.get("plan") : null;
       return redirect(c.is_admin ? "/cloud/open" : await checkout(env, c, plan));
@@ -785,7 +811,7 @@ export default {
         : errorMessage(e);
       const failed = new URL(req.url);
       const plan = failed.pathname === "/cloud/switch-trial" ? "budget"
-        : failed.pathname === "/cloud/checkout" ? failed.searchParams.get("plan") : null;
+        : ["/cloud/trial","/cloud/checkout"].includes(failed.pathname) ? failed.searchParams.get("plan") : null;
       if (isPlan(plan) && req.headers.get("Accept")?.includes("text/html"))
         return page("Unable to continue", `<p role="alert">${escape(message)}</p><a class="button" href="/cloud/account?plan=${plan}">Return to ${plan === "budget" ? "Budget" : "your plan"}</a>`, status);
       return req.headers.get("Accept")?.includes("text/html")
@@ -804,6 +830,7 @@ export default {
     if (!env.WORKSPACE_ID) {
       await retryClosures(env);
       await refreshHeldCheckouts(env);
+      await refreshApple(env);
       if(env.SHARDED==="true")await reapCheckouts(env.CONTROL);
       if (env.SHARDED !== "true" &&
         !(await env.CONTROL.prepare(

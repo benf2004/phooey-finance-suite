@@ -1,3 +1,4 @@
+import { mobilePlans } from "./native-account";
 import { z } from "zod";
 import { budgetDevice, deviceKey, registerBudgetDevice } from "./budget-device";
 import { budgetPage } from "../../budget/src/routes";
@@ -182,6 +183,7 @@ export async function budgetDomain(req: Request, env: HostedEnv) {
   )
     return redirect(env.BUDGET_PROMO_ORIGIN + "/");
   assert(env.BUDGET, 503, "Budget is temporarily unavailable.");
+  if (url.pathname === "/api/native-subscription")return mobilePlans(req,env);
   if (url.pathname.startsWith("/auth/mobile/")) {
     assert(url.origin === env.BUDGET_ORIGIN, 403, "Use the Budget domain.");
     if (url.pathname === "/auth/mobile/start" && req.method === "GET")

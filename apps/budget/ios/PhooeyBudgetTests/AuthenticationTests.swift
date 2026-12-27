@@ -184,6 +184,22 @@ final class AuthenticationTests: XCTestCase {
             XCTAssertFalse(message.contains("BCU8ZR2922"))
         }
 
+        @MainActor func testConfirmAccountUsesFreshSignInWithoutIssuingBudgetDevice() async throws {
+            for separate in [true, false] {
+                let backend = AuthenticationFixture()
+                backend.separateBudget = separate
+                backend.requireCode = true
+                let client = HostedSignIn(http: backend.client, accountOnly: true)
+                let first = try await client.submit(.signIn, address: "rain@example.test", password: "Example9!")
+                guard case .next(.authenticator) = first else { return XCTFail("Expected a second factor") }
+                let result = try await client.submit(.authenticator, address: "", code: "012345")
+                guard case .confirmedAccount(let cookie) = result else { return XCTFail("Expected fresh Account access") }
+                XCTAssertTrue(cookie.hasPrefix(separate ? "__Host-phooey_budget_portal=" : "__Host-phooey_session="))
+                XCTAssertFalse(backend.requests.contains("/auth/mobile/exchange"))
+                XCTAssertEqual(backend.requests.filter { $0 == "/cloud/budget" }.count, 1) // Initial nonce only.
+            }
+        }
+
         @MainActor func testNativeProvidersExchangeOnlyWithOriginalBudgetProof() async throws {
             for method in BudgetProvider.allCases {
                 let backend = AuthenticationFixture()
