@@ -1,12 +1,23 @@
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { decodeJwt, importPKCS8, SignJWT } from "jose";
 import { appleClientSecret } from "./apple-client.mts";
 
-const file = ".private/launch/providers.json";
+const providers = ".private/launch/providers.json";
+const appleFile = ".private/launch/apple-web.json";
 const [provider, keyPath, team, kid, service] = process.argv.slice(2);
 async function setup() {
-  const config = JSON.parse(await readFile(file, "utf8"));
+  // The shared installation keeps the archived provider file read-only.
+  const separate =
+    (provider === "apple" || provider === "check-apple") &&
+    (existsSync(appleFile) || !existsSync(providers));
+  const file = separate ? appleFile : providers;
+  const config =
+    separate && provider === "apple" && !existsSync(file)
+      ? {}
+      : JSON.parse(await readFile(file, "utf8"));
   if (provider === "check-apple" && keyPath) {
     if (config.appleLoginClient?.trim() !== keyPath)
       throw Error(
@@ -39,6 +50,13 @@ async function setup() {
     service &&
     /^[A-Za-z0-9.-]+$/.test(service)
   ) {
+    const fileId = /^AuthKey_([A-Z0-9]{10})\.p8$/.exec(basename(keyPath))?.[1];
+    if (fileId && fileId !== kid)
+      throw Error("Apple key ID does not match the signing key filename.");
+    if (config.appleLoginClient && config.appleLoginClient !== service)
+      throw Error(
+        "The Services ID differs from the configured Apple web client.",
+      );
     const key = await importPKCS8(await readFile(keyPath, "utf8"), "ES256");
     const expiry = Math.floor(Date.now() / 1000) + 180 * 86400;
     config.appleLoginClient = service;

@@ -74,6 +74,15 @@ function runGitCheck(args) {
 }
 function deploy() {
   const providers = read(join(dir, "providers.json"));
+  // A separately renewed Apple credential must survive a later release
+  // using the original private provider file.
+  const appleFile = join(dir, "apple-web.json");
+  if (existsSync(appleFile)) {
+    const apple = read(appleFile);
+    if (apple.appleLoginClient !== providers.appleLoginClient?.trim())
+      throw Error("The Apple renewal and provider file specify different Services IDs.");
+    providers.APPLE_LOGIN_SECRET = apple.APPLE_LOGIN_SECRET;
+  }
   const resources = read(join(dir, "resources.json"));
   const app = resources.accountOrigin || resources.appOrigin || legacyApp;
   if (app !== legacyApp && app !== "https://account.phooey.foo") throw Error("Use the approved Phooey identity origin.");
