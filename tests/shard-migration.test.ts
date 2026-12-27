@@ -100,6 +100,19 @@ it("copies two complete workspaces with colliding IDs, checks all files, refuses
       }
       entries.push(e);
     }
+    db.raw.exec(`
+      INSERT INTO workspaces(id,origin) VALUES('spare001','@spare001');
+      INSERT INTO budget_households(id,binding,state) VALUES('spare001','BUDGET_DB_spare001','ready');
+      UPDATE product_routes SET state='draining' WHERE workspace='spare001' AND product='finance';
+    `);
+    const partial = join(dir, "partial.db");
+    db.raw.exec("VACUUM INTO '" + partial + "'");
+    expect(() => rehearse(partial, entries, join(dir, "blocked"))).toThrow(
+      /Unfinished deployment/,
+    );
+    db.raw.exec(
+      "UPDATE product_routes SET state='draining' WHERE workspace='spare001' AND product='invoicer'",
+    );
     const control = join(dir, "control.db");
     db.raw.exec("VACUUM INTO '" + control + "'");
     const out = join(dir, "out");
@@ -195,9 +208,9 @@ it("copies two complete workspaces with colliding IDs, checks all files, refuses
     const legacy = new DatabaseSync(entries[0].finance);
     legacy.exec("INSERT INTO hosted_workbook VALUES ('preserve')");
     legacy.close();
-    expect(() =>
-      rehearse(control, entries, join(dir, "unexpected")),
-    ).toThrow(/Unrecognized source tables/);
+    expect(() => rehearse(control, entries, join(dir, "unexpected"))).toThrow(
+      /Unrecognized source tables/,
+    );
     expect(() =>
       rehearse(
         control,

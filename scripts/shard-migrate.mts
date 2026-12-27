@@ -222,6 +222,19 @@ export type Entry = {
   financeId: string;
   invoiceId: string;
 };
+// The old reserve parked unowned, never-activated pairs in generation zero.
+// A real rollout (including one half of a pair) still blocks the cutover.
+const unfinishedRoutes = `SELECT 1 FROM product_routes r WHERE r.state='draining'
+ AND NOT EXISTS (
+   SELECT 1 FROM workspaces w JOIN budget_households h ON h.id=w.id
+    WHERE w.id=r.workspace AND w.id GLOB 'spare[0-9][0-9][0-9]'
+      AND w.origin='@'||w.id AND w.owner IS NULL AND h.owner IS NULL
+      AND h.binding='BUDGET_DB_'||w.id AND h.state='ready'
+      AND NOT EXISTS(SELECT 1 FROM checkout_holds WHERE workspace=w.id)
+      AND 2=(SELECT count(*) FROM product_routes p WHERE p.workspace=w.id
+        AND p.state='draining' AND p.generation=0 AND p.target IS NULL
+        AND p.resource IS NULL AND p.fingerprint IS NULL))`;
+
 export function rehearse(
   controlFile: string,
   entries: Entry[],
@@ -259,12 +272,7 @@ export function rehearse(
         .get(),
       "Wait for active maintenance",
     );
-    assert(
-      !control
-        .prepare("SELECT 1 FROM product_routes WHERE state='draining'")
-        .get(),
-      "Unfinished deployment",
-    );
+    assert(!control.prepare(unfinishedRoutes).get(), "Unfinished deployment");
     assert.equal(
       control
         .prepare(
@@ -316,7 +324,7 @@ export function rehearse(
     AND NOT EXISTS(SELECT 1 FROM checkout_holds)
     AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE stage<>'complete')
     AND NOT EXISTS(SELECT 1 FROM product_schedule WHERE lease>unixepoch())
-    AND NOT EXISTS(SELECT 1 FROM product_routes WHERE state='draining')
+    AND NOT EXISTS(${unfinishedRoutes})
     AND (SELECT count(*) FROM workspaces w WHERE owner IS NOT NULL AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=w.owner))=?`,
         entries.length,
       );
