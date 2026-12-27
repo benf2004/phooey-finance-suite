@@ -308,7 +308,7 @@ function Frame({
   const addAccount =
     !active(data.accounts).filter(canTransact).length || page === "accounts";
   const addBill = page === "scheduled" && !addAccount;
-  const showPeriod = ["plan", "organize"].includes(page);
+  const showPeriod = page === "plan";
   const homeChoices = session.households.map((h) => (
     <button
       type="button"

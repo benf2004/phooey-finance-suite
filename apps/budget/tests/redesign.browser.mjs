@@ -58,6 +58,12 @@ try {
     try {
       await page.goto(base + "organize");
       await button("Expand Housing").click();
+      assert.equal(
+        await page.getByRole("button", { name: /^Choose period,/ }).count(),
+        0,
+      );
+      assert.equal(await button("Previous period").count(), 0);
+      assert.equal(await button("Next period").count(), 0);
       await button("Expand Repairs").click();
       await check("categories");
       await button("Add subcategory under Housing").click();

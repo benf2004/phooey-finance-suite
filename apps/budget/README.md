@@ -23,7 +23,7 @@ The GitHub source link provides code. Back up financial data separately. Export 
 
 ## Explore the household
 
-**Dashboard** opens at `#budget`. **Budget** keeps the existing `#plan` link. Use **Organize** for categories, payees, rules and tags. A category move takes effect at the start of the selected period.
+**Dashboard** opens at `#budget`. **Budget** keeps the existing `#plan` link. Use **Organize** for categories, payees, rules and tags. To change when a category move takes effect, choose the period in **Budget** first. The move applies from the start of that period.
 
 **Dashboard** and **Reports** share a date range. Choose **This month**, **Last month**, the last 3, 6 or 12 months, **This quarter**, **This year**, **Previous year**, **All time**, or **Custom**. The rolling ranges include the current calendar month. Custom includes both dates.
 
