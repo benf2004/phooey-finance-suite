@@ -13,6 +13,7 @@ import {
 import type { Action, Category, CategoryBalance, Data } from "../model";
 import { budgetOwners, spendingPlan } from "../named";
 
+import { periodAt } from "../engine-calendar";
 import { allocations } from "../engine-reports";
 import { previewRows } from "./PlanEditor";
 import {
@@ -60,9 +61,8 @@ export function CategoryForm({
   parent?: string;
   action?: "archive" | "replace";
 }) {
-  const { data, result, save, close, open } = useBudget();
-  const { period } = result;
-  const { start } = period;
+  const { data, today, save, close, open } = useBudget();
+  const { start } = periodAt(data, today);
   const [id] = useState(() => category?.id ?? crypto.randomUUID());
   const owners = budgetOwners(data, start);
   const [name, setName] = useState(category?.name ?? "");
@@ -236,8 +236,9 @@ export function CategoryForm({
       {category && (initialParent ?? "") !== parentId && (
         <>
           <p>
-            Move this branch from {calendarDate(start, true)}. Older periods
-            keep the previous path.
+            This move applies from the start of the current budget period (
+            {calendarDate(start, true)}). Earlier periods keep the previous
+            parent.
           </p>
           {affected}
         </>

@@ -54,7 +54,7 @@ private struct CategoryLibrary: View {
     @State private var selected: JSON?
     @State private var search = ""
     @State private var error: String?
-    private var date: String { store.result["period"]["start"].string }
+    private var date: String { store.result["currentPeriod"]["start"].string }
     private var ordered: [JSON] {
         let list = store.data["categories"].array.sorted {
             ($0["position"].isNull ? Int.max : $0["position"].int)
@@ -135,7 +135,7 @@ private struct CategoryEditor: View {
     let initial: JSON
     @State private var item: JSON
     @State private var tags: String
-    @State private var period: String
+    private let period: String
     @State private var replacement = ""
     @State private var confirming = false
     @State private var error: String?
@@ -145,7 +145,7 @@ private struct CategoryEditor: View {
         value.ledgerSet("parentId", initial.parent(on: start))
         _item = State(initialValue: value)
         _tags = State(initialValue: value["defaultTags"].ledgerText)
-        _period = State(initialValue: start)
+        period = start
     }
     private var existing: Bool { !initial["name"].string.isEmpty }
     private var choices: [LedgerOption] {
@@ -168,26 +168,11 @@ private struct CategoryEditor: View {
                 }
                 LedgerChooser(
                     title: "Parent", selection: $item.ledgerString("parentId"), choices: choices, empty: "Top level")
-                if existing {
-                    DatePicker(
-                        "Effective period",
-                        selection: Binding(
-                            get: { dayDate(period) },
-                            set: { date in
-                                do {
-                                    let oldParent = initial.parent(on: period)
-                                    period = try store.evaluate("periodAt", [store.data, .string(isoDay(date))])[
-                                        "start"
-                                    ].string
-                                    if item["parentId"].string == oldParent {
-                                        item.ledgerSet("parentId", initial.parent(on: period))
-                                    }
-                                } catch { self.error = error.localizedDescription }
-                            }), displayedComponents: .date)
-                }
                 LedgerField("Default tags", $tags, hint: "Separate with commas")
             } footer: {
-                if existing { Text("Parent changes apply from the period start.") }
+                if existing && item["parentId"].string != initial.parent(on: period) {
+                    Text("This move applies from the start of the current budget period. Earlier periods keep the previous parent.")
+                }
             }.disabled(!canEdit)
             Section("Appearance") {
                 CategoryIconPicker(selection: $item.ledgerString("icon"))
