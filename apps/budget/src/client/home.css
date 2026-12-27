@@ -138,11 +138,7 @@
   overflow-wrap: anywhere;
 }
 .home-cash {
-  --cash-line: #7653bd;
   padding: 3px 23px 18px;
-}
-[data-theme="dark"] .home-cash {
-  --cash-line: #b89afa;
 }
 .cash-summary strong {
   font-size: 32px;

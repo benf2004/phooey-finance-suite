@@ -81,7 +81,7 @@ export function CashOverview() {
                   series={[
                     {
                       name: "Cash balance",
-                      token: "--cash-line",
+                      token: "--blue",
                       area: true,
                       points: points.map((p) => p.amount),
                     },

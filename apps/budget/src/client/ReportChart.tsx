@@ -30,8 +30,7 @@ Chart.register(
 export type Series = {
   name: string;
   points: (number | null)[];
-  token:
-    "--blue" | "--positive" | "--ink" | "--muted" | "--red" | "--cash-line";
+  token: "--blue" | "--positive" | "--ink" | "--muted" | "--red";
   dash?: number[];
   area?: boolean;
 };
