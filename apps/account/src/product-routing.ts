@@ -15,7 +15,9 @@ type Route = {
   is_admin: number;
   complimentary: number;
 };
-export type Group = {
+export type Group = import("../../../packages/shards/storage").ShardBindings & {
+  LEDGER_WRAP_KEY?: string;
+  INVOICE_WRAP_KEY?: string;
   CONTROL: D1Database;
   ASSETS: Fetcher;
   PRODUCT_TARGET: string;
@@ -72,6 +74,7 @@ export function workspaceService(
   operation: "request" | "closure" = "request",
 ) {
   const name = suffix(id);
+  if (env.SHARDED === "true") requireBinding(env.PRODUCT_ROUTES);
   if (!env.PRODUCT_ROUTES) return env[`WORKSPACE_SERVICE_${name}`];
   return {
     async fetch(req: Request) {
@@ -83,6 +86,11 @@ export function workspaceService(
       if (!row && req.headers.has("Authorization"))
         return new Response(null, { status: 401 });
       requireBinding(row);
+      if (env.SHARDED === "true")
+        requireBinding(
+          row.state === "shared" &&
+            row.target === "phooey-group-finance-shards",
+        );
       let service: Fetcher | undefined;
       if (row.state === "shared") {
         const group = /^phooey-group-finance-([a-z][a-z0-9-]{0,15})$/.exec(
@@ -107,16 +115,22 @@ export function workspaceService(
 
 export async function assignment(env: Group, id: string, product: Product) {
   suffix(id);
-  requireBinding(Object.hasOwn(env.MEMBERS, id));
+  const shared = env.SHARDED === "true";
+  if (shared)
+    requireBinding(
+      env.PRODUCT_TARGET === "phooey-group-" + product + "-shards" &&
+        env.PRODUCT_MODE === "shared",
+    );
+  else requireBinding(Object.hasOwn(env.MEMBERS, id));
   const row = await env.CONTROL.prepare(
     `
     SELECT r.*,w.origin,w.owner,c.finance_until,c.complimentary,c.is_admin
     FROM product_routes r JOIN workspaces w ON w.id=r.workspace
     LEFT JOIN hosted_accounts c ON c.id=w.owner
     WHERE r.workspace=? AND r.product=? AND r.state IN ('shared','dedicated')
-      AND r.target=? AND r.generation=? AND r.generation>0`,
+      AND r.target=? AND r.generation=coalesce(?,r.generation) AND r.generation>0`,
   )
-    .bind(id, product, env.PRODUCT_TARGET, env.MEMBERS[id])
+    .bind(id, product, env.PRODUCT_TARGET, shared ? null : env.MEMBERS[id])
     .first<Route>();
   requireBinding(row && row.state === env.PRODUCT_MODE);
   return row;

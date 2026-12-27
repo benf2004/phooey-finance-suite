@@ -1,10 +1,11 @@
+import {openCell,type ShardBindings} from "../../../../packages/shards/storage";
 import { z } from "zod";
 import type { Member, Role, Session } from "../model";
 import { body, check, hash, now, token } from "./helpers";
 import { verify } from "./storage";
 export type Maintenance = { kind: "maintenance"; householdId: string; token: string };
 export type Message = Maintenance | { householdId: string; jobId: string };
-export interface Env {
+export interface Env extends ShardBindings {
   LOGO_DEV_PUBLISHABLE_KEY?:string;
   DB?: D1Database;
   CONTROL?: D1Database;
@@ -32,7 +33,11 @@ export type Access = {
 };
 export const registry = (env: Env) => env.CONTROL ?? env.DB!;
 export const hosted = (env: Env) => !!env.CONTROL;
-export function getDatabase(env: Env, access: Pick<Access, "id" | "binding">) {
+export async function getDatabase(env: Env, access: Pick<Access, "id" | "binding">, probe=false) {
+  if (hosted(env) && env.SHARDED==="true") {
+    check(access.binding==="BUDGET_DB_"+access.id.replaceAll("-","_"),503,"Unexpected household binding.");
+    return (await openCell(env, env.CONTROL!, "budget", access.id,probe)).db;
+  }
   const db = hosted(env)
     ? env[`BUDGET_DB_${access.id.replaceAll("-", "_")}`]
     : env.DB;
@@ -233,7 +238,7 @@ export async function session(env: Env, actor: Actor): Promise<Session> {
       ownUnavailable = true;
     if (slot?.state === "ready" && !slot.owner) {
       try {
-        await verify(getDatabase(env, slot), slot.id);
+        await verify(await getDatabase(env, slot), slot.id);
         await registry(env)
           .prepare(
             "UPDATE budget_households SET state='active',owner=? WHERE id=? AND owner IS NULL AND state='ready' AND EXISTS(SELECT 1 FROM budget_entitlements e WHERE e.principal=? AND e.household=? AND (e.paid_until>unixepoch() OR e.complimentary OR e.is_admin))",

@@ -1,3 +1,4 @@
+import { headroom, isSharded } from "./shards";
 import { assert, hash, id, now, randomToken, readText } from "../../finance/src/server/util";
 import { rateLimit } from "../../finance/src/server/auth";
 import {
@@ -79,6 +80,7 @@ async function buy(env: HostedEnv, c: Customer): Promise<Response> {
     await reconcileGift(env, gift.checkout);
     return redirect("/cloud/gifts");
   }
+  if(isSharded(env))assert((await headroom(env.CONTROL)).bundle>0,503,"Gift purchases are temporarily paused.");
   const session = await stripe(
     env,
     "checkout/sessions",

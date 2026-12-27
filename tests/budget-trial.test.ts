@@ -1,3 +1,5 @@
+import { template } from "../scripts/shard-schema.mts";
+import { definition, token } from "../scripts/shard-provision.mts";
 import { createHmac } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { refreshHeldCheckouts } from "../apps/account/src/billing";
@@ -125,91 +127,134 @@ function setup() {
   };
 }
 
-it("takes Budget signup through expired login, verified profile, on-demand refill, Stripe return and household activation", async () => {
-  const { request, db, checkout, refill, end, providerSession } = setup();
-  const entry = await request(budget + "/auth/login?signup=1");
-  const prompt = await request(location(entry));
-  const start = await request(portal + location(prompt));
-  const retry = await request(portal + "/cloud/signup", {
-    headers: { Cookie: cookie(start, "signup_plan") },
-  });
-  expect(location(retry)).toBe(location(prompt));
-  const auth = await request(portal + location(retry));
-  const state = new URL(location(auth)).searchParams.get("state");
-  const callback = await request(
-    portal + "/cloud/callback?code=test&state=" + state,
-    { headers: { Cookie: cookie(auth, "login") } },
-  );
-  const proof = cookie(callback, "login");
-  const page = await request(portal + location(callback), {
-    headers: { Cookie: proof },
-  });
-  expect(await page.text()).toContain("Budget · $10/year");
-  const done = await request(portal + location(callback), {
-    ...post(proof),
-    body: new URLSearchParams({
-      displayName: "New",
-      flow: await hash(proof.split("=")[1]),
-    }),
-  });
-  expect(location(done)).toBe(portal + destination);
-  const session = cookie(done, "session");
-  const headers = { Cookie: session };
-  const offer = await request(location(done), { headers });
-  expect(await offer.text()).toContain("/cloud/checkout?plan=budget");
-  expect(refill).not.toHaveBeenCalled();
-  const link = await request(
-    portal + "/cloud/checkout?plan=budget",
-    post(session),
-  );
-  expect(location(link), await link.text()).toBe(
-    "https://checkout.example.test/checkout",
-  );
-  expect(refill).toHaveBeenCalledExactlyOnceWith(
-    "https://capacity-internal.invalid/refill",
-    { method: "POST" },
-  );
-  expect(checkout[0].get("line_items[0][price]")).toBe("home");
-  expect(checkout[0].get("subscription_data[trial_period_days]")).toBe("30");
-  const owner = () =>
-    db.raw.prepare("SELECT owner FROM workspaces WHERE id='spare001'").get()!
-      .owner;
-  expect(owner()).toBeNull();
-  expect(
-    db.raw.prepare("SELECT count(*) n FROM available_workspaces").get()?.n,
-  ).toBe(0);
-  providerSession.status = "open";
-  const pending = await request(checkout[0].get("success_url")!, { headers });
-  expect(await pending.text()).toContain("Checking your Budget subscription");
-  expect(owner()).toBeNull();
-  providerSession.status = "complete";
-  const success = await request(checkout[0].get("success_url")!, { headers });
-  expect(location(success)).toBe(budget + "/auth/login");
-  expect(
-    db.raw
-      .prepare(
-        "SELECT id,budget_until,finance_until FROM hosted_accounts WHERE subscription='sub'",
-      )
-      .get(),
-  ).toEqual({ id: owner(), budget_until: end, finance_until: 0 });
-  expect(db.raw.prepare("SELECT * FROM checkout_holds").get()).toBeUndefined();
-  const enter = await request(location(success));
-  const ticket = await request(location(enter), { headers });
-  const accept = await request(location(ticket), {
-    headers: { Cookie: cookie(enter, "budget_enter") },
-  });
-  expect(location(accept)).toBe("/#budget");
-  const data = await request(budget + "/api/session", {
-    headers: { Cookie: cookie(accept, "session") },
-  });
-  expect(await data.json()).toMatchObject({
-    households: [{ id: "spare001", role: "owner" }],
-  });
-  expect(
-    location(await request(checkout[0].get("success_url")!, { headers })),
-  ).toBe(budget + "/auth/login");
-  expect(checkout).toHaveLength(1);
-});
+it.each([false, true])(
+  "takes Budget signup through expired login, verified profile, Stripe return and household activation (sharded=%s)",
+  async (sharded) => {
+    const {
+      request,
+      db,
+      checkout,
+      refill,
+      end,
+      providerSession,
+      service,
+      env,
+    } = setup();
+    if (sharded) {
+      const id = token(),
+        cell = token(),
+        home = sqlite("tests/fixtures");
+      home.raw.exec(
+        [
+          ...definition({ id, product: "budget", capacity: 1 }),
+          ...template("budget").namespace(cell),
+        ].join(";"),
+      );
+      db.raw
+        .prepare("INSERT INTO storage_shards VALUES(?,'budget','ready',1)")
+        .run(id);
+      db.raw
+        .prepare(
+          "INSERT INTO shard_cells(shard,cell,product) VALUES(?,?,'budget')",
+        )
+        .run(id, cell);
+      Object.assign(service, { SHARDED: "true", ["SHARD_" + id]: home });
+      env.SHARDED = "true";
+    }
+    const entry = await request(budget + "/auth/login?signup=1");
+    const prompt = await request(location(entry));
+    const start = await request(portal + location(prompt));
+    const retry = await request(portal + "/cloud/signup", {
+      headers: { Cookie: cookie(start, "signup_plan") },
+    });
+    expect(location(retry)).toBe(location(prompt));
+    const auth = await request(portal + location(retry));
+    const state = new URL(location(auth)).searchParams.get("state");
+    const callback = await request(
+      portal + "/cloud/callback?code=test&state=" + state,
+      { headers: { Cookie: cookie(auth, "login") } },
+    );
+    const proof = cookie(callback, "login");
+    const page = await request(portal + location(callback), {
+      headers: { Cookie: proof },
+    });
+    expect(await page.text()).toContain("Budget · $10/year");
+    const done = await request(portal + location(callback), {
+      ...post(proof),
+      body: new URLSearchParams({
+        displayName: "New",
+        flow: await hash(proof.split("=")[1]),
+      }),
+    });
+    expect(location(done)).toBe(portal + destination);
+    const session = cookie(done, "session");
+    const headers = { Cookie: session };
+    const offer = await request(location(done), { headers });
+    expect(await offer.text()).toContain("/cloud/checkout?plan=budget");
+    expect(refill).not.toHaveBeenCalled();
+    const link = await request(
+      portal + "/cloud/checkout?plan=budget",
+      post(session),
+    );
+    expect(location(link), await link.text()).toBe(
+      "https://checkout.example.test/checkout",
+    );
+    if (sharded) expect(refill).not.toHaveBeenCalled();
+    else
+      expect(refill).toHaveBeenCalledExactlyOnceWith(
+        "https://capacity-internal.invalid/refill",
+        { method: "POST" },
+      );
+    expect(checkout[0].get("line_items[0][price]")).toBe("home");
+    expect(checkout[0].get("subscription_data[trial_period_days]")).toBe("30");
+    const assigned = sharded
+      ? String(
+          db.raw.prepare("SELECT workspace FROM checkout_holds").get()!
+            .workspace,
+        )
+      : "spare001";
+    const owner = () =>
+      db.raw.prepare("SELECT owner FROM workspaces WHERE id=?").get(assigned)!
+        .owner;
+    expect(owner()).toBeNull();
+    expect(
+      db.raw.prepare("SELECT count(*) n FROM available_workspaces").get()?.n,
+    ).toBe(0);
+    providerSession.status = "open";
+    const pending = await request(checkout[0].get("success_url")!, { headers });
+    expect(await pending.text()).toContain("Checking your Budget subscription");
+    expect(owner()).toBeNull();
+    providerSession.status = "complete";
+    const success = await request(checkout[0].get("success_url")!, { headers });
+    expect(location(success)).toBe(budget + "/auth/login");
+    expect(
+      db.raw
+        .prepare(
+          "SELECT id,budget_until,finance_until FROM hosted_accounts WHERE subscription='sub'",
+        )
+        .get(),
+    ).toEqual({ id: owner(), budget_until: end, finance_until: 0 });
+    expect(
+      db.raw.prepare("SELECT * FROM checkout_holds").get(),
+    ).toBeUndefined();
+    const enter = await request(location(success));
+    const ticket = await request(location(enter), { headers });
+    const accept = await request(location(ticket), {
+      headers: { Cookie: cookie(enter, "budget_enter") },
+    });
+    expect(location(accept)).toBe("/#budget");
+    const data = await request(budget + "/api/session", {
+      headers: { Cookie: cookie(accept, "session") },
+    });
+    expect(await data.json()).toMatchObject({
+      households: [{ id: assigned, role: "owner" }],
+    });
+    expect(
+      location(await request(checkout[0].get("success_url")!, { headers })),
+    ).toBe(budget + "/auth/login");
+    expect(checkout).toHaveLength(1);
+  },
+);
 
 it("lets a Finance trial owner explicitly correct the plan without resetting the trial or assigning another slot", async () => {
   const { db, request, env, refill, changes, checkout, sub, price, end } =

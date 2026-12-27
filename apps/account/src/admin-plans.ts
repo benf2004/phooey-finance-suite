@@ -1,3 +1,4 @@
+import { claimShards, isSharded } from "./shards";
 import { AppError, assert, hash, id, now } from "../../finance/src/server/util";
 import {
   budgetSlotReady,
@@ -469,12 +470,6 @@ export async function confirmPlan(
   const { kind, next, previous, billing, ends } = change;
   const cancel = billing?.cancel ?? null;
   const budget = !cancel && (next === "budget" || next === "bundle");
-  if (budget)
-    assert(
-      env.BUDGET_ORIGIN && (await budgetSlotReady(env, c.workspace, c.id)),
-      409,
-      "Budget is unavailable. No plan changes were made.",
-    );
   if (billing) {
     assert(
       next !== "none" && (await freshSession(env, session)),
@@ -487,6 +482,17 @@ export async function confirmPlan(
   assert(currentPlans(c)[kind] === previous, 409, changed);
   if (kind === "trial")
     assert(manualPlan(ends) === (next === "none" ? null : next), 409, changed);
+
+  if (isSharded(env) && !cancel && next !== "none") {
+    const assigned=await claimShards(env,c.id,next,false);
+    assert(assigned.id===c.workspace,409,changed);
+  }
+  if (budget)
+    assert(
+      env.BUDGET_ORIGIN && (await budgetSlotReady(env, c.workspace, c.id)),
+      409,
+      "Budget is unavailable. No plan changes were made.",
+    );
 
   // Serialize competing confirmations, recheck the live session and slot
   // after all provider reads, and record who approved the exact change.

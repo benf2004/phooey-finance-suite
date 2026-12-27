@@ -90,9 +90,10 @@ function* chunks(values: Iterable<unknown>) {
   if (count) yield { json: text + "]", count };
 }
 export async function verify(db: D1Database, household: string) {
+  // Resolve the legacy records table in the same namespace without reading rows.
   const match = await db
     .prepare(
-      "SELECT 1 FROM budget_identity WHERE singleton=1 AND household=? AND version=1 AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='budget_records_v4')",
+      "SELECT 1 FROM budget_identity WHERE singleton=1 AND household=? AND version=1 AND NOT EXISTS(SELECT 1 FROM budget_records_v4 LIMIT 0)",
     )
     .bind(household)
     .first();

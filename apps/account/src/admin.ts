@@ -1,3 +1,4 @@
+import { capacityError, headroom, isSharded, newWorkspace } from "./shards";
 import { z } from "zod";
 import { AppError, assert, hash, id, now } from "../../finance/src/server/util";
 import {
@@ -266,13 +267,18 @@ async function grantFreeAccount(
   const db = env.CONTROL;
   const reserved = id();
   try {
-    const [, , lookup] = await db.batch<{ complimentary: number }>([
+    const batch = await db.batch<{ complimentary: number }>([
       db
         .prepare(
           `INSERT INTO customers(id,subject,email,pending_free)
         SELECT ?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM customers WHERE email=? COLLATE NOCASE)`,
         )
         .bind(reserved, "free-invite:" + reserved, email, email),
+      ...(isSharded(env)?[db.prepare(`INSERT INTO shard_claim(customer,workspace,plan,hold)
+      SELECT c.id,coalesce(w.id,?1),'bundle',0 FROM customers c LEFT JOIN workspaces w ON w.owner=c.id
+      WHERE c.email=?2 COLLATE NOCASE AND (SELECT count(*) FROM customers WHERE email=?2 COLLATE NOCASE)=1
+      AND c.paid_until<=unixepoch() AND c.subscription IS NULL AND c.checkout_id IS NULL AND c.checkout_attempt IS NULL
+      AND NOT EXISTS(SELECT 1 FROM free_accounts WHERE customer=c.id)`).bind(newWorkspace(),email)]:[]),
       db
         .prepare(
           `INSERT INTO free_accounts(customer,granted_by)
@@ -288,6 +294,7 @@ async function grantFreeAccount(
         )
         .bind(email),
     ]);
+    const lookup = batch[batch.length-1];
     assert(
       lookup.results.length === 1,
       409,
@@ -299,6 +306,7 @@ async function grantFreeAccount(
       "This account already has billing activity. Manage its existing subscription in Stripe.",
     );
   } catch (error) {
+    if (String(error).includes("Plan capacity unavailable")) capacityError(error);
     if (String(error).includes("No available hosted workspace"))
       throw new AppError(
         409,
@@ -419,6 +427,7 @@ export async function adminRoute(
     (SELECT count(*) FROM free_accounts) AS free,
     (SELECT count(*) FROM available_workspaces) AS available`,
   ).first<{ accounts: number; free: number; available: number }>();
+  const room = isSharded(env) ? await headroom(env.CONTROL) : null;
   const size = 50;
   const { results } = await env.CONTROL.prepare(
     `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.cancel_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,w.id AS workspace,e.blocker
@@ -458,7 +467,7 @@ export async function adminRoute(
   return page(
     "Hosted accounts",
     `<div class="admin-directory"><div class="admin-toolbar"><p>Manage access to Budget, Finance and Invoicer.</p><div class="actions"><a href="/cloud/open">Open dashboard</a><a href="/cloud/account">Your account</a></div></div>
-    <dl class="admin-stats"><div><dt>Total accounts</dt><dd>${counts?.accounts ?? 0}</dd></div><div><dt>Free accounts</dt><dd>${counts?.free ?? 0}</dd></div><div><dt>Available workspaces</dt><dd>${counts?.available ?? 0}</dd></div></dl>
+    <dl class="admin-stats"><div><dt>Total accounts</dt><dd>${counts?.accounts ?? 0}</dd></div><div><dt>Free accounts</dt><dd>${counts?.free ?? 0}</dd></div>${room ? `<div><dt>Budget places</dt><dd>${room.budget}</dd></div><div><dt>Finance with Invoicer</dt><dd>${room.finance}</dd></div><div><dt>Bundle places</dt><dd>${room.bundle}</dd></div>` : `<div><dt>Available workspaces</dt><dd>${counts?.available ?? 0}</dd></div>`}</dl>
     <section class="admin-grant"><h2>Grant a free trial</h2>
     <p>Enter an existing or new account email. Trials start now and end automatically. Grants can extend a trial without shortening it or changing billing.</p>
     <form method="post" action="/admin" aria-label="Grant a free trial">

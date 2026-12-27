@@ -1,3 +1,4 @@
+import { claimShards, isSharded } from "./shards";
 import { isPlan, type Plan } from "./pricing";
 import { operationalAlert } from "./operations";
 import { z } from "zod";
@@ -39,6 +40,8 @@ export type HostedEnv = AppEnv & {
   APPLE_LOGIN_SECRET?: string;
   PORTAL_ORIGIN: string;
   WORKSPACE_ID?: string;
+  PHOOEY_MAINTENANCE?: string;
+  SHARDED?: string;
   PRODUCT_ROUTES?: boolean;
   [binding: `FINANCE_GROUP_${string}`]: Fetcher | undefined;
   DEDICATED_FENCE?: boolean;
@@ -256,6 +259,10 @@ export async function workspace(env: HostedEnv, customerId: string) {
     .bind(customerId)
     .first<Slot>();
   if (existing) return existing;
+  if(isSharded(env)){
+    if(!await env.CONTROL.prepare("SELECT 1 FROM account_admins WHERE customer=?").bind(customerId).first())return null;
+    return claimShards(env,customerId,"bundle",false);
+  }
   // An administrator receives their own workspace, never access to another
   // customer's ledger. Re-check the grant in the atomic allocation statement.
   await env.CONTROL.prepare(
@@ -275,7 +282,8 @@ export async function workspace(env: HostedEnv, customerId: string) {
 export async function reserve(
   env: HostedEnv,
   customerId: string,
-  {needsBudget = true, checkout = false, skip = []}: {
+  {needsBudget = true, checkout = false, skip = [], plan = needsBudget ? "bundle" : "finance"}: {
+    plan?: Plan;
     needsBudget?: boolean;
     checkout?: boolean;
     skip?: string[];
@@ -283,20 +291,14 @@ export async function reserve(
 ) {
   assert(!(await pendingBudgetInvite(env,customerId)),409,"Finish or cancel your Budget invitation before activating the plan.");
   const existing = await workspace(env, customerId);
-  if (existing) return existing;
+  if (existing && !isSharded(env)) return existing;
   const ready = needsBudget && env.BUDGET_ORIGIN
     ? `AND EXISTS(SELECT 1 FROM budget_households h WHERE h.id=w.id AND h.state='ready'
        AND h.owner IS NULL AND h.binding='BUDGET_DB_'||replace(w.id,'-','_'))`
     : "";
   const db = env.CONTROL;
-  // Reap only unpublished attempts. A link handed to a customer must be
-  // confirmed expired by Stripe before we can release its hold.
-  await db.batch([
-    db.prepare(`UPDATE customers SET checkout_attempt=NULL WHERE checkout_id IS NULL
-      AND id IN (SELECT customer FROM checkout_holds WHERE started<unixepoch()-900)`),
-    db.prepare(`DELETE FROM checkout_holds WHERE started<unixepoch()-900
-      AND EXISTS(SELECT 1 FROM customers WHERE id=customer AND checkout_id IS NULL)`),
-  ]);
+  await reapCheckouts(db);
+  if(isSharded(env))return claimShards(env,customerId,plan,checkout);
   const claim = async () => {
     await db.prepare(`INSERT INTO checkout_holds(customer,workspace)
       SELECT ?1,w.id FROM available_workspaces w
@@ -896,4 +898,15 @@ export async function milestone(
   )
     .bind(customerId, event)
     .run();
+}
+
+export async function reapCheckouts(db:D1Database){
+  // Reap only unpublished attempts. A link handed to a customer must be
+  // confirmed expired by Stripe before we can release its hold.
+  await db.batch([
+    db.prepare(`UPDATE customers SET checkout_attempt=NULL WHERE checkout_id IS NULL
+      AND id IN (SELECT customer FROM checkout_holds WHERE started<unixepoch()-900)`),
+    db.prepare(`DELETE FROM checkout_holds WHERE started<unixepoch()-900
+      AND EXISTS(SELECT 1 FROM customers WHERE id=customer AND checkout_id IS NULL)`),
+  ]);
 }

@@ -1,0 +1,172 @@
+import {
+  stage,
+  stageRows,
+  type JobContext,
+} from "../apps/budget/src/server/jobs-common";
+import { workspaceFiles } from "../packages/shards/storage";
+import { it, expect } from "vitest";
+import { sqlite } from "./fixtures/hosted";
+import { dispatchDue, runDue } from "../apps/budget/src/server/scheduler";
+import { type Env, type Maintenance } from "../apps/budget/src/server/access";
+import { products, registerCell, token } from "../scripts/shard-provision.mts";
+import { threshold } from "../scripts/shard-operator.mts";
+import { headroom } from "../apps/account/src/shards";
+
+it("separates depletion, low capacity, the expansion limit and recovery", () => {
+  const level = (available: number, assigned = 100) =>
+    threshold({
+      product: "budget",
+      available,
+      assigned,
+      provisioned: available + assigned,
+    });
+  expect([
+    level(0),
+    level(1),
+    level(150),
+    level(500, 4500),
+    level(500),
+  ]).toEqual(["closed", "urgent", "low", "ok", "ok"]);
+});
+it.runIf(process.env.PHOOEY_SHARD_LOAD === "1")(
+  "simulates 5000 bundles, scheduling and retry with the real CONTROL triggers",
+  async () => {
+    const db = sqlite("apps/account/hosted/migrations"),
+      { raw } = db;
+    try {
+      const insert = raw.prepare(registerCell);
+      raw.exec("BEGIN");
+      for (const product of products) {
+        const add = raw.prepare(
+          "INSERT INTO storage_shards VALUES(?,?,'ready',250)",
+        );
+        for (let i = 0; i < 20; i++) {
+          const shard = token();
+          add.run(shard, product);
+          for (let j = 0; j < 250; j++) {
+            const cell = token();
+            insert.run(
+              cell,
+              shard,
+              product,
+              ...(product === "budget"
+                ? [null, null, null]
+                : [cell, cell, "test"]),
+            );
+          }
+        }
+        expect(() => add.run(token(), product)).toThrow(/limit/);
+      }
+      const customer = raw.prepare(
+        "INSERT INTO customers(id,subject,email) VALUES(?1,?1,?1||'@example.test')",
+      );
+      const claim = raw.prepare(
+        "INSERT INTO shard_claim VALUES(?1,?1,'bundle',1)",
+      );
+      const activate = raw.prepare(
+        "UPDATE customers SET plan='bundle',paid_until=unixepoch()+3600 WHERE id=?",
+      );
+      const home = raw.prepare(
+        "UPDATE budget_households SET state='active',owner=?1,next_sync=0 WHERE id=?1",
+      );
+      const jobs: Maintenance[] = [];
+      const env = {
+        CONTROL: db,
+        JOBS: {
+          sendBatch: async (batch: { body: Maintenance }[]) =>
+            jobs.push(...batch.map((m) => m.body)),
+        },
+      } as unknown as Env;
+      const staged = new Map<string, string>();
+      const files = {
+        put: async (k: string, v: string) => staged.set(k, v),
+        delete: async (k: string) => staged.delete(k),
+      } as unknown as R2Bucket;
+      const start = Date.now();
+      for (let i = 1; i <= 5000; i++) {
+        const id = "w" + i;
+        customer.run(id);
+        claim.run(id);
+        activate.run(id);
+        home.run(id);
+        // Use colliding job IDs and retry the upload on every household.
+        const ctx = {
+          files: workspaceFiles(files, id, ["imports"]),
+          householdId: id,
+        } as JobContext;
+        const path = stage(ctx, "duplicate");
+        await stageRows(ctx, path, [{ owner: id }], async () => false);
+        await stageRows(ctx, path, [{ owner: id }], async () => true);
+        if (i % 100 === 0)
+          await dispatchDue(env, Math.floor(Date.now() / 1000));
+      }
+      raw.exec("COMMIT");
+      customer.run("extra");
+      expect(() => claim.run("extra")).toThrow(/capacity/);
+      expect(await headroom(env.CONTROL!)).toEqual({
+        budget: 0,
+        finance: 0,
+        bundle: 0,
+      });
+      expect(jobs.length).toBe(5000);
+      expect(staged.size).toBe(5000);
+      const done = new Set<string>();
+      const maintain = async (_: Env, id: string) => {
+        if (
+          done.has(id) ||
+          JSON.parse(staged.get("imports/" + id + "/duplicate")!)[0].owner !==
+            id
+        )
+          throw Error("Invalid delivery");
+        done.add(id);
+      };
+      for (const job of jobs) {
+        await runDue(env, job, maintain);
+        await runDue(env, job, maintain);
+      }
+      expect(done.size).toBe(5000);
+      expect(
+        raw
+          .prepare(
+            "SELECT count(*) n FROM product_schedule WHERE task='recover'",
+          )
+          .get()?.n,
+      ).toBe(5000);
+      expect(raw.prepare("PRAGMA foreign_key_check").get()).toBeUndefined();
+      console.log(
+        "5000 synthetic CONTROL placements and maintenance claims",
+        Date.now() - start,
+        "ms",
+      );
+    } finally {
+      raw.close();
+    }
+  },
+  600000,
+);
+it("keeps capacity email pending after a failed send and delivers recovery in order", async () => {
+  const { alertSender } = await import("../scripts/shard-operator.mts");
+  const { raw } = sqlite("apps/account/hosted/migrations");
+  try {
+    const deliveries: string[] = [];
+    const notify = alertSender(
+      async (sql, args) => raw.prepare(sql).all(...(args ?? [])),
+      { from: "alerts@example.test", to: "owner@example.test" },
+      async (_, key) => {
+        deliveries.push(key);
+        if (deliveries.length === 1) throw Error("Unavailable");
+      },
+    );
+    await expect(notify("budget", "capacity", "closed")).rejects.toThrow();
+    await notify("budget", "capacity", "ok");
+    await notify("budget", "capacity", "ok");
+    expect(deliveries.length).toBe(3);
+    expect(deliveries[1]).toBe(deliveries[0]);
+    expect(deliveries[2]).not.toBe(deliveries[1]);
+    expect(
+      raw.prepare("SELECT * FROM shard_notifications").get(),
+    ).toBeUndefined();
+  } finally {
+    raw.close();
+  }
+});

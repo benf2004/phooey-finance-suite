@@ -1,3 +1,4 @@
+import { capacityError, isSharded, placement, placementId } from "./shards";
 import { AppError, assert, id, now } from "../../finance/src/server/util";
 import {
   budgetSlotReady,
@@ -68,7 +69,7 @@ export async function grantTrial(
     "This account already has complimentary or administrator access.",
   );
   const customer = target?.id ?? id();
-  const slot =
+  const slot = isSharded(env) ? await placementId(db,customer) :
     target?.workspace ??
     (await withReserveRefill(env, () =>
       db
@@ -87,7 +88,7 @@ export async function grantTrial(
     409,
     "No available workspace for the selected apps. Add capacity and try again.",
   );
-  if (budget)
+  if (budget && !isSharded(env))
     assert(
       await budgetSlotReady(env, slot, customer),
       409,
@@ -105,6 +106,7 @@ export async function grantTrial(
         )
         .bind(customer, "free-invite:" + customer, email),
     );
+  if (isSharded(env)) statements.push(placement(db,customer,slot,plan,false));
   statements.push(
     db
       .prepare(
@@ -131,6 +133,6 @@ export async function grantTrial(
       )
     )
       throw new AppError(409, "Workspace availability changed. Try again.");
-    throw error;
+    capacityError(error);
   }
 }

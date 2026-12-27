@@ -1,3 +1,4 @@
+import { canPlace } from "./shards";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
 import { AppError, assert, hash, now, readJSON } from "../../finance/src/server/util";
@@ -99,7 +100,7 @@ export async function accountUpdate(req: Request, env: HostedEnv, c: Customer) {
 }
 
 type Links = { dashboard: string; invoicer: string };
-function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: HostedEnv) {
+function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: HostedEnv, available:boolean) {
   const budgetOrigin = env.BUDGET_ORIGIN;
   const names = {
     budget: "Budget",
@@ -128,6 +129,7 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
           : "Annual subscription";
   const trial = eligibleForTrial(c);
   const switchable = canSwitchTrial(env, c);
+  const paused='<p role="status">New signups for this plan are temporarily paused. Please try again later.</p>';
   const budgetRequest = selected === "budget";
   return `<aside class="workspace-panel" aria-labelledby="workspace-title">
     <h2 id="workspace-title">${budgetRequest && !hasBudget(c) ? (trial || switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
@@ -139,14 +141,14 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
       ${switchable && budgetRequest ? `
         <p>Switching to Budget ends your Finance and Invoicer access today. Your trial end date stays the same.</p>
         <p>After the trial, Budget costs $${annualPrices.budget}/year plus applicable tax if you have a payment method on file.</p>
-        ${form("/cloud/switch-trial", "Switch my trial to Budget")}
+        ${!available?paused:form("/cloud/switch-trial", "Switch my trial to Budget")}
       ` : ""}
       ${switchable && !budgetRequest ? '<a href="/cloud/account?plan=budget">Looking for a Budget trial?</a>' : ""}
       ${c.is_admin && !links ? '<p class="form-error" role="status">All hosted workspaces are assigned. Add an empty workspace to open your dashboard.</p>' : ""}
       ${!active ? `
         ${plan === "budget" ? "<p>Enter transactions by hand, import CSV files or use your own separately billed SimpleFIN subscription.</p>" : ""}
         ${trial ? `<p>Try it for ${trialDays} days without a card. Add a payment method to continue for $${price}/year plus applicable tax.</p>` : ""}
-        ${form("/cloud/checkout?plan=" + plan, trial ? `Start my ${trialDays}-day free trial` : "Continue to billing")}
+        ${!available?paused:form("/cloud/checkout?plan=" + plan, trial ? `Start my ${trialDays}-day free trial` : "Continue to billing")}
         ${budgetOrigin && plan === "finance" ? `<a href="/cloud/account?plan=bundle">Add Budget for $${extra}/year</a>` : ""}
         ${plan === "bundle" ? '<a href="/cloud/account?plan=finance">Remove Budget</a>' : ""}
         ${budgetOrigin && plan !== "budget" ? `<a href="/cloud/account?plan=budget">Budget only · $${annualPrices.budget}/year</a>` : ""}
@@ -366,7 +368,7 @@ export async function accountPage(
           </div>
         </section>
       </div>
-      ${workspacePanel(c, links, selected, env)}
+      ${workspacePanel(c, links, selected, env, await canPlace(env,c.id,selected))}
     </div>
     <dialog id="editor" aria-labelledby="edit-title" aria-describedby="edit-help"
       data-name="${escape(name)}" data-email="${escape(login?.email || c.email)}"

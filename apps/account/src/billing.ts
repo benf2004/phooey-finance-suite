@@ -19,6 +19,7 @@ import {
   isPlan,
   type Plan,
 } from "./pricing";
+import { isSharded, resolvePlacement, capacityError } from "./shards";
 import { reconcileGift } from "./gifts";
 
 import { stripe } from "./stripe-call";
@@ -134,13 +135,13 @@ async function preparePlan(
   const skip: string[] = [];
   const needsBudget = plan !== "finance";
   while (true) {
-    const slot = await reserve(env, c.id, { needsBudget, checkout, skip });
+    const slot = await reserve(env, c.id, { needsBudget, checkout, skip, plan });
     if (!needsBudget || (await budgetSlotReady(env, slot.id, c.id)))
       return { priceId, workspace: slot.id };
 
     // Never move an owner or a checkout that has reached Stripe. An empty,
     // unbound slot that failed its probe need not block the next healthy one.
-    if (!checkout || slot.owner) break;
+    if (!checkout || slot.owner || env.SHARDED === "true") break;
     const released = await env.CONTROL.prepare(
       `DELETE FROM checkout_holds WHERE customer=?1 AND workspace=?2
         AND EXISTS(SELECT 1 FROM customers WHERE id=?1 AND checkout_id IS NULL AND checkout_attempt IS NULL)`,
@@ -525,8 +526,8 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
       ? sub.current_period_end
       : Math.min(customer.paid_until, ended));
   const cancelAt = (active || trialEnd) && sub.cancel_at_period_end ? until : 0;
-  const result = await env.CONTROL.prepare(
-    "UPDATE customers SET subscription=?,plan=?,paid_until=MAX(?,gift_until),trial_ends_at=?,cancel_at=?,billing_revision=billing_revision+1 WHERE id=? AND billing_revision=?",
+  const update = env.CONTROL.prepare(
+    "UPDATE customers SET subscription=?,plan=?,paid_until=MAX(?,gift_until),trial_ends_at=?,cancel_at=?,billing_revision=billing_revision+1 WHERE id=? AND billing_revision=? RETURNING id",
   )
     .bind(
       sub.id,
@@ -536,9 +537,22 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
       cancelAt,
       customer.id,
       customer.billing_revision,
-    )
-    .run();
-  assert(result.meta.changes === 1, 503, "Concurrent billing update. Retry.");
+    );
+  // A retry or a subscription change from the provider can arrive after a
+  // checkout hold has gone away. Commit access and storage together.
+  if (isSharded(env) && (active || trialEnd)) {
+    try {
+      const [, result] = await env.CONTROL.batch([
+        resolvePlacement(env.CONTROL, customer.id, plan, true, customer.billing_revision),
+        update,
+      ]);
+      assert(result.results.length === 1, 503, "Concurrent billing update. Retry.");
+    } catch (error) {
+      capacityError(error);
+    }
+  } else {
+    assert(await update.first(), 503, "Concurrent billing update. Retry.");
+  }
   if (active)
     await env.CONTROL.prepare(
       "INSERT OR IGNORE INTO milestones(customer,event,day) VALUES(?,'paid',date('now'))",

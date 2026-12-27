@@ -1,3 +1,5 @@
+import { headroom } from "./shards";
+import { maintenance } from "../../../packages/shards/storage";
 import { isPlan } from "./pricing";
 import { workspaceService } from "./product-routing";
 import { budgetAssociation } from "./budget-native";
@@ -15,6 +17,7 @@ import {
   readJSON,
 } from "../../finance/src/server/util";
 import {
+  reapCheckouts,
   hasFinance as active,
   hasAccess,
   hasBudget,
@@ -455,6 +458,8 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
         return sessionExpired();
       if (c) {
         if (p === "/cloud/open" && !active(c)) return redirect("/cloud/account");
+        if(env.SHARDED==="true" && !active(c) && hasBudget(c))
+          return read && !p.startsWith("/api/") ? redirect(portal(env)+"/cloud/account?plan=budget") : jsonError("Finance subscription required.",402);
         const assigned = await workspace(env, c.id);
         const service = assigned && workspaceService(env, assigned.id);
         if (assigned && env.CANONICAL_APP === "true")
@@ -494,6 +499,12 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       if (!url.searchParams.has("next") && isPlan(retry))
         return redirect(p + "?next=" + encodeURIComponent("/cloud/account?plan=" + retry));
       const destination = signInDestination(url.searchParams.get("next") ?? undefined);
+      if(env.SHARDED==="true" && p==="/cloud/signup" && !c && destination.startsWith("/cloud/account?plan=")){
+        const plan=destination.slice("/cloud/account?plan=".length);
+        if(isPlan(plan) && !(await headroom(env.CONTROL))[plan])
+          return page("New signups for this plan are paused",
+            '<p>Please try again later. Existing accounts still work.</p><a class="button" href="/cloud/start?next='+encodeURIComponent(destination)+'">Sign in to an existing account</a>',503);
+      }
       const mode = url.searchParams.get("signins");
       if (dedicatedBudgetEnabled(env) && !budgetInvitesEnabled(env) && p === "/cloud/signup" && !c &&
           destination === "/cloud/account?plan=bundle" && mode !== "shared" && mode !== "separate")
@@ -722,6 +733,7 @@ function jsonError(error: string, status: number) {
 }
 export default {
   async fetch(req: Request, env: HostedEnv, ctx: ExecutionContext) {
+    if(env.PHOOEY_MAINTENANCE==="true")return maintenance();
     try {
       if (env.WORKSPACE_ID) assert(await dedicatedActive(env),503,"Workspace unavailable.");
       return await route(req, env, ctx);
@@ -775,16 +787,18 @@ export default {
     }
   },
   async scheduled(event: ScheduledController, env: HostedEnv) {
+    if(env.PHOOEY_MAINTENANCE==="true")return;
     if (!env.WORKSPACE_ID) {
       await retryClosures(env);
       await refreshHeldCheckouts(env);
-      if (
+      if(env.SHARDED==="true")await reapCheckouts(env.CONTROL);
+      if (env.SHARDED !== "true" &&
         !(await env.CONTROL.prepare(
           "SELECT id FROM available_workspaces LIMIT 1",
         ).first())
       )
         await operationalAlert(env, "workspace_capacity");
-      if (env.BUDGET_ORIGIN) {
+      if (env.SHARDED !== "true" && env.BUDGET_ORIGIN) {
         const spare = await env.CONTROL.prepare(
           `SELECT 1 FROM available_workspaces w JOIN budget_households h ON w.id=h.id
            WHERE h.owner IS NULL AND h.state='ready' AND h.binding='BUDGET_DB_'||replace(w.id,'-','_') LIMIT 1`,
@@ -823,6 +837,7 @@ export default {
     } else await legacy.scheduled(event, env);
   },
   async queue(batch: MessageBatch<{ jobId: string }>, env: HostedEnv) {
+    if(env.PHOOEY_MAINTENANCE==="true")return batch.retryAll({delaySeconds:60});
     if (!await dedicatedActive(env)) return batch.retryAll({delaySeconds:60});
     const slot = await ownerSlot(env);
     if (slot?.owner && active(slot)) {

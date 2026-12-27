@@ -1,3 +1,5 @@
+import { maintenance } from "../../../packages/shards/storage";
+import { probeBusiness, businessStorage } from "./shard-business";
 import app from "../../invoicer/src/worker/index";
 import { keyMatches } from "../../invoicer/src/worker/auth";
 import { hasFinance } from "./control";
@@ -13,11 +15,16 @@ import {
 
 // Private binding only. No public routes or standalone sign-in in this build.
 export default {
+  async scheduled(_event: ScheduledController, env: Group) {
+    if (env.SHARDED === "true" && env.PHOOEY_MAINTENANCE !== "true")
+      await probeBusiness(env, "invoicer");
+  },
   async fetch(
     req: Request,
     env: Group & { INVOICER_ORIGIN?: string; APP_ORIGIN?: string },
     ctx: ExecutionContext,
   ) {
+    if (env.PHOOEY_MAINTENANCE === "true") return maintenance();
     try {
       const url = new URL(req.url);
       const read = req.method === "GET" || req.method === "HEAD";
@@ -33,8 +40,10 @@ export default {
       const row = await assignment(env, id, "invoicer");
       requireBinding(row.owner && generation === String(row.generation));
       const name = suffix(id);
-      const DB = env[`DB_${name}`],
-        ADMIN_KEY = env[`INVOICE_KEY_${name}`];
+      const { db: DB, key: ADMIN_KEY } =
+        env.SHARDED === "true"
+          ? await businessStorage(env, id, "invoicer")
+          : { db: env[`DB_${name}`], key: env[`INVOICE_KEY_${name}`] };
       await verifyResource(DB, ADMIN_KEY, row, "invoicer");
       const auth = clean.headers.get("Authorization");
       if (!auth?.startsWith("Bearer "))

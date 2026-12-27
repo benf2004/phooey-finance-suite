@@ -1,4 +1,6 @@
 // Only generated test manifests, local bindings and dry runs. Never read launch files.
+import {configure} from "../scripts/configure-shards.mts";
+import {products,token} from "../scripts/shard-provision.mts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -155,6 +157,19 @@ try {
   execFileSync(process.execPath, ["scripts/configure-hosted.mjs", path, dir], {
     stdio: "inherit",
   });
+  const sharded=join(dir,"shards");
+  const inventory=products.map(product=>({product,id:token(),databaseId:randomUUID(),name:"phooey-test-"+product}));
+  configure(dir,sharded,inventory,"test");
+  for(const name of ["portal",...products]){
+    const file=join(sharded,name+".json");
+    const overlay=JSON.parse(readFileSync(file,"utf8"));
+    assert.equal(overlay.vars.SHARDED,"true");
+    if(name!=="portal")assert.equal(overlay.d1_databases.length,2);
+    else assert(!overlay.services.some(s=>s.binding==="WORKSPACE_CAPACITY"||s.binding.startsWith("WORKSPACE_SERVICE_")));
+    execFileSync("node_modules/.bin/wrangler",["deploy","--dry-run","--config",file],{
+     stdio:"inherit",env:{...process.env,WRANGLER_SEND_METRICS:"false"}
+    });
+  }
   const plan = config("product.manifest");
   assert.equal(
     config("portal").services.filter((s) =>

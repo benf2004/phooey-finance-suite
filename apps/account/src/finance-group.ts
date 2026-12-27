@@ -1,3 +1,5 @@
+import { maintenance, workspaceFiles } from "../../../packages/shards/storage";
+import { probeBusiness, businessKey, businessStorage } from "./shard-business";
 import { recoverJobs } from "../../finance/src/server/index";
 import { bucketMarker } from "../../finance/src/server/file-identity";
 import { hash, now } from "../../finance/src/server/util";
@@ -27,6 +29,9 @@ export type FinanceGroup = Group &
     | "LOGO_DEV_PUBLISHABLE_KEY"
   > & {
     LEGACY_ORIGIN?: string;
+    SHARED_FILES?: R2Bucket;
+    SHARED_JOBS?: Queue;
+    SHARED_QUEUE_NAME?: string;
     INVOICER: Fetcher;
     [key: `ENCRYPTION_KEY_${string}`]: string;
     [key: `FILES_${string}`]: R2Bucket;
@@ -40,19 +45,35 @@ async function scope(env: FinanceGroup, id: string, generation?: string) {
   if (generation !== undefined)
     requireBinding(String(row.generation) === generation);
   const name = suffix(id);
-  const DB = env[`DB_${name}`],
-    FILES = env[`FILES_${name}`],
-    jobs = env[`JOBS_${name}`];
-  const key = env[`ENCRYPTION_KEY_${name}`],
-    invoiceKey = env[`INVOICE_KEY_${name}`];
+  const sharded = env.SHARDED === "true";
+  const { db: DB, key } = sharded
+    ? await businessStorage(env, id, "finance")
+    : { db: env[`DB_${name}`], key: env[`ENCRYPTION_KEY_${name}`] };
+  const FILES = sharded
+      ? workspaceFiles(env.SHARED_FILES!, id)
+      : env[`FILES_${name}`],
+    jobs = sharded ? env.SHARED_JOBS : env[`JOBS_${name}`];
+  let invoiceKey = env[`INVOICE_KEY_${name}`];
+  if (sharded) {
+    const cell = await env.CONTROL.prepare(
+      "SELECT c.cell,c.wrapped_key FROM shard_cells c JOIN storage_shards s ON s.id=c.shard WHERE c.workspace=? AND c.product='invoicer' AND s.status IN ('ready','closed')",
+    )
+      .bind(id)
+      .first<{ cell: string; wrapped_key: string }>();
+    requireBinding(cell);
+    invoiceKey = await businessKey(env, "invoicer", cell);
+  }
   requireBinding(FILES && jobs && invoiceKey && key && atob(key).length === 32);
   await verifyResource(DB, key, row, "finance");
   const bucket = "phooey-hosted-" + id + "-files";
-  const marker = await FILES.get(bucketMarker);
+  const marker = sharded
+    ? await env.SHARED_FILES!.get(bucketMarker)
+    : await FILES.get(bucketMarker);
   requireBinding(
     marker &&
       marker.size < 256 &&
-      (await marker.text()) === bucket + ":" + row.resource,
+      (await marker.text()) ===
+        (sharded ? "phooey-shared-finance-v1" : bucket + ":" + row.resource),
   );
   const invoice = await env.CONTROL.prepare(
     "SELECT generation,fingerprint FROM product_routes WHERE workspace=? AND product='invoicer' AND state IN ('dedicated','shared')",
@@ -131,7 +152,7 @@ async function runDue(env: FinanceGroup) {
     SELECT s.workspace,s.task,s.due,r.generation FROM product_schedule s JOIN product_routes r
     ON s.workspace=r.workspace AND r.product='finance'
     WHERE r.state=? AND r.target=? AND s.due<=? AND s.lease<=?
-    ORDER BY s.due,s.workspace,s.task LIMIT 8`,
+    ORDER BY s.due,s.workspace,s.task LIMIT ${env.SHARDED === "true" ? 48 : 8}`,
   )
     .bind(env.PRODUCT_MODE, env.PRODUCT_TARGET, time, time)
     .all<{
@@ -141,7 +162,7 @@ async function runDue(env: FinanceGroup) {
       generation: number;
     }>();
   for (const { workspace: id, task, due, generation } of rows.results) {
-    if (env.MEMBERS[id] !== generation) continue;
+    if (env.SHARDED !== "true" && env.MEMBERS[id] !== generation) continue;
     const lease = time + 1200;
     const claim = await env.CONTROL.prepare(
       `UPDATE product_schedule SET lease=?
@@ -199,6 +220,7 @@ async function runDue(env: FinanceGroup) {
 
 export default {
   async fetch(req: Request, env: FinanceGroup, ctx: ExecutionContext) {
+    if (env.PHOOEY_MAINTENANCE === "true") return maintenance();
     try {
       const url = new URL(req.url);
       const input = unpack(req);
@@ -228,6 +250,36 @@ export default {
     }
   },
   async queue(batch: MessageBatch<Job>, env: FinanceGroup) {
+    if (env.PHOOEY_MAINTENANCE === "true")
+      return batch.retryAll({ delaySeconds: 60 });
+    if (env.SHARDED === "true") {
+      if (!env.SHARED_QUEUE_NAME || batch.queue !== env.SHARED_QUEUE_NAME)
+        return batch.retryAll({ delaySeconds: 60 });
+      for (const message of batch.messages) {
+        try {
+          const { workspace: id, generation, jobId } = message.body;
+          requireBinding(id && generation && typeof jobId === "string");
+          const selected = await scope(env, id, String(generation));
+          if (!selected.row.owner || !hasFinance(selected.row)) {
+            message.ack();
+            continue;
+          }
+          await workspace.queue(
+            {
+              messages: [message],
+              queue: batch.queue,
+              metadata: batch.metadata,
+              ackAll: () => message.ack(),
+              retryAll: (o) => message.retry(o),
+            },
+            selected.env,
+          );
+        } catch {
+          message.retry({ delaySeconds: 60 });
+        }
+      }
+      return;
+    }
     try {
       const id = Object.keys(env.MEMBERS).find(
         (id) => batch.queue === "phooey-hosted-" + id + "-jobs",
@@ -251,7 +303,12 @@ export default {
       batch.retryAll({ delaySeconds: 60 });
     }
   },
-  scheduled(_event: ScheduledController, env: FinanceGroup) {
+  async scheduled(_event: ScheduledController, env: FinanceGroup) {
+    if (env.PHOOEY_MAINTENANCE === "true") return;
+    if (env.SHARDED === "true")
+      await probeBusiness(env, "finance").catch(() =>
+        console.error("finance.shard.probe.failed"),
+      );
     return runDue(env);
   },
 };

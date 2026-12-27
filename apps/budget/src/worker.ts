@@ -1,3 +1,4 @@
+import { probeShard,maintenance, workspaceFiles } from "../../../packages/shards/storage";
 import { dispatchDue, runDue } from "./server/scheduler";
 import { autoSync } from "./server/bank";
 import { transferScanReady } from "./server/jobs-common";
@@ -51,7 +52,7 @@ async function context(
   h: Access,
   actor: string,
 ): Promise<JobContext & ReturnType<typeof storage>> {
-  const db = getDatabase(env, h);
+  const db = await getDatabase(env, h);
   await verify(db, h.id);
   return {
     db,
@@ -60,7 +61,7 @@ async function context(
     actorId: actor,
     householdId: h.id,
     role: h.role,
-    files: env.FILES,
+    files: env.SHARDED==="true"?workspaceFiles(env.FILES,h.id,purposes):env.FILES,
     secret: env.BUDGET_SECRET,
     authorize: async (person) =>
       (await accessList(env, person, h.id))[0]?.role ?? null,
@@ -86,7 +87,7 @@ async function forgetMember(db: D1Database, person: string) {
 }
 async function removeHousehold(env: Env, h: Access, retry = false) {
   const control = registry(env),
-    db = getDatabase(env, h);
+    db = await getDatabase(env, h);
   if (retry) {
     check(
       await db
@@ -129,14 +130,15 @@ async function removeHousehold(env: Env, h: Access, retry = false) {
     db.prepare("UPDATE budget_identity SET version=0"),
     ...tables.map((t) => db.prepare("DELETE FROM " + t)),
   ]);
+  const files=env.SHARDED==="true"?workspaceFiles(env.FILES,h.id,purposes):env.FILES;
   for (const prefix of purposes) {
     for (;;) {
-      const list = await env.FILES.list({
+      const list = await files.list({
         prefix: prefix + "/" + encodeURIComponent(h.id) + "/",
         limit: 500,
       });
       if (!list.objects.length) break;
-      await env.FILES.delete(list.objects.map((o) => o.key));
+      await files.delete(list.objects.map((o) => o.key));
       if (!list.truncated) break;
     }
   }
@@ -380,6 +382,7 @@ async function route(req: Request, env: Env, prefix: string) {
   throw new HttpError(404, "Not found.");
 }
 export async function handle(req: Request, env: Env, prefix = "") {
+  if(env.PHOOEY_MAINTENANCE==="true")return maintenance();
   const url = new URL(req.url);
   if (hosted(env) && url.origin === "https://budget-internal.invalid") {
     const id = url.pathname.split("/")[2];
@@ -391,11 +394,11 @@ export async function handle(req: Request, env: Env, prefix = "") {
         503,
         "The Budget service is missing configuration.",
       );
-      const db = getDatabase(env, {
+      const db = await getDatabase(env, {
         id,
         binding: "BUDGET_DB_" + id.replaceAll("-", "_"),
-      });
-      await verify(db, id);
+      }, true);
+      if(env.SHARDED!=="true") await verify(db, id);
       return new Response(null, { status: 204 });
     } catch {
       return new Response(null, { status: 503 });
@@ -485,9 +488,14 @@ AND max(updated,lease_until) < unixepoch()-3600 LIMIT 1`,
   }
 }
 export async function scheduled(env: Env, scheduledTime?: number) {
+  if(env.PHOOEY_MAINTENANCE==="true")return;
   const reg = registry(env);
   const time = now();
   if (hosted(env)) {
+    if(env.SHARDED==="true"){
+      await probeShard({...env,CONTROL:reg},"budget").catch(()=>console.error("budget.shard.probe.failed"));
+      await dispatchDue(env,time);
+    }
     await dispatchDue(env, time);
     // Keep registry cleanup on its existing ten-minute cadence.
     if (scheduledTime !== undefined && Math.floor(scheduledTime / 60000) % 10) return;
@@ -550,6 +558,7 @@ export async function scheduled(env: Env, scheduledTime?: number) {
   }
 }
 export async function queue(batch: MessageBatch<Message>, env: Env) {
+  if(env.PHOOEY_MAINTENANCE==="true")return batch.retryAll({delaySeconds:60});
   for (const message of batch.messages) {
     try {
       if ("kind" in message.body) {

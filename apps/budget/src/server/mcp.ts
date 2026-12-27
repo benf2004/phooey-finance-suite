@@ -218,7 +218,7 @@ export async function mcp(req: Request, env: Env, prefix: string) {
     return h;
   }
   const h = await authorize(),
-    db = getDatabase(env, h),
+    db = await getDatabase(env, h),
     store = storage(db, h.id, grant.person, async () => {
       check((await authorize()).role === h.role, 403, "Role changed.");
     });

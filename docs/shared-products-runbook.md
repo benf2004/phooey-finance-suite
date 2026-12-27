@@ -2,6 +2,8 @@
 
 This is the operator guide for the [migration design](shared-product-workers.md). Configuration is opt-in. Generating it never changes live routes. Use synthetic data locally and rehearse in an isolated staging account before requesting a production release.
 
+For the coordinated three-product database migration, follow [Shared D1 storage](sharded-storage.md). The storage overlay requires a separate release decision.
+
 ## Local checks
 
 Use Node 24.11+ and the three dependency installs in [AGENTS.md](../AGENTS.md). Run in order because the suite and hosted builds replace the same static assets.
