@@ -52,7 +52,10 @@ try {
   for (const file of (await readdir("apps/account/hosted/migrations"))
     .filter((f) => f.endsWith(".sql"))
     .sort()) {
-    const sql = await readFile("apps/account/hosted/migrations/" + file, "utf8");
+    const sql = await readFile(
+      "apps/account/hosted/migrations/" + file,
+      "utf8",
+    );
     await db.exec(sql.replace(/^\s*--.*$/gm, "").replaceAll("\n", " "));
   }
   await db.batch([
@@ -159,8 +162,24 @@ try {
       .prepare("SELECT owner FROM workspaces WHERE id='protected-slot'")
       .first(),
   ).toMatchObject({ owner: "protected" });
+  const trial = page.getByRole("form", { name: "Grant a free trial" });
+  await trial.getByLabel("Email address").fill("protected@example.test");
+  await trial.getByLabel("Apps").selectOption("finance");
+  await trial.getByLabel("Trial days").fill("17");
+  await trial.getByRole("button", { name: "Grant trial" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "17-day trial of Finance and Invoicer",
+  );
+  await expect(
+    page.getByRole("row", { name: /protected@example.test/ }),
+  ).toContainText("Finance and Invoicer trial ends");
+  await page.setViewportSize({ width: 375, height: 780 });
+  await expect(trial.getByLabel("Trial days")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
   console.log(
-    "PASS: actual hosted admin directory, guarded review, native POST, completion and protected workspace",
+    "PASS: actual hosted admin directory, guarded review, native POST, completion, protected workspace and trial grant",
   );
   await context.close();
 } finally {

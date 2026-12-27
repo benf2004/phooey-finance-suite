@@ -23,7 +23,8 @@ import { reconcileGift } from "./gifts";
 
 import { stripe } from "./stripe-call";
 export const eligibleForTrial = (c: Customer) =>
-  !c.subscription && !c.paid_until && !c.trial_ends_at;
+  !c.subscription && !c.paid_until && !c.trial_ends_at &&
+  !c.budget_trial_until && !c.finance_trial_until;
 // Version both reusable sessions and Stripe retries when trial terms change.
 const checkoutOffer = (c: Customer) =>
   eligibleForTrial(c) ? `finance-${trialDays}-days-no-card` : undefined;
@@ -145,6 +146,7 @@ export const canSwitchTrial = (env: HostedEnv, c: Customer) =>
     c.stripe_customer &&
     c.plan === "finance" &&
     c.trial_ends_at > now() &&
+    c.budget_trial_until <= now() && c.finance_trial_until <= now() &&
     c.paid_until === c.trial_ends_at &&
     !c.gift_until &&
     !c.is_admin &&

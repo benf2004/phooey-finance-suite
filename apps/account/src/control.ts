@@ -84,20 +84,18 @@ export type Customer = {
   gift_from: number;
   paid_until: number;
   trial_ends_at: number;
+  budget_trial_until: number;
+  finance_trial_until: number;
   billing_revision: number;
   checkout_attempt: string | null;
   checkout_id: string | null;
 };
-export const hasAccess = (
-  account: Pick<Customer, "paid_until" | "complimentary" | "is_admin">,
-) =>
-  Boolean(account.is_admin || account.complimentary) ||
-  account.paid_until > now();
 export type BusinessAccess = Pick<Customer, "finance_until" | "complimentary" | "is_admin">;
 export const hasFinance = (account: BusinessAccess) =>
   Boolean(account.is_admin || account.complimentary) || account.finance_until > now();
 export const hasBudget = (account: Customer) =>
   Boolean(account.is_admin || account.complimentary) || account.budget_until > now();
+export const hasAccess = (account: Customer) => hasFinance(account) || hasBudget(account);
 export type Slot = { id: string; origin: string; owner: string | null };
 // Managed slots without a legacy hostname use a unique non-URL registry key.
 export const canonicalOnly = (slot: Slot) => slot.origin === "@" + slot.id;
@@ -316,19 +314,24 @@ export async function reserve(
         AND id=(SELECT workspace FROM checkout_holds WHERE customer=?1))`)
       .bind(customerId, checkout ? 1 : 0).first<Slot>();
   };
-  let slot = await claim();
+  const slot = await withReserveRefill(env, claim);
+  if (!slot && skip.length)
+    throw new AppError(503, "Budget capacity is temporarily unavailable. No charge was made.");
+  if (!slot) await operationalAlert(env, needsBudget ? "budget_capacity" : "workspace_capacity");
+  assert(slot, 503, "All hosted workspaces are currently occupied. Please try again later. You haven't been charged.");
+  return slot;
+}
+
+export async function withReserveRefill<T>(env: HostedEnv, claim: () => Promise<T | null>) {
+  const slot = await claim();
   if (!slot && env.WORKSPACE_CAPACITY) {
     // Only the private capacity Worker knows which staged resources have
     // passed deployment checks. Its refill is atomic with concurrent cron runs.
     await env.WORKSPACE_CAPACITY.fetch("https://capacity-internal.invalid/refill", {
       method: "POST",
     }).catch(() => null);
-    slot = await claim();
+    return claim();
   }
-  if (!slot && skip.length)
-    throw new AppError(503, "Budget capacity is temporarily unavailable. No charge was made.");
-  if (!slot) await operationalAlert(env, needsBudget ? "budget_capacity" : "workspace_capacity");
-  assert(slot, 503, "All hosted workspaces are currently occupied. Please try again later. You haven't been charged.");
   return slot;
 }
 export async function budgetSlotReady(env: HostedEnv, slot: string, sponsor: string) {

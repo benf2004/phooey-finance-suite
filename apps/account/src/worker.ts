@@ -575,11 +575,11 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if (p === "/cloud/account") {
       assert(read, 405, "Use GET.");
       if (url.searchParams.get("checkout") === "complete" && c.checkout_id) {
-        if (!hasAccess(c)) await refreshCheckout(env, c);
+        if (c.paid_until <= now()) await refreshCheckout(env, c);
         const current = await customer(env, req);
         if (current?.plan === "budget" && hasBudget(current) && env.BUDGET_ORIGIN)
           return redirect(env.BUDGET_ORIGIN + "/auth/login");
-        if (current?.checkout_plan === "budget" && !hasAccess(current) && current.checkout_id)
+        if (current?.checkout_plan === "budget" && current.paid_until <= now() && current.checkout_id)
           return page("Checking your Budget subscription",
             '<p>We’re waiting for confirmation from Stripe. You don’t need to start another trial.</p><a class="button" href="/cloud/account?checkout=complete">Check again</a><a href="/cloud/account?plan=budget">Return to Budget plan</a>');
         return redirect("/cloud/account");
