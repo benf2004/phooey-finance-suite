@@ -13,6 +13,30 @@ await new Promise((done) => listener.listen(0, host, done));
 const { port } = listener.address();
 await new Promise((done) => listener.close(done));
 const origin = `https://${host}:${port}`;
+const sub = {
+  id: "sub_test",
+  customer: "cus_test",
+  status: "active",
+  current_period_end: Math.floor(Date.now() / 1000) + 86400,
+  cancel_at_period_end: false,
+  latest_invoice: { status: "paid" },
+  items: {
+    data: [
+      {
+        id: "si_test",
+        quantity: 1,
+        price: {
+          id: "finance",
+          unit_amount: 1500,
+          currency: "usd",
+          active: true,
+          recurring: { interval: "year", interval_count: 1 },
+        },
+      },
+    ],
+  },
+};
+const writes = [];
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     host,
@@ -27,8 +51,23 @@ const mf = new Miniflare(
         compatibilityDate: "2026-11-12",
         compatibilityFlags: ["nodejs_compat"],
         d1Databases: { CONTROL: "control" },
-        outboundService: () =>
-          new Response("External requests disabled", { status: 403 }),
+        outboundService: async (request) => {
+          const url = new URL(request.url);
+          if (
+            url.origin !== "https://api.stripe.com" ||
+            url.pathname !== "/v1/subscriptions/sub_test"
+          )
+            return new Response("External requests disabled", { status: 403 });
+          if (request.method === "POST") {
+            writes.push(await request.text());
+            sub.cancel_at_period_end = true;
+          } else if (request.method === "DELETE") {
+            writes.push("DELETE");
+            sub.status = "canceled";
+            sub.ended_at = Math.floor(Date.now() / 1000);
+          }
+          return Response.json(sub);
+        },
         assets: {
           directory: "dist/client",
           binding: "ASSETS",
@@ -37,6 +76,9 @@ const mf = new Miniflare(
           assetConfig: { not_found_handling: "single-page-application" },
         },
         bindings: {
+          STRIPE_PRICE: "bundle",
+          STRIPE_FINANCE_PRICE: "finance",
+          STRIPE_SECRET: "synthetic",
           APP_ORIGIN: origin,
           PORTAL_ORIGIN: "https://example.test",
           CANONICAL_APP: "true",
@@ -198,8 +240,52 @@ try {
       )
       .first("remaining"),
   ).toBeLessThanOrEqual(5 * 86400);
+  await db
+    .prepare(
+      "UPDATE customers SET stripe_customer='cus_test',subscription='sub_test',plan='finance',paid_until=? WHERE id='protected'",
+    )
+    .bind(sub.current_period_end)
+    .run();
+  await page.goto(origin + "/admin");
+  const manage = page.getByRole("link", {
+    name: "Manage plan for protected@example.test",
+  });
+  await manage.click();
+  const timing = page.getByLabel("End subscription access");
+  const review = page.getByRole("button", { name: "Review cancellation" });
+  await expect(timing).toHaveValue("period_end");
+  await timing.selectOption("immediate");
+  await review.click();
+  await expect(
+    page.getByRole("button", { name: "Cancel subscription now" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Go back" }).click();
+  await timing.selectOption("period_end");
+  await review.click();
+  expect(writes).toEqual([]);
+  await page
+    .getByRole("button", { name: "Confirm cancellation at period end" })
+    .click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Cancellation scheduled for protected@example.test.",
+  );
+  expect(writes).toEqual(["cancel_at_period_end=true"]);
+  await manage.click();
+  await expect(timing).toHaveValue("immediate");
+  await review.click();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  await page.getByRole("button", { name: "Cancel subscription now" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Subscription canceled for protected@example.test.",
+  );
+  expect(writes).toEqual(["cancel_at_period_end=true", "DELETE"]);
+  await expect(
+    page.getByRole("row", { name: /protected@example.test/ }),
+  ).toContainText("Finance and Invoicer trial ends");
   console.log(
-    "PASS: actual hosted admin directory, guarded review, native POST, completion, protected workspace, trial grant and confirmed plan edit",
+    "PASS: actual hosted admin directory, guarded review, native POST, completion, protected workspace, trial grant, plan edit and both cancellation choices",
   );
   await context.close();
 } finally {

@@ -34,6 +34,7 @@ type DirectoryEntry = Pick<
   | "is_admin"
   | "paid_until"
   | "trial_ends_at"
+  | "cancel_at"
   | "free_plan"
   | "plan"
   | "gift_from"
@@ -420,7 +421,7 @@ export async function adminRoute(
   ).first<{ accounts: number; free: number; available: number }>();
   const size = 50;
   const { results } = await env.CONTROL.prepare(
-    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,w.id AS workspace,e.blocker
+    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.cancel_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,w.id AS workspace,e.blocker
     FROM hosted_accounts a JOIN admin_deletion_eligibility e ON e.id=a.id
     LEFT JOIN workspaces w ON w.owner=a.id
     WHERE NOT EXISTS(SELECT 1 FROM suite_closures sc WHERE sc.customer=a.id AND sc.stage='complete')
@@ -443,10 +444,10 @@ export async function adminRoute(
     request.method === "GET" &&
     url.searchParams.has("changed") &&
     (await env.CONTROL.prepare(
-      "SELECT c.email FROM admin_plan_changes p JOIN customers c ON c.id=p.customer WHERE p.id=? AND p.actor=? AND p.status='applied' AND p.created>unixepoch()-600",
+      "SELECT c.email,p.cancellation FROM admin_plan_changes p JOIN customers c ON c.id=p.customer WHERE p.id=? AND p.actor=? AND p.status='applied' AND p.created>unixepoch()-600",
     )
       .bind(url.searchParams.get("changed"), admin.id)
-      .first<{ email: string }>());
+      .first<{ email: string; cancellation: string | null }>());
   const confirmation =
     request.method === "GET"
       ? await trialConfirmation(env, admin, url.searchParams.get("trial"))
@@ -478,7 +479,7 @@ export async function adminRoute(
     ${formError ? `<p class="form-error" id="grant-error" role="alert">${escape(formError)}</p>` : ""}
     ${url.searchParams.get("saved") === "1" ? `<p class="form-success" role="status">Free access is ready. Share the <a href="${escape(portal(env))}/cloud/signup">signup link</a> with the account owner.</p>` : ""}</section>
     <section id="directory"><h2>User directory</h2>
-    ${changed ? `<p class="form-success" role="status">Plan updated for ${escape(changed.email)}.</p>` : ""}
+    ${changed ? `<p class="form-success" role="status">${changed.cancellation === "immediate" ? "Subscription canceled" : changed.cancellation === "period_end" ? "Cancellation scheduled" : "Plan updated"} for ${escape(changed.email)}.</p>` : ""}
     ${url.searchParams.get("deleted") === "1" ? '<p class="form-success" role="status">Account deletion started. Access is revoked immediately. The account disappears when credential removal finishes.</p>' : ""}
     <div class="directory-table" role="region" aria-label="User directory" tabindex="0"><table aria-label="Hosted user directory"><thead><tr><th scope="col">Email address</th><th scope="col">Plan and access</th><th scope="col">Workspace</th><th scope="col">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${!rows ? "<p>No accounts on this page.</p>" : ""}

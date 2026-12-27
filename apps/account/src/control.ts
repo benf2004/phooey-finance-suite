@@ -85,6 +85,7 @@ export type Customer = {
   gift_from: number;
   paid_until: number;
   trial_ends_at: number;
+  cancel_at: number;
   budget_trial_until: number;
   finance_trial_until: number;
   billing_revision: number;

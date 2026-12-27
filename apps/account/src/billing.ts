@@ -89,6 +89,20 @@ export function planForPrice(env: HostedEnv, id: unknown): Plan | undefined {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+// Check the same price rules before an admin mutation and during reconciliation.
+export function subscriptionPlan(
+  env: HostedEnv,
+  price: (Parameters<typeof isAnnualPrice>[0] & { id: string }) | undefined,
+) {
+  const plan = planForPrice(env, price?.id);
+  if (!plan || !price) return;
+  // An archived Stripe price can still renew. Only the historical suite
+  // allowlist may differ from today's annual amounts.
+  if (price.id === prices(env)[plan] && !isAnnualPrice(price, plan, true))
+    return;
+  return plan;
+}
+
 export async function validatedPrice(env: HostedEnv, plan: Plan) {
   assert(
     plan === "finance" || env.BUDGET_ORIGIN,
@@ -149,6 +163,7 @@ export const canSwitchTrial = (env: HostedEnv, c: Customer) =>
     env.STRIPE_BUDGET_PRICE &&
     c.subscription &&
     c.stripe_customer &&
+    !c.cancel_at &&
     c.plan === "finance" &&
     c.trial_ends_at > now() &&
     c.budget_trial_until <= now() && c.finance_trial_until <= now() &&
@@ -221,6 +236,7 @@ export const canAddBudget = (env: HostedEnv, c: Customer) =>
     env.BUDGET_ORIGIN &&
     c.stripe_customer &&
     c.subscription &&
+    !c.cancel_at &&
     c.plan === "finance" &&
     c.paid_until > now() &&
     c.gift_until <= now() &&
@@ -479,12 +495,8 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
   )
     return;
   const price = items[0].price;
-  const plan = planForPrice(env, price?.id);
+  const plan = subscriptionPlan(env, price);
   if (!plan) return;
-  // An archived Stripe price can still renew. Only the historical suite
-  // allowlist may differ from today's annual amounts.
-  if (price.id === prices(env)[plan] && !isAnnualPrice(price, plan, true))
-    return;
   if (
     customer.subscription &&
     customer.subscription !== sub.id &&
@@ -504,19 +516,24 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
       502,
       "Invalid trial end from Stripe.",
     );
+  // canceled_at can be the date cancellation was requested, weeks before
+  // access ends. Only the actual end of service can shorten an earned term.
+  const ended = sub.ended_at ?? (sub.status === "canceled" ? now() : customer.paid_until);
   const until =
     trialEnd ||
     (active
       ? sub.current_period_end
-      : Math.min(customer.paid_until, sub.ended_at ?? customer.paid_until));
+      : Math.min(customer.paid_until, ended));
+  const cancelAt = (active || trialEnd) && sub.cancel_at_period_end ? until : 0;
   const result = await env.CONTROL.prepare(
-    "UPDATE customers SET subscription=?,plan=?,paid_until=MAX(?,gift_until),trial_ends_at=?,billing_revision=billing_revision+1 WHERE id=? AND billing_revision=?",
+    "UPDATE customers SET subscription=?,plan=?,paid_until=MAX(?,gift_until),trial_ends_at=?,cancel_at=?,billing_revision=billing_revision+1 WHERE id=? AND billing_revision=?",
   )
     .bind(
       sub.id,
       active || trialEnd ? plan : customer.plan,
       until,
       trialEnd,
+      cancelAt,
       customer.id,
       customer.billing_revision,
     )

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
+import { reconcile } from "../apps/account/src/billing";
 import { issueSession } from "../apps/account/src/control";
 import { accessList, type Env } from "../apps/budget/src/server/access";
 import { app, gatewayFixture } from "./fixtures/hosted";
@@ -43,9 +44,9 @@ async function setup() {
       action: "review-plan",
       target: "owner",
       version,
-      kind,
-      plan,
-      days,
+      ...(kind === "cancel"
+        ? { kind: "subscription", cancel: plan }
+        : { kind, plan, days }),
     });
   };
   const ticket = async (kind: string, plan: string, days = "") => {
@@ -73,6 +74,7 @@ async function setup() {
     trial_end: 0,
     current_period_end: Number(account().paid_until),
     cancel_at_period_end: false,
+    ended_at: null as number | null,
     items: { data: [item], has_more: false },
     latest_invoice: { status: "paid", billing_reason: "subscription_cycle" },
   };
@@ -90,7 +92,13 @@ async function setup() {
         expect(new Headers(init.headers).get("Idempotency-Key")).toMatch(
           /^admin-plan-/,
         );
-        item.price = price(form.get("items[0][price]")!);
+        if (form.has("cancel_at_period_end")) sub.cancel_at_period_end = true;
+        else item.price = price(form.get("items[0][price]")!);
+      } else if (init?.method === "DELETE") {
+        expect(init.body).toBeUndefined();
+        writes.push(new URLSearchParams("method=DELETE"));
+        sub.status = "canceled";
+        sub.ended_at = Math.floor(Date.now() / 1000);
       }
       return Response.json(sub);
     });
@@ -312,6 +320,12 @@ it("preserves existing paid, trial and complimentary access across the migration
     const before = terms();
     db.exec(readFileSync(dir + migration, "utf8"));
     expect(terms()).toEqual(before);
+    db.exec(readFileSync(dir + "0025_subscription_cancellation.sql", "utf8"));
+    expect(terms()).toEqual(before);
+    expect(
+      db.prepare("SELECT cancel_at FROM hosted_accounts WHERE id='paid'").get()
+        ?.cancel_at,
+    ).toBe(0);
     expect(
       db.prepare("SELECT free_plan FROM hosted_accounts WHERE id='free'").get()
         ?.free_plan,
@@ -360,4 +374,183 @@ it("removes Finance entry points immediately when switching a manual trial to Bu
   expect(html).not.toContain("Open Finance dashboard");
   expect(html).not.toContain("Open Invoicer");
   expect((await f.get("/api/session", f.owner)).status).toBe(402);
+});
+
+it.each([false, true])(
+  "keeps paid or trial access through the confirmed Stripe cutoff (trial %s)",
+  async (trial) => {
+    const f = await setup();
+    const end = f.sub.current_period_end;
+    if (trial) {
+      f.sub.status = "trialing";
+      f.sub.trial_end = end;
+      f.raw.exec(
+        "UPDATE customers SET trial_ends_at=paid_until WHERE id='owner'",
+      );
+    }
+    const { token, html } = await f.ticket("cancel", "period_end");
+    expect(html).toContain(
+      trial
+        ? "Confirm cancellation at trial end"
+        : "Confirm cancellation at period end",
+    );
+    expect(html).toContain("No automatic refund");
+    expect(f.writes).toHaveLength(0);
+    const result = await f.post({
+      action: "confirm-plan",
+      ticket: token,
+      cancel: "immediate",
+    });
+    expect(result.status, await result.text()).toBe(303);
+    expect(f.writes.map((w) => Object.fromEntries(w))).toEqual([
+      { cancel_at_period_end: "true" },
+    ]);
+    expect(f.account()).toMatchObject({
+      subscription: "sub",
+      cancel_at: end,
+      paid_until: end,
+      finance_until: end,
+      trial_ends_at: trial ? end : 0,
+    });
+    expect((await f.get("/invoicer/api/v1/invoices", f.owner)).status).toBe(
+      200,
+    );
+    expect(await (await f.get("/cloud/account", f.owner)).text()).toContain(
+      "won’t renew",
+    );
+    expect(await (await f.get("/admin")).text()).toContain("Cancels ");
+    expect((await f.review("cancel", "period_end")).status).toBe(409);
+    expect((await f.review("subscription", "budget")).status).toBe(409);
+    expect(
+      f.raw
+        .prepare(
+          "SELECT cancellation,cancellation_at,status FROM admin_plan_changes",
+        )
+        .get(),
+    ).toMatchObject({
+      cancellation: "period_end",
+      cancellation_at: end,
+      status: "applied",
+    });
+    f.sub.status = "canceled";
+    f.sub.ended_at = Math.floor(Date.now() / 1000);
+    await reconcile(f.env, "sub");
+    expect(f.account()).toMatchObject({
+      cancel_at: 0,
+      paid_until: f.sub.ended_at,
+      trial_ends_at: 0,
+    });
+    expect((await f.get("/invoicer/api/v1/invoices", f.owner)).status).toBe(
+      402,
+    );
+  },
+);
+
+it("ends a scheduled subscription immediately across all apps without depending on Budget capacity or deleting the workspace", async () => {
+  const f = await setup();
+  f.raw.exec("UPDATE customers SET plan='bundle' WHERE id='owner'");
+  Object.assign(f.item.price, { id: "bundle", unit_amount: 1900 });
+  const budget = () => accessList(f.env as unknown as Env, "owner");
+  expect(await budget()).toHaveLength(1);
+  expect(
+    (await f.confirm((await f.ticket("cancel", "period_end")).token)).status,
+  ).toBe(303);
+  const { token, html } = await f.ticket("cancel", "immediate");
+  expect(html).toContain("Cancel subscription now");
+  expect(f.writes).toHaveLength(1);
+  const response = await f.confirm(token);
+  expect(response.status, await response.text()).toBe(303);
+  expect(f.writes[1].get("method")).toBe("DELETE");
+  expect(f.account()).toMatchObject({
+    subscription: "sub",
+    plan: "bundle",
+    paid_until: f.sub.ended_at,
+    cancel_at: 0,
+  });
+  expect(await budget()).toHaveLength(0);
+  expect((await f.get("/api/session", f.owner)).status).toBe(402);
+  expect((await f.get("/invoicer/api/v1/invoices", f.owner)).status).toBe(402);
+  expect(
+    f.raw.prepare("SELECT owner FROM workspaces WHERE id='one'").get()?.owner,
+  ).toBe("owner");
+  expect((await f.confirm(token)).status).toBe(400);
+  expect(f.writes).toHaveLength(2);
+  expect(f.ready).not.toHaveBeenCalled();
+});
+
+it("cancels a Stripe trial immediately without ending an independent manual grant", async () => {
+  const f = await setup();
+  f.sub.status = "trialing";
+  f.sub.trial_end = f.sub.current_period_end;
+  f.raw.exec(
+    "UPDATE customers SET trial_ends_at=paid_until,budget_trial_until=unixepoch()+3600 WHERE id='owner'",
+  );
+  const until = f.account().budget_trial_until;
+  expect(
+    (await f.confirm((await f.ticket("cancel", "immediate")).token)).status,
+  ).toBe(303);
+  expect(f.account()).toMatchObject({
+    trial_ends_at: 0,
+    budget_until: until,
+    finance_until: f.sub.ended_at,
+  });
+  expect(await (await f.get("/admin?plan=owner")).text()).not.toContain(
+    "Cancel subscription",
+  );
+  expect((await f.review("cancel", "immediate")).status).toBe(409);
+});
+
+it("rejects invalid timing, stale Stripe terms, mismatched customers and expired admin authentication before cancellation", async () => {
+  const f = await setup();
+  expect((await f.review("cancel", "later")).status).toBe(400);
+  const preview = async () => (await f.ticket("cancel", "immediate")).token;
+  const stale = await preview();
+  f.sub.current_period_end++;
+  expect((await f.confirm(stale)).status).toBe(409);
+  f.sub.current_period_end--;
+  const wrong = await preview();
+  f.sub.customer = "other";
+  expect((await f.confirm(wrong)).status).toBe(409);
+  f.sub.customer = "cus";
+  const expired = await preview();
+  f.raw.exec(
+    "UPDATE sessions SET expires=unixepoch()+300 WHERE customer='admin'",
+  );
+  expect((await f.confirm(expired)).status).toBe(403);
+  expect(f.writes).toHaveLength(0);
+});
+
+it.each(["period_end", "immediate"])(
+  "does not claim cancellation on an unverified %s Stripe response",
+  async (mode) => {
+    const f = await setup();
+    const { token } = await f.ticket("cancel", mode);
+    f.network.mockImplementation(async () => Response.json(f.sub));
+    expect((await f.confirm(token)).status).toBe(502);
+    expect(f.account()).toMatchObject({
+      paid_until: f.sub.current_period_end,
+      cancel_at: 0,
+    });
+    expect(
+      f.raw.prepare("SELECT status FROM admin_plan_changes").get()?.status,
+    ).toBe("unverified");
+  },
+);
+
+it("clears the scheduled cutoff if renewal resumes in Stripe and invalidates a pending review", async () => {
+  const f = await setup();
+  f.sub.cancel_at_period_end = true;
+  await reconcile(f.env, "sub");
+  const { token } = await f.ticket("cancel", "immediate");
+  f.sub.cancel_at_period_end = false;
+  await reconcile(f.env, "sub");
+  expect(f.account()).toMatchObject({
+    cancel_at: 0,
+    paid_until: f.sub.current_period_end,
+  });
+  expect((await f.confirm(token)).status).toBe(409);
+  expect(f.writes).toHaveLength(0);
+  expect(await (await f.get("/admin?plan=owner")).text()).toContain(
+    "End of billing period",
+  );
 });

@@ -18,9 +18,10 @@ import {
   trialProducts,
   trialSummary,
 } from "./admin-trials";
-import { planForPrice, reconcile, validatedPrice } from "./billing";
+import { reconcile, subscriptionPlan, validatedPrice } from "./billing";
 import { stripe } from "./stripe-call";
 
+type Cancellation = "immediate" | "period_end";
 type Kind = "subscription" | "trial" | "free";
 type Selection = Plan | "none";
 type Account = Customer & { workspace: string };
@@ -34,6 +35,7 @@ type Summary = Terms &
     | "gift_until"
     | "gift_from"
     | "trial_ends_at"
+    | "cancel_at"
     | "subscription"
     | "is_admin"
   >;
@@ -87,7 +89,11 @@ export function planSummary(c: Summary) {
     lines.push(
       trialProducts[c.plan] +
         " · " +
-        (trial ? "Stripe trial ends " : "Paid through ") +
+        (c.cancel_at > time
+          ? "Cancels "
+          : trial
+            ? "Stripe trial ends "
+            : "Paid through ") +
         termDate(trial ? c.trial_ends_at : end),
     );
   }
@@ -146,6 +152,7 @@ function snapshot(c: Account) {
       c.plan,
       c.paid_until,
       c.trial_ends_at,
+      c.cancel_at,
       c.gift_until,
       c.free_plan,
       c.budget_trial_until,
@@ -162,10 +169,26 @@ export async function planEditor(env: HostedEnv, target: string) {
     ? ["budget", "finance", "bundle"]
     : ["finance"];
   const plans = currentPlans(c);
+  const cancellation = plans.subscription
+    ? `<section><h2>Cancel subscription</h2>
+    <form method="post" action="/admin" aria-label="Cancel subscription">
+      <input type="hidden" name="action" value="review-plan">
+      <input type="hidden" name="target" value="${escape(c.id)}">
+      <input type="hidden" name="version" value="${version}">
+      <input type="hidden" name="kind" value="subscription">
+      ${c.cancel_at ? `<p>Cancellation is scheduled for ${termDate(c.cancel_at)}. You can still end access now.</p>` : ""}
+      <label>End subscription access<select name="cancel" required>
+        ${c.cancel_at ? "" : `<option value="period_end">End of ${c.trial_ends_at > now() ? "trial" : "billing period"}</option>`}
+        <option value="immediate">Immediately</option>
+      </select></label>
+      <p>This stops renewal in Stripe. You’ll review the timing before confirming.</p>
+      <button class="button-secondary">Review cancellation</button>
+    </form></section>`
+    : "";
   const forms = (Object.keys(plans) as Kind[])
     .map((kind) => {
       const current = plans[kind];
-      if (!current) return "";
+      if (!current || (kind === "subscription" && c.cancel_at)) return "";
       return `<section><h2>${titles[kind]}</h2>
       <form method="post" action="/admin" aria-label="${titles[kind]}">
         <input type="hidden" name="action" value="review-plan">
@@ -191,7 +214,7 @@ export async function planEditor(env: HostedEnv, target: string) {
     "Manage plan",
     `<div class="admin-plan"><p><strong>${escape(c.email)}</strong></p><p>${planSummary(c)}</p>
     ${c.gift_until > now() ? "<p>Gift terms are fixed. Billing changes are unavailable while a gift is active or scheduled.</p>" : ""}
-    ${forms}<a href="/admin">Back to hosted accounts</a></div>`,
+    ${forms}${cancellation}<a href="/admin">Back to hosted accounts</a></div>`,
   );
 }
 
@@ -218,9 +241,14 @@ function trialEnds(
   };
 }
 
-async function quote(env: HostedEnv, c: Account, next: Plan) {
+async function quote(
+  env: HostedEnv,
+  c: Account,
+  next: Plan,
+  cancel: Cancellation | null,
+) {
   assert(c.stripe_customer && c.subscription, 409, changed);
-  const price = await validatedPrice(env, next);
+  const price = cancel ? null : await validatedPrice(env, next);
   const sub = await stripe(
     env,
     "subscriptions/" +
@@ -230,6 +258,7 @@ async function quote(env: HostedEnv, c: Account, next: Plan) {
   const item = sub.items?.data?.[0];
   const current = item?.price;
   const trial = c.trial_ends_at > now();
+  const scheduled = sub.cancel_at_period_end === true;
   assert(
     sub.id === c.subscription &&
       sub.customer === c.stripe_customer &&
@@ -240,19 +269,23 @@ async function quote(env: HostedEnv, c: Account, next: Plan) {
         : sub.status === "active" &&
           sub.latest_invoice?.status === "paid" &&
           sub.current_period_end === c.paid_until) &&
-      !sub.cancel_at_period_end &&
-      !sub.cancel_at &&
+      (!c.cancel_at || scheduled) &&
+      (!scheduled || cancel === "immediate") &&
+      (!sub.cancel_at || (scheduled && sub.cancel_at === c.paid_until)) &&
+      (!cancel ||
+        (sub.current_period_end === c.paid_until && c.paid_until > now())) &&
       !sub.schedule &&
       !sub.pause_collection &&
       !sub.pending_update &&
-      !sub.discount &&
-      !sub.discounts?.length &&
-      !item?.discounts?.length &&
+      (cancel ||
+        (!sub.discount &&
+          !sub.discounts?.length &&
+          !item?.discounts?.length)) &&
       item?.id &&
       item.quantity === 1 &&
       sub.items.data.length === 1 &&
       !sub.items.has_more &&
-      planForPrice(env, current?.id) === c.plan &&
+      subscriptionPlan(env, current) === c.plan &&
       current.currency === "usd" &&
       Number.isSafeInteger(current.unit_amount) &&
       current.unit_amount > 0 &&
@@ -263,6 +296,8 @@ async function quote(env: HostedEnv, c: Account, next: Plan) {
     "Stripe could not confirm a single active annual plan or trial. Review billing before making this change.",
   );
   return {
+    cancel,
+    scheduled,
     item: item.id as string,
     oldPrice: current.id as string,
     amount: current.unit_amount as number,
@@ -300,8 +335,16 @@ export async function reviewPlan(
   const c = await targetAccount(env, field("target"));
   const version = await snapshot(c);
   assert(version === field("version"), 409, changed);
-  const kind = field("kind"),
-    next = field("plan");
+  const kind = field("kind");
+  const cancel = fields.has("cancel") ? field("cancel") : null;
+  assert(
+    cancel === null ||
+      (kind === "subscription" &&
+        !fields.has("plan") &&
+        (cancel === "immediate" || cancel === "period_end")),
+    400,
+    "Choose when subscription access ends.",
+  );
   assert(
     kind === "trial" || kind === "free" || kind === "subscription",
     400,
@@ -309,13 +352,16 @@ export async function reviewPlan(
   );
   const previous = currentPlans(c)[kind];
   assert(previous, 409, changed);
+  const next = cancel ? previous : field("plan");
+  if (kind === "subscription" && c.cancel_at)
+    assert(cancel === "immediate", 409, changed);
   assert(
     isPlan(next) || (kind !== "subscription" && next === "none"),
     400,
     "Choose a valid plan.",
   );
   assert(
-    next === "finance" || next === "none" || env.BUDGET_ORIGIN,
+    cancel || next === "finance" || next === "none" || env.BUDGET_ORIGIN,
     409,
     "Budget is unavailable.",
   );
@@ -330,7 +376,7 @@ export async function reviewPlan(
     "Enter a valid trial length.",
   );
   assert(
-    previous !== next || value,
+    cancel || previous !== next || value,
     400,
     "Choose a different plan or trial length.",
   );
@@ -343,7 +389,7 @@ export async function reviewPlan(
   const ends = trialEnds(c, kind, next, value ? Number(value) : null);
   const billing =
     kind === "subscription" && next !== "none"
-      ? await quote(env, c, next)
+      ? await quote(env, c, next, cancel)
       : null;
   const review: Review = {
     admin: admin.id,
@@ -358,6 +404,24 @@ export async function reviewPlan(
   };
   const ticket = await challenge(env, audience, review, 300);
   const trial = c.trial_ends_at > now();
+  if (cancel) {
+    const immediate = cancel === "immediate";
+    return page(
+      "Review cancellation",
+      `<div class="admin-plan">
+      <p><strong>${escape(c.email)}</strong> · Stripe subscription</p>
+      <section><h2>Current access</h2><p>${planSummary(c)}</p>
+      <h2>Cancel ${trialProducts[previous]}?</h2>
+      <p>${
+        immediate
+          ? "<strong>Subscription access ends immediately.</strong> This cancellation can’t be undone."
+          : `Subscription access continues until the end of the ${trial ? "trial" : "billing period"} on <strong>${termDate(c.paid_until)}</strong>.`
+      }</p>
+      <p>Stripe won’t renew this subscription. No automatic refund or credit will be issued. Separate grants and stored data stay in place.</p>
+      <form method="post" action="/admin"><input type="hidden" name="action" value="confirm-plan"><input type="hidden" name="ticket" value="${escape(ticket)}">
+      <button>${immediate ? "Cancel subscription now" : "Confirm cancellation at " + (trial ? "trial end" : "period end")}</button><a href="${editUrl(c.id)}">Go back</a></form></section></div>`,
+    );
+  }
   const proposed =
     next === "none"
       ? "End access from this " +
@@ -403,7 +467,8 @@ export async function confirmPlan(
   const c = await targetAccount(env, change.target);
   assert(change.version === (await snapshot(c)), 409, changed);
   const { kind, next, previous, billing, ends } = change;
-  const budget = next === "budget" || next === "bundle";
+  const cancel = billing?.cancel ?? null;
+  const budget = !cancel && (next === "budget" || next === "bundle");
   if (budget)
     assert(
       env.BUDGET_ORIGIN && (await budgetSlotReady(env, c.workspace, c.id)),
@@ -416,7 +481,7 @@ export async function confirmPlan(
       403,
       "Sign in again before changing billing.",
     );
-    const live = await quote(env, c, next);
+    const live = await quote(env, c, next, cancel);
     assert(JSON.stringify(live) === JSON.stringify(billing), 409, changed);
   }
   assert(currentPlans(c)[kind] === previous, 409, changed);
@@ -428,12 +493,13 @@ export async function confirmPlan(
   const changeId = id();
   const saved = await env.CONTROL.prepare(
     `
-    INSERT INTO admin_plan_changes(id,customer,actor,kind,previous_plan,next_plan,budget_end,finance_end,status)
-    SELECT ?,a.id,?,?,?,?,?,?,? FROM hosted_accounts a
+    INSERT INTO admin_plan_changes(id,customer,actor,kind,previous_plan,next_plan,budget_end,finance_end,status,cancellation,cancellation_at)
+    SELECT ?,a.id,?,?,?,?,?,?,?,?,? FROM hosted_accounts a
     JOIN workspaces w ON w.owner=a.id JOIN routable_workspaces r ON r.workspace=w.id
     WHERE a.id=? AND w.id=? AND NOT a.is_admin AND a.security_version=? AND a.email=?
       AND a.billing_revision=? AND a.subscription IS ? AND a.stripe_customer IS ?
       AND a.plan=? AND a.free_plan IS ? AND a.paid_until=? AND a.trial_ends_at=? AND a.gift_until=?
+      AND a.cancel_at=? AND (?=0 OR a.paid_until>unixepoch())
       AND a.budget_trial_until=? AND a.finance_trial_until=?
       AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=a.id)
       AND NOT EXISTS(SELECT 1 FROM suite_budget_logins WHERE personal=a.id)
@@ -455,6 +521,8 @@ export async function confirmPlan(
       ends.budget_trial_until,
       ends.finance_trial_until,
       billing ? "pending" : "applied",
+      cancel,
+      cancel === "period_end" ? c.paid_until : cancel ? now() : null,
       c.id,
       c.workspace,
       c.security_version,
@@ -467,6 +535,8 @@ export async function confirmPlan(
       c.paid_until,
       c.trial_ends_at,
       c.gift_until,
+      c.cancel_at,
+      Number(!!billing),
       c.budget_trial_until,
       c.finance_trial_until,
       admin.id,
@@ -480,19 +550,36 @@ export async function confirmPlan(
   if (billing) {
     let applied = false;
     try {
-      const sub = await stripe(
-        env,
-        "subscriptions/" + encodeURIComponent(c.subscription!),
-        {
-          "items[0][id]": billing.item,
-          "items[0][price]": billing.price,
-          "items[0][quantity]": "1",
-          proration_behavior: "none",
-          payment_behavior: "error_if_incomplete",
-          billing_cycle_anchor: "unchanged",
-        },
-        "admin-plan-" + changeId,
-      );
+      const path = "subscriptions/" + encodeURIComponent(c.subscription!);
+      const key = "admin-plan-" + changeId;
+      let sub;
+      if (cancel === "immediate") {
+        sub = await stripe(env, path, undefined, undefined, "DELETE");
+        assert(sub.status === "canceled", 409, changed);
+      } else if (cancel === "period_end") {
+        sub = await stripe(env, path, { cancel_at_period_end: "true" }, key);
+        assert(
+          sub.cancel_at_period_end === true &&
+            sub.current_period_end === c.paid_until,
+          409,
+          changed,
+        );
+      } else {
+        assert(billing.price, 409, changed);
+        sub = await stripe(
+          env,
+          path,
+          {
+            "items[0][id]": billing.item,
+            "items[0][price]": billing.price,
+            "items[0][quantity]": "1",
+            proration_behavior: "none",
+            payment_behavior: "error_if_incomplete",
+            billing_cycle_anchor: "unchanged",
+          },
+          key,
+        );
+      }
       assert(
         sub.id === c.subscription && sub.customer === c.stripe_customer,
         409,
@@ -500,20 +587,24 @@ export async function confirmPlan(
       );
       await reconcile(env, c.subscription!, c.id);
       const confirmed = await env.CONTROL.prepare(
-        `SELECT 1 FROM hosted_accounts
-        WHERE id=? AND subscription=? AND stripe_customer=? AND plan=? AND paid_until=? AND trial_ends_at=?
-        AND paid_until>unixepoch()`,
+        `SELECT paid_until, trial_ends_at, cancel_at FROM hosted_accounts
+        WHERE id=? AND subscription=? AND stripe_customer=? AND plan=?`,
       )
-        .bind(
-          c.id,
-          c.subscription,
-          c.stripe_customer,
-          next,
-          c.paid_until,
-          c.trial_ends_at,
-        )
-        .first();
-      assert(confirmed, 409, changed);
+        .bind(c.id, c.subscription, c.stripe_customer, next)
+        .first<Pick<Customer, "paid_until" | "trial_ends_at" | "cancel_at">>();
+      assert(
+        confirmed &&
+          (cancel === "immediate"
+            ? confirmed.paid_until <= now() &&
+              !confirmed.trial_ends_at &&
+              !confirmed.cancel_at
+            : confirmed.paid_until === c.paid_until &&
+              confirmed.paid_until > now() &&
+              confirmed.trial_ends_at === c.trial_ends_at &&
+              confirmed.cancel_at === (cancel ? c.paid_until : 0)),
+        409,
+        changed,
+      );
       applied = true;
     } catch {
       throw new AppError(

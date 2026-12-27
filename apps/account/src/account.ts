@@ -7,7 +7,7 @@ import {
   changeCredential,
   passwordLogin,
 } from "./account-credentials";
-import { trialSummary } from "./admin-trials";
+import { termDate, trialSummary } from "./admin-trials";
 import { canAddBudget, canSwitchTrial, eligibleForTrial } from "./billing";
 import {
   hasAccess,
@@ -163,7 +163,7 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
         ? "<p>Your current plan doesn’t include Budget. You can still join a household by invitation.</p>" : ""}
       ${canAddBudget(env, c) ? form("/cloud/add-budget", `Add Budget for $${extra}/year`) +
         `<p>Review the change to $${annualPrices.bundle}/year and any prorated charge before confirming in Stripe.</p>` : ""}
-      ${inTrial ? "<p>Use Manage billing to add a card or cancel. Without a payment method, your subscription ends automatically after the trial.</p>" : ""}
+      ${c.cancel_at > now() ? `<p>Your subscription ends ${termDate(c.cancel_at)} and won’t renew.</p>` : inTrial ? "<p>Use Manage billing to add a card or cancel. Without a payment method, your subscription ends automatically after the trial.</p>" : ""}
       ${c.stripe_customer ? form("/cloud/billing", "Manage billing") : ""}
       ${c.is_admin ? '<a class="admin-link" href="/admin">Manage hosted accounts <span aria-hidden="true">↗</span></a>' : ""}
     </div>
