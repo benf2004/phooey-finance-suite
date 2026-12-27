@@ -1,15 +1,15 @@
-import { canBudget } from "../../../../packages/shared/account-kinds";
+import { canBudget, isCash } from "../../../../packages/shared/account-kinds";
 import { budgetPortion } from "../transfers";
-import { addDays } from "../engine-calendar";
-import { allocations } from "../engine-reports";
+import { addDays, daysBetween } from "../engine-calendar";
+import { allocations, balancesAt, historicalOpenings } from "../engine-reports";
 import type { Data, Result } from "../model";
 import { activeTargets, displayCoverage, planAccounts } from "../planning";
 import { principalOnly } from "../wealth";
 import type { RegisterQuery } from "./format";
 
 export const widgetNames = {
-  upcoming: "Upcoming",
   recent: "Recent activity",
+  upcoming: "Upcoming",
   watch: "Category watchlist",
   goals: "Savings envelopes",
 };
@@ -20,8 +20,8 @@ export function dashboardLayout(raw: string | null): Layout {
   const fallback: Layout = {
     widgets: (Object.keys(widgetNames) as Section[]).map((name) => ({
       name,
-      size: 4,
-      visible: name === "upcoming" || name === "recent",
+      size: name === "recent" ? 12 : 4,
+      visible: name === "recent",
     })),
     watch: [],
   };
@@ -125,4 +125,52 @@ export function budgetQuery(
     end: addDays(period.end, -1),
     currency,
   };
+}
+
+// Daily closing balances for short ranges. Bound the number of ledger passes
+// for All time, keeping the first and last dates exact.
+export function dashboardCash(
+  data: Data,
+  { report, currency }: Result,
+  today: string,
+) {
+  const { start } = report;
+  const end = report.end < today ? report.end : today;
+  const days = daysBetween(start, end);
+  const accounts = data.accounts.filter(
+    (a) =>
+      !a.archived && !a.excluded && a.currency === currency && isCash(a.kind),
+  );
+  if (!accounts.length || days < 0) return [];
+  const ids = new Set(accounts.map((a) => a.id));
+  // A transaction hidden from spending reports still changes bank cash.
+  const posted = data.transactions.filter(
+    (t) => !t.pending && ids.has(t.accountId),
+  );
+  const ledger = {
+    ...data,
+    assets: undefined,
+    observations: data.observations.filter((o) => ids.has(o.accountId)),
+  };
+  const openings = historicalOpenings(ledger, accounts, posted);
+  const intervals = Math.min(days, 92);
+  return Array.from({ length: intervals + 1 }, (_, i) => {
+    const date = addDays(
+      start,
+      intervals ? Math.round((days * i) / intervals) : 0,
+    );
+    const { cash, balances } = balancesAt(
+      ledger,
+      accounts,
+      posted,
+      date,
+      currency,
+      undefined,
+      openings,
+    );
+    return {
+      date,
+      amount: balances.some((b) => b.balance !== null) ? cash : null,
+    };
+  });
 }

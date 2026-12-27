@@ -197,6 +197,7 @@ function Frame({
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const [editor, open] = useState<ReactNode>(null);
   const [selected, selectDay] = useState("");
+  const [dashboardTools, setDashboardTools] = useState<HTMLDivElement | null>(null);
   const [reportRange, setReportRange] = useState<ReportRange>("month");
   const [filter, setFilter] = useState<RegisterQuery>();
   const [jump, setJump] = useState<string | null>(null);
@@ -469,6 +470,7 @@ function Frame({
                 onChange={setReportRange}
               />
             )}
+            {page === "budget" && <div className="dashboard-tools" ref={setDashboardTools} />}
             {showPeriod && (
               <div className="period">
                 <button
@@ -561,7 +563,7 @@ function Frame({
           <Suspense fallback={<p role="status">Loading {title}…</p>}>
             {(page === "budget" || origin?.page === "budget") && (
               <Activity mode={page === "budget" ? "visible" : "hidden"}>
-                <Budget dates={dates} />
+                <Budget dates={dates} tools={dashboardTools} />
               </Activity>
             )}
             {(page === "plan" || origin?.page === "plan") && (
