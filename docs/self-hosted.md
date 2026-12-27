@@ -9,8 +9,23 @@ Self-hosting means you run the app and look after its data, access keys and back
 | Open a household budget from multiple devices | [Install the tools](#install-the-tools), then [set up Cloudflare](#before-going-online) |
 | Operate the legacy Finance and Invoicer bundle | [Cloudflare setup](#finance-and-invoicer-on-cloudflare) or [update an existing installation](#existing-installations) |
 | Add Budget to an existing two-app site | [Upgrade to the three-app suite](budget.md#upgrade-a-self-hosted-suite) |
+| Run a service for independent customers | [How hosted accounts use shared storage](#how-hosted-accounts-use-shared-storage) |
 
-**Who can sign in?** Budget supports one Owner and invited household members. The Finance password, standalone Invoicer admin login and shared key in both bundles are **deprecated**. Use them only for local development or to maintain an existing setup. For a service with individual Finance and Invoicer accounts, see the advanced [Account deployment guide](hosted-launch.md). The production launcher targets Phooey domains.
+**Who can sign in?** Budget supports one Owner and invited household members. The Finance password, standalone Invoicer admin login and shared key in both bundles are **deprecated**. Use them only for local development or to maintain an existing setup. For individual Finance and Invoicer accounts, see [hosted account storage](#how-hosted-accounts-use-shared-storage).
+
+## Where your data lives
+
+**Self-hosting still uses one database per app.** If you already run Phooey, keep your database IDs and keys. The change to shared storage on Phooey's hosted service requires no data move on your installation. Follow [Existing installations](#existing-installations) for routine updates.
+
+| Installation | Configuration file | Database bindings |
+| --- | --- | --- |
+| Budget only | `apps/budget/wrangler.jsonc` | `DB` for Budget |
+| Finance and Invoicer | `wrangler.self-hosted.jsonc` | `DB` for Finance and `INVOICER_DB` for Invoicer |
+| All three apps | `wrangler.suite.jsonc` | `DB` for Finance, `INVOICER_DB` for Invoicer and `BUDGET_DB` for Budget |
+
+A binding is the name an app uses to find a database. For example, when adding Budget to a Finance site, keep `DB` pointed at Finance and put the Budget database ID in `BUDGET_DB`. Each app needs its own backup.
+
+Inviting someone to Budget gives them access to the same household's financial history. For a second household that needs private records, use a separate installation with its own Worker, storage, queue and keys. Keep the suite's `ADMIN_KEY` private. It also grants access to Finance and Invoicer.
 
 ## Install the tools
 
@@ -278,9 +293,11 @@ If combining standalone installations, reuse the original databases. Move Invoic
 
 ## Recovery and adoption
 
-1. Retain your working release and configuration. The pre-migration reference revision is `b5494b8688cae2ea48a4306519b91b79738dbd00`. Keep encrypted backups of both D1s, private files, queue state, encryption keys and admin credentials.
-2. Test recovery on isolated resources with delivery, schedules and external connections disabled. Confirm ownership before assigning a workspace. Never attach two live writers to the same data.
-3. For adoption, provision Account and verify each [product identity and key](shared-products-runbook.md). Migrate scoped integrations, reauthorize any changed origins and test sessions, exports, files and rollback. Disable legacy user sign-in after verification. Keep internal service keys separate from browser credentials.
+Keep your working release and configuration with encrypted backups of every app database, private files and queue state. Store the matching keys and admin credentials separately. Test recovery on isolated resources with delivery, schedules and external connections disabled. Never attach two live writers to the same data.
+
+For the legacy Finance and Invoicer bundle, the pre-migration reference revision is `b5494b8688cae2ea48a4306519b91b79738dbd00`. Use your own last working release for recovery.
+
+If you're moving an existing installation to individual accounts, first review the [Account deployment guide](hosted-launch.md). The production launcher targets Phooey domains. Set up your own authentication and verify each [workspace owner, product identity and key](shared-products-runbook.md). Migrate scoped integrations, reauthorize any changed origins and test sessions, exports, files and rollback. Disable legacy user sign-in after verification. Keep internal service keys separate from browser credentials.
 
 <details>
 <summary>Features in the legacy bundle</summary>
@@ -324,3 +341,31 @@ npm run check
 ```
 
 This checks the builds, types and tests across the repository. The bundle tests exercise real application handlers and SQLite migrations, shared sign-in/sign-out and key rotation, cross-origin protection, business isolation, PDF generation, prefixed assets/references and both MCP servers. The existing Miniflare integration tests also need permission to open local server ports.
+
+## How hosted accounts use shared storage
+
+Phooey's hosted service uses Account to check who signed in and which workspace they can access. A separate database called `CONTROL` maps each workspace to its storage for each product. The standard self-hosted builds have no `CONTROL` database or signup capacity to manage.
+
+A **shard** is a D1 database for one product that holds several workspaces. Each workspace has its own tables and indexes. For example, two Finance workspaces can both have a transaction numbered 42. After checking the database and workspace identities, the app directs the query to the signed-in user's assigned tables. It also limits file access to that workspace's paths. The Worker can access the whole shard, so this isolation depends on the application enforcing those checks.
+
+### How many places does a signup use?
+
+| New plan | Budget | Finance | Invoicer |
+| --- | --- | --- | --- |
+| Budget | 1 | 0 | 0 |
+| Finance with Invoicer | 0 | 1 | 1 |
+| All three apps | 1 | 1 | 1 |
+
+Account assigns the required places together. With 500 free places per product, for example, 500 Budget-only signups would leave room for 500 Finance with Invoicer signups. New Budget and bundle signups would pause. Inviting a member to an existing household uses no extra place.
+
+Operators can check current availability in the `shard_headroom` view in `CONTROL`. Adding more capacity is a [separate operator task](sharded-storage.md#private-refill-runner).
+
+### Moving a hosted service onto shards
+
+Follow the [shared D1 runbook](sharded-storage.md) for an existing Account deployment. Setting `SHARDED=true` alone won't move data.
+
+1. [Rehearse on private copies](sharded-storage.md#offline-migration-and-rehearsal) of the registry, product databases and files.
+2. [Pause writes for the final copy](sharded-storage.md#coordinated-maintenance-window). Verify owners, records, files and keys before switching traffic.
+3. Test two accounts with overlapping record IDs. Check that each can read and change only its own records and files before reopening signups.
+
+**Never run the self-hosted migration commands against a shard.** To recover one customer, restore an isolated copy and recover only that workspace's tables and files. Restoring the whole shard in place would roll back everyone on it.

@@ -6,7 +6,7 @@ Budget is a separate app in this repository. It shares parsers, a few bank trans
 | --- | --- | --- | --- |
 | [Standalone](../apps/budget/README.md) | Worker root | Local Owner and member keys | One household D1, private R2 and queue |
 | Optional self-hosted suite | `/budget/` | Local Owner and member keys, separate Budget cookie | Dedicated Budget bindings in the suite Worker |
-| Hosted | Configured Budget domain | Portal handoff and a Budget-only session | Shared private Budget Worker, one bound D1 per household, shared private R2 and queue |
+| Hosted | Configured Budget domain | Portal handoff and a Budget-only session | Private Budget Worker, separate household tables on [shared Budget shards](sharded-storage.md), household file paths in private R2 and a shared queue |
 
 ## Local suite
 
@@ -94,7 +94,13 @@ If you need to disable Budget, stop new Budget jobs, drain or pause its queue co
 
 ## Hosted rollout
 
+For [shared D1 storage](sharded-storage.md), Account maps each household to a set of tables on a Budget shard. Keep the existing household file paths, queue and Budget secret. Use the [coordinated migration procedure](sharded-storage.md#coordinated-maintenance-window) to switch an existing hosted service. The self-hosted suite keeps its own `BUDGET_DB` binding.
+
 The public portal handles identity, verification, additional factors and entitlement. The Budget Worker has no public route. It receives the control database, Budget databases, dedicated R2, queue and Budget secret. It checks the portal session audience, household membership, active Owner entitlement and database identity on each financial request. The ID and expected binding must agree with the assigned workspace. Expiry suspends access and sync. Renewal restores access to retained data. Household deletion is separate from cancellation.
+
+### Legacy hosted setup with one database per household
+
+Use the following manifest and launcher steps only for the older layout. Running them against a sharded service can replace its storage bindings.
 
 Use the [existing launch guide](hosted-launch.md) and a private manifest. Leave `budgetOrigin` absent to operate only Finance and Invoicer. For the three-product deployment use a distinct HTTPS Budget origin and the suite app origin. Provide one unique `budgetDatabaseId` for each slot, alongside the existing Finance and Invoicer IDs. The example below shows the additional fields only. Do not overwrite the rest of the manifest.
 
@@ -148,6 +154,8 @@ Monitor the `budget_capacity` and `budget_storage_failed` portal alerts. Alert o
 If a job stops, check whether the member still has permission and whether the connection generation matches. Resume paused imports as the Owner. A completed row batch and its cursor commit together. Reconnect SimpleFIN only when appropriate and explicitly map existing accounts. An empty refresh and an unsuccessful refresh have different meanings.
 
 ## Backup, restore and deletion
+
+For one household on a shared shard, restore the backup to an isolated copy and recover only the verified household's tables and files. Restoring the whole shard in place would also roll back other households. Follow the [shared storage recovery procedure](sharded-storage.md#coordinated-maintenance-window).
 
 See the [file reference](budget-files.md) for the application restore flow and retention. Owner JSON exports include the live ledger, observations, categories, rules, category limits and their history, bills, funding settings, envelopes, allocations and reviews. They exclude secrets, pending jobs and membership. They are portable data copies. Full service recovery requires the corresponding database and configuration.
 

@@ -8,6 +8,8 @@ Track accounts, categorize transactions, plan a household budget and create invo
 
 Follow the guide to install the tools, find your sign-in key, check that your records are saved and make a backup.
 
+Self-hosted installations keep [one database per app](docs/self-hosted.md#where-your-data-lives). Phooey's [shared database setup](docs/self-hosted.md#how-hosted-accounts-use-shared-storage) is for services that manage independent customer accounts.
+
 - [Run Phooey on your computer](docs/self-hosted.md#run-on-your-computer) without a Cloudflare account. Choose Budget, Finance with Invoicer, or all three.
 - [Put Budget online](docs/self-hosted.md#put-budget-online) for one household using your own Cloudflare account.
 - [Maintain Finance and Invoicer on Cloudflare](docs/self-hosted.md#finance-and-invoicer-on-cloudflare) or [upgrade an existing installation](docs/self-hosted.md#existing-installations). The Finance password, standalone Invoicer admin login and shared key in both bundles are deprecated. For a service with individual account sign-ins, see the [Account stack](docs/hosted-launch.md).

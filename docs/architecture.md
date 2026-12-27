@@ -1,8 +1,8 @@
 # Architecture
 
-See [monorepo workflow](monorepo.md) for the source layout. Account is the only hosted gateway. A [shared product group](shared-products-runbook.md) binds a private Finance Worker and a private Invoicer Worker to several workspaces. Each request, queue delivery or scheduled task gets a fresh set of verified bindings for one workspace. Each customer keeps a separate ledger, invoice database, bucket, queue and keys. Budget continues to use household assignments.
+See [monorepo workflow](monorepo.md) for the source layout. Account is the hosted gateway. It checks access and looks up each workspace's product assignments in `CONTROL`. In the [shared D1 layout](sharded-storage.md), each private product Worker uses a separate set of tables per workspace on a product-specific shard. Finance and Budget scope files and background jobs to the workspace or household. The [legacy shared Worker layout](shared-products-runbook.md) uses separate product databases per workspace.
 
-One Cloudflare Worker serves the static Vite/React app, same-origin JSON API, OAuth endpoints and Streamable HTTP MCP endpoint. Scheduled events and a Queue consumer run in the same Worker. D1 is the source of truth; R2 stores import/sync staging and temporary export chunks. No Durable Object or external database is needed.
+In [self-hosted Finance](self-hosted.md#where-your-data-lives), one Cloudflare Worker serves the static Vite/React app, same-origin JSON API, OAuth endpoints and Streamable HTTP MCP endpoint. Scheduled events and a Queue consumer run in the same Worker. D1 is the source of truth. R2 stores import/sync staging and temporary export chunks. No Durable Object or external database is needed.
 
 ## Data model
 
