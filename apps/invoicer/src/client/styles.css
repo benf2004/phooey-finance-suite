@@ -1,21 +1,26 @@
+@import "@shared/workspace-colors.css";
+
 :host,
 :root {
+  --suite-brand: light-dark(#aa422a, #ffb39c);
+  --suite-tint: light-dark(#fce9e2, #492f2b);
+  --suite-on-brand: light-dark(#fff, #391a12);
   --accent: var(--suite-brand);
   --muted: var(--suite-muted);
   --border: var(--suite-line);
   --paper: var(--suite-surface);
   --tint: var(--suite-tint);
   --ink: var(--suite-ink);
-  --quiet: light-dark(#f4eff2, #352c36);
+  --quiet: var(--suite-canvas);
   --peach: light-dark(#fce6dd, #58382f);
   --green: light-dark(#15705b, #8fdabc);
   --orange: light-dark(#9f4328, #ffb291);
   --red: light-dark(#a63845, #ffacb5);
   --cool: light-dark(#3262a6, #a4c7fe);
-  --ring: light-dark(#87567e, #f8bba3);
+  --ring: light-dark(#c4573d, #ffb39c);
   --control: var(--suite-control);
   --radius: var(--suite-radius);
-  --space: clamp(16px, 2.6vw, 38px);
+  --space: clamp(16px, 3vw, 48px);
   font-family: "DM Sans", system-ui, sans-serif;
   font-size: 14px;
   font-synthesis: none;
@@ -44,10 +49,15 @@ h3 {
   overflow-wrap: anywhere;
 }
 h1 {
-  font-size: clamp(26px, 2.7vw, 34px);
+  font-size: clamp(24px, 2.2vw, 30px);
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
 }
 h2 {
-  font-size: 18px;
+  font-size: 17px;
+  font-weight: 640;
+  letter-spacing: -0.026em;
 }
 h3 {
   font-size: 15px;
@@ -181,6 +191,7 @@ fieldset {
 .button {
   background: var(--paper);
   border: 1px solid var(--border);
+  font-size: 13px;
   padding: 9px 14px;
 }
 .button:hover:not(:disabled),
@@ -197,7 +208,7 @@ fieldset {
 }
 .button.primary:hover:not(:disabled) {
   color: var(--suite-on-brand);
-  background-color: color-mix(in srgb, var(--accent) 84%, var(--ring));
+  background-color: color-mix(in srgb, var(--accent) 88%, var(--ink));
 }
 .button.full {
   width: 100%;
@@ -405,41 +416,49 @@ html:has(dialog.modal[open]) {
 .api-example h2 svg {
   color: var(--orange);
 }
-.customer-grid,
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
   gap: 16px;
 }
-.customer-card,
 .settings-section,
 .api-panel {
   padding: clamp(16px, 2vw, 24px);
 }
-.customer-card {
-  display: flex;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 9px;
+.customer-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  container-type: inline-size;
+}
+.customer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
   overflow-wrap: anywhere;
 }
+.customer-row + .customer-row {
+  border-top: 1px solid var(--border);
+}
 .customer-top,
+.customer-actions,
+.customer-contact p,
 .preset-info,
 .preset-actions {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
 }
 .customer-top > div,
 .preset-info > div {
   flex: 1;
   min-width: 0;
 }
-.customer-card h2,
-.preset-info h2 {
-  font-size: 17px;
-  color: var(--ink);
+.customer-top h2 {
+  font-size: 14px;
+  letter-spacing: -0.018em;
 }
 .customer-top .muted,
 .preset-info p {
@@ -447,40 +466,40 @@ html:has(dialog.modal[open]) {
   margin: 3px 0 0;
   font-size: 13px;
 }
-.customer-card p {
-  display: flex;
+.customer-contact p {
   align-items: flex-start;
-  gap: 9px;
+  gap: 7px;
   margin: 0;
+  font-size: 13px;
 }
-.customer-card p svg {
-  margin-top: 3px;
+.customer-contact p svg {
+  margin-top: 2px;
 }
-.customer-card .danger {
-  margin-top: auto;
+.customer-actions {
+  gap: 2px;
 }
-.customer-card .danger:not(:hover, :focus-visible) {
+.customer-actions .danger:not(:hover, :focus-visible) {
   color: var(--muted);
 }
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
-  background: var(--tint);
-  font-size: 15px;
-  color: var(--accent);
-  font-weight: 700;
-  flex: none;
+.customer-actions .danger:is(:hover, :focus-visible) {
+  color: var(--red);
 }
-.customer-card:nth-child(3n) .avatar {
-  background: var(--peach);
-  color: var(--orange);
-}
-.customer-card:nth-child(3n + 2) .avatar {
-  background: color-mix(in srgb, var(--green) 12%, var(--paper));
-  color: var(--green);
+@container (max-width: 720px) {
+  .customer-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+    padding: 12px;
+  }
+  .customer-actions {
+    grid-area: 1 / 2;
+  }
+  .customer-contact {
+    grid-column: 1/-1;
+    padding-left: 41px;
+  }
+  .customer-contact:empty {
+    display: none;
+  }
 }
 .preset-card {
   overflow: clip;
@@ -734,8 +753,8 @@ td:not(:first-child) {
 }
 .api-example pre {
   overflow: auto;
-  background: #2f1f2e;
-  color: #fff5ef;
+  background: #192333;
+  color: #f4f7fc;
   padding: 16px;
   border-radius: 12px;
   font-size: 13px;

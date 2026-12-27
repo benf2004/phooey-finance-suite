@@ -15,6 +15,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -44,6 +45,7 @@ import { Invoices, blankList } from "./invoices";
 import { Modal } from "./components";
 import { Customers, Presets, SettingsPage } from "./pages";
 import { ApiPage } from "./api-page";
+import { useInvoiceTheme } from "./theme";
 import "../suite/shell.css";
 import "./fonts.css";
 import "./styles.css";
@@ -63,7 +65,17 @@ const themeChoices = [
   { value: "dark", label: "Dark", icon: Moon },
 ];
 
+const compactLayout = matchMedia("(max-width: 800px)");
+function observeLayout(update: () => void) {
+  compactLayout.addEventListener("change", update);
+  return () => compactLayout.removeEventListener("change", update);
+}
+
 function App() {
+  const compact = useSyncExternalStore(
+    observeLayout,
+    () => compactLayout.matches,
+  );
   const [authenticated, setAuthenticated] = useState(false);
   const [budgetUrl, setBudgetUrl] = useState("");
   const [accountUrl, setAccountUrl] = useState("");
@@ -82,8 +94,8 @@ function App() {
       (t) => t.value === localStorage.getItem("invoicer-theme"),
     ) ?? themeChoices[0],
   );
-  useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme.value;
+  useInvoiceTheme(theme.value);
+  useEffect(() => {
     localStorage.setItem("invoicer-theme", theme.value);
   }, [theme]);
   const [expired, setExpired] = useState(false);
@@ -146,11 +158,15 @@ function App() {
   }, [toast]);
   useEffect(() => {
     history.replaceState({ ...history.state, invoiceEntry: entry.current }, "");
-    api<{ csrfToken: string; accountUrl?: string; budgetAccess?: boolean }>("/auth/session")
+    api<{ csrfToken: string; accountUrl?: string; budgetAccess?: boolean }>(
+      "/auth/session",
+    )
       .then((r) => {
         setCsrf(r.csrfToken);
         setAccountUrl(r.accountUrl ?? "");
-        setBudgetUrl(!r.accountUrl || r.budgetAccess ? configuredBudgetUrl : "");
+        setBudgetUrl(
+          !r.accountUrl || r.budgetAccess ? configuredBudgetUrl : "",
+        );
         setAuthenticated(true);
       })
       .catch(() => {})
@@ -228,6 +244,7 @@ function App() {
     <a
       key={n.path}
       href={invoicePath(n.path)}
+      data-page={n.path}
       aria-label={n.label}
       title={collapsed ? n.label : undefined}
       aria-current={current === n.path ? "page" : undefined}
@@ -284,7 +301,7 @@ function App() {
   const themePicker = (
     <Select
       className="theme-picker"
-      title="Appearance"
+      title={`Appearance · ${theme.label}`}
       aria-label="Appearance"
       value={theme.value}
       onChange={(choice) =>
@@ -293,13 +310,47 @@ function App() {
       options={themeChoices}
     >
       <theme.icon size={18} />
-      <span>{theme.label}</span>
+      <span className="sr-only">{theme.label}</span>
     </Select>
+  );
+  const businessControls = (
+    <div className="business-controls">
+      <Select
+        className="business-switcher"
+        title={selectedBusiness}
+        aria-label="Business"
+        id="business-switch"
+        value={businessId}
+        onChange={(choice) => {
+          if (canLeaveDraft())
+            switchBusiness(choice, path === "/api" ? "/api" : "/");
+        }}
+        options={businesses.map((b) => ({
+          value: b.id,
+          label: b.name,
+        }))}
+      >
+        <Building2 size={17} />
+        <strong>{selectedBusiness}</strong>
+        <ChevronDown size={16} />
+      </Select>
+      <button
+        className="icon-button"
+        aria-label="Add business"
+        title="Add business"
+        onClick={() => setAddingBusiness(true)}
+      >
+        <Plus size={16} />
+      </button>
+    </div>
   );
   const sidebarBottom = (
     <div className="nav-bottom">
-      {themePicker}
-      {businessSettings}
+      {!compact && businessControls}
+      <div className="business-settings">
+        {businessSettings}
+        {themePicker}
+      </div>
       {hub}
       {signOut}
     </div>
@@ -360,37 +411,12 @@ function App() {
             {sidebarBottom}
           </aside>
           <div className="invoice-main">
-            <header className="workspace-context">
-              <Wordmark onHome={goHome} />
-              <Select
-                className="business-switcher"
-                title={selectedBusiness}
-                aria-label="Business"
-                id="business-switch"
-                value={businessId}
-                onChange={(choice) => {
-                  if (canLeaveDraft())
-                    switchBusiness(choice, path === "/api" ? "/api" : "/");
-                }}
-                options={businesses.map((b) => ({
-                  value: b.id,
-                  label: b.name,
-                }))}
-              >
-                <Building2 size={17} />
-                <strong>{selectedBusiness}</strong>
-                <ChevronDown size={16} />
-              </Select>
-              <button
-                className="text-button"
-                aria-label="Add business"
-                title="Add business"
-                onClick={() => setAddingBusiness(true)}
-              >
-                <Plus size={16} />
-                <span>Add business</span>
-              </button>
-            </header>
+            {compact && (
+              <header className="workspace-context">
+                <Wordmark onHome={goHome} />
+                {businessControls}
+              </header>
+            )}
             <main key={businessId + path + newInvoiceKey}>
               {path === "/new" || path.startsWith("/invoices/") ? (
                 <Editor
@@ -431,7 +457,13 @@ function App() {
                 AGPL-3.0 license
               </a>
               <span aria-hidden="true"> · </span>
-              <a href="https://legal.phooey.foo/contact/" target="_blank" rel="noreferrer">Contact</a>
+              <a
+                href="https://legal.phooey.foo/contact/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Contact
+              </a>
             </footer>
           </div>
           <nav className="mobile-tabs" aria-label="Main">

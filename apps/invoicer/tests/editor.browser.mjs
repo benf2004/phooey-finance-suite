@@ -233,6 +233,13 @@ try {
       .toBeLessThanOrEqual(width);
   }
   await page.goto(origin);
+  await expect(
+    page.locator(".suite-nav").getByLabel("Business", { exact: true }),
+  ).toHaveText("Northline Studio");
+  await chooseOption(field("Appearance"), "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await chooseOption(field("Appearance"), "system");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await button("New invoice").click();
   await page.setViewportSize({ width: 390, height: 660 });
   const optionsTrigger = button("Invoice options");
@@ -446,6 +453,9 @@ try {
   await field("Search invoices").fill("Cedar");
   await button("Overdue").click();
   const row = button(/Preview INV-0024/);
+  await expect(row.locator(".pf-avatar")).toHaveText("CC");
+  const summary = page.getByRole("group", { name: "Invoice summary" });
+  await expect(summary).toContainText(/USD\s*850\.00/);
   await row.click();
   const panel = page.getByRole("dialog", { name: "Invoice preview" });
   await expect(panel).toContainText("$850.00");
@@ -464,6 +474,11 @@ try {
   await expect(panel).not.toBeVisible();
   await expect(row).toBeFocused();
   await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(
+    page.locator(".workspace-context").getByLabel("Business", { exact: true }),
+  ).toBeVisible();
+  await expect(button("Archived")).toBeVisible();
   await shot("mobile-dark");
   await chooseOption(field("Business"), "second");
   await expect(field("Search invoices")).toHaveValue("");
@@ -471,6 +486,9 @@ try {
   await page.getByRole("link", { name: "Customers", exact: true }).click();
   await expect(button("Edit Cedar & Co.")).toBeVisible();
   await checkWidth(320);
+  await expect(
+    page.locator(".customer-row").first().locator(".pf-avatar"),
+  ).toHaveText("CC");
   await shot("customers");
   await button("Add customer").click();
   await field("Name").fill("New customer");

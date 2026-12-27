@@ -93,12 +93,12 @@
 }
 .invoice-paper {
   --paper: #fff;
-  --ink: #2e2731;
-  --muted: #706572;
-  --accent: #4b2948;
-  --ring: #87567e;
-  --border: #ded8df;
-  --quiet: #faf7f8;
+  --ink: #152238;
+  --muted: #57667b;
+  --accent: #aa422a;
+  --ring: #c4573d;
+  --border: #dfe5ee;
+  --quiet: #f4f7fc;
   --red: #a63845;
   padding: clamp(16px, 3.6cqw, 38px);
   border-radius: var(--radius);
@@ -109,7 +109,6 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  box-shadow: 0 4px 12px #311a2b05;
   font-size: 14px;
 }
 .invoice-paper.modern {
@@ -138,7 +137,7 @@
   display: block;
 }
 .invoice-paper :is(input, textarea):hover:not(:disabled) {
-  border-color: #ad97a7;
+  border-color: #98a8bf;
 }
 .invoice-paper.is-locked
   :is(
@@ -180,7 +179,7 @@
 .paper-header h2 .label-title {
   font-size: clamp(26px, 5.4cqw, 46px);
   text-align: right;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.04em;
   line-height: 1.2;
   font-weight: 710;
   padding: 0 4px;
@@ -319,10 +318,14 @@
 }
 .line-head {
   padding: 5px 0;
-  background: var(--accent);
+  background: #3b3b3b;
   color: #fff;
   border-radius: 8px;
   font-size: 13px;
+}
+.invoice-paper.modern .line-head {
+  background: var(--invoice-accent);
+  color: var(--invoice-contrast);
 }
 .line-head span:first-child {
   padding-left: 6px;
@@ -331,7 +334,7 @@
   padding-inline: 2px;
 }
 .invoice-paper .line-head .editable-label:is(:hover, :focus) {
-  border-color: #f4d4ee;
+  border-color: currentColor;
   box-shadow: none;
 }
 .line-head span:not(:first-child) .editable-label,
@@ -432,7 +435,7 @@
 }
 .total-row.balance {
   font-size: 17px;
-  background: #f5edf2;
+  background: #f4f7fc;
   color: var(--accent);
   border-radius: 8px;
   padding: 6px;
@@ -454,6 +457,15 @@
   display: grid;
   gap: 14px;
   min-width: 0;
+}
+.editor-summary {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1081px) and (min-height: 780px) {
+  .invoice-app .editor-aside:not(:has(details[open])) {
+    position: sticky;
+    top: 80px;
+  }
 }
 .editor-options,
 .actions-panel {
@@ -577,10 +589,9 @@
   }
   .line-head,
   .line-item {
-    grid-template-columns: minmax(60px, 1fr) minmax(0, 1.4fr) minmax(
-        62px,
-        1.35fr
-      ) 36px;
+    grid-template-columns:
+      minmax(60px, 1fr) minmax(0, 1.4fr) minmax(62px, 1.35fr)
+      36px;
     gap: 5px;
   }
   .line-head {
@@ -701,9 +712,8 @@
   display: grid;
   gap: 4px;
   padding: 17px;
-  background: var(--peach);
+  border-bottom: 1px solid var(--border);
   color: var(--ink);
-  border-radius: var(--radius);
   font-size: 13px;
   font-weight: 570;
   overflow-wrap: anywhere;
@@ -712,13 +722,18 @@
   line-height: 1.2;
   font-size: clamp(23px, 2vw, 30px);
   font-weight: 680;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.04em;
+}
+.editor-balance small,
+.editor-balance > span {
+  color: var(--muted);
+  font-weight: 500;
 }
 .editor-balance small {
   font-size: 13px;
 }
 @media (max-width: 1080px) {
-  .editor-balance {
+  .editor-summary {
     grid-column: 1/-1;
   }
 }

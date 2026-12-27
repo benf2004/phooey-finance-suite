@@ -1,3 +1,4 @@
+import { BusinessAvatar } from "@shared/BusinessAvatar";
 import {
   useEffect,
   useLayoutEffect,
@@ -19,13 +20,6 @@ import {
   RefreshCw,
   Search,
   X,
-  type LucideIcon,
-  Leaf,
-  Sun,
-  Shapes,
-  Landmark,
-  BriefcaseBusiness,
-  Flower2,
 } from "lucide-react";
 import { money, type Invoice, type SettingsRecord } from "../shared/model";
 import { bindPanel } from "../suite/panel";
@@ -75,25 +69,6 @@ function formattedDate(iso: string, locale: string) {
   }).format(new Date(iso + "T00:00:00Z"));
 }
 
-const symbols: LucideIcon[] = [
-  Leaf,
-  Sun,
-  Shapes,
-  Landmark,
-  BriefcaseBusiness,
-  Flower2,
-];
-function CustomerIcon({ name }: { name: string }) {
-  const index =
-    [...name].reduce((n, c) => n + c.charCodeAt(0), 0) % symbols.length;
-  const Icon = name ? symbols[index] : FileText;
-  return (
-    <span className={`customer-mark tone-${index}`} aria-hidden="true">
-      <Icon size={18} />
-    </span>
-  );
-}
-
 function InvoicePreview({
   invoice,
   dismiss,
@@ -122,7 +97,7 @@ function InvoicePreview({
       ref={panel}
     >
       <div className="peek-head">
-        <CustomerIcon name={doc.billTo.name} />
+        <BusinessAvatar name={doc.billTo.name} />
         <div>
           <h2>{doc.billTo.name || "No customer yet"}</h2>
           <span>{invoice.number || "Unnumbered draft"}</span>
@@ -335,7 +310,7 @@ export function Invoices({
             <input
               type="search"
               aria-label="Search invoices"
-              placeholder="Customer or #"
+              placeholder="Customer or invoice #"
               maxLength={100}
               value={search}
               onChange={(e) => filter({ search: e.target.value })}
@@ -343,10 +318,12 @@ export function Invoices({
           </label>
           <button
             className="archive-toggle"
+            aria-label="Archived"
+            title="Archived"
             aria-pressed={archived}
             onClick={() => filter({ archived: !archived })}
           >
-            <Archive size={16} /> Archived
+            <Archive size={16} /> <span>Archived</span>
           </button>
         </div>
       </div>
@@ -401,6 +378,28 @@ export function Invoices({
             </Empty>
           ) : (
             <>
+              <div
+                className="page-totals"
+                role="group"
+                aria-label="Invoice summary"
+              >
+                <span>
+                  <CircleDollarSign size={17} />
+                  Outstanding on this page
+                  <strong>
+                    {[...outstanding]
+                      .map(([c, amount]) => money(amount, c))
+                      .join(" · ") || "—"}
+                  </strong>
+                </span>
+                <span>
+                  <CheckCircle2 size={17} />
+                  Paid on this page
+                  <strong>
+                    {items.filter((i) => i.status === "paid").length}
+                  </strong>
+                </span>
+              </div>
               <div className="rows-label" aria-hidden="true">
                 <span>Customer</span>
                 <span className="row-date">Invoice date</span>
@@ -432,7 +431,7 @@ export function Invoices({
                         }}
                       >
                         <span className="row-client">
-                          <CustomerIcon name={doc.billTo.name} />
+                          <BusinessAvatar name={doc.billTo.name} />
                           <strong>
                             {doc.billTo.name || "No customer yet"}
                           </strong>
@@ -493,24 +492,6 @@ export function Invoices({
                     </button>
                   </div>
                 )}
-              </div>
-              <div className="page-totals" aria-label="Invoice summary">
-                <span>
-                  <CircleDollarSign size={17} />
-                  Outstanding on this page{" "}
-                  <strong>
-                    {[...outstanding]
-                      .map(([c, amount]) => money(amount, c))
-                      .join(" · ") || "—"}
-                  </strong>
-                </span>
-                <span>
-                  <CheckCircle2 size={17} />
-                  Paid on this page{" "}
-                  <strong>
-                    {items.filter((i) => i.status === "paid").length}
-                  </strong>
-                </span>
               </div>
             </>
           )}

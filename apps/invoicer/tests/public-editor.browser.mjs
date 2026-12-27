@@ -198,6 +198,16 @@ try {
     await expect(button("Currency")).toHaveText("EUR");
     await page.getByText("Branding & format", { exact: true }).click();
     await button("Modern").click();
+    const header = page.locator(".line-head");
+    const accent = field("Accent color hex");
+    const original = await accent.inputValue();
+    await accent.fill("#fafafa");
+    await expect(header).toHaveCSS("background-color", "rgb(250, 250, 250)");
+    await expect(header).toHaveCSS("color", "rgb(0, 0, 0)");
+    await accent.fill("#");
+    await expect(header).toHaveCSS("background-color", "rgb(59, 59, 59)");
+    await accent.fill(original);
+    await expect(header).toHaveCSS("color", "rgb(255, 255, 255)");
     await chooseOption(page.getByRole("combobox", { name: "Paper size" }), "a4");
     const locale = page.getByRole("combobox", { name: "Date & number format" });
     await locale.click();
