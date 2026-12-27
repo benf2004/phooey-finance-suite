@@ -132,22 +132,21 @@ body {
   padding: 0 12px 6px;
 }
 .product-hub {
-  --nav-tone: #7252c7;
   grid-column: 1 / -1;
 }
 .product-hub button {
   width: 100%;
 }
-.shell #navigation .product-hub button svg:last-child {
+.user .product-hub button svg:last-child {
   margin-left: auto;
   width: 16px;
 }
-.shell #navigation .product-hub button[aria-expanded="true"],
+.user .product-hub button[aria-expanded="true"],
 #hub-links a:is(:hover, :focus-visible) {
   color: #fff;
   background: #1264df;
 }
-.shell #navigation .product-hub button[aria-expanded="true"] svg {
+.user .product-hub button[aria-expanded="true"] svg {
   color: inherit;
 }
 #hub-links {
@@ -533,7 +532,8 @@ main.welcome article > section {
   .collapsed .user .theme-toggle {
     justify-self: center;
   }
-  .collapsed .user :is(a, button) {
+  .collapsed .user > a,
+  .collapsed .user button {
     justify-content: center;
   }
 }

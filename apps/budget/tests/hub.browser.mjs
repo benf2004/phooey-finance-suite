@@ -37,9 +37,7 @@ try {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const hub = button("phooey! hub");
   const heading = page.getByRole("heading", { level: 1 });
-  const links = page
-    .getByRole("navigation", { name: "Budget" })
-    .getByRole("link");
+  const links = page.locator("#hub-links").getByRole("link");
   for (const width of [1120, 390]) {
     await page.setViewportSize({ width, height: 820 });
     await page.goto(origin + "/#budget");
@@ -47,6 +45,10 @@ try {
     await expect(hub).toHaveAttribute("aria-expanded", "false");
     await expect(links).toHaveCount(0);
     const before = await hub.boundingBox();
+    const settings = await button("Settings").boundingBox();
+    const signOut = await button("Sign out").boundingBox();
+    expect(settings.y + settings.height).toBeLessThanOrEqual(before.y);
+    expect(before.y + before.height).toBeLessThanOrEqual(signOut.y);
     await hub.click();
     await expect(hub).toHaveAttribute("aria-expanded", "true");
     await expect(heading).toHaveText("Dashboard");
@@ -57,7 +59,8 @@ try {
     const flyout = page.locator("#hub-links");
     const box = await flyout.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(before.x + before.width - 1);
-    expect(Math.abs(box.y - before.y)).toBeLessThan(10);
+    expect(box.y).toBeLessThanOrEqual(before.y);
+    expect(box.y + box.height).toBeGreaterThanOrEqual(before.y + before.height);
     expect(await hub.boundingBox()).toEqual(before);
     if (width < 850) {
       await page.setViewportSize({ width: 320, height: 600 });

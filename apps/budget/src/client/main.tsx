@@ -348,6 +348,15 @@ function Frame({
       >
         {darkMode ? <Sun aria-hidden /> : <Moon aria-hidden />}
       </button>
+      {hasHub && (
+        <ProductHub
+          key={requestedPage}
+          accountUrl={accountUrl}
+          financeUrl={bundled ? undefined : session.financeUrl}
+          collapsed={collapsed}
+          initiallyOpen={requestedPage === "hub"}
+        />
+      )}
       {!hasHub && accountUrl && (
         <a aria-label={accountLabel} href={accountUrl}>
           <CircleUserRound aria-hidden />
@@ -442,15 +451,6 @@ function Frame({
                 <span>{label}</span>
               </button>
             ))}
-            {hasHub && (
-              <ProductHub
-                key={requestedPage}
-                accountUrl={accountUrl}
-                financeUrl={bundled ? undefined : session.financeUrl}
-                collapsed={collapsed}
-                initiallyOpen={requestedPage === "hub"}
-              />
-            )}
           </nav>
           {user}
         </aside>
