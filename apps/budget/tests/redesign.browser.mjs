@@ -143,6 +143,11 @@ try {
       await check("wealth");
       const sampleRange = role("group", "One-time sync");
       const syncPeriod = role("combobox", "Date range", sampleRange);
+      const overviewGrid = await page.locator(".worth-grid").boundingBox();
+      const picker = await syncPeriod.boundingBox();
+      const activity = await role("group", "Recent bank syncs").boundingBox();
+      assert(overviewGrid.y + overviewGrid.height <= picker.y);
+      assert(picker.y + picker.height <= activity.y);
       await syncPeriod.click();
       await role("option", "Last 7 days").click();
       assert.equal(await syncPeriod.getAttribute("value"), "week");
