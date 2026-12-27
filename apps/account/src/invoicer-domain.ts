@@ -1,6 +1,6 @@
 import { workspaceService } from "./product-routing";
 import { assert, randomToken, hash } from '../../finance/src/server/util';
-import { accountUrl, challenge, consume, cookie, customer, hasBudget, hasFinance, issueHandoffSession, portal, readCookie, redirect, workspace, type HostedEnv } from './control';
+import { accountUrl, challenge, consume, cookie, customer, hasBudget, hasFinance, issueHandoffSession, productLogout, portal, readCookie, redirect, workspace, type HostedEnv } from './control';
 
 export const invoiceOrigin = (env: HostedEnv) => env.INVOICER_ORIGIN || '';
 export const invoiceEntry = (env: HostedEnv) =>
@@ -15,6 +15,10 @@ const invoiceService = workspaceService;
 export async function invoiceDomain(req: Request, env: HostedEnv): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, origin = invoiceOrigin(env);
   const read = ['GET','HEAD'].includes(req.method);
+  if (p === '/auth/logout') {
+    assert(req.headers.get('Origin') === origin,403,'Use the Invoicer app.');
+    return productLogout(env, req);
+  }
   if (p === '/auth/accept' && read) {
     const grant = await consume(env, 'invoice-login', url.searchParams.get('ticket') || '');
     assert(grant.nonce === readCookie(req,'invoice_enter'),403,'Start sign-in again from Invoicer.');
@@ -49,11 +53,6 @@ export async function invoiceDomain(req: Request, env: HostedEnv): Promise<Respo
   }
   assert(hasFinance(account),402,'Invoicer requires Finance. Check your plan in your Phooey account.');
   if (read && p === '/auth/login') return redirect('/');
-  if (p === '/auth/logout' && req.method === 'POST') {
-    assert(req.headers.get('Origin') === origin,403,'Use the Invoicer app.');
-    await env.CONTROL.prepare('DELETE FROM sessions WHERE digest=? AND audience=?').bind(await hash(readCookie(req,'session')),origin).run();
-    const res = Response.json({ok:true}); res.headers.set('Set-Cookie',cookie('session','',0)); return res;
-  }
   const slot = await workspace(env,account.id), service = slot && invoiceService(env,slot.id);
   assert(service,503,'Your Invoicer workspace is temporarily unavailable.');
   if (read && p === '/auth/session') return Response.json({csrfToken:'',accountUrl:accountUrl(env),budgetAccess:hasBudget(account)},{headers:{'Cache-Control':'no-store'}});

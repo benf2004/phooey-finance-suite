@@ -58,6 +58,12 @@ try {
     try {
       await page.goto(base + "organize");
       await button("Expand Housing").click();
+      assert.equal(
+        await page.getByRole("button", { name: /^Choose period,/ }).count(),
+        0,
+      );
+      assert.equal(await button("Previous period").count(), 0);
+      assert.equal(await button("Next period").count(), 0);
       await button("Expand Repairs").click();
       await check("categories");
       await button("Add subcategory under Housing").click();
@@ -78,6 +84,39 @@ try {
       await button("Rename Housing › Repairs › Plumbing").waitFor();
       await search.clear();
       await button("Collapse Utilities").waitFor();
+      // A browsed Budget period must never date a move or change the tree.
+      await page.goto(base + "plan");
+      await button("Next period").click();
+      await button("Today").waitFor();
+      await page.goto(base + "organize");
+      await search.fill("Gardening");
+      await button("Actions for Gardening").click();
+      await button("Move or edit").click();
+      await combo("Parent").fill("Utilities");
+      await role("option", "Utilities").click();
+      const currentStart = await page.evaluate(() => {
+        const date = new Date();
+        date.setDate(1);
+        return date.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+      });
+      assert.ok((await dialog.innerText()).includes(currentStart));
+      assert.equal(await dialog.locator('input[type="date"]').count(), 0);
+      await button("Save category", dialog).click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.goto(base + "plan");
+      await button("Today").click();
+      await button("Previous period").click();
+      await button("Today").waitFor();
+      await page.goto(base + "organize");
+      await search.fill("Gardening");
+      await button("Rename Utilities › Gardening").waitFor();
+      await page.goto(base + "plan");
+      await button("Today").click();
+      await page.goto(base + "organize");
       await button("Payees").click();
       await role("searchbox", "Search payees").fill("juniper coffee");
       await page

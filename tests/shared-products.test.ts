@@ -722,5 +722,7 @@ it("keeps native grants on the Finance host scoped to dashboard APIs and revokes
     ).status,
   ).toBe(403);
   expect((await post(app, "/api/logout", {}, Cookie)).status).toBe(200);
+  // Native Finance explicitly confirms “Sign out everywhere”.
+  expect((await request(account + "/cloud/account", { headers: { Cookie: session } })).status).toBe(303);
   expect((await get("east", "/api/accounts", { Cookie })).status).toBe(401);
 });

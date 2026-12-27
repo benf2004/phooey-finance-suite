@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   budgetQuery,
+  dashboardCash,
   dashboardKey,
   dashboardLayout,
 } from "../src/client/dashboard";
@@ -13,12 +14,13 @@ import { openPlan, clearDestination } from "../src/client/plan-navigation";
 import { BalanceDetails, planTotals } from "../src/client/BalanceDetails";
 import { MoneyMove, freeToMove, moveRows } from "../src/client/Targets";
 import { Scheduled } from "../src/client/Scheduled";
+import { planQuery, spendingPlan } from "../src/named";
 import { calculate } from "../src/engine";
 import { demo } from "../src/demo";
 import { initial, starterCategories } from "../src/initial";
 
 describe("personal dashboard", () => {
-  it("preserves the default activity sections in the demo and new household", () => {
+  it("opens with cash, categories and recent activity without setup-only widgets", () => {
     const day = "2027-01-03";
     for (const data of [demo(), initial(day)]) {
       const ctx = {
@@ -36,9 +38,11 @@ describe("personal dashboard", () => {
           <Scheduled />
         </Context.Provider>,
       );
-      expect(html.indexOf("Upcoming")).toBeLessThan(
-        html.indexOf("Recent activity"),
-      );
+      expect(html).toContain("Cash balance");
+      expect(html).toContain("Top spending categories");
+      expect(html).toContain("Recent activity");
+      expect(html).not.toContain("Category watchlist");
+      expect(html).not.toContain("<h2>Upcoming</h2>");
       expect(html).toContain("Customize dashboard");
       expect(html).toContain("Savings envelopes");
       expect(html).toContain("Projects");
@@ -49,9 +53,9 @@ describe("personal dashboard", () => {
   it("can reorder, hide, resize and watch categories without sharing layouts between users or households", () => {
     const prefs = dashboardLayout(null);
     expect(prefs.widgets.filter((w) => w.visible).map((w) => w.name)).toEqual([
-      "upcoming",
       "recent",
     ]);
+    expect(prefs.widgets[0].size).toBe(12);
     prefs.widgets[0].visible = false;
     prefs.widgets[2].visible = true;
     prefs.widgets[2].size = 8;
@@ -227,6 +231,71 @@ describe("dashboard actions", () => {
       edit,
     } as Workspace;
   }
+  it("uses known closing cash balances through today, including reconciliations and reconstructed history", () => {
+    const { data } = sample(true);
+    const [cash] = data.accounts;
+    data.accounts.push(
+      { ...cash, id: "hidden", excluded: true },
+      { ...cash, id: "closed", archived: true },
+      { ...cash, id: "other", currency: "EUR" },
+      { ...cash, id: "card", kind: "credit" },
+    );
+    const [purchase] = data.transactions;
+    data.transactions.push(
+      { ...purchase, id: "pending", pending: true },
+      { ...purchase, id: "hidden-expense", excluded: true, amount: -100 },
+    );
+    let result = calculate(data, day);
+    expect(dashboardCash(data, result, day)).toEqual([
+      { date: "2027-01-01", amount: null },
+      { date: "2027-01-02", amount: null },
+      { date: day, amount: 46400 },
+    ]);
+    data.transactions.push({ ...purchase, id: "prior", date: "2027-01-02" });
+    data.observations.push({ accountId: cash.id, date: day, balance: 12345 });
+    result = calculate(data, day);
+    expect(dashboardCash(data, result, day).map((p) => p.amount)).toEqual([
+      53500,
+      50000,
+      result.cash,
+    ]);
+    expect(result.cash).toBe(12345);
+    expect(dashboardCash(data, result, "2026-12-31")).toEqual([]);
+    const range = calculate(data, day, {
+      start: "2026-01-01",
+      end: "2027-01-03",
+    });
+    const points = dashboardCash(data, range, day);
+    expect(points.length).toBeLessThanOrEqual(93);
+    expect(points[0].date).toBe("2026-01-01");
+    expect(points.at(-1)).toEqual({ date: day, amount: 12345 });
+  });
+
+  it("ranks in-budget allocations once across shared limits and opens just the selected split", () => {
+    const { data } = sample(true);
+    data.targets[0].limits = [{ categoryId: "child", amount: 2000 }];
+    data.transactions[0].splits = [
+      { categoryId: "child", amount: -1000 },
+      { categoryId: "parent", amount: -300 },
+      { categoryId: "other", amount: -200 },
+      { categoryId: "unused", amount: -2000 },
+    ];
+    const result = calculate(data, day);
+    const rows = spendingPlan(data, result).budgetCategories;
+    expect(rows.map((r) => [r.name, r.spent])).toEqual([
+      ["Coffee", 1000],
+      ["Food", 300],
+      ["Clothes", 200],
+    ]);
+    expect(rows.reduce((sum, r) => sum + r.spent, 0)).toBe(
+      result.planned!.spent,
+    );
+    const query = planQuery(data, result, rows[0]);
+    expect(
+      registerRows(data, query).flatMap((t) => selectedParts(t, query)),
+    ).toEqual([{ categoryId: "child", amount: -1000 }]);
+  });
+
   it("uses the selected dates for spending and activity, and only shows limits for a whole period", () => {
     const ctx = sample(true);
     ctx.data.transactions.push({
@@ -301,6 +370,10 @@ describe("dashboard actions", () => {
       spent: 54000,
       remaining: 11000,
     });
+    const prefs = dashboardLayout(null);
+    prefs.widgets.find((w) => w.name === "watch")!.visible = true;
+    prefs.watch = ["child"];
+    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(prefs) });
     openPlan(() => {}, "child");
     try {
       for (const edit of [true, false]) {
@@ -329,6 +402,7 @@ describe("dashboard actions", () => {
         );
       }
     } finally {
+      vi.unstubAllGlobals();
       clearDestination();
     }
   });

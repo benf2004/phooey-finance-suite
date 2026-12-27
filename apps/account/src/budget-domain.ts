@@ -17,6 +17,7 @@ import {
   cookie,
   customer,
   hasBudget,
+  issueHandoffSession,
   pkceChallenge,
   portal,
   readCookie,
@@ -85,7 +86,7 @@ async function budgetSession(
   env: HostedEnv,
   origin: string,
   grant: { customer: string; session: string; source?: string },
-  key?: string,
+  native?: { key?: string },
 ) {
   // Logout or a security reset can invalidate the portal session even after a handoff was issued.
   const personal = await budgetLoginFor(env, grant.customer, "personal");
@@ -96,8 +97,10 @@ async function budgetSession(
       personal.state === "active" && personal.budget_audience === origin &&
       personal.portal_audience === portal(env) + "#budget_portal"
     : !grant.source, 403, "Restart Budget sign-in.");
-  if (key)
-    return registerBudgetDevice(env, origin, grant, personal?.portal_audience ?? portal(env), key);
+  if (!native && !personal)
+    return { value: await issueHandoffSession(env, grant, origin) };
+  if (native?.key)
+    return registerBudgetDevice(env, origin, grant, personal?.portal_audience ?? portal(env), native.key);
   const raw = randomToken();
   const digest = await hash(raw);
   const insert = env.CONTROL.prepare(
@@ -157,7 +160,7 @@ async function exchangeNative(req: Request, url: URL, env: HostedEnv) {
     "budget-native-code:" + url.origin + ":" + (await pkceChallenge(verifier)),
     code,
   );
-  const { value, ...session } = await budgetSession(env, url.origin, grant, key);
+  const { value, ...session } = await budgetSession(env, url.origin, grant, { key });
   return Response.json(
     session,
     {

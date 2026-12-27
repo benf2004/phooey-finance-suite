@@ -52,7 +52,15 @@ try {
       );
     }
     await page.goto(origin + "/#demo/budget");
-    await button("Customize dashboard").waitFor();
+    await page
+      .locator(".page-title")
+      .getByRole("button", { name: "Customize dashboard" })
+      .waitFor();
+    if (new Date().getDate() > 1)
+      await page.locator(".home-cash canvas").waitFor();
+    assert.equal(await page.locator(".home-category").count(), 3);
+    assert.equal(await page.locator(".home-grid .home-item").count(), 12);
+    await check("dashboard overview");
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: output + width + ".png", fullPage: true });
     if (process.env.PHOOEY_PROMO_SHOTS === "1" && [1440, 390].includes(width)) {
@@ -71,6 +79,8 @@ try {
       ]) {
         await preview.goto(origin + "/#demo/" + route);
         await preview.locator(ready).first().waitFor({ timeout: 6000 });
+        if (route === "budget" && new Date().getDate() > 1)
+          await preview.locator(".home-cash canvas").waitFor();
         await preview.evaluate(() => document.fonts.ready);
         const name = route === "budget" ? "household" : "budget-" + route;
         const file = name + (width === 390 ? "-mobile" : "") + ".png";
@@ -86,6 +96,16 @@ try {
       }
       await preview.close();
     }
+    await page
+      .locator(".home-category")
+      .filter({ hasText: "Groceries" })
+      .click();
+    await page
+      .getByRole("button", {
+        name: "Change category for Market House, Groceries",
+      })
+      .waitFor();
+    await button("Back to Dashboard").click();
     const range = page.getByRole("combobox", { name: "Date range" });
     const option = (name) => page.getByRole("option", { name, exact: true });
     await range.click();
@@ -180,10 +200,13 @@ try {
     await page.reload();
     await page.getByRole("heading", { name: "Category watchlist" }).waitFor();
     assert.equal(
-      await page.locator(".home-widget h2").nth(1).innerText(),
+      await page.locator(".home-grid h2").nth(1).innerText(),
       "Category watchlist",
     );
-    await page.getByRole("button", { name: /^Groceries/ }).click();
+    await page
+      .locator(".home-grid")
+      .getByRole("button", { name: /^Groceries/ })
+      .click();
     await page
       .locator(".pp-panel .pp-part[data-active=true]")
       .filter({ hasText: "Groceries" })
@@ -240,7 +263,8 @@ try {
     await button("Customize dashboard").click();
     await button("Restore default layout").click();
     await button("Save layout").click();
-    await page.getByRole("heading", { name: "Upcoming" }).waitFor();
+    await page.getByRole("heading", { name: "Recent activity" }).waitFor();
+    assert.equal(await page.locator(".home-grid h2").count(), 1);
     if (await button("Menu").isVisible()) await button("Menu").click();
     await button("Scheduled").click();
     await button("Add project").click();

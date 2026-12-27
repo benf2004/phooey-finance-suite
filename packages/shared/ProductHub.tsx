@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type AnchorHTMLAttributes,
 } from "react";
 import {
   ChartPie,
@@ -10,18 +11,26 @@ import {
   CircleUserRound,
   LayoutGrid,
   ReceiptText,
+  Wallet,
 } from "lucide-react";
+import "./product-hub.css";
 
 export function ProductHub({
   accountUrl,
+  budgetUrl,
   financeUrl,
+  invoicerUrl,
+  linkProps = (href) => ({ href }),
   collapsed,
-  initiallyOpen,
+  initiallyOpen = false,
 }: {
   accountUrl?: string;
+  budgetUrl?: string;
   financeUrl?: string;
+  invoicerUrl?: string;
+  linkProps?: (url: string) => AnchorHTMLAttributes<HTMLAnchorElement>;
   collapsed: boolean;
-  initiallyOpen: boolean;
+  initiallyOpen?: boolean;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -145,25 +154,35 @@ export function ProductHub({
         onClick={() => (pinned.current ? close() : show())}
       >
         <LayoutGrid aria-hidden />
-        <span>phooey! hub</span>
+        <span className="nav-label">phooey! hub</span>
         <ChevronRight aria-hidden />
       </button>
       {open && (
         <div id="hub-links" ref={popup} popover="manual" onFocus={show}>
           {accountUrl && (
-            <a href={accountUrl}>
+            <a {...linkProps(accountUrl)}>
               <CircleUserRound aria-hidden />
               Account settings
             </a>
           )}
-          <a href={financeUrl ? financeUrl + "/cloud/open" : "/"}>
-            <ChartPie aria-hidden />
-            Finance
-          </a>
-          <a href={(financeUrl || "") + "/invoicer/"}>
-            <ReceiptText aria-hidden />
-            Invoicer
-          </a>
+          {budgetUrl && (
+            <a {...linkProps(budgetUrl)}>
+              <Wallet aria-hidden />
+              Budget
+            </a>
+          )}
+          {financeUrl && (
+            <a {...linkProps(financeUrl)}>
+              <ChartPie aria-hidden />
+              Finance
+            </a>
+          )}
+          {invoicerUrl && (
+            <a {...linkProps(invoicerUrl)}>
+              <ReceiptText aria-hidden />
+              Invoicer
+            </a>
+          )}
         </div>
       )}
     </div>

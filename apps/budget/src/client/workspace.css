@@ -134,53 +134,7 @@ body {
 .product-hub {
   grid-column: 1 / -1;
 }
-.product-hub button {
-  width: 100%;
-}
-.user .product-hub button svg:last-child {
-  margin-left: auto;
-  width: 16px;
-}
-.user .product-hub button[aria-expanded="true"],
-#hub-links a:is(:hover, :focus-visible) {
-  color: #fff;
-  background: #1264df;
-}
-.user .product-hub button[aria-expanded="true"] svg {
-  color: inherit;
-}
-#hub-links {
-  position: fixed;
-  inset: auto;
-  z-index: 20;
-  margin: 0;
-  padding: 5px;
-  width: min(206px, 100vw - 16px);
-  max-height: calc(100dvh - 16px);
-  overflow-y: auto;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  box-shadow: 0 8px 28px #0b1c3930, 0 2px 6px #0b1c3914;
-  color: var(--ink);
-}
-#hub-links a {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  color: inherit;
-  font-weight: 550;
-  text-decoration: none;
-}
-#hub-links svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
-}
-.user :is(a, button) {
+.user > :is(a, button) {
   font-size: 14px;
   font-weight: 550;
   display: flex;
@@ -191,7 +145,7 @@ body {
   color: var(--muted);
   border-radius: 10px;
 }
-.user :is(a, button):hover,
+.user > :is(a, button):hover,
 .user [aria-current="page"] {
   background: var(--tint);
   color: var(--blue);
@@ -546,7 +500,7 @@ main.welcome article > section {
     gap: 3px;
   }
   .shell #navigation button,
-  .user :is(a, button) {
+  .user > :is(a, button) {
     min-height: 34px;
     padding-block: 6px;
   }
@@ -568,7 +522,7 @@ main.welcome article > section {
   .user small {
     padding: 0 8px;
   }
-  .user :is(a, button) {
+  .user > :is(a, button) {
     gap: 8px;
     padding-inline: 8px;
     min-height: 44px;
@@ -581,12 +535,6 @@ main.welcome article > section {
   }
   .product-hub {
     justify-self: start;
-  }
-  #hub-links {
-    width: clamp(176px, 100vw - 178px, 206px);
-  }
-  #hub-links a {
-    min-height: 44px;
   }
   .shell #navigation button svg {
     flex: none;

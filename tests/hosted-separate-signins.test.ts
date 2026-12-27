@@ -612,6 +612,29 @@ describe("feature-gated separate Budget login, real hosted routes", () => {
     ).toBe(200);
   });
 
+  it("signing out of Invoicer ends the work sign-in but leaves a separate Budget identity active", async () => {
+    const f = hosting();
+    const { work, workId } = await f.pair();
+    await f.reservePaid(workId);
+    const { budgetSession, scoped } = await f.signBudget(work);
+    const start = await f.request(invoiceOrigin + "/auth/login");
+    const handoff = await f.request(start.headers.get("Location")!, {
+      headers: { Cookie: work + "; " + scoped },
+    });
+    const accepted = await f.request(handoff.headers.get("Location")!, {
+      headers: { Cookie: loginCookie(start, "invoice_enter") },
+    });
+    expect(accepted.status).toBe(303);
+    const logout = await f.request(invoiceOrigin + "/auth/logout", {
+      method: "POST",
+      headers: { Origin: invoiceOrigin, Cookie: loginCookie(accepted, "session") },
+    });
+    expect(logout.status).toBe(200);
+    const account = await f.request(app + "/cloud/account", { headers: { Cookie: work } });
+    expect(account.headers.get("Location")).toContain("/cloud/start");
+    expect((await f.session(budgetSession)).status).toBe(200);
+  });
+
   it("suspends and reconnects only after the original Budget identity is independently reverified", async () => {
     const f = hosting(),
       { work, workId, personalId } = await f.pair();

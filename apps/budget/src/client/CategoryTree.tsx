@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { Category } from "../model";
+import { periodAt } from "../engine-calendar";
 import { starterCategories } from "../initial";
 import { parentAt } from "../planning";
 import { budgetOwners } from "../named";
@@ -29,13 +30,8 @@ function InlineCategory({
   editor: Editor;
   done: () => void;
 }) {
-  const {
-    data,
-    save,
-    result: {
-      period: { start },
-    },
-  } = useBudget();
+  const { data, save, today } = useBudget();
+  const { start } = periodAt(data, today);
   const [draft, set] = useState(editor.row);
   const [pending, busy] = useState(false);
   const [error, fail] = useState("");
@@ -120,16 +116,8 @@ export function CategoryTree({
   branch?: string;
   archived?: boolean;
 }) {
-  const {
-    data,
-    edit,
-    result: {
-      period: { start },
-    },
-    open,
-    close,
-    save,
-  } = useBudget();
+  const { data, edit, today, open, close, save } = useBudget();
+  const { start } = periodAt(data, today);
   const owners = useMemo(() => budgetOwners(data, start), [data, start]);
   const catalog = useMemo(
     () =>

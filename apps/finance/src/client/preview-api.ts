@@ -419,6 +419,8 @@ export function createPreviewApi(date: string) {
             demo: true,
             username: "hello@example.test",
             displayName: "Northline Studio",
+            accountUrl: "/cloud/account",
+            budgetUrl: "/budget/",
             invoicerUrl: "/invoicer/",
             mcpUrl: "https://finance.phooey.foo/mcp",
             transactionAppearance: defaultTransactionAppearance,

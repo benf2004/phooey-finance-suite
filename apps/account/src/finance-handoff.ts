@@ -1,7 +1,7 @@
-import { assert, hash, now, randomToken } from "../../finance/src/server/util";
+import { assert, hash, randomToken } from "../../finance/src/server/util";
 import { rateLimit } from "../../finance/src/server/auth";
 import { workspaceReturnPath } from "../../finance/src/shared/workspace-return";
-import { challenge, consume, cookie, customer, financeOrigin, portal, readCookie, redirect, signInDestination, type HostedEnv } from "./control";
+import { challenge, consume, cookie, customer, financeOrigin, issueHandoffSession, portal, readCookie, redirect, signInDestination, type HostedEnv } from "./control";
 
 const proof = /^[A-Za-z0-9_-]{43}$/;
 function destination(value: string) {
@@ -36,12 +36,7 @@ export async function financeHandoff(req: Request, env: HostedEnv) {
 export async function acceptFinance(req: Request, env: HostedEnv) {
   const grant = await consume(env, "finance-login", new URL(req.url).searchParams.get("ticket") || "");
   assert(proof.test(grant.nonce) && grant.nonce === readCookie(req, "finance_enter"), 403, "Start sign-in again from Finance.");
-  const token = randomToken();
-  const session = await env.CONTROL.prepare(`INSERT INTO sessions(digest,customer,audience,expires)
-    SELECT ?,customer,?,expires FROM sessions WHERE digest=? AND customer=? AND audience=? AND expires>? RETURNING expires`)
-    .bind(await hash(token), financeOrigin(env), grant.session, grant.customer, portal(env), now()).first<{ expires: number }>();
-  assert(session, 403, "Sign-in expired. Start again from Finance.");
-  const res = redirect(destination(grant.next), cookie("session", token, session.expires - now()));
+  const res = redirect(destination(grant.next), await issueHandoffSession(env, grant, financeOrigin(env)));
   res.headers.append("Set-Cookie", cookie("finance_enter", "", 0));
   res.headers.set("Referrer-Policy", "no-referrer");
   return res;
