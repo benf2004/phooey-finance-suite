@@ -40,6 +40,7 @@ import "./workspace.css";
 import "../../../invoicer/src/suite/shell.css";
 import "./finance.css";
 import { ProductHub } from "../../../../packages/shared/ProductHub";
+import { watchSession } from "../../../../packages/shared/watch-session";
 import { canLeaveTransaction } from "./FinancePanel";
 import { api, post } from "./api";
 import {
@@ -435,6 +436,10 @@ function App() {
       .catch(() => setSession(null))
       .finally(() => setReady(true));
   useEffect(() => {
+    if (!session?.hosted || isPreview) return;
+    return watchSession("/api/session", () => location.replace("/"));
+  }, [session?.hosted]);
+  useEffect(() => {
     void loadSession();
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted && !isPreview) location.reload();
@@ -732,7 +737,12 @@ function App() {
                 onClick={async () => {
                   if (!canLeaveTransaction()) return;
                   if (isPreview) return location.assign(signInUrl);
-                  await post("/logout", {});
+                  try {
+                    await post("/logout", {});
+                  } catch {
+                    setToast("Couldn’t sign out. Please try again.");
+                    return;
+                  }
                   window.dispatchEvent(new Event("finance-sign-out"));
                   setPayees([]);
                   setSession(null);

@@ -1,3 +1,4 @@
+import { revokeBrowserSession } from "../../../packages/shared/web-sessions";
 import { claimShards, isSharded } from "./shards";
 import { isPlan, type Plan } from "./pricing";
 import { operationalAlert } from "./operations";
@@ -245,12 +246,32 @@ export async function issueHandoffSession(
 ) {
   assert(typeof grant.session === "string" && /^[a-f0-9]{64}$/.test(grant.session), 403, "Sign-in expired. Start again.");
   const token = randomToken();
-  const issued = await env.CONTROL.prepare(
+  const digest = await hash(token);
+  const insert = env.CONTROL.prepare(
     `INSERT INTO sessions(digest,customer,audience,expires)
       SELECT ?,customer,?,expires FROM sessions WHERE digest=? AND customer=? AND audience=? AND expires>? RETURNING expires`,
-  ).bind(await hash(token), origin + (product === "session" ? "" : "#" + product), grant.session, grant.customer, portal(env), now()).first<{ expires: number }>();
+  ).bind(digest, origin + (product === "session" ? "" : "#" + product), grant.session, grant.customer, portal(env), now());
+  // Only web handoffs share the browser lifetime. Native dashboard grants
+  // and legacy workspace cookies keep their independent revocation scope.
+  const issued = product === "session"
+    ? (await env.CONTROL.batch<{ expires: number }>([
+        insert,
+        env.CONTROL.prepare(
+          "INSERT INTO suite_web_session_origins(digest,portal_digest) SELECT digest,? FROM sessions WHERE digest=?",
+        ).bind(grant.session, digest),
+      ]))[0].results[0]
+    : await insert.first<{ expires: number }>();
   assert(issued, 403, "Sign-in expired. Start again.");
   return cookie(product, token, issued.expires - now());
+}
+// The gateway has checked the request origin before entering this handler.
+export async function productLogout(env: HostedEnv, req: Request) {
+  assert(req.method === "POST", 405, "Use POST.");
+  const token = readCookie(req, "session");
+  if (token) await revokeBrowserSession(env.CONTROL, await hash(token), new URL(req.url).origin).run();
+  return Response.json({ ok: true }, {
+    headers: { "Cache-Control": "no-store", "Set-Cookie": cookie("session", "", 0) },
+  });
 }
 export async function workspace(env: HostedEnv, customerId: string) {
   const existing = await env.CONTROL.prepare(

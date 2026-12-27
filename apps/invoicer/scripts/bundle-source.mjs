@@ -8,6 +8,7 @@ const shared = [
   "packages/shared/select.css",
   "packages/shared/ProductHub.tsx",
   "packages/shared/product-hub.css",
+  "packages/shared/watch-session.ts",
 ];
 const root = existsSync(shared[0]) ? "." : "../..";
 execFileSync("tar", ["-czf", out + "/source.tar.gz", ...source, "-C", root, ...shared]);

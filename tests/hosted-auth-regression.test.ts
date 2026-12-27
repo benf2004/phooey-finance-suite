@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { app, gatewayFixture } from "./fixtures/hosted";
+import { app, gatewayFixture, sqlite } from "./fixtures/hosted";
 import { issueSession, pkceChallenge } from "../apps/account/src/control";
 import { handle as budgetHandle } from "../apps/budget/src/worker";
 import type { Env as BudgetEnv } from "../apps/budget/src/server/access";
@@ -81,39 +81,70 @@ describe("hosted account-domain authentication",()=>{
 });
 
 describe("browser and API sign-out",()=>{
- it("Budget sign-out ends just the originating browser sign-in and blocks pending handoffs",async()=>{
-  const f=mock();try{
-   const portalSession=async()=> (await issueSession(f.env,"owner",account)).split(";")[0];
-   const Cookie=await portalSession(), other=await portalSession();
-   const begin=async(cookie:string)=>{
-    const start=await f.request(budget+"/auth/login");
-    const handoff=await f.request(next(start),{headers:{Cookie:cookie}});
-    return ()=>f.request(next(handoff),{headers:{Cookie:session(start,"budget_enter")}});
-   };
-   const signIn=async(cookie:string)=>{
-    const accept=await begin(cookie);
-    return session(await accept());
-   };
-   const previous=await signIn(Cookie);
-   const first=await signIn(Cookie);
-   const second=await signIn(other);
-   const pending=await begin(Cookie);
-   const status=async(cookie:string)=>(await f.request(budget+"/api/session",{headers:{Cookie:cookie}})).status;
-   expect(await status(previous)).toBe(200);
-   expect(await status(first)).toBe(200);
-   const logout=(origin:string)=>f.request(budget+"/api/logout",{method:"POST",headers:{Cookie:first,Origin:origin}});
-   expect((await logout(invoice)).status).toBe(403);
-   expect(await status(first)).toBe(200);
-   expect((await logout(budget)).status).toBe(200);
-   expect(await status(first)).toBe(401);
-   expect(await status(previous)).toBe(401);
-   const start=await f.request(budget+"/auth/login");
-   const repeat=await f.request(next(start),{headers:{Cookie}});
-   expect(next(repeat)).toBe(account+"/cloud/start?next=/cloud/budget");
-   expect((await pending()).status).toBe(403);
-   expect(await status(second)).toBe(200);
-   expect(next(await f.request(next(start),{headers:{Cookie:other}}))).toContain(budget+"/auth/accept?ticket=");
-  }finally{f.db.raw.close();}
+ const products = [
+   { origin: app, entry: "/dashboard", nonce: "finance_enter", api: "/api" },
+   { origin: budget, entry: "/auth/login", nonce: "budget_enter", api: "/api" },
+   { origin: invoice, entry: "/auth/login", nonce: "invoice_enter", api: "/auth" },
+ ];
+ it.each(products)("signing out of $origin ends all web sessions from that sign-in only", async (product) => {
+   const f = mock();
+   const ledger = sqlite("apps/finance/migrations");
+   f.env.DB = ledger as unknown as D1Database;
+   f.db.raw.exec("UPDATE customers SET display_name='Example'");
+   try {
+     const browser = async () => (await issueSession(f.env, "owner", account)).split(";")[0];
+     const current = await browser(), other = await browser();
+     const native = (await issueSession(f.env, "owner", app, "dashboard")).split(";")[0];
+     const begin = async (p: typeof product, Cookie: string) => {
+       const start = await f.request(p.origin + p.entry);
+       const handoff = await f.request(next(start), { headers: { Cookie } });
+       return {
+         destination: next(handoff),
+         accept: () => f.request(next(handoff), { headers: { Cookie: session(start, p.nonce) } }),
+       };
+     };
+     const open = async (p: typeof product, portalCookie: string) => {
+       const grant = await begin(p, portalCookie);
+       const Cookie = session(await grant.accept());
+       const status = async () => (await f.request(p.origin + p.api + "/session", { headers: { Cookie } })).status;
+       expect(await status()).toBe(200);
+       return { Cookie, status };
+     };
+     const active = await open(product, current);
+     const siblings = [];
+     for (const p of products) {
+       siblings.push({
+         p, previous: await open(p, current), pending: await begin(p, current), otherTab: await open(p, other),
+       });
+     }
+     const logout = (Origin: string, Cookie = active.Cookie) =>
+       f.request(product.origin + product.api + "/logout", { method: "POST", headers: { Origin, Cookie } });
+     expect((await logout(account)).status).toBe(403);
+     await logout(product.origin, current); // Wrong audience, even for the same customer.
+     expect((await begin(product, current)).destination).toContain(product.origin + "/");
+     expect(await active.status()).toBe(200);
+     const result = await logout(product.origin);
+     expect(result.status).toBe(200);
+     expect(session(result)).toBe("__Host-phooey_session=");
+     expect(await active.status()).toBe(401);
+     expect((await logout(product.origin)).status).toBe(200);
+     for (const { p, previous, pending, otherTab } of siblings) {
+       expect(await previous.status()).toBe(401);
+       expect((await pending.accept()).status).toBe(403);
+       const retry = await begin(p, current);
+       expect(retry.destination).toContain(account + "/cloud/start");
+       const prompt = await f.request(retry.destination, { headers: { Cookie: current } });
+       expect(next(prompt)).toContain(account + "/oauth2/v1/authorize");
+       expect(await otherTab.status()).toBe(200);
+       expect((await begin(p, other)).destination).toContain(p.origin + "/");
+     }
+     expect((await f.request(app + "/api/session", { headers: { Cookie: native } })).status).toBe(200);
+     await f.request(account + "/cloud/logout", { method: "POST", headers: { Origin: account, Cookie: other } });
+     expect(f.db.raw.prepare("SELECT COUNT(*) AS n FROM sessions WHERE customer='owner'").get()).toEqual({ n: 0 });
+   } finally {
+     ledger.raw.close();
+     f.db.raw.close();
+   }
  });
  it("rejects handoffs prepared in all products and refuses forged cross-origin sign-out",async()=>{
   const f=mock();try{

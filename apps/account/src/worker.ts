@@ -31,6 +31,7 @@ import {
   customer,
   finishIdentity,
   issueHandoffSession,
+  productLogout,
   portal,
   financeOrigin,
   identityNamespace,
@@ -381,7 +382,12 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
   const nativeAPI = url.origin === financeOrigin(env) &&
     (p.startsWith("/api/") || p.startsWith("/invoicer/api/")) &&
     readCookie(req, "dashboard") && !readCookie(req, "session");
-  const c = await customer(env, req, nativeAPI || (!isPortal && !appWorkspace) ? "dashboard" : "session");
+  // Native Finance explicitly offers “Sign out everywhere” on the same API
+  // path. Its dashboard cookie must not change the web button's scope.
+  const dashboard = nativeAPI || (!isPortal && !appWorkspace);
+  const productSignOut = p === "/api/logout" || (!isPortal && p === "/invoicer/auth/logout");
+  if (productSignOut && !dashboard) return productLogout(env, req);
+  const c = await customer(env, req, dashboard ? "dashboard" : "session");
   if (isApp && (p === budgetEmailPath || p.startsWith(budgetEmailPath+"/"))) return budgetEmailRoute(req,env,c);
   if (isApp && (p === invitePath || p === invitePath+"/manage")) return inviteRoute(req,env,c);
   if (isApp && p === "/cloud/signup/separate/complete") {
@@ -392,7 +398,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     return manageSeparate(req,env,c);
   if (isApp && (p === "/cloud/signup/separate" || p.startsWith("/cloud/signup/separate/")))
     return budgetInvitesEnabled(env) ? new Response("Use the Budget invitation during signup.",{status:404}) : separateSignup(req,env,c);
-  if (p === "/cloud/logout" || p === "/api/logout" || (!isPortal && p === "/invoicer/auth/logout")) {
+  if (p === "/cloud/logout" || productSignOut) {
     assert(req.method === "POST", 405, "Use POST.");
     if (c) {
       // The security_version trigger removes all sessions and outstanding
@@ -405,7 +411,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     // marketing host. Keep confirmation on the account origin and offer a
     // clear navigation link after revocation.
     const separateBudget = c && p === "/cloud/logout" && await budgetLoginFor(env, c.id, "sponsor");
-    const res = (p.startsWith("/api/") || p === "/invoicer/auth/logout")
+    const res = productSignOut
       ? json({ ok: true })
       : page(c ? "Signed out everywhere" : "Signed out",
           (c ? '<p>All sessions for this Phooey account have ended. Sign in again to access your apps.</p>' +

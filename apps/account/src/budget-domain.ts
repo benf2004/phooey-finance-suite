@@ -17,6 +17,7 @@ import {
   cookie,
   customer,
   hasBudget,
+  issueHandoffSession,
   pkceChallenge,
   portal,
   readCookie,
@@ -96,6 +97,8 @@ async function budgetSession(
       personal.state === "active" && personal.budget_audience === origin &&
       personal.portal_audience === portal(env) + "#budget_portal"
     : !grant.source, 403, "Restart Budget sign-in.");
+  if (!native && !personal)
+    return { value: await issueHandoffSession(env, grant, origin) };
   if (native?.key)
     return registerBudgetDevice(env, origin, grant, personal?.portal_audience ?? portal(env), native.key);
   const raw = randomToken();
@@ -107,9 +110,7 @@ async function budgetSession(
     digest, origin, grant.session, grant.customer,
     personal?.portal_audience ?? portal(env), now(),
   );
-  // Web logout must also revoke the exact portal session that could sign
-  // this browser straight back in. Keep shared native sessions independent.
-  const issued = !native || personal
+  const issued = personal
     ? (await env.CONTROL.batch<{ expires: number }>([
         insert,
         env.CONTROL.prepare(

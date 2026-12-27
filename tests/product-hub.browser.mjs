@@ -23,10 +23,22 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       let budgetAccess = true;
+      let signedOut = false;
+      let logoutPosts = 0;
       await page.route("**/*", (route) => {
         const request = new URL(route.request().url());
         if (request.origin !== origin) return route.abort();
         const path = request.pathname;
+        if (path === (finance ? "/api/logout" : "/auth/logout") &&
+            route.request().method() === "POST") {
+          logoutPosts++;
+          signedOut = true;
+          return route.fulfill({ json: { ok: true } });
+        }
+        if (signedOut && path === "/")
+          return route.fulfill({ contentType: "text/html", body: "<h1>Signed out</h1>" });
+        if (signedOut && path === (finance ? "/api/session" : "/auth/session"))
+          return route.fulfill({ status: 401, json: { error: "Session expired" } });
         if (path === "/api/session")
           return route.fulfill({
             json: {
@@ -119,6 +131,16 @@ try {
         ]);
       }
       await expect(page).toHaveURL(url);
+      if (width === 320) {
+        // A different product ended this tab's session while it was hidden.
+        signedOut = true;
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      } else {
+        if (!mobile) await page.keyboard.press("Escape");
+        await button("Sign out").click();
+      }
+      await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+      expect(logoutPosts).toBe(width === 320 ? 0 : 1);
       expect(errors).toEqual([]);
       await page.close();
       console.log(app, width, "passed");

@@ -1,5 +1,6 @@
 import { ProductHub } from "@shared/ProductHub";
 import { Select } from "@shared/Select";
+import { watchSession } from "@shared/watch-session";
 import {
   invoicePath,
   currentPath,
@@ -185,7 +186,7 @@ function App() {
       }
       listView.current = blankList;
       if (bundled) {
-        location.assign("/");
+        location.replace("/");
         return;
       }
       setAuthenticated(false);
@@ -199,6 +200,12 @@ function App() {
       window.removeEventListener("session-expired", expire);
     };
   }, []);
+  useEffect(() => {
+    if (!authenticated || !accountUrl) return;
+    return watchSession(invoicePath("/auth/session"), () =>
+      window.dispatchEvent(new Event("session-expired")),
+    );
+  }, [authenticated, accountUrl]);
   function navigate(next: string) {
     if (next === "/new") setNewInvoiceKey((value) => value + 1);
     acceptedPath.current = next;
@@ -260,7 +267,7 @@ function App() {
           await api("/auth/logout", { method: "POST" });
           listView.current = blankList;
           setMobileMenu(false);
-          if (bundled) location.assign("/");
+          if (bundled) location.replace("/");
           else {
             setAuthenticated(false);
             setCsrf("");

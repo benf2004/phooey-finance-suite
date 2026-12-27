@@ -1,3 +1,4 @@
+import { revokeBrowserSession } from "../../../../packages/shared/web-sessions";
 import {openCell,type ShardBindings} from "../../../../packages/shards/storage";
 import { z } from "zod";
 import type { Member, Role, Session } from "../model";
@@ -165,17 +166,11 @@ export async function logout(req: Request, env: Env) {
   if (hosted(env)) {
     const digest = await hash(readCookie(req, "__Host-phooey_session") || "");
     await env.CONTROL!.batch([
-      env.CONTROL!.prepare(
-        `DELETE FROM sessions WHERE digest IN (
-          SELECT o.portal_digest FROM suite_budget_session_origins o
-          JOIN sessions s ON s.digest=o.digest WHERE s.digest=? AND s.audience=?
-        )`,
-      ).bind(digest,env.BUDGET_ORIGIN!),
+      revokeBrowserSession(env.CONTROL!, digest, env.BUDGET_ORIGIN!),
       env.CONTROL!.prepare(
         `DELETE FROM sessions WHERE audience=?2 AND
-         digest IN (?1, (SELECT device FROM budget_mobile_access WHERE digest=?1))`,
-      )
-        .bind(digest,env.BUDGET_ORIGIN!),
+         digest=(SELECT device FROM budget_mobile_access WHERE digest=?1)`,
+      ).bind(digest, env.BUDGET_ORIGIN!),
     ]);
     return Response.json(
       { ok: true },
