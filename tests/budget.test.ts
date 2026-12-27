@@ -647,6 +647,9 @@ describe("Budget product boundaries", () => {
     ).toBeUndefined();
     expect((await call(guest, "/logout", {})).status).toBe(200);
     expect((await call(guest, "/session")).status).toBe(401);
+    expect(
+      db.raw.prepare("SELECT expires FROM sessions WHERE audience=? AND customer='guest'").get(app),
+    ).toEqual(portal);
   });
   async function registeredDevice() {
     const ctx = hosting();

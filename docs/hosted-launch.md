@@ -65,6 +65,8 @@ Each hosted app sends signed-out visitors from its root to its own public site. 
 
 Budget checks the session in the browser for HTML visits so that links such as `/#demo/budget` and household invitations stay on the app domain. The browser keeps these URL fragments out of HTTP requests.
 
+Apply CONTROL migration `0027_budget_web_signout.sql` after 0026 and before updating the account gateway. For new Budget web sessions, **Sign out** ends the Phooey Account session that opened Budget and any Budget web sessions created from it. Other devices stay signed in. A separate Budget login keeps the work account signed in. Older shared sessions lack this link and expire within 24 hours. To end them sooner, use **Sign out everywhere** in Phooey Account.
+
 The app domain finance.phooey.foo hosts sign-in, provider callbacks, account settings and billing. For signed-in users, the portal selects their assigned workspace and forwards requests through its private service binding while keeping the browser on the app domain. The workspace independently checks the app session, owner and subscription. Existing workspace API and mobile URLs remain available. Public invoice links are disabled. Send recipients a PDF instead. Invoicer has a private Worker and D1 database per workspace. Its service binding has no public route.
 
 The release pins Melody Auth to commit `da208cd90545b7f5b42891d7e3dd83f91c5e984f`. The profile patch carries Apple’s verified-email claim and the underlying Google or Apple account ID into Finance. Reuse the same Google client and Apple Services ID when migrating existing customers. Finance matches the provider subject to the existing ledger. The upstream checkout and its MIT license are under `.private/launch/melody-source` after installation.

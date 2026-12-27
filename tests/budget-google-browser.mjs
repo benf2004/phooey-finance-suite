@@ -16,7 +16,8 @@ const { port } = server.address();
 await new Promise((resolve) => server.close(resolve));
 const budget = "https://budget.example.test:" + port;
 const promo = "https://getbudget.example.test:" + port;
-const portal = "https://finance.example.test:" + port;
+const finance = "https://finance.example.test:" + port;
+const portal = "https://account.example.test:" + port;
 const callback = portal + "/cloud/callback";
 const client = "budget-test";
 const codes = new Map();
@@ -126,7 +127,8 @@ const mf = new Miniflare(
         scriptPath: "dist/hosted/worker.js",
         bindings: {
           ...origins,
-          APP_ORIGIN: portal,
+          APP_ORIGIN: finance,
+          ACCOUNT_ORIGIN: portal,
           PORTAL_ORIGIN: "https://getfinance.example.test:" + port,
           CANONICAL_APP: "true",
           MELODY_CLIENT: client,
@@ -226,6 +228,9 @@ try {
           (r) => r.url() === budget + "/api/session" && r.status() === 200,
         );
         await google.click();
+        // The signup link now opens the plan page for an existing subscriber.
+        if (click === "Try for free")
+          await page.getByRole("link", { name: "Open Budget" }).click();
         const result = await session;
         expect((await result.json()).userId).toBe("member");
         console.log(
@@ -252,6 +257,20 @@ try {
         expect(
           cookies.some((c) => c.name === "__Host-phooey_budget_enter"),
         ).toBe(false);
+        if (click === "Sign in") {
+          if (width === 390)
+            await page.getByRole("button", { name: "More pages" }).click();
+          await page.getByRole("button", { name: "Sign out" }).click();
+          await expect(page).toHaveURL(promo + "/");
+          await page.getByText("Sign in", { exact: true }).first().click();
+          await expect(google).toBeVisible();
+          expect(
+            (await context.cookies(budget)).some((c) => c.name === "__Host-phooey_session"),
+          ).toBe(false);
+          await google.click();
+          await expect(page).toHaveURL(budget + "/#budget");
+          await expect(page.locator("main").first()).toBeVisible();
+        }
       } catch (error) {
         console.error(
           trace.join(" -> "),

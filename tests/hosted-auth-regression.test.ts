@@ -81,6 +81,40 @@ describe("hosted account-domain authentication",()=>{
 });
 
 describe("browser and API sign-out",()=>{
+ it("Budget sign-out ends just the originating browser sign-in and blocks pending handoffs",async()=>{
+  const f=mock();try{
+   const portalSession=async()=> (await issueSession(f.env,"owner",account)).split(";")[0];
+   const Cookie=await portalSession(), other=await portalSession();
+   const begin=async(cookie:string)=>{
+    const start=await f.request(budget+"/auth/login");
+    const handoff=await f.request(next(start),{headers:{Cookie:cookie}});
+    return ()=>f.request(next(handoff),{headers:{Cookie:session(start,"budget_enter")}});
+   };
+   const signIn=async(cookie:string)=>{
+    const accept=await begin(cookie);
+    return session(await accept());
+   };
+   const previous=await signIn(Cookie);
+   const first=await signIn(Cookie);
+   const second=await signIn(other);
+   const pending=await begin(Cookie);
+   const status=async(cookie:string)=>(await f.request(budget+"/api/session",{headers:{Cookie:cookie}})).status;
+   expect(await status(previous)).toBe(200);
+   expect(await status(first)).toBe(200);
+   const logout=(origin:string)=>f.request(budget+"/api/logout",{method:"POST",headers:{Cookie:first,Origin:origin}});
+   expect((await logout(invoice)).status).toBe(403);
+   expect(await status(first)).toBe(200);
+   expect((await logout(budget)).status).toBe(200);
+   expect(await status(first)).toBe(401);
+   expect(await status(previous)).toBe(401);
+   const start=await f.request(budget+"/auth/login");
+   const repeat=await f.request(next(start),{headers:{Cookie}});
+   expect(next(repeat)).toBe(account+"/cloud/start?next=/cloud/budget");
+   expect((await pending()).status).toBe(403);
+   expect(await status(second)).toBe(200);
+   expect(next(await f.request(next(start),{headers:{Cookie:other}}))).toContain(budget+"/auth/accept?ticket=");
+  }finally{f.db.raw.close();}
+ });
  it("rejects handoffs prepared in all products and refuses forged cross-origin sign-out",async()=>{
   const f=mock();try{
    const Cookie=(await issueSession(f.env,"owner",account)).split(";")[0];
