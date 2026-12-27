@@ -1,6 +1,24 @@
-import { assert, id, now, readText } from "../../finance/src/server/util";
-import { portal, reserve, type Customer, type HostedEnv } from "./control";
-import { trialDays, annualPrices, isAnnualPrice, isPlan, type Plan } from "./pricing";
+import {
+  AppError,
+  assert,
+  id,
+  now,
+  readText,
+} from "../../finance/src/server/util";
+import {
+  budgetSlotReady,
+  portal,
+  reserve,
+  type Customer,
+  type HostedEnv,
+} from "./control";
+import {
+  trialDays,
+  annualPrices,
+  isAnnualPrice,
+  isPlan,
+  type Plan,
+} from "./pricing";
 import { reconcileGift } from "./gifts";
 
 import { stripe } from "./stripe-call";
@@ -16,12 +34,35 @@ export async function refreshCheckout(env: HostedEnv, c: Customer) {
     env,
     "checkout/sessions/" + encodeURIComponent(c.checkout_id),
   );
-  if (
-    session.status === "complete" &&
-    session.customer === c.stripe_customer &&
-    session.subscription
-  )
+  if (session.customer !== c.stripe_customer) return;
+  if (session.status === "complete" && session.subscription)
     await reconcile(env, session.subscription);
+  if (session.status === "expired")
+    await releaseExpiredCheckout(env, c.checkout_id, c.stripe_customer);
+}
+
+// Recover missed provider events without treating the local clock as proof
+// that a published checkout is safe to release.
+export async function refreshHeldCheckouts(env: HostedEnv) {
+  const held = await env.CONTROL.prepare(
+    `SELECT c.* FROM customers c
+    JOIN checkout_holds h ON h.customer=c.id
+    WHERE c.checkout_id IS NOT NULL AND h.started<unixepoch()-1800
+    ORDER BY h.started LIMIT 10`,
+  ).all<Customer>();
+  for (const c of held.results) {
+    try {
+      await refreshCheckout(env, c);
+    } catch {
+      console.warn("checkout.refresh.failed");
+    }
+    await env.CONTROL.prepare(
+      `UPDATE checkout_holds SET started=unixepoch()
+      WHERE customer=? AND EXISTS(SELECT 1 FROM customers WHERE id=customer AND checkout_id=?)`,
+    )
+      .bind(c.id, c.checkout_id)
+      .run();
+  }
 }
 
 function prices(env: HostedEnv) {
@@ -47,7 +88,12 @@ function planForPrice(env: HostedEnv, id: unknown): Plan | undefined {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-async function preparePlan(env: HostedEnv, c: Customer, plan: Plan) {
+async function preparePlan(
+  env: HostedEnv,
+  c: Customer,
+  plan: Plan,
+  checkout = false,
+) {
   assert(
     plan === "finance" || env.BUDGET_ORIGIN,
     503,
@@ -65,30 +111,99 @@ async function preparePlan(env: HostedEnv, c: Customer, plan: Plan) {
     503,
     `The $${annualPrices[plan]} annual price is unavailable.`,
   );
-  const reserved = await reserve(env, c.id, plan !== "finance");
-  if (plan !== "finance") {
-    const ready = await env.CONTROL.prepare(
-      `SELECT 1 FROM budget_households WHERE id=? AND binding=?
-       AND ((state='ready' AND owner IS NULL) OR (state='active' AND owner=(SELECT storage_owner FROM budget_entitlements e WHERE e.household=budget_households.id AND e.sponsor=?)))`,
+  const skip: string[] = [];
+  const needsBudget = plan !== "finance";
+  while (true) {
+    const slot = await reserve(env, c.id, { needsBudget, checkout, skip });
+    if (!needsBudget || (await budgetSlotReady(env, slot.id, c.id)))
+      return { priceId, workspace: slot.id };
+
+    // Never move an owner or a checkout that has reached Stripe. An empty,
+    // unbound slot that failed its probe need not block the next healthy one.
+    if (!checkout || slot.owner) break;
+    const released = await env.CONTROL.prepare(
+      `DELETE FROM checkout_holds WHERE customer=?1 AND workspace=?2
+        AND EXISTS(SELECT 1 FROM customers WHERE id=?1 AND checkout_id IS NULL AND checkout_attempt IS NULL)`,
     )
-      .bind(reserved.id, "BUDGET_DB_" + reserved.id.replaceAll("-", "_"), c.id)
-      .first();
-    const probe =
-      ready &&
-      env.BUDGET &&
-      (await env.BUDGET.fetch(
-        new Request(
-          "https://budget-internal.invalid/ready/" +
-            encodeURIComponent(reserved.id),
-        ),
-      ));
-    assert(
-      probe?.status === 204,
-      503,
-      "Budget capacity is temporarily unavailable. No charge was made.",
-    );
+      .bind(c.id, slot.id)
+      .run();
+    if (!released.meta.changes) break;
+    skip.push(slot.id);
+    if (skip.length >= 3) break;
   }
-  return priceId;
+  throw new AppError(
+    503,
+    "Budget capacity is temporarily unavailable. No charge was made.",
+  );
+}
+
+export const canSwitchTrial = (env: HostedEnv, c: Customer) =>
+  Boolean(
+    env.BUDGET_ORIGIN &&
+    env.STRIPE_BUDGET_PRICE &&
+    c.subscription &&
+    c.stripe_customer &&
+    c.plan === "finance" &&
+    c.trial_ends_at > now() &&
+    c.paid_until === c.trial_ends_at &&
+    !c.gift_until &&
+    !c.is_admin &&
+    !c.complimentary,
+  );
+
+// Correct the product on the existing trial only after explicit confirmation.
+// Neither a plan query parameter nor Stripe metadata grants access.
+export async function switchTrial(env: HostedEnv, c: Customer) {
+  const changed =
+    "Your trial has changed. Review your account before continuing.";
+  assert(canSwitchTrial(env, c), 409, changed);
+  const path = "subscriptions/" + encodeURIComponent(c.subscription!);
+  const { priceId: price } = await preparePlan(env, c, "budget");
+  const sub = await stripe(env, path);
+  const item = sub.items?.data?.[0];
+  assert(
+    sub.id === c.subscription &&
+      sub.customer === c.stripe_customer &&
+      sub.status === "trialing" &&
+      sub.trial_end === c.trial_ends_at &&
+      sub.trial_end > now() &&
+      !sub.cancel_at &&
+      !sub.cancel_at_period_end &&
+      !sub.schedule &&
+      !sub.pending_update &&
+      !sub.pause_collection &&
+      item?.id &&
+      item.quantity === 1 &&
+      sub.items.data.length === 1 &&
+      !sub.items.has_more &&
+      planForPrice(env, item.price?.id) === "finance" &&
+      isAnnualPrice(item.price, "finance", true),
+    409,
+    changed,
+  );
+  await stripe(
+    env,
+    path,
+    {
+      "items[0][id]": item.id,
+      "items[0][price]": price,
+      "items[0][quantity]": "1",
+      proration_behavior: "none",
+    },
+    "switch-budget-" + sub.id + "-" + sub.trial_end,
+  );
+  await reconcile(env, sub.id);
+  const confirmed = await env.CONTROL.prepare(
+    `SELECT 1 FROM hosted_accounts WHERE id=? AND subscription=? AND plan='budget'
+     AND trial_ends_at=? AND budget_until>unixepoch()`,
+  )
+    .bind(c.id, c.subscription, c.trial_ends_at)
+    .first();
+  assert(
+    confirmed,
+    409,
+    "Your switch is being verified. Refresh your account.",
+  );
 }
 
 // Keep plan changes out of the general billing portal. An upgrade requires
@@ -132,7 +247,7 @@ export async function addBudget(env: HostedEnv, c: Customer) {
     409,
     "Review your current subscription in Manage billing.",
   );
-  const price = await preparePlan(env, c, "bundle");
+  const { priceId: price } = await preparePlan(env, c, "bundle");
   const back = portal(env) + "/cloud/account";
   const session = await stripe(env, "billing_portal/sessions", {
     configuration: env.STRIPE_UPGRADE_PORTAL!,
@@ -149,7 +264,11 @@ export async function addBudget(env: HostedEnv, c: Customer) {
   return session.url as string;
 }
 
-export async function checkout(env: HostedEnv, c: Customer, plan: unknown) {
+export async function checkout(
+  env: HostedEnv,
+  c: Customer,
+  plan: unknown,
+): Promise<string> {
   assert(
     !c.is_admin,
     409,
@@ -170,7 +289,9 @@ export async function checkout(env: HostedEnv, c: Customer, plan: unknown) {
     if (!["canceled", "incomplete_expired"].includes(previous.status))
       return billingPortal(env, c);
   }
-  const priceId = await preparePlan(env, c, plan);
+  const prepared = await preparePlan(env, c, plan, true);
+  const { priceId } = prepared;
+  let workspace = prepared.workspace;
   if (!c.stripe_customer) {
     const account = await stripe(
       env,
@@ -218,7 +339,8 @@ export async function checkout(env: HostedEnv, c: Customer, plan: unknown) {
       )
         .bind(c.id)
         .first<{ paid_until: number }>();
-      if (after!.paid_until > now()) return portal(env) + "/cloud/account";
+      if (after!.paid_until > now())
+        return portal(env) + "/cloud/account?plan=" + plan;
       assert(
         prior.subscription === c.subscription,
         409,
@@ -230,11 +352,23 @@ export async function checkout(env: HostedEnv, c: Customer, plan: unknown) {
     )
       .bind(c.id, c.checkout_id)
       .run();
+    // The expiry webhook may have won the race and released the old hold.
+    // Acquire and check a fresh slot before offering a replacement link.
+    if (
+      !(await env.CONTROL.prepare(
+        `SELECT 1 FROM checkout_holds WHERE customer=?1 AND workspace=?2
+       UNION ALL SELECT 1 FROM workspaces WHERE owner=?1 AND id=?2`,
+      )
+        .bind(c.id, workspace)
+        .first())
+    ) {
+      workspace = (await preparePlan(env, c, plan, true)).workspace;
+    }
   }
   const attempt = await env.CONTROL.prepare(
     `UPDATE customers SET checkout_attempt=COALESCE(checkout_attempt,?),checkout_plan=?
      WHERE id=? AND paid_until<=? AND checkout_id IS NULL
-       AND (checkout_plan IS NULL OR checkout_plan=?)
+       AND (checkout_attempt IS NULL OR checkout_plan IS NULL OR checkout_plan=?)
        AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=customers.id)
        AND NOT EXISTS(SELECT 1 FROM free_accounts WHERE customer=customers.id)
        AND NOT EXISTS(SELECT 1 FROM account_admins WHERE customer=customers.id)
@@ -278,11 +412,19 @@ export async function checkout(env: HostedEnv, c: Customer, plan: unknown) {
       "-" +
       priceId,
   );
-  await env.CONTROL.prepare(
-    "UPDATE customers SET checkout_id=? WHERE id=? AND checkout_attempt=?",
+  const published = await env.CONTROL.prepare(
+    `UPDATE customers SET checkout_id=? WHERE id=? AND checkout_attempt=?
+     AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=customers.id)
+     AND (EXISTS(SELECT 1 FROM workspaces WHERE owner=customers.id AND id=?4)
+       OR EXISTS(SELECT 1 FROM checkout_holds WHERE customer=customers.id AND workspace=?4))`,
   )
-    .bind(session.id, c.id, attempt.checkout_attempt)
+    .bind(session.id, c.id, attempt.checkout_attempt, workspace)
     .run();
+  assert(
+    published.meta.changes === 1,
+    409,
+    "Your checkout changed. Please try again.",
+  );
   return session.url as string;
 }
 export async function billingPortal(env: HostedEnv, c: Customer) {
@@ -379,6 +521,24 @@ async function reconcile(env: HostedEnv, subscriptionId: string) {
       .bind(customer.id)
       .run();
 }
+async function releaseExpiredCheckout(
+  env: HostedEnv,
+  session: string,
+  customer: string,
+) {
+  // A late expiry for a replaced checkout cannot release the replacement.
+  await env.CONTROL.batch([
+    env.CONTROL.prepare(
+      `DELETE FROM checkout_holds WHERE customer IN
+      (SELECT id FROM customers WHERE checkout_id=? AND stripe_customer=?)`,
+    ).bind(session, customer),
+    env.CONTROL.prepare(
+      `UPDATE customers SET checkout_id=NULL,checkout_attempt=NULL
+      WHERE checkout_id=? AND stripe_customer=?`,
+    ).bind(session, customer),
+  ]);
+}
+
 export async function webhook(env: HostedEnv, request: Request) {
   assert(
     env.STRIPE_WEBHOOK_SECRET,
@@ -427,6 +587,14 @@ export async function webhook(env: HostedEnv, request: Request) {
     event.data.object.metadata?.suite_gift
   ) {
     await reconcileGift(env, event.data.object.id);
+  }
+  if (
+    event.type === "checkout.session.expired" &&
+    !event.data.object.metadata?.suite_gift
+  ) {
+    const { id, customer } = event.data.object;
+    if (typeof id === "string" && typeof customer === "string")
+      await releaseExpiredCheckout(env, id, customer);
   }
   if (event.type.startsWith("customer.subscription."))
     await reconcile(env, event.data.object.id);

@@ -7,7 +7,7 @@ import {
   changeCredential,
   passwordLogin,
 } from "./account-credentials";
-import { canAddBudget, eligibleForTrial } from "./billing";
+import { canAddBudget, canSwitchTrial, eligibleForTrial } from "./billing";
 import {
   hasAccess,
   hasBudget,
@@ -124,11 +124,19 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
             new Date(c.paid_until * 1000).toISOString().slice(0, 10)
           : "Annual subscription";
   const trial = eligibleForTrial(c);
+  const switchable = canSwitchTrial(env, c);
+  const budgetRequest = selected === "budget";
   return `<aside class="workspace-panel" aria-labelledby="workspace-title">
-    <h2 id="workspace-title">Workspace</h2>
+    <h2 id="workspace-title">${budgetRequest && !hasBudget(c) ? (trial || switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
     <div class="settings-panel">
       <p class="plan-status">${status}</p>
       ${c.is_admin || c.complimentary ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
+      ${switchable && budgetRequest ? `
+        <p>Switching to Budget ends your Finance and Invoicer access today. Your trial end date stays the same.</p>
+        <p>After the trial, Budget costs $${annualPrices.budget}/year plus applicable tax if you have a payment method on file.</p>
+        ${form("/cloud/switch-trial", "Switch my trial to Budget")}
+      ` : ""}
+      ${switchable && !budgetRequest ? '<a href="/cloud/account?plan=budget">Looking for a Budget trial?</a>' : ""}
       ${c.is_admin && !links ? '<p class="form-error" role="status">All hosted workspaces are assigned. Add an empty workspace to open your dashboard.</p>' : ""}
       ${!active ? `
         ${plan === "budget" ? "<p>Enter transactions by hand, import CSV files or use your own separately billed SimpleFIN subscription.</p>" : ""}
@@ -141,11 +149,13 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
       ` : ""}
       ${
         links
-          ? `<a class="button${active ? "" : " button-secondary"}" href="${escape(links.dashboard)}">Open Finance dashboard</a>
+          ? `<a class="button${active && !budgetRequest ? "" : " button-secondary"}" href="${escape(links.dashboard)}">Open Finance dashboard</a>
         <a class="button button-secondary" href="${escape(links.invoicer)}">Open Invoicer</a>`
           : ""
       }
-      ${budgetOrigin && hasBudget(c) ? `<a class="button button-secondary" href="${escape(budgetOrigin)}/auth/login">Open Budget</a>` : ""}
+      ${budgetOrigin && hasBudget(c) ? `<a class="button${budgetRequest ? "" : " button-secondary"}" href="${escape(budgetOrigin)}/auth/login">Open Budget</a>` : ""}
+      ${budgetRequest && active && !hasBudget(c) && !switchable
+        ? "<p>Your current plan doesn’t include Budget. You can still join a household by invitation.</p>" : ""}
       ${canAddBudget(env, c) ? form("/cloud/add-budget", `Add Budget for $${extra}/year`) +
         `<p>Review the change to $${annualPrices.bundle}/year and any prorated charge before confirming in Stripe.</p>` : ""}
       ${inTrial ? "<p>Use Manage billing to add a card or cancel. Without a payment method, your subscription ends automatically after the trial.</p>" : ""}
@@ -276,10 +286,12 @@ export async function accountPage(
   const budgetInvite=budgetInvitesEnabled(env)?await pendingBudgetInvite(env,c.id):null;
   const budgetEmail=budgetLogin?await env.CONTROL.prepare("SELECT email FROM customers WHERE id=?").bind(budgetLogin.personal).first<{email:string}>():null;
   const requested = new URL(req.url).searchParams.get("plan");
+  const retry = readCookie(req, "signup_plan");
   const previousPlan = c.paid_until ? c.plan : budgetLogin || budgetInvite ? "bundle" : "finance";
   const selected = !env.BUDGET_ORIGIN
     ? "finance"
-    : isPlan(requested) ? requested : c.checkout_plan ?? previousPlan;
+    : isPlan(requested) ? requested : c.checkout_plan ??
+      (!budgetLogin && !budgetInvite && eligibleForTrial(c) && isPlan(retry) ? retry : previousPlan);
   const name = c.display_name || "";
   const initials = (name || c.email)
     .split(/\s+/)
@@ -303,7 +315,7 @@ export async function accountPage(
     `
     ${readCookie(req, "mobile") && links && hasFinance(c) ? form("/cloud/mobile/authorize", "Open workspace on iPhone") : ""}
     <p id="account-notice" role="status" aria-live="polite"></p>
-    <div class="account-grid${hasAccess(c) ? "" : " needs-plan"}">
+    <div class="account-grid${!hasAccess(c) || selected === "budget" ? " needs-plan" : ""}">
       <div class="account-fields">
         <section aria-labelledby="profile-title">
           <h2 id="profile-title">Profile and sign-in</h2>

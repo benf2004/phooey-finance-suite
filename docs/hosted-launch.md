@@ -32,7 +32,7 @@ Record the commit SHA in each deployment message. Check that `origin/main` still
 
 ## Deployment model
 
-The commercial portal and workspace Workers are separate from the personal deployment. The portal holds customer identity, subscription state, sign-in challenges, and the workspace registry in CONTROL. Each provisioned workspace has a distinct ledger D1 database, private R2 bucket, queue, hostname, and encryption key. The paid beta uses a pre-provisioned pool. A workspace is reserved before opening checkout. An occupied slot stays assigned on cancellation. Never assign an existing customer's ledger or bucket to another person. Provision additional empty slots as demand grows.
+The commercial portal and workspace Workers are separate from the personal deployment. The portal holds customer identity, subscription state, sign-in challenges, and the workspace registry in CONTROL. Each provisioned workspace has a distinct ledger D1 database, private R2 bucket, queue, hostname, and encryption key. The paid beta uses a pre-provisioned pool. Checkout holds an empty slot until Stripe confirms access or expiry. A confirmed subscription or trial permanently assigns that slot, including after cancellation. Never assign an existing customer's ledger or bucket to another person. Provision additional empty slots as demand grows.
 
 Each hosted app sends signed-out visitors from its root to its own public site. The **Sign in** links start the appropriate session on the app domain.
 
@@ -101,7 +101,13 @@ For deprecated single-user Finance deployments, set ADMIN_KEY to a random secret
 
 The iPhone target is apps/finance/ios/PhooeyFinance.xcodeproj. Its system-browser sign-in uses a one-use code bound to the app's verifier and the subscriber's workspace. Choose an Apple development team and provision the bundle identifier before archiving. The app has no App Store listing until it is signed, submitted and released.
 
-Point the Stripe webhook at `https://finance.phooey.foo/cloud/webhook` for checkout.session.completed, customer.subscription.created/updated/deleted, invoice.paid, and invoice.payment_failed. Use a separate signing secret per environment. Handlers verify the signed body and read the current subscription at Stripe. Repeated and out-of-order deliveries can be retried safely. Monitor failed webhook deliveries in Stripe.
+Point the Stripe webhook at `https://finance.phooey.foo/cloud/webhook` for checkout.session.completed, checkout.session.expired, customer.subscription.created/updated/deleted, invoice.paid, and invoice.payment_failed. Use a separate signing secret per environment. Handlers verify the signed body and read the current subscription at Stripe. Repeated and out-of-order deliveries can be retried safely. Monitor failed webhook deliveries in Stripe.
+
+## Trial signup and recovery
+
+Apply CONTROL migration `0023_checkout_holds.sql` before updating Workers. For installations with a cloud reserve, deploy the private [capacity Worker](shared-products-runbook.md#automatic-workspace-refill) before the portal that calls it. Regenerate hosted configs from the verified manifest and deploy Budget with the `/ready/*` Worker route before the account gateway. Keep the expiry webhook enabled. The portal’s scheduled job also checks older holds against Stripe in batches of ten. Never clear an existing owner to free a slot.
+
+In staging, follow the Budget trial link through verification, optional second-factor setup and Stripe Checkout. Confirm the $10 annual price, a 30-day trial without a card, and an active household on return. Test cancellation, expired login, lost webhook delivery and concurrent signup. An eligible Finance trial owner can open `/cloud/account?plan=budget` and choose **Switch my trial to Budget**. Verify that Stripe updates the existing item, retains the trial deadline and ends Finance and Invoicer access. Paid Finance subscriptions retain the separate bundle upgrade path.
 
 ## Release rehearsal
 

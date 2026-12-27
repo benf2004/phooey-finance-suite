@@ -20,7 +20,7 @@ try {
     if (url.pathname === "/api/session")
       return signedIn
         ? route.fulfill({
-            json: { hosted: true, name: "Guest", households: [] },
+            json: { hosted: true, portal: "https://account.example.test", name: "Guest", households: [] },
           })
         : route.fulfill({ status: 401, json: { error: "Please sign in." } });
     if (url.pathname === "/api/logout") {
@@ -50,11 +50,15 @@ try {
     page.getByRole("heading", { name: "Sign in to Budget" }),
   ).toBeVisible();
 
+  await page.setViewportSize({ width: 375, height: 812 });
   signedIn = true;
   await page.goto(app + "/");
   await expect(
-    page.getByRole("heading", { name: "No active household" }),
+    page.getByRole("heading", { name: "Set up Budget" }),
   ).toBeVisible();
+  const offer = page.getByRole("link", { name: "View my Budget plan" });
+  await expect(offer).toBeInViewport();
+  await expect(offer).toHaveAttribute("href", "https://account.example.test/cloud/account?plan=budget");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(promo);
 

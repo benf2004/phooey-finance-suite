@@ -254,8 +254,12 @@ describe("Budget product boundaries", () => {
     const { request, cookie } = hosting();
     const { route } = await startBudgetLogin(request, "?signup=1");
     const prompt = await request(route.href);
-    const Cookie = [...prompt.headers.getSetCookie().map(c => c.split(";")[0]), await cookie("guest",app)].join("; ");
-    const resumed = await request(app + "/cloud/budget", {headers:{Cookie}});
+    const login = new URL(prompt.headers.get("Location")!, app);
+    expect(login.pathname).toBe("/cloud/signup");
+    expect(login.searchParams.get("next")).toBe("/cloud/account?plan=budget");
+    expect(await (await request(login.href)).text()).toContain("/cloud/social/google?next=%2Fcloud%2Faccount%3Fplan%3Dbudget");
+    const Cookie = await cookie("guest", app);
+    const resumed = await request(login.href, {headers:{Cookie}});
     expect(resumed.headers.get("Location")).toBe("/cloud/account?plan=budget");
     const ordinary = await startBudgetLogin(request, "");
     const regular = await request(ordinary.route.href, {headers:{Cookie}});
@@ -324,7 +328,6 @@ describe("Budget product boundaries", () => {
 
   it.each([
     ["", "/cloud/start", ""],
-    ["?signup=1", "/cloud/signup", ""],
     ["?signup=1&signup=1", "/cloud/start", ""],
     ["?next=transactions", "/cloud/start", "transactions"],
   ])(
@@ -339,8 +342,7 @@ describe("Budget product boundaries", () => {
       expect(route.href).toBe(
         app +
           "/cloud/budget?nonce=" +
-          nonce +
-          (path === "/cloud/signup" ? "&signup=1" : ""),
+          nonce,
       );
       const prompt = await request(route.href);
       const login = new URL(prompt.headers.get("location")!, app);

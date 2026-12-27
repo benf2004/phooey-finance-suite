@@ -71,7 +71,20 @@ export async function testScheduler(manifest, guard, files) {
     await sql(
       "UPDATE budget_households SET state='retired' WHERE id='spare005'; UPDATE product_routes SET state='quarantined' WHERE workspace='spare006';",
     );
-    await Promise.all([tick(), tick()]);
+    const refill = () =>
+      w.fetch("https://capacity-internal.invalid/refill", { method: "POST" });
+    assert.equal(
+      (await w.fetch("https://capacity-internal.invalid/refill")).status,
+      404,
+    );
+    assert.equal(
+      (await w.fetch("https://other.invalid/refill", { method: "POST" }))
+        .status,
+      404,
+    );
+    assert.equal(await free(), 1);
+    const [response] = await Promise.all([refill(), tick(), tick()]);
+    assert.equal(response.status, 204);
     assert.equal(await free(), 4);
     for (const {
       id,
@@ -94,8 +107,11 @@ export async function testScheduler(manifest, guard, files) {
         ],
       );
     }
-    for (const i of [4, 7, 8, 9]) await take(i);
-    await tick();
+    for (const i of [4, 7, 8]) await take(i);
+    await sql(`INSERT INTO customers(id,email,subject) VALUES('held','held@example.test','held');
+      INSERT INTO checkout_holds(customer,workspace) VALUES('held','spare009');`);
+    assert.equal(await free(), 0);
+    assert.equal((await refill()).status, 204);
     assert.equal(await free(), 3);
     for (const i of [10, 11, 12]) await take(i);
     await tick();

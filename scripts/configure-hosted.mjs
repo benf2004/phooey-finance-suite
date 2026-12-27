@@ -149,6 +149,8 @@ if (m.budgetOrigin) {
   }
   (gateway.routes??=[]).push({pattern:new URL(host).hostname,custom_domain:true});
   (gateway.services??=[]).push({binding:'BUDGET',service:'phooey-hosted-budget'});
+  if (m.cloudReserve?.length)
+    gateway.services.push({ binding: "WORKSPACE_CAPACITY", service: "phooey-workspace-capacity" });
   const queue='phooey-hosted-budget-jobs';
   budget={
     name:'phooey-hosted-budget',main:resolve(root,'apps/budget/src/worker.ts'),

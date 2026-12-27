@@ -3,6 +3,7 @@ import { rateLimit } from "../../finance/src/server/auth";
 import {
   portal,
   redirect,
+  budgetSlotReady,
   reserve,
   type Customer,
   type HostedEnv,
@@ -157,21 +158,8 @@ export async function claimGift(env: HostedEnv, c: Customer, code: string) {
   }
   const slot = await reserve(env, c.id);
   if (env.BUDGET_ORIGIN) {
-    const mapped = await env.CONTROL.prepare(
-      "SELECT 1 FROM budget_households WHERE id=? AND binding=? AND ((state='ready' AND owner IS NULL) OR (state='active' AND owner=(SELECT storage_owner FROM budget_entitlements e WHERE e.household=budget_households.id AND e.sponsor=?)))",
-    )
-      .bind(slot.id, "BUDGET_DB_" + slot.id.replaceAll("-", "_"), c.id)
-      .first();
-    const readiness =
-      mapped &&
-      (await env.BUDGET?.fetch(
-        new Request(
-          "https://budget-internal.invalid/ready/" +
-            encodeURIComponent(slot.id),
-        ),
-      ));
     assert(
-      readiness?.status === 204,
+      await budgetSlotReady(env, slot.id, c.id),
       503,
       "Budget is not ready. Your code is still available.",
     );

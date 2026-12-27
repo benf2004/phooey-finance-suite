@@ -17,7 +17,7 @@ export const targets = [
 ];
 export const countSql = `SELECT count(*) AS total, count(*) FILTER(WHERE w.owner IS NULL AND
  h.state='ready' AND h.owner IS NULL AND h.binding='BUDGET_DB_' || replace(w.id,'-','_')
- AND w.id IN (SELECT workspace FROM routable_workspaces)) AS free
+ AND w.id IN (SELECT id FROM available_workspaces)) AS free
  FROM workspaces w LEFT JOIN budget_households h ON h.id=w.id`;
 
 export function verifyPool(manifest, guard, counts, mode) {

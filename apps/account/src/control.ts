@@ -1,4 +1,5 @@
-import type { Plan } from "./pricing";
+import { isPlan, type Plan } from "./pricing";
+import { operationalAlert } from "./operations";
 import { z } from "zod";
 import { workspacePages } from "../../finance/src/shared/workspace-return";
 import {
@@ -12,7 +13,7 @@ import { acceptBudgetInvite, budgetInvitesEnabled, pendingBudgetInvite } from ".
 import { budgetEmailPath, finishBudgetEmailProof, type BudgetEmailProof } from "./budget-email-change";
 import { budgetLoginFor, canSplitNewSuite, dedicatedBudgetEnabled } from "./suite-identities";
 import { rateLimit, type AppEnv } from "../../finance/src/server/auth";
-import { assert, hash, id, now, randomToken } from "../../finance/src/server/util";
+import { AppError, assert, hash, id, now, randomToken } from "../../finance/src/server/util";
 
 export type HostedEnv = AppEnv & {
   CONTROL: D1Database;
@@ -21,6 +22,7 @@ export type HostedEnv = AppEnv & {
   MELODY?: Fetcher;
   MELODY_CLIENT?: string;
   BUDGET?: Fetcher;
+  WORKSPACE_CAPACITY?: Fetcher;
   BUDGET_ORIGIN?: string;
   BUDGET_GOOGLE_SERVER_CLIENT?: string;
   BUDGET_GOOGLE_IOS_CLIENT?: string;
@@ -258,35 +260,90 @@ export async function workspace(env: HostedEnv, customerId: string) {
   // customer's ledger. Re-check the grant in the atomic allocation statement.
   await env.CONTROL.prepare(
     `UPDATE workspaces SET owner=?
-     WHERE id=(SELECT id FROM workspaces WHERE owner IS NULL AND id IN (SELECT workspace FROM routable_workspaces) ORDER BY id LIMIT 1)
+     WHERE id=COALESCE((SELECT workspace FROM checkout_holds WHERE customer=?),
+       (SELECT id FROM available_workspaces ORDER BY id LIMIT 1)) AND owner IS NULL
+     AND id IN (SELECT workspace FROM routable_workspaces)
      AND EXISTS(SELECT 1 FROM account_admins WHERE customer=?)
      AND NOT EXISTS(SELECT 1 FROM workspaces WHERE owner=?)`,
   )
-    .bind(customerId, customerId, customerId)
+    .bind(customerId, customerId, customerId, customerId)
     .run();
   return env.CONTROL.prepare("SELECT * FROM workspaces WHERE owner=?")
     .bind(customerId)
     .first<Slot>();
 }
-export async function reserve(env: HostedEnv, customerId: string, needsBudget = true) {
+export async function reserve(
+  env: HostedEnv,
+  customerId: string,
+  {needsBudget = true, checkout = false, skip = []}: {
+    needsBudget?: boolean;
+    checkout?: boolean;
+    skip?: string[];
+  } = {},
+) {
   assert(!(await pendingBudgetInvite(env,customerId)),409,"Finish or cancel your Budget invitation before activating the plan.");
-  let slot = await workspace(env, customerId);
-  if (slot) return slot;
+  const existing = await workspace(env, customerId);
+  if (existing) return existing;
   const ready = needsBudget && env.BUDGET_ORIGIN
-    ? "AND EXISTS(SELECT 1 FROM budget_households h WHERE h.id=workspaces.id AND h.state='ready' AND h.owner IS NULL)"
+    ? `AND EXISTS(SELECT 1 FROM budget_households h WHERE h.id=w.id AND h.state='ready'
+       AND h.owner IS NULL AND h.binding='BUDGET_DB_'||replace(w.id,'-','_'))`
     : "";
-  await env.CONTROL.prepare(
-    `UPDATE workspaces SET owner=? WHERE id=(SELECT id FROM workspaces WHERE owner IS NULL AND id IN (SELECT workspace FROM routable_workspaces) ${ready} ORDER BY id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM workspaces WHERE owner=?)`,
-  )
-    .bind(customerId, customerId)
-    .run();
-  slot = await workspace(env, customerId);
-  assert(
-    slot,
-    503,
-    "All hosted workspaces are currently occupied. Please try again later. You haven't been charged.",
-  );
+  const db = env.CONTROL;
+  // Reap only unpublished attempts. A link handed to a customer must be
+  // confirmed expired by Stripe before we can release its hold.
+  await db.batch([
+    db.prepare(`UPDATE customers SET checkout_attempt=NULL WHERE checkout_id IS NULL
+      AND id IN (SELECT customer FROM checkout_holds WHERE started<unixepoch()-900)`),
+    db.prepare(`DELETE FROM checkout_holds WHERE started<unixepoch()-900
+      AND EXISTS(SELECT 1 FROM customers WHERE id=customer AND checkout_id IS NULL)`),
+  ]);
+  const claim = async () => {
+    await db.prepare(`INSERT INTO checkout_holds(customer,workspace)
+      SELECT ?1,w.id FROM available_workspaces w
+      WHERE NOT EXISTS(SELECT 1 FROM workspaces WHERE owner=?1)
+      AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=?1)
+      AND NOT EXISTS(SELECT 1 FROM suite_budget_invites WHERE sponsor=?1)
+      AND NOT EXISTS(SELECT 1 FROM suite_budget_logins WHERE personal=?1)
+      AND w.id NOT IN (SELECT value FROM json_each(?2))
+      ${ready} ORDER BY w.id LIMIT 1 ON CONFLICT(customer) DO NOTHING`)
+      .bind(customerId, JSON.stringify(skip)).run();
+    if (!checkout)
+      await db.prepare(`UPDATE workspaces SET owner=?1 WHERE owner IS NULL
+        AND id=(SELECT workspace FROM checkout_holds WHERE customer=?1)
+        AND id IN (SELECT workspace FROM routable_workspaces)`).bind(customerId).run();
+    return db.prepare(`SELECT * FROM workspaces WHERE owner=?1
+      OR (?2 AND owner IS NULL AND id IN (SELECT workspace FROM routable_workspaces)
+        AND id=(SELECT workspace FROM checkout_holds WHERE customer=?1))`)
+      .bind(customerId, checkout ? 1 : 0).first<Slot>();
+  };
+  let slot = await claim();
+  if (!slot && env.WORKSPACE_CAPACITY) {
+    // Only the private capacity Worker knows which staged resources have
+    // passed deployment checks. Its refill is atomic with concurrent cron runs.
+    await env.WORKSPACE_CAPACITY.fetch("https://capacity-internal.invalid/refill", {
+      method: "POST",
+    }).catch(() => null);
+    slot = await claim();
+  }
+  if (!slot && skip.length)
+    throw new AppError(503, "Budget capacity is temporarily unavailable. No charge was made.");
+  if (!slot) await operationalAlert(env, needsBudget ? "budget_capacity" : "workspace_capacity");
+  assert(slot, 503, "All hosted workspaces are currently occupied. Please try again later. You haven't been charged.");
   return slot;
+}
+export async function budgetSlotReady(env: HostedEnv, slot: string, sponsor: string) {
+  const ready = await env.CONTROL.prepare(
+    `SELECT 1 FROM budget_households WHERE id=? AND binding=?
+     AND ((state='ready' AND owner IS NULL) OR (state='active' AND owner=(
+       SELECT storage_owner FROM budget_entitlements e WHERE e.household=budget_households.id AND e.sponsor=?)))`,
+  )
+    .bind(slot, "BUDGET_DB_" + slot.replaceAll("-", "_"), sponsor)
+    .first();
+  if (!ready || !env.BUDGET) return false;
+  const probe = await env.BUDGET.fetch(
+    new Request("https://budget-internal.invalid/ready/" + encodeURIComponent(slot)),
+  ).catch(() => null);
+  return probe?.status === 204;
 }
 export function redirect(url: string, cookieValue?: string) {
   const headers = new Headers({
@@ -370,6 +427,12 @@ export async function startIdentity(
   if (env.MELODY && (new URL(request.url).pathname === "/cloud/signup" || (budgetSetup && !budgetSetup.reconnect) || budgetInvite || budgetEmail?.mode==="replacement"))
     url.searchParams.set("step", "sign_up");
   const response = redirect(url.href, cookie("login", state, 600));
+  // Melody's expired signup and cancellation links can restart without
+  // "next". Remember only a public offer, never an arbitrary return URL.
+  const plan = destination.startsWith("/cloud/account?plan=")
+    ? destination.slice("/cloud/account?plan=".length)
+    : destination === "/cloud/budget" ? "budget" : "";
+  response.headers.append("Set-Cookie", cookie("signup_plan", isPlan(plan) ? plan : "", isPlan(plan) ? 3600 : 0));
   // A fresh sign-in abandons outstanding checks for a previous identity.
   for (const name of ["pending", "ceremony"])
     response.headers.append("Set-Cookie", cookie(name, "", 0));

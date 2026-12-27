@@ -16,7 +16,7 @@ import {
   consume,
   cookie,
   customer,
-  hasAccess,
+  hasBudget,
   pkceChallenge,
   portal,
   readCookie,
@@ -53,18 +53,14 @@ export async function budgetHandoff(req: Request, env: HostedEnv) {
     );
   const signup = singleParam(params, "signup") === "1";
   if (!account) {
-    const response = redirect(
-      signup
-        ? "/cloud/signup?next=/cloud/budget"
-        : "/cloud/start?next=/cloud/budget",
-      cookie("budget_nonce", nonce, 600),
-    );
-    if (signup) response.headers.append("Set-Cookie", cookie("budget_signup", nonce, 600));
-    return response;
+    // Carry the offer in the verified sign-in destination. It must survive
+    // profile setup and MFA without relying on a second, expiring nonce.
+    if (signup) return redirect("/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbudget");
+    return redirect("/cloud/start?next=/cloud/budget", cookie("budget_nonce", nonce, 600));
   }
   // A signup starts on Budget's offer. Ordinary sign-ins, invitations and
   // native handoffs keep their existing destinations.
-  if (!scoped && !hasAccess(account) && (signup || readCookie(req, "budget_signup") === nonce))
+  if (!scoped && !hasBudget(account) && (signup || readCookie(req, "budget_signup") === nonce))
     return redirect("/cloud/account?plan=budget", cookie("budget_signup", "", 0));
   const ticket = await challenge(
     env,
@@ -212,7 +208,7 @@ export async function budgetDomain(req: Request, env: HostedEnv) {
     // Keep the page on the Budget host. The portal needs only the nonce
     // and whether to start at the sign-up screen.
     const next = singleParam(url.searchParams, "next");
-    const signup = singleParam(url.searchParams, "signup") === "1";
+    const signup = !invite && singleParam(url.searchParams, "signup") === "1";
     const entry = budgetPage(next) ? nonce + "." + next : nonce;
     const res = redirect(
       portal(env) +

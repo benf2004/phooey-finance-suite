@@ -320,7 +320,7 @@ function Frame({
   const portal = bundled ? undefined : session.portal;
   const accountLabel = session.budgetOnly ? "Budget sign-in" : "Phooey account";
   const suiteAccount = portal && (
-    <a aria-label={accountLabel} href={session.accountUrl || portal + "/cloud/account"}>
+    <a aria-label={accountLabel} href={session.accountUrl || portal + "/cloud/account?plan=budget"}>
       <CircleUserRound aria-hidden />
       <span>{accountLabel}</span>
     </a>
@@ -789,19 +789,19 @@ function App() {
         title={
           user.ownUnavailable
             ? "Your household is unavailable"
-            : "No active household"
+            : user.portal && !user.budgetOnly ? "Set up Budget" : "No active household"
         }
       >
         <p>
           {user.ownUnavailable
             ? "Try again in a moment."
-            : "Open an invitation from a household owner."}{" "}
-          {user.portal && !user.budgetOnly &&
-            "You can also start a Budget trial or check your subscription."}
+            : user.portal && !user.budgetOnly
+              ? "Start a trial or check your Budget plan. If someone invited you to a household, open their invitation to join."
+              : "Open an invitation from a household owner."}
         </p>
         {user.portal && (
           <a className="primary" href={user.budgetOnly ? user.accountUrl : user.portal + "/cloud/account?plan=budget"}>
-            {user.budgetOnly ? "Budget sign-in" : "Phooey account"}
+            {user.budgetOnly ? "Budget sign-in" : "View my Budget plan"}
           </a>
         )}
         <button className="secondary" onClick={() => void verify()}>
