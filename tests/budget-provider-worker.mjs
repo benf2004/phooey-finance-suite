@@ -19,6 +19,7 @@ const config = JSON.parse(
   await readFile("apps/account/hosted/worker.example.json", "utf8"),
 );
 let lookups = 0;
+const notifications = [];
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     cf: false,
@@ -44,7 +45,12 @@ const mf = new Miniflare(
       BUDGET: () => new Response("Unexpected Budget call", { status: 500 }),
       MELODY: async (req) => {
         assert.equal(req.url, "https://finance-internal.invalid/account");
-        assert.deepEqual(await req.json(), {
+        const body = await req.json();
+        if (body.action === "notify") {
+          notifications.push(body);
+          return new Response(null, { status: 503 });
+        }
+        assert.deepEqual(body, {
           action: "provider-login",
           provider: "google",
           subject: "linked",
@@ -162,6 +168,66 @@ async function login(combined) {
     ...registration,
     signature: await signer.sign(device, "revoke"),
   });
+  return cookie(finish, "session");
+}
+
+// Exercise the browser confirmation in workerd. Even if notification delivery
+// fails, the browser needs the replacement for its now-revoked session.
+async function linkApple(db, session) {
+  const hash = (value) => createHash("sha256").update(value).digest("hex");
+  const ticket = "r".repeat(43);
+  const candidate = {
+    customer: "owner",
+    session: hash(session.split("=")[1]),
+    subject: "https://appleid.apple.com|fixture",
+    email: "apple@example.test",
+  };
+  await db
+    .prepare(
+      "INSERT INTO challenges VALUES(?, 'link-review', ?, unixepoch()+600)",
+    )
+    .bind(hash(ticket), JSON.stringify(candidate))
+    .run();
+  const url = portal + "/cloud/security/review";
+  const headers = {
+    Origin: portal,
+    Cookie: session + "; __Host-phooey_review=" + ticket,
+    Accept: "text/html",
+  };
+  const page = await mf.dispatchFetch(url, { headers, redirect: "manual" });
+  assert.equal(page.status, 200);
+  const flow = /name="flow" value="([^"]+)"/.exec(await page.text())[1];
+  const result = await mf.dispatchFetch(url, {
+    method: "POST",
+    redirect: "manual",
+    headers,
+    body: new URLSearchParams({ flow, decision: "link" }),
+  });
+  assert.equal(
+    await db
+      .prepare("SELECT customer FROM login_identities WHERE subject=?")
+      .bind(candidate.subject)
+      .first("customer"),
+    "owner",
+  );
+  assert.equal(result.status, 303);
+  assert.equal(
+    result.headers.get("location"),
+    "/cloud/account?linked=apple#social-accounts",
+  );
+  assert.deepEqual(notifications, [
+    {
+      action: "notify",
+      email: "fixture@example.test",
+      provider: "apple",
+      change: "linked",
+    },
+  ]);
+  const fresh = cookie(result, "session");
+  assert.notEqual(fresh, session);
+  assert.equal(cookie(result, "review"), "__Host-phooey_review=");
+  await request(portal + "/cloud/account", 200, fresh);
+  await request(portal + "/cloud/account", 303, session);
 }
 try {
   const db = await mf.getD1Database("CONTROL");
@@ -179,9 +245,11 @@ try {
     .bind(issuer + "|linked")
     .run();
   await login(false);
-  await login(true);
+  const session = await login(true);
   assert.equal(lookups, 2);
   console.log("Budget Google sign-in passed in workerd for both launch flows");
+  await linkApple(db, session);
+  console.log("Apple linking preserved the current browser session in workerd");
 } finally {
   await mf.dispose();
 }
