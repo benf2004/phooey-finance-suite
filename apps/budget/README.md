@@ -2,7 +2,7 @@
 
 A Cloudflare budgeting app for individuals and shared households. The app uses the Finance repository's shared parsers and a dedicated Budget ledger. All amounts are integer minor units. The local sample is synthetic and resets on reload.
 
-**[Step-by-step self-hosting guide](../../docs/self-hosted.md)** — Start here to [run Budget on your computer](../../docs/self-hosted.md#run-on-your-computer) or [put it online for your household](../../docs/self-hosted.md#put-budget-online).
+**[Self-host Budget on Cloudflare](../../docs/self-hosted.md)** with the deploy button or Wrangler.
 
 ## Local setup
 

@@ -10,7 +10,7 @@ Budget is a separate app in this repository. It shares parsers, a few bank trans
 
 ## Local suite
 
-For a first installation, see the [step-by-step guide](self-hosted.md#run-on-your-computer). It also covers [Budget alone on Cloudflare](self-hosted.md#put-budget-online).
+For Budget alone, follow the [Cloudflare deployment guide](self-hosted.md) or the [local development instructions](../apps/budget/README.md#local-setup).
 
 Use Node 24.11 or newer and run the following from the repository root.
 
@@ -38,13 +38,13 @@ For envelope funding, follow the [Budget walkthrough](../apps/budget/README.md#p
 
 ## Upgrade a self-hosted suite
 
-Use this section to add Budget at `/budget/` on an existing Finance and Invoicer site. The [single-key business login](self-hosted.md#finance-and-invoicer-on-cloudflare) is deprecated. If you only need Budget, use the [standalone setup](self-hosted.md#put-budget-online).
+Use this section to add Budget at `/budget/` on an existing Finance and Invoicer site. The single-key business login is deprecated. If you only need Budget, use the [standalone setup](self-hosted.md#put-budget-online).
 
 ### 1. Save the working site settings
 
-[Back up](self-hosted.md#back-up-your-data) both business databases, the Finance bucket and your keys. Keep the previous build and two-app configuration. Note the last invoice number, account balances and last bank refresh so you can compare them later.
+Back up the [Finance ledger](operations.md#portable-backups), both business databases, the Finance bucket and your keys. Keep the previous build and two-app configuration. Note the last invoice number, account balances and last bank refresh so you can compare them later.
 
-Follow [Install the tools](self-hosted.md#install-the-tools) if needed. From the top `phooey` folder, run `npx wrangler whoami` and verify the Cloudflare account. Check that the three Budget names in step 2 are unused.
+Follow the [repository install steps](../README.md#1-install) if needed. From the top `phooey` folder, run `npx wrangler whoami` and verify the Cloudflare account. Check that the three Budget names in step 2 are unused.
 
 Open `wrangler.suite.jsonc` alongside your working `wrangler.self-hosted.jsonc`. Copy your Worker name, routes, Finance and Invoicer database IDs, Finance bucket and queue names, compatibility settings and custom settings into the matching fields in the suite file. Keep the suite's own `main`, Budget entries and both schedules. Using the same Worker keeps the existing `ADMIN_KEY` and `ENCRYPTION_KEY` in place. Keep secret values out of both files.
 

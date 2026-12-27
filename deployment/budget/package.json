@@ -1,0 +1,19 @@
+{
+  "name": "phooey-budget",
+  "private": true,
+  "scripts": {
+    "build": "bash build.sh",
+    "deploy": "npm run wrangler -- d1 migrations apply DB --remote && npm run wrangler -- deploy",
+    "wrangler": "source/apps/budget/node_modules/.bin/wrangler"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_KEY": {
+        "description": "Generate and save a random 64-character Owner access key in your password manager."
+      },
+      "BUDGET_SECRET": {
+        "description": "Generate a different random 64-character value for bank connections. Keep a secure backup."
+      }
+    }
+  }
+}
