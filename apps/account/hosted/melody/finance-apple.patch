@@ -1,0 +1,67 @@
+--- a/server/src/services/jwt.ts
++++ b/server/src/services/jwt.ts
+@@ -1,3 +1,4 @@
+ import { Context } from 'hono'
++import { HTTPException } from 'hono/http-exception'
+ import { env } from 'hono/adapter'
+ import {
+@@ -490,5 +491,5 @@
+   params.append(
+     'client_secret',
+-    clientSecret,
++    clientSecret.trim(),
+   )
+   params.append(
+@@ -501,4 +502,5 @@
+     {
+       method: 'POST',
++      redirect: 'error',
+       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+       body: params,
+@@ -539,5 +541,14 @@
+     }
+   } else {
+-    loggerUtil.errorLogger(`Apple token request failed: ${tokenRes.status} ${tokenRes.statusText}`)
++    // Never echo or log the provider response, code or client secret. The
++    // gateway can distinguish a rejected client from an expired one-use code.
++    const failure = await tokenRes.json().catch(() => null) as { error?: unknown } | null
++    if (failure?.error === 'invalid_grant') {
++      throw new HTTPException(401, { message: 'Restart Apple sign-in.' })
++    }
++    if (failure?.error === 'invalid_client') {
++      throw new HTTPException(503, { message: 'Apple sign-in is unavailable.' })
++    }
++    throw new HTTPException(502, { message: 'Apple token exchange failed.' })
+   }
+   return undefined
+--- a/server/src/__tests__/normal/identity-social/authorize-apple.test.ts
++++ b/server/src/__tests__/normal/identity-social/authorize-apple.test.ts
+@@ -51,4 +51,5 @@
+             sub: 'apple-123',
+             email: 'test@test.com',
++            email_verified: 'true',
+           },
+         )
+@@ -69,5 +70,5 @@
+         })
+       }
+-      return Promise.resolve({ ok: false })
++      return Response.json({ error: 'invalid_grant' }, { status: 400 })
+     })
+
+@@ -124,5 +125,5 @@
+       expect(users[0].firstName).toBe(null)
+       expect(users[0].lastName).toBe(null)
+-      expect(users[0].emailVerified).toBe(0)
++      expect(users[0].emailVerified).toBe(1)
+
+       return res
+@@ -299,6 +300,6 @@
+         const credential = 'aab'
+         const res = await prepareRequest(credential)
+-        expect(res.status).toBe(404)
+-        expect(await res.text()).toBe(messageConfig.RequestError.NoAppleUser)
++        expect(res.status).toBe(401)
++        expect(await res.text()).toBe('Restart Apple sign-in.')
+         global.process.env.APPLE_AUTH_CLIENT_ID = ''
+         global.process.env.APPLE_AUTH_CLIENT_SECRET = ''

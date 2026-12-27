@@ -1,4 +1,5 @@
 // Install the pinned upstream server as a private Worker for Finance.
+import { appleClientSecret } from "./apple-client.mts";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, mkdtempSync } from "node:fs";
@@ -31,7 +32,7 @@ function install() {
   const patches = [
     "verified-profile.patch", "finance-auth.patch", "finance-signup.patch",
     "finance-email.patch", "finance-reset.patch", "finance-account.patch",
-    "finance-link.patch", "finance-ux.patch",
+    "finance-link.patch", "finance-ux.patch", "finance-apple.patch",
   ];
   // This is a generated upstream checkout. Restore only overlay targets before
   // applying in order so edits to an earlier patch remain repeatable.
@@ -79,6 +80,8 @@ function deploy() {
   if (app !== legacyApp && process.env.PHOOEY_ACCOUNT_CUTOVER !== "confirmed") throw Error("Account-origin identity cutover needs explicit approval and verified provider callbacks.");
   for (const field of ["googleLoginClient", "appleLoginClient", "APPLE_LOGIN_SECRET", "RESEND_SENDER_ADDRESS", "RESEND_API_KEY"])
     if (!providers[field]?.trim()) throw Error("Set " + field + " in .private/launch/providers.json.");
+  const appleId = providers.appleLoginClient.trim();
+  const appleSecret = appleClientSecret(appleId, providers.APPLE_LOGIN_SECRET);
   install();
   const gateway = join(dir, "portal.json");
   const listD1 = () => JSON.parse(wr(["d1", "list", "--json"], gateway, true));
@@ -103,7 +106,7 @@ function deploy() {
   Object.assign(cfg, { name, main: "src/FinanceWorker.ts", workers_dev: false, preview_urls: false, routes: [] });
   Object.assign(cfg.vars, {
     ENVIRONMENT: "prod", AUTH_SERVER_URL: legacyApp, ACCOUNT_AUTH_ORIGIN: app === legacyApp ? "" : app, SERVER_SESSION_EXPIRES_IN: 0,
-    GOOGLE_AUTH_CLIENT_ID: providers.googleLoginClient, APPLE_AUTH_CLIENT_ID: providers.appleLoginClient,
+    GOOGLE_AUTH_CLIENT_ID: providers.googleLoginClient, APPLE_AUTH_CLIENT_ID: appleId,
     // Finance collects a single display name and business name via user attributes.
     ENABLE_USER_ATTRIBUTE: true, ENABLE_NAMES: false, NAMES_IS_REQUIRED: false,
     ENABLE_SIGN_UP: true, ENABLE_PASSWORD_SIGN_IN: true, ENABLE_PASSWORD_RESET: true,
@@ -150,7 +153,7 @@ function deploy() {
       wr(["kv", "bulk", "put", keyFile, "--binding", "KV", "--remote"], config);
     }
     const secrets = join(temp, "provider.json");
-    writeFileSync(secrets, JSON.stringify({ APPLE_AUTH_CLIENT_SECRET: providers.APPLE_LOGIN_SECRET, RESEND_API_KEY: providers.RESEND_API_KEY }), { mode: 0o600 });
+    writeFileSync(secrets, JSON.stringify({ APPLE_AUTH_CLIENT_SECRET: appleSecret, RESEND_API_KEY: providers.RESEND_API_KEY }), { mode: 0o600 });
     wr(["deploy", "--minify", "--message", "Phooey identity " + run("git", ["rev-parse", "HEAD"], root, true).trim(), "--secrets-file", secrets], config);
   } finally {
     rmSync(temp, { recursive: true, force: true });

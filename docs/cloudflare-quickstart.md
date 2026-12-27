@@ -11,7 +11,7 @@ Fill in the settings below in `.private/launch/providers.json`. Keep this file p
 | Provider | Values for the file | Register with the provider |
 | --- | --- | --- |
 | Google | `googleLoginClient` (Web application client ID) | Authorized JavaScript origin `https://finance.phooey.foo` |
-| Apple | `appleLoginClient` (Services ID) and `APPLE_LOGIN_SECRET` (signed JWT) | Domain `finance.phooey.foo` and return URL `https://finance.phooey.foo/identity/v1/authorize-apple` |
+| Apple | `appleLoginClient` (Services ID) and `APPLE_LOGIN_SECRET` (signed JWT) | For shared Account, register `account.phooey.foo` and `https://account.phooey.foo/identity/v1/authorize-apple`. Retain `finance.phooey.foo` and `https://finance.phooey.foo/identity/v1/authorize-apple` for legacy requests. |
 | Resend | `RESEND_API_KEY` and `RESEND_SENDER_ADDRESS` | Verify the sending domain for signup verification and password resets |
 | Stripe | `stripePrice`, `stripeFinancePrice`, `stripeBudgetPrice`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET` | Configure the [annual USD prices](hosted-launch.md#product-plans), enable the billing portal, and send events to `https://finance.phooey.foo/cloud/webhook` |
 
@@ -26,7 +26,11 @@ The signup link opens `https://finance.phooey.foo/cloud/signup`. New subscribers
 
 For an existing deployment, retain the $19 bundle ID in `stripePrice`. Set `stripeFinancePrice` ($15) and `stripeBudgetPrice` ($10) in the private manifest and corresponding provider inputs. The launch script saves the previous ID in `previousStripePrices` in the resource manifest so existing subscriptions continue to receive renewal and cancellation updates. Only new checkouts use the new price.
 
-Melody returns the browser to `https://finance.phooey.foo/cloud/callback`. The launch command registers this Finance client automatically. Renew the Apple JWT before the expiry date printed by the setup script.
+Melody returns the browser to `/cloud/callback` on the initiating Account or legacy Finance host. Apple returns the browser to `/identity/v1/authorize-apple` on that same host.
+
+For a separately authorized Apple release, run `node scripts/setup-social.mjs check-apple SERVICES_ID` against the approved private provider file. Use the web Services ID for Budget web, including account linking. The offline check validates the JWT format, dates and client match. Only Apple can confirm the signature and key registration. Renew with the Apple setup command above before expiry and update Melody’s `APPLE_AUTH_CLIENT_SECRET` in the authorized release. Keep the signing key local.
+
+On the Apple callback, Melody returns 503 for `invalid_client` and 401 for `invalid_grant`. Check the Services ID, signing key and team for the former. Start a fresh authorization for the latter. A 502 indicates another exchange failure. Verify the exact return URL registered with Apple and follow [Apple’s troubleshooting guide](https://developer.apple.com/documentation/technotes/tn3107-resolving-sign-in-with-apple-response-errors). Keep codes, state, tokens and form bodies out of logs.
 
 Select Stripe events `checkout.session.completed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`. Bank syncing is billed separately.
 
