@@ -123,7 +123,9 @@ final class TransferLinkUITests: XCTestCase {
         if done.exists && done.isHittable { done.tap() }
         let find = ready(app.buttons["transfers.find"].firstMatch, in: app)
         XCTAssertFalse(app.buttons["Save"].firstMatch.isEnabled)
+        XCTAssertEqual(find.label, "Use Existing Deposit")
         find.tap()
+        XCTAssertTrue(app.navigationBars["Use Existing Deposit"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["transfers.choice.savings-in-1"].firstMatch.waitForExistence(timeout: 6))
         capture(app, "TransferPicker")

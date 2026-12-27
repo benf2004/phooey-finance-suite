@@ -226,7 +226,7 @@ struct BudgetScreen: View {
                             Divider()
                             Button("Move Limit", systemImage: "arrow.left.arrow.right") { sheet = .move }
                             Button("Period & Accounts", systemImage: "calendar") { configuring = true }
-                            Button("Reorder Categories", systemImage: "arrow.up.arrow.down") { sheet = .order }
+                            Button("Category Order", systemImage: "arrow.up.arrow.down") { sheet = .order }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)

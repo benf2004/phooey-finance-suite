@@ -106,16 +106,23 @@ struct TransactionEditor: View {
         return entry == nil ? "Add Transaction" : "Edit Transaction"
     }
     var body: some View {
-        ScrollViewReader { proxy in
-            NavigationStack {
+        NavigationStack {
+            ScrollViewReader { proxy in
                 editor
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
-                    if height == .compact && editingPayee {
-                        proxy.scrollTo("payeeRow", anchor: .center)
+                    .onChange(of: editingPayee) {
+                        if editingPayee { revealPayee(in: proxy) }
                     }
-                }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                        if editingPayee { revealPayee(in: proxy) }
+                    }
+            }
         }
+    }
+
+    private func revealPayee(in proxy: ScrollViewProxy) {
+        // Leave room below the field for the list, including when switching from the amount keypad.
+        let anchor = height == .compact || textSize >= .xxLarge ? UnitPoint.top : UnitPoint(x: 0.5, y: 0.2)
+        proxy.scrollTo("payeeRow", anchor: anchor)
     }
 
     private func snapshot() -> DraftSnapshot {
@@ -252,25 +259,31 @@ struct TransactionEditor: View {
     }
 
     private var amountField: some View {
-        VStack(spacing: 4) {
-            Text(currency)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.budgetMuted)
-                .accessibilityHidden(true)
-            TextField(
-                "Amount", text: $amount,
-                prompt: Text(moneyText(0, currency)).foregroundColor(Color.budgetMuted)
-            )
-            .font(.system(size: amountSize, weight: .semibold))
-            .monospacedDigit()
-            .minimumScaleFactor(0.5)
-            .multilineTextAlignment(.center)
-            .keyboardType(.decimalPad)
-            .foregroundStyle(Color.budgetInk)
-            .frame(minHeight: 44)
-            .disabled(locked || matchingExisting || chosenLeg != nil)
-            .accessibilityLabel("Amount in \(currency)")
-            .accessibilityIdentifier("transaction.amount")
+        // During payee entry, keep the amount visible without taking a separate line for currency.
+        let compact = editingPayee && textSize < .xxLarge
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
+        return VStack(spacing: 4) {
+            layout {
+                Text(currency)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.budgetMuted)
+                    .accessibilityHidden(true)
+                TextField(
+                    "Amount", text: $amount,
+                    prompt: Text(moneyText(0, currency)).foregroundColor(Color.budgetMuted)
+                )
+                .font(compact ? .title2.weight(.semibold) : .system(size: amountSize, weight: .semibold))
+                .monospacedDigit()
+                .minimumScaleFactor(0.5)
+                .multilineTextAlignment(.center)
+                .keyboardType(.decimalPad)
+                .foregroundStyle(Color.budgetInk)
+                .frame(minWidth: compact ? 60 : nil, maxWidth: compact ? 240 : nil, minHeight: 44)
+                .disabled(locked || matchingExisting || chosenLeg != nil)
+                .accessibilityLabel("Amount in \(currency)")
+                .accessibilityIdentifier("transaction.amount")
+            }
+            .fixedSize(horizontal: compact, vertical: false)
             amountWarning(amount, in: currency)
         }
         .frame(maxWidth: .infinity)
@@ -282,7 +295,7 @@ struct TransactionEditor: View {
                 .font(.subheadline).foregroundStyle(Color.budgetMuted)
         }
         Section {
-            VStack(spacing: 16) {
+            VStack(spacing: editingPayee ? 4 : 16) {
                 typeSelector
                 amountField
                 if !newTransfer && !matchingExisting && draft["excluded"].bool {
@@ -372,7 +385,7 @@ struct TransactionEditor: View {
                     Button {
                         matchRequest = proposedMatch
                     } label: {
-                        Label(newTransfer ? "Use Existing Deposit" : "Link the Other Side", systemImage: "link")
+                        Label(proposedMatch.matchTitle, systemImage: "link")
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
@@ -380,7 +393,7 @@ struct TransactionEditor: View {
                     .buttonStyle(.borderless)
                     .disabled(changedFields || !store.online || store.busy || (newTransfer &&
                         (!draft["occurrence"].string.isEmpty || (!amount.ledgerTrim.isEmpty && total <= 0))))
-                    .accessibilityHint("Choose a matching deposit or withdrawal")
+                    .accessibilityHint(newTransfer ? "Choose a matching deposit" : "Choose a matching deposit or withdrawal")
                     .accessibilityIdentifier("transfers.find")
                 }
             }
@@ -480,19 +493,30 @@ struct TransactionEditor: View {
 
     @ViewBuilder private var suggestions: some View {
         let names = payeeNames
+        if names.count > 3 {
+            Button(showingAllPayees ? "Show Fewer" : "Show All Matches (\(names.count))") {
+                showingAllPayees.toggle()
+            }.accessibilityIdentifier("payee.showMatches")
+        }
         ForEach(names.prefix(showingAllPayees ? names.count : 3), id: \.self) { name in
             Button {
                 draft["payee"] = .string(name)
                 addPayee = false
                 editingPayee = false
             } label: {
-                Label(name, systemImage: "arrow.up.left").frame(minHeight: 44)
-            }.buttonStyle(.borderless).accessibilityIdentifier("payee.suggestion")
-        }
-        if names.count > 3 {
-            Button(showingAllPayees ? "Show Fewer" : "Show All Matches (\(names.count))") {
-                showingAllPayees.toggle()
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: "arrow.up.left").accessibilityHidden(true)
+                    Text(verbatim: name)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .foregroundStyle(.tint)
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("payee.suggestion")
         }
     }
 
@@ -540,18 +564,32 @@ struct TransactionEditor: View {
 
     private var optionalFields: some View {
         Section {
-            if showNote {
-                TextField("Note", text: $draft.ledgerString("note"), axis: .vertical)
-                    .lineLimit(1...5).frame(minHeight: 44).accessibilityIdentifier("transaction.note")
+            let addNote = Button {
+                showNote = true
+            } label: {
+                Label("Add Note", systemImage: "note.text").frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("transaction.noteToggle")
+            let addTags = Button {
+                showTags = true
+            } label: {
+                Label("Add Tags", systemImage: "tag").frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("transaction.tagsToggle")
+            if !showNote && !showTags && textSize < .xxLarge {
+                HStack(spacing: 16) {
+                    addNote
+                    Spacer(minLength: 0)
+                    addTags
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.borderless)
             } else {
-                Button("Add Note", systemImage: "note.text") { showNote = true }
-                    .frame(minHeight: 44).accessibilityIdentifier("transaction.noteToggle")
-            }
-            if showTags {
-                tagFields
-            } else {
-                Button("Add Tags", systemImage: "tag") { showTags = true }
-                    .frame(minHeight: 44).accessibilityIdentifier("transaction.tagsToggle")
+                if showNote {
+                    TextField("Note", text: $draft.ledgerString("note"), axis: .vertical)
+                        .lineLimit(1...5).frame(minHeight: 44).accessibilityIdentifier("transaction.note")
+                } else {
+                    addNote
+                }
+                if showTags { tagFields } else { addTags }
             }
         }
     }

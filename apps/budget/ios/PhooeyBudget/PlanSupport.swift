@@ -74,19 +74,30 @@ struct OptionalDay: View {
     @State private var expanded = false
 
     var body: some View {
-        HStack {
+        HStack(spacing: 16) {
             Button {
                 expanded.toggle()
             } label: {
                 LabeledContent(title) {
-                    Text(value.isEmpty ? "Add Date" : dayLabel(value)).foregroundStyle(Color.accentColor)
-                }.frame(minHeight: 44).contentShape(Rectangle())
+                    Text(value.isEmpty ? "Add Date" : dayLabel(value))
+                        .foregroundStyle(Color.accentColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
             }.buttonStyle(.plain)
             if !value.isEmpty {
-                Button("Clear") {
+                Button {
                     value = ""
                     expanded = false
-                }.buttonStyle(.borderless).frame(minHeight: 44).accessibilityLabel("Clear \(title)")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear \(title)")
             }
         }
         if expanded {

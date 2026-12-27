@@ -48,3 +48,13 @@ The project owner requested implementation and simulator testing after the revie
 | Save a comparison | [Spending Pivot](../../apps/budget/ios/PhooeyBudget/SpendingPivot.swift) names views inline and shows the scope each view will restore. The current dates carry over. Payee and type are not saved by the existing view model. |
 
 [Unit coverage](../../apps/budget/ios/PhooeyBudgetTests/HomeFlowTests.swift) exercises migration, date boundaries and revision safety. [Simulator flows](../../apps/budget/ios/PhooeyBudgetUITests/FlowTests.swift) use the existing synthetic household. The remaining screen-by-screen suggestions are a backlog.
+
+## 2026-12-26 · Follow-up to the simulator review
+
+| Screen | Placement and reason |
+| --- | --- |
+| Add Transaction | [Payee suggestions](../../apps/budget/ios/PhooeyBudget/TransactionEditor.swift) need room above the keyboard for Show All Matches. Note and Tags share a row while both are collapsed and their labels fit. Each field gets its own row when opened. Payment remains under More Details so it does not push scheduled payment matching down. |
+| Transfer | [Use Existing Deposit](../../apps/budget/ios/PhooeyBudget/TransferPicker.swift) names both the action and the picker for a new transfer. An existing transaction could be on either side, so its picker retains Link the Other Side. |
+| Optional dates | [Each filled date](../../apps/budget/ios/PhooeyBudget/PlanSupport.swift) has a separate 44-point clear button. A date-specific accessibility label distinguishes the two bounds without squeezing the date text. |
+| Planning | [Spending and Funding](../../apps/budget/ios/PhooeyBudget/LimitEditors.swift) keep the full account labels on the overview. Shorter editor titles leave room for the explicit save actions. Category Order matches the destination title and fits the options menu. |
+| Category icons | The [UI test host](../../apps/budget/ios/UITestHostInfo.plist) needs the same font registration as the app. Missing registration produced fallback characters in screenshots even though the font was bundled. Stored icon identifiers and the production catalog stay the same. |

@@ -9,6 +9,13 @@ struct TransferRequest: Identifiable, Hashable {
     var previous: JSON? = nil
     var newSource = false
 
+    var matchTitle: String {
+        if previous != nil { return "Change Match" }
+        if newSource { return "Use Existing Deposit" }
+        if source == nil { return "Choose Transaction" }
+        return "Link the Other Side"
+    }
+
     var arguments: [JSON] {
         [source ?? .null, .string(previous?.id ?? ""), .bool(newSource)]
     }
@@ -87,11 +94,6 @@ struct TransferPicker: View {
         var codes = Set(accounts.map { $0["currency"].string })
         if let first { codes.insert(store.account(first["accountId"].string)["currency"].string) }
         return codes.count > 1
-    }
-    private var title: String {
-        if request.previous != nil { return "Change Match" }
-        if first == nil { return "Choose Transaction" }
-        return "Link the Other Side"
     }
 
     private var visible: [JSON] {
@@ -175,7 +177,7 @@ struct TransferPicker: View {
         .contentMargins(.top, 14, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
-        .navigationTitle(title)
+        .navigationTitle(current.matchTitle)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
             text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search transactions"

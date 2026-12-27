@@ -521,19 +521,21 @@ struct PlanSettingsEditor: View {
         case spending = "Spending Accounts"
         case funding = "Funding Accounts"
         case calendar = "Calendar"
-        var id: String { String(rawValue.split(separator: " ")[0]).lowercased() }
-        var saveLabel: String {
+        var title: String {
             switch self {
-            case .spending: "Save Spending"
-            case .funding: "Save Funding"
-            case .calendar: "Save Calendar"
+            case .spending: "Spending"
+            case .funding: "Funding"
+            case .calendar: "Calendar"
             }
         }
+        var id: String { title.lowercased() }
+        var saveLabel: String { "Save " + title }
     }
     @Environment(BudgetStore.self) private var store
     @State private var spending: Set<String>
     @State private var all: Bool
     @State private var cash: Set<String>
+    @ScaledMetric private var dayFieldWidth: CGFloat = 52
     @State private var days: String
     let section: SectionKind
     @State private var schedule: PlanCadence
@@ -595,7 +597,7 @@ struct PlanSettingsEditor: View {
         let needsCash = section == .funding && !store.planAccounts.contains { $0.cashAccount && cash.contains($0.id) }
         let invalidDays = section == .funding && !(1...366).contains(Int(days) ?? 0)
         PlanForm(
-            section.rawValue, saveLabel: section.saveLabel, saveDisabled: needsAccount || needsCash || invalidDays,
+            section.title, saveLabel: section.saveLabel, saveDisabled: needsAccount || needsCash || invalidDays,
             draft: draft, pushed: true, reviewable: true, action: action
         ) {
             if section == .spending {
@@ -623,14 +625,19 @@ struct PlanSettingsEditor: View {
                 }
                 Section {
                     LabeledContent("Days to protect") {
-                        TextField("Days", text: $days)
-                            .keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                            .monospacedDigit().frame(minWidth: 52, minHeight: 44)
-                            .accessibilityIdentifier("plan.days")
-                        Stepper("Days to protect", value: Binding(
-                            get: { min(366, max(1, Int(days) ?? 1)) },
-                            set: { days = String($0) }), in: 1...366)
-                            .labelsHidden().accessibilityIdentifier("plan.adjustDays")
+                        HStack(spacing: 12) {
+                            TextField("Days", text: $days)
+                                .keyboardType(.numberPad).multilineTextAlignment(.center)
+                                .monospacedDigit().textFieldStyle(.roundedBorder)
+                                .frame(width: dayFieldWidth).frame(minHeight: 44)
+                                .accessibilityIdentifier("plan.days")
+                            Stepper("Days to protect", value: Binding(
+                                get: { min(366, max(1, Int(days) ?? 1)) },
+                                set: { days = String($0) }), in: 1...366)
+                                .labelsHidden().fixedSize()
+                                .accessibilityValue(days)
+                                .accessibilityIdentifier("plan.adjustDays")
+                        }
                     }
                 } footer: {
                     if invalidDays { Text("Enter a whole number from 1 to 366.") }
