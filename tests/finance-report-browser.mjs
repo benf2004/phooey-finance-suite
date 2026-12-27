@@ -221,9 +221,19 @@ try {
     page.getByRole("link", { name: "Reports", exact: true }),
   ).toHaveCount(0);
   await page.getByRole("link", { name: "Transactions", exact: true }).click();
-  await page.getByRole("button", { name: "Page 2", exact: true }).click();
-  await expect(page.locator(".ledger-pages")).toContainText("51–");
-  const row = page.locator(".transactions-table tbody tr").first();
+  const rows = page.locator(".transactions-table tbody tr");
+  const scrollDown = (selector) =>
+    page.locator(selector).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(rows).toHaveCount(50);
+  await expect(page.locator(".ledger-pages")).toHaveCount(0);
+  await rows.first().getByRole("checkbox").check();
+  await scrollDown(".register-scroll");
+  await expect(rows.nth(50)).toBeAttached();
+  await expect(rows.first().getByRole("checkbox")).toBeChecked();
+  const register = page.locator(".register-scroll");
+  await expect(register).not.toHaveJSProperty("scrollTop", 0);
+  await rows.first().getByRole("checkbox").uncheck();
+  const row = rows.nth(50);
   await row.getByRole("checkbox").check();
   const categoryButton = row.getByRole("button", {
     name: /Change category for/,
@@ -248,16 +258,17 @@ try {
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(categoryButton).toHaveAttribute("aria-label", categoryBefore);
   await expect(row.getByRole("checkbox")).toBeChecked();
-  await page.getByRole("button", { name: "Page 1", exact: true }).click();
-  await expect(page.locator(".ledger-pages")).toContainText("1–50");
+  await row.getByRole("checkbox").uncheck();
   await expect(page.locator(".transactions-table input:checked")).toHaveCount(
     0,
   );
-  await row.getByRole("button", { name: /^Mark/ }).click();
-  await expect(
-    row.getByRole("button", { name: /Mark for review/ }),
-  ).toBeVisible();
+  const reviewButton = row.getByRole("button", { name: /^Mark/ });
+  const previousReview = await reviewButton.getAttribute("aria-label");
+  await reviewButton.click();
+  await expect(reviewButton).not.toHaveAttribute("aria-label", previousReview);
   await page.getByRole("button", { name: "Amount", exact: true }).click();
+  await expect(rows).toHaveCount(50);
+  await expect(register).toHaveJSProperty("scrollTop", 0);
   await expect(page.locator(".transactions-table th.amount")).toHaveAttribute(
     "aria-sort",
     "ascending",
@@ -292,8 +303,8 @@ try {
     page.locator('.transactions-table [data-icon="Camera"]').first(),
   ).toBeVisible();
   await page.getByRole("button", { name: "Spreadsheet", exact: true }).click();
-  await page.getByRole("button", { name: "Page 2", exact: true }).click();
-  await expect(page.locator(".ledger-pages")).toContainText("51–");
+  await scrollDown(".ledger-sheet .sheet-scroll");
+  await expect(page.locator(".ledger-sheet tbody tr").nth(51)).toBeAttached();
   await page.getByRole("button", { name: "List", exact: true }).click();
   const software = page
     .getByRole("button", { name: /Change category for Studio software/ })

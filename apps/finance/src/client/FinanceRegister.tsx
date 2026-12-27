@@ -8,8 +8,6 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   CircleAlert,
   Clock3,
   Link2,
@@ -43,6 +41,7 @@ export const registerColumns = [
 ] as const;
 
 export function Register({
+  scrollRef,
   items,
   selected,
   check,
@@ -56,6 +55,7 @@ export function Register({
   changeSort,
   expense,
 }: {
+  scrollRef: React.Ref<HTMLDivElement>;
   items: Transaction[];
   selected: Set<string>;
   check: (next: Set<string>) => void;
@@ -115,14 +115,14 @@ export function Register({
       {currency && (
         <div className="register-currency">Amounts in {currency}</div>
       )}
-      <div className="register-scroll">
+      <div className="register-scroll" ref={scrollRef}>
         <table className="transactions-table" aria-label="Transactions">
           <thead>
             <tr>
               <th className="pick">
                 <input
                   type="checkbox"
-                  aria-label="Select page"
+                  aria-label="Select loaded transactions"
                   checked={all}
                   ref={(el) => {
                     if (el)
@@ -454,7 +454,7 @@ export function CorrectionNotice({
   close,
 }: {
   correction: Correction;
-  close: (undone: boolean) => void;
+  close: () => void;
 }) {
   const { original, categoryId, revision } = correction;
   const { categories, payees, refresh, notify } = useWorkspace();
@@ -470,7 +470,7 @@ export function CorrectionNotice({
       if (undo) {
         if (undoBoth) await undoBoth();
         else await undoCategory(original, revision);
-        close(true);
+        close();
         notify("Category change undone");
       } else if (categoryId) {
         const restore = await rememberPayee(
@@ -511,60 +511,11 @@ export function CorrectionNotice({
       <button
         aria-label="Dismiss category change"
         disabled={busy}
-        onClick={() => close(false)}
+        onClick={close}
       >
         <X size={16} />
       </button>
       {error && <span role="alert">{error}</span>}
     </div>
-  );
-}
-
-export function Pagination({
-  page,
-  limit,
-  total,
-  turn,
-}: {
-  page: number;
-  limit: number;
-  total: number;
-  turn: (page: number) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(total / limit));
-  const offset = (page - 1) * limit;
-  return (
-    <nav className="ledger-pages" aria-label="Transaction pages">
-      <span aria-live="polite">
-        {offset + 1}–{Math.min(offset + limit, total)} of {total}
-      </span>
-      <button
-        disabled={page === 1}
-        aria-label="Previous page"
-        onClick={() => turn(page - 1)}
-      >
-        <ChevronLeft size={16} />
-      </button>
-      {Array.from(
-        { length: Math.min(5, pages) },
-        (_, i) => Math.max(1, Math.min(page - 2, pages - 4)) + i,
-      ).map((n) => (
-        <button
-          key={n}
-          aria-label={"Page " + n}
-          aria-current={n === page ? "page" : undefined}
-          onClick={() => n !== page && turn(n)}
-        >
-          {n}
-        </button>
-      ))}
-      <button
-        disabled={page === pages}
-        aria-label="Next page"
-        onClick={() => turn(page + 1)}
-      >
-        <ChevronRight size={16} />
-      </button>
-    </nav>
   );
 }

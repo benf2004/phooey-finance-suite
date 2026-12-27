@@ -1,3 +1,5 @@
+import { useTransactionScroll } from "../../../../../packages/shared/transaction-scroll";
+import { useTransactionRows } from "../useTransactionRows";
 import { Select } from "../../../../../packages/shared/Select";
 import { canTransact } from "../../../../../packages/shared/account-kinds";
 import { TransactionTaxFields } from "../TransactionTaxFields";
@@ -77,7 +79,6 @@ import { defaults } from "../../shared/payees";
 import { PayeePicker } from "../Payees";
 import {
   Register,
-  Pagination,
   CorrectionNotice,
   type Correction,
   registerColumns,
@@ -943,10 +944,10 @@ function TransactionLedger() {
   } = useWorkspace();
   const accounts = allAccounts.filter(canTransact);
   const receiptUpload = useAttachmentUpload();
-  const [correction, setCorrection] = useState<
-    (Correction & { page: number; filter: string }) | null
-  >(null);
+  const [correction, setCorrection] = useState<Correction | null>(null);
   const params = new URLSearchParams(route.search);
+  params.delete("page");
+  params.delete("limit");
   const period = params.get("period") ?? "";
   const customDates =
     period === "custom" || params.has("from") || params.has("to");
@@ -980,34 +981,13 @@ function TransactionLedger() {
     requestParams.set("to", range.to);
   }
   const requestQuery = requestParams.toString();
-  requestParams.delete("page");
-  requestParams.delete("limit");
-  const exportQuery = requestParams.toString();
   const bounds = {
     from: requestParams.get("from") ?? "",
     to: requestParams.get("to") ?? "",
   };
   const tags = useAsync(() => api<string[]>("/tags"), [version]);
-  const data = useAsync(async () => {
-    const fetchPage = (query: string) =>
-      api<{
-        items: Transaction[];
-        total: number;
-        page: number;
-        limit: number;
-        contributionTotal?: number;
-      }>("/transactions?" + query);
-    let result = await fetchPage(requestQuery);
-    const last = Math.max(1, Math.ceil(result.total / result.limit));
-    // A filter may lose its final match during a correction. Remember the
-    // requested page in the URL so Undo can restore it when it exists again.
-    if (result.page > last) {
-      const fallback = new URLSearchParams(requestQuery);
-      fallback.set("page", String(last));
-      result = await fetchPage(fallback.toString());
-    }
-    return { ...result, query: requestQuery };
-  }, [requestQuery, version]);
+  const data = useTransactionRows(requestQuery, version);
+  const scrollRef = useTransactionScroll(requestQuery, data.loadMore);
   useEffect(() => {
     setFocusAttachments(false);
     setFocusMatch(params.get("focus") === "match");
@@ -1024,7 +1004,6 @@ function TransactionLedger() {
       .then((v) => setSaved(v ?? []))
       .catch(() => {});
   }, []);
-  useEffect(() => setSelected(new Set()), [data.data?.page]);
   useEffect(() => {
     if (query === (params.get("q") ?? "")) return;
     const timer = window.setTimeout(() => change("q", query), 260);
@@ -1034,7 +1013,7 @@ function TransactionLedger() {
     changeFilters({ [key]: value });
   }
   function changeFilters(values: Record<string, string>) {
-    const p = new URLSearchParams(route.search);
+    const p = new URLSearchParams(params);
     p.delete("new");
     p.delete("edit");
     p.delete("focus");
@@ -1047,8 +1026,7 @@ function TransactionLedger() {
       if (value) p.set(key, value);
       else p.delete(key);
     }
-    if (!("page" in values)) p.delete("page");
-    // Keep the source report one history step away as filters or pages change.
+    // Keep the source report one history step away as filters change.
     navigate(route.pathname + "?" + p.toString(), {
       replace:
         "q" in values || (!!history.state?.returnToReport && p.has("flow")),
@@ -1116,8 +1094,6 @@ function TransactionLedger() {
         original,
         categoryId: edit.value,
         revision,
-        page: data.data?.page ?? 1,
-        filter: exportQuery,
       });
     }
     data.setData(
@@ -1149,7 +1125,9 @@ function TransactionLedger() {
     selectedItems[0].amount === -selectedItems[1].amount &&
     selectedItems[0].currency === selectedItems[1].currency;
   const bulkDisabled =
-    linking || selectedItems.some((item) => !!item.transfer_id);
+    linking ||
+    selectedItems.length > 100 ||
+    selectedItems.some((item) => !!item.transfer_id);
   const sort = params.get("sort") ?? "posted";
   const descending = params.get("direction") !== "asc";
   const changeSort = (key: string) =>
@@ -1388,7 +1366,7 @@ function TransactionLedger() {
             className="button secondary"
             aria-label="Export"
             title="Export all matching transactions"
-            {...privateLink("/api/export?" + exportQuery)}
+            {...privateLink("/api/export?" + requestQuery)}
           >
             <Download size={15} />
             <span className="action-label">Export</span>
@@ -1608,6 +1586,9 @@ function TransactionLedger() {
         {selectedItems.length > 0 && (
           <div className="review-banner">
             <span>{selectedItems.length} selected</span>
+            {selectedItems.length > 100 && (
+              <span>Choose up to 100 transactions to categorize at once.</span>
+            )}
             <CategoryPicker
               disabled={bulkDisabled}
               label="Bulk category"
@@ -1710,21 +1691,19 @@ function TransactionLedger() {
             )}
           </div>
         )}
-        <ErrorNotice error={error ?? data.error} />
+        <ErrorNotice error={error} />
+        {data.error && (
+          <div className="error-notice" role="alert">
+            {data.error}
+            <button onClick={data.retry}>Retry</button>
+          </div>
+        )}
         <UploadFeedback upload={receiptUpload} />
         {correction && (
           <CorrectionNotice
             key={correction.original.id + "-" + correction.revision}
             correction={correction}
-            close={(undone) => {
-              if (
-                undone &&
-                correction.filter === exportQuery &&
-                Number(params.get("page") ?? 1) !== correction.page
-              )
-                change("page", String(correction.page));
-              setCorrection(null);
-            }}
+            close={() => setCorrection(null)}
           />
         )}
         {data.data?.contributionTotal != null &&
@@ -1741,11 +1720,13 @@ function TransactionLedger() {
         <div className="register-results">
           {data.loading && !data.data ? (
             <Loading />
-          ) : items.length || ((view.grid || tagsOnly) && accounts.length) ? (
+          ) : data.error && !data.data ? null : items.length ||
+            ((view.grid || tagsOnly) && accounts.length) ? (
             <>
               {tagsOnly || view.grid ? (
                 <TransactionGrid
-                  key={data.data?.query}
+                  key={requestQuery}
+                  scrollRef={scrollRef}
                   rows={items}
                   open={openEditor}
                   findMatch={requestSignIn ? undefined : findMatch}
@@ -1755,6 +1736,7 @@ function TransactionLedger() {
                 />
               ) : (
                 <Register
+                  scrollRef={scrollRef}
                   items={items}
                   selected={selected}
                   check={setSelected}
@@ -1769,11 +1751,12 @@ function TransactionLedger() {
                   expense={flow === "expense"}
                 />
               )}
-              {!!items.length && data.data && (
-                <Pagination
-                  {...data.data}
-                  turn={(n) => change("page", String(n))}
-                />
+              {data.data && !!items.length && (
+                <div className="register-count" role="status">
+                  {items.length} of {data.data.total}{" "}
+                  {data.data.total === 1 ? "transaction" : "transactions"}
+                  {data.loading && " · Loading…"}
+                </div>
               )}
             </>
           ) : (
