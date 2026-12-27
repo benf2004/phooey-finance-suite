@@ -19,7 +19,6 @@ import { calendarDate, money } from "./format";
 import { AccountIcon } from "./LedgerIcons";
 import { AccountGroupPicker, CurrencyPicker } from "./Pickers";
 import { AssetForm } from "./AssetForm";
-import { Bank } from "./Imports";
 import { Dialog } from "./shared";
 import { useBudget } from "./workspace";
 import "./accounts-dialog.css";
@@ -553,7 +552,6 @@ export function Accounts() {
           </section>
         );
       })}
-      <Bank />
     </div>
   );
 }

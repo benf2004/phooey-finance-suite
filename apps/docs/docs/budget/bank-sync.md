@@ -30,7 +30,7 @@ If you see **Waiting**, Budget has saved your progress and will retry automatica
 
 ## Sync a date range
 
-Open **Sync a date range**, choose the **Start date** and **End date**, then select **Sync range**. Budget includes both dates in the household time zone. Choose the same date twice for a single day. This only affects this import. Automatic sync continues to bring in new transactions.
+Open **Accounts** in the sidebar. Both **Overview** and the **Accounts** tab show the latest bank sync and earlier activity. Under **One-time sync**, the household Owner can choose the **Start date** and **End date**, then select **Sync range**. Budget includes both dates in the household time zone. Choose the same date twice for a single day. This only affects this import. Automatic sync continues to bring in new transactions.
 
 ## Set automatic sync times
 

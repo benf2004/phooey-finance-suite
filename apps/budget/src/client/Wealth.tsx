@@ -24,6 +24,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Dialog } from "./shared";
+import { Bank } from "./Imports";
 import { AssetDetails, Activity } from "./AssetDetails";
 import { useBudget } from "./workspace";
 import { parseCurrency } from "../currency";
@@ -1385,6 +1386,9 @@ export function Wealth({
         </div>
       )}
       {tab === "Overview" && <Overview history={history} />}
+      {(tab === "Overview" || accounts) && (
+        <Bank view={accounts ? "accounts" : "overview"} />
+      )}
       {assets && <AssetList key={data.assets?.length} snapshot={history[0]} />}
       {!accounts && !assets && (
         <div hidden={tab !== "Growth & retirement"}>

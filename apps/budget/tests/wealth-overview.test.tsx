@@ -8,7 +8,12 @@ import type { Data } from "../src/model";
 const today = "2026-12-26";
 
 function overview(data: Data, edit = true) {
-  const workspace = { data, today, edit } as Workspace;
+  const workspace = {
+    data,
+    today,
+    edit,
+    household: { id: "home" },
+  } as Workspace;
   return renderToStaticMarkup(
     <Context.Provider value={workspace}>
       <Wealth />

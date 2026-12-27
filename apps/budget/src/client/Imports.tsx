@@ -1,7 +1,14 @@
 import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { managedSyncNotice } from "../../../../packages/shared/managed-sync";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Data } from "../model";
 import {
   CalendarDays,
@@ -40,6 +47,7 @@ import { digest } from "../server/jobs-common";
 import {
   SyncDates,
   SyncRangeForm,
+  type SyncRange,
 } from "../../../../packages/shared/SyncDates";
 import "./imports.css";
 import "./connections.css";
@@ -72,7 +80,7 @@ function JobHistory({
 }) {
   const api = useRequests();
   const { refresh, owner } = useBudget();
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<Job[]>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState("");
   const [attempt, retry] = useState(0);
@@ -129,6 +137,55 @@ function JobHistory({
       setPending("");
     }
   }
+  if (!jobs?.length && !error) {
+    if (kind !== "sync") return null;
+    return (
+      <small role="status">
+        {jobs ? "No bank syncs yet." : "Checking sync history…"}
+      </small>
+    );
+  }
+  return (
+    <>
+      {jobs?.length ? (
+        <JobRows
+          jobs={jobs}
+          kind={kind}
+          watch={watch}
+          connectionError={connectionError}
+          pending={pending}
+          resume={owner ? resume : undefined}
+        />
+      ) : null}
+      {error && (
+        <div className="row">
+          <p className="error" role="alert">
+            {error}
+          </p>
+          <button className="quiet" onClick={() => retry((n) => n + 1)}>
+            Check progress again
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function JobRows({
+  jobs,
+  kind,
+  watch,
+  connectionError,
+  pending,
+  resume,
+}: {
+  jobs: Job[];
+  kind: Job["kind"];
+  watch?: string;
+  connectionError?: string;
+  pending?: string;
+  resume?: (id: string) => Promise<void>;
+}) {
   const visible = jobs.filter(
     (job, i) =>
       !i ||
@@ -184,7 +241,7 @@ function JobHistory({
             />
           )}
         </div>
-        {owner && (job.status === "paused" || job.status === "failed") && (
+        {resume && (job.status === "paused" || job.status === "failed") && (
           <button
             className="secondary"
             disabled={!!pending}
@@ -215,7 +272,6 @@ function JobHistory({
       </div>
     );
   }
-  if (!jobs.length && !error) return null;
   return (
     <div className="job-history">
       <div aria-live="polite">{visible.map(entry)}</div>
@@ -228,16 +284,6 @@ function JobHistory({
           </summary>
           {older.map(entry)}
         </details>
-      )}
-      {error && (
-        <div className="row">
-          <p className="error" role="alert">
-            {error}
-          </p>
-          <button className="quiet" onClick={() => retry((n) => n + 1)}>
-            Check progress again
-          </button>
-        </div>
       )}
     </div>
   );
@@ -1236,9 +1282,63 @@ const bankLabels: Record<string, string> = {
   attention: "Needs attention",
   paused: "Paused",
 };
-function BankPanel() {
+function OneTimeSync({
+  disabled,
+  submit,
+}: {
+  disabled: boolean;
+  submit: (range: SyncRange) => void;
+}) {
+  const { today, demo } = useBudget();
+  return (
+    <div className="bank-range" role="group" aria-label="One-time sync">
+      <h3>
+        <CalendarDays aria-hidden />
+        One-time sync
+      </h3>
+      <SyncRangeForm
+        min="1970-01-03"
+        today={today}
+        disabled={disabled}
+        submit={submit}
+      >
+        <button className="primary" disabled={disabled}>
+          Sync range
+        </button>
+      </SyncRangeForm>
+      <small>
+        {demo
+          ? "Simulation only. No bank will be contacted."
+          : "Includes both dates."}
+      </small>
+    </div>
+  );
+}
+
+function BankOverview({
+  children,
+  range,
+}: {
+  children: ReactNode;
+  range?: ReactNode;
+}) {
+  return (
+    <div className="bank-controls bank-overview">
+      <div className="bank-activity">
+        <h3>
+          <Landmark aria-hidden />
+          Recent bank syncs
+        </h3>
+        {children}
+      </div>
+      {range}
+    </div>
+  );
+}
+
+function BankPanel({ overview }: { overview: boolean }) {
   const api = useRequests();
-  const { owner, session, today } = useBudget();
+  const { owner, session, go } = useBudget();
   const [connection, setConnection] = useState<Connection>();
   const [mode, setMode] = useState<"summary" | "manage" | "remove">("summary");
   const [busy, setBusy] = useState("");
@@ -1296,6 +1396,77 @@ function BankPanel() {
   const manage = connection?.status === "selecting" || mode === "manage";
   const showControls = owner && !manage && mode === "summary";
   const syncDisabled = !!busy || connection?.status === "syncing";
+  const loading = loadError ? (
+    <div className="row">
+      <p role="alert" className="error">
+        {loadError}
+      </p>
+      <button className="quiet" onClick={() => void load()}>
+        Check again
+      </button>
+    </div>
+  ) : (
+    !connection && (
+      <p className="muted" role="status">
+        Checking bank connection…
+      </p>
+    )
+  );
+  const range = connection?.connected &&
+    owner &&
+    count > 0 &&
+    connection.status !== "selecting" && (
+      <OneTimeSync
+        key={connection.generation}
+        disabled={syncDisabled}
+        submit={({ start, end }) =>
+          void change("Syncing…", () => api.refresh(start, end))
+        }
+      />
+    );
+  const history = (
+    <>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {connection?.connected && (
+        <JobHistory
+          key={connection.generation}
+          kind="sync"
+          watch={watch}
+          afterSync={load}
+          connectionError={connection.error}
+        />
+      )}
+    </>
+  );
+  if (overview) {
+    return (
+      <BankOverview range={range}>
+        {loading}
+        {connection?.error &&
+          connection.error !== error &&
+          connection.error !== loadError && (
+            <p role="status" className="bank-warning">
+              {connection.error}
+            </p>
+          )}
+        {connection && !connection.connected && <p>No bank connected.</p>}
+        {connection?.connected && !range && owner && (
+          <p>{bankLabels[connection.status] ?? "No accounts selected"}</p>
+        )}
+        {connection && owner && !range && (
+          <button className="quiet" onClick={() => go("connections")}>
+            {connection.connected ? "Manage bank sync" : "Connect a bank"}
+            <ChevronRight aria-hidden />
+          </button>
+        )}
+        {history}
+      </BankOverview>
+    );
+  }
   const tokenLink = (
     <a
       href="https://bridge.simplefin.org/simplefin/create"
@@ -1391,22 +1562,7 @@ function BankPanel() {
           </>
         )}
       </div>
-      {loadError ? (
-        <div className="row">
-          <p role="alert" className="error">
-            {loadError}
-          </p>
-          <button className="quiet" onClick={() => void load()}>
-            Check again
-          </button>
-        </div>
-      ) : (
-        !connection && (
-          <p className="muted" role="status">
-            Checking bank connection…
-          </p>
-        )
-      )}
+      {loading}
       {connection &&
         !connection.connected &&
         (owner ? (
@@ -1510,28 +1666,9 @@ function BankPanel() {
           }
         />
       )}
-      {connection?.connected && showControls && count > 0 && (
+      {connection?.connected && showControls && range && (
         <div className="bank-controls">
-          <div className="bank-range" role="group" aria-label="One-time sync">
-            <h3>
-              <CalendarDays aria-hidden />
-              One-time sync
-            </h3>
-            <SyncRangeForm
-              key={connection.generation}
-              min="1970-01-03"
-              today={today}
-              disabled={syncDisabled}
-              submit={({ start, end }) =>
-                void change("Syncing…", () => api.refresh(start, end))
-              }
-            >
-              <button className="primary" disabled={syncDisabled}>
-                Sync range
-              </button>
-            </SyncRangeForm>
-            <small>Includes both dates.</small>
-          </div>
+          {range}
           {connection.syncHoursUtc && (
             <BankSchedule
               hours={connection.syncHoursUtc}
@@ -1545,34 +1682,59 @@ function BankPanel() {
           )}
         </div>
       )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      {connection?.connected && (
-        <JobHistory
-          key={connection.generation}
-          kind="sync"
-          watch={watch}
-          afterSync={load}
-          connectionError={connection.error}
-        />
-      )}
+      {history}
     </>
   );
 }
 
-export function Bank() {
+// The sample household never issues connection or job requests.
+function SampleBank() {
+  const { data, today, owner } = useBudget();
+  function sampleJob({ start, end }: SyncRange, minutesAgo: number): Job {
+    const count = data.transactions.filter(
+      (t) => !t.pending && t.date >= start && t.date <= end,
+    ).length;
+    return {
+      id: crypto.randomUUID(),
+      kind: "sync",
+      status: "complete",
+      updated: Math.floor(Date.now() / 1000) - minutesAgo * 60,
+      processed: count,
+      total: count,
+    };
+  }
+  const [jobs, setJobs] = useState(() => [
+    sampleJob({ start: addDays(today, -6), end: today }, 15),
+    sampleJob({ start: addDays(today, -7), end: addDays(today, -1) }, 1455),
+  ]);
+  const [result, setResult] = useState("");
+  function simulate(range: SyncRange) {
+    const job = sampleJob(range, 0);
+    setJobs((previous) => [job, ...previous].slice(0, 50));
+    setResult(
+      `Simulated sync from ${calendarDate(range.start, true)} to ${calendarDate(range.end, true)}. ${job.total} sample ${job.total === 1 ? "row" : "rows"} in this range.`,
+    );
+  }
+  return (
+    <BankOverview
+      range={owner && <OneTimeSync disabled={false} submit={simulate} />}
+    >
+      <JobRows jobs={jobs} kind="sync" />
+      {result && <small role="status">{result}</small>}
+    </BankOverview>
+  );
+}
+
+export function Bank({ view }: { view?: "overview" | "accounts" }) {
   const { demo } = useBudget();
-  if (demo) return null;
+  if (demo && !view) return null;
   return (
     <section
       aria-label="Bank sync"
       className="preferences connection-section budget-import"
     >
       <div className="bank-panel">
-        <BankPanel />
+        {demo ? <SampleBank /> : <BankPanel overview={view === "overview"} />}
       </div>
     </section>
   );

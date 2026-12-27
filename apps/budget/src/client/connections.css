@@ -576,3 +576,41 @@ button.copy-connection {
     display: none;
   }
 }
+
+.wealth-root .connection-section {
+  max-width: none;
+}
+.bank-controls.bank-overview {
+  border-top: 0;
+  padding-top: 0;
+}
+.bank-overview .bank-range {
+  container-type: inline-size;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.bank-overview .bank-activity .job-history > div:first-child .job-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.bank-overview .bank-activity .job-row > div:nth-child(2) {
+  margin-left: 0;
+  flex-basis: 100%;
+}
+.bank-overview .bank-activity .job-row > div:nth-child(2):empty {
+  display: none;
+}
+.bank-overview .bank-warning {
+  margin-bottom: 10px;
+}
+@container (min-width: 830px) {
+  .bank-controls.bank-overview:has(.bank-range) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 24px;
+  }
+  .bank-overview .bank-range {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    padding: 0 0 0 24px;
+  }
+}
