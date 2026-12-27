@@ -18,10 +18,7 @@ import {
   CalendarDays,
   CalendarClock,
   LayoutDashboard,
-  LayoutGrid,
   ListChecks,
-  ReceiptText,
-  ChartPie,
   CircleUserRound,
   Landmark,
   Shapes,
@@ -50,6 +47,7 @@ import { ReportDatePicker } from "./ReportDatePicker";
 import { reportDates, type ReportRange } from "./report-range";
 import { active, describeError, range, type RegisterQuery } from "./format";
 import { Budget } from "./Budget";
+import { ProductHub } from "./ProductHub";
 const Plan = lazy(async () => ({ default: (await import("./Plan")).Plan }));
 import { TransactionForm, loadEntry } from "./transaction-editor";
 const Transactions = lazy(async () => ({
@@ -141,8 +139,6 @@ function Frame({
   const hasHub = !session.budgetOnly && (bundled || !!session.financeUrl);
   // Existing #hub links open the menu over the dashboard.
   const page = requestedPage === "hub" ? "budget" : requestedPage;
-  const [hubOpen, setHubOpen] = useState(false);
-  const hubToggle = useRef<HTMLButtonElement>(null);
   const { data, replaceDemo, problem, save, refresh, notice, message } =
     useRecords(household.id, demo, onExpired);
   const preferenceKey = household.id + ":" + session.userId;
@@ -195,10 +191,9 @@ function Frame({
     return () => document.removeEventListener("keydown", dismiss);
   }, [menu]);
   const sidebarKey = "budget-sidebar:" + session.userId;
-  const [sidebarCollapsed, setCollapsed] = useState(
+  const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem(sidebarKey) === "collapsed",
   );
-  const collapsed = sidebarCollapsed && !hubOpen;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const [editor, open] = useState<ReactNode>(null);
   const [selected, selectDay] = useState("");
@@ -269,17 +264,9 @@ function Frame({
   useEffect(() => {
     document.title = title + " · phooey! budget";
     const showHub = hasHub && requestedPage === "hub";
-    setHubOpen(showHub);
     setMenu(showHub && window.matchMedia("(max-width: 850px)").matches);
     open(null);
   }, [title, hasHub, requestedPage]);
-  const hubVisible = hubOpen && !!data;
-  useLayoutEffect(() => {
-    if (hubVisible) {
-      const nav = hubToggle.current?.closest("nav");
-      if (nav) nav.scrollTop = nav.scrollHeight;
-    }
-  }, [hubVisible]);
   if (!data || !result)
     return (
       <Gate
@@ -417,7 +404,6 @@ function Frame({
               aria-label={toggleLabel}
               title={toggleLabel}
               onClick={() => {
-                setHubOpen(false);
                 setCollapsed(!collapsed);
                 localStorage.setItem(
                   sidebarKey,
@@ -457,50 +443,13 @@ function Frame({
               </button>
             ))}
             {hasHub && (
-              <div
-                className="product-hub"
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && hubOpen) {
-                    event.preventDefault();
-                    setHubOpen(false);
-                    hubToggle.current?.focus();
-                  }
-                }}
-              >
-                <button
-                  ref={hubToggle}
-                  type="button"
-                  aria-label="phooey! hub"
-                  title={collapsed ? "phooey! hub" : undefined}
-                  aria-expanded={hubOpen}
-                  aria-controls="hub-links"
-                  onClick={() => setHubOpen(!hubOpen)}
-                >
-                  <LayoutGrid aria-hidden />
-                  <span>phooey! hub</span>
-                  <ChevronRight aria-hidden />
-                </button>
-                <div id="hub-links" hidden={!hubOpen}>
-                  {accountUrl && (
-                    <a href={accountUrl}>
-                      <CircleUserRound aria-hidden />
-                      Account settings
-                    </a>
-                  )}
-                  <a href={bundled ? "/" : session.financeUrl + "/cloud/open"}>
-                    <ChartPie aria-hidden />
-                    Finance
-                  </a>
-                  <a
-                    href={
-                      bundled ? "/invoicer/" : session.financeUrl + "/invoicer/"
-                    }
-                  >
-                    <ReceiptText aria-hidden />
-                    Invoicer
-                  </a>
-                </div>
-              </div>
+              <ProductHub
+                key={requestedPage}
+                accountUrl={accountUrl}
+                financeUrl={bundled ? undefined : session.financeUrl}
+                collapsed={collapsed}
+                initiallyOpen={requestedPage === "hub"}
+              />
             )}
           </nav>
           {user}

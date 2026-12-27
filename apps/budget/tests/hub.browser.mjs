@@ -46,6 +46,7 @@ try {
     if (width < 850) await button("More pages").click();
     await expect(hub).toHaveAttribute("aria-expanded", "false");
     await expect(links).toHaveCount(0);
+    const before = await hub.boundingBox();
     await hub.click();
     await expect(hub).toHaveAttribute("aria-expanded", "true");
     await expect(heading).toHaveText("Dashboard");
@@ -53,6 +54,16 @@ try {
     await expect(links).toHaveText(["Account settings", "Finance", "Invoicer"]);
     await expect(links.last()).toBeInViewport({ ratio: 1 });
     await expect(button("Dashboard")).toBeInViewport({ ratio: 1 });
+    const flyout = page.locator("#hub-links");
+    const box = await flyout.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(before.x + before.width - 1);
+    expect(Math.abs(box.y - before.y)).toBeLessThan(10);
+    expect(await hub.boundingBox()).toEqual(before);
+    if (width < 850) {
+      await page.setViewportSize({ width: 320, height: 600 });
+      await expect(flyout).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width, height: 820 });
+    }
     await expect(links.nth(0)).toHaveAttribute("href", session.accountUrl);
     await expect(links.nth(1)).toHaveAttribute(
       "href",
@@ -71,10 +82,24 @@ try {
     await expect(hub).toBeFocused();
     await expect(links).toHaveCount(0);
     if (width > 850) {
-      await button("Collapse sidebar").click();
-      await hub.press("Enter");
+      await heading.hover();
+      await hub.hover();
       await expect(links.first()).toBeVisible();
-      await hub.click();
+      await page.keyboard.press("Escape");
+      await expect(links).toHaveCount(0);
+      await heading.hover();
+      await hub.hover();
+      await links.nth(1).hover();
+      await expect(links.nth(1)).toBeVisible();
+      await heading.hover();
+      await expect(links).toHaveCount(0);
+      await button("Collapse sidebar").click();
+      await hub.press("ArrowRight");
+      await expect(links.first()).toBeFocused();
+      await links.first().press("ArrowDown");
+      await expect(links.nth(1)).toBeFocused();
+      await heading.click();
+      await expect(links).toHaveCount(0);
       await expect(button("Expand sidebar")).toBeVisible();
       await button("Switch to dark mode").click();
     } else {
