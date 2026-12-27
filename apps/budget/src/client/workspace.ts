@@ -17,6 +17,7 @@ export type Page =
   | "budget"
   | "plan"
   | "transactions"
+  | "calendar"
   | "organize"
   | "rules"
   | "tags"
@@ -27,6 +28,7 @@ export type Page =
   | "reports"
   | "household"
   | "connections"
+  | "hub"
   | "settings";
 export type Workspace = {
   data: Data;

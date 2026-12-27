@@ -105,7 +105,7 @@
   font-size: 13px;
   font-weight: 560;
 }
-.filter-card .filter-fields > label > :is(input, select),
+.filter-card .filter-fields > label > :is(input, .ph-select),
 .filter-card .picker > input,
 .filter-card .choice-trigger {
   width: 100%;
@@ -117,10 +117,6 @@
   color: var(--fc-ink);
   background-color: var(--fc-paper);
   border-radius: 9px;
-}
-.filter-card .filter-fields > label > select {
-  padding-inline-end: 30px;
-  text-overflow: ellipsis;
 }
 .filter-card .filter-fields > label > input {
   padding-inline: 11px;
@@ -264,7 +260,7 @@
     grid-template-columns: 34% minmax(0, 1fr);
     gap: 6px;
   }
-  .filter-card .filter-fields > label > :is(input, select),
+  .filter-card .filter-fields > label > :is(input, .ph-select),
   .filter-card .picker > input,
   .filter-card .choice-trigger {
     min-height: 44px;

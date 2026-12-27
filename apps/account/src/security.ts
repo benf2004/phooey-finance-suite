@@ -732,8 +732,8 @@ export async function activeSessions(
             '<section class="security-method"><div><h2>' +
             escape(s.audience) +
             (s.digest === current ? " · This session" : "") +
-            "</h2><p>Expires " +
-            expires +
+            "</h2><p>" +
+            (s.digest.startsWith("budget-ios:") ? "Budget on iOS · Until signed out" : "Expires " + expires) +
             "</p></div>" +
             revoke(s.id, "Sign out") +
             "</section>"

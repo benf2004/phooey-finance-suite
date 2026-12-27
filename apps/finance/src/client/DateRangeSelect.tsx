@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { localDateString } from "../shared/money";
 
 export function calendarRanges(now = new Date()) {
@@ -40,20 +41,20 @@ export function DateRangeSelect({
   allowAll?: boolean;
 }) {
   return (
-    <select
+    <Select
       aria-label="Date range"
       value={value}
-      onChange={(event) =>
-        onChange(event.target.value as CalendarPeriod | "custom" | "all")
+      onChange={(choice) =>
+        onChange(choice as CalendarPeriod | "custom" | "all")
       }
-    >
-      {allowAll && <option value="all">All dates</option>}
-      {Object.entries(ranges).map(([key, range]) => (
-        <option key={key} value={key}>
-          {range.label}
-        </option>
-      ))}
-      <option value="custom">Custom range</option>
-    </select>
+      options={[
+        allowAll && { value: "all", label: "All dates" },
+        ...Object.entries(ranges).map(([key, range]) => ({
+          value: key,
+          label: range.label,
+        })),
+        { value: "custom", label: "Custom range" },
+      ]}
+    />
   );
 }

@@ -10,9 +10,11 @@ const pages = [
   "payees",
   "wealth",
   "transactions",
+  "calendar",
   "scheduled",
   "reports",
   "connections",
+  "hub",
   "settings",
   "household",
 ] as const;

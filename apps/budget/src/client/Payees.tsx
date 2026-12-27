@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { TagPills } from "../../../../packages/shared/TagInput";
 import { useMemo, useState } from "react";
 import {
@@ -376,19 +377,20 @@ function RuleForm({ rule }: { rule?: Rule }) {
           </label>
           <label>
             Type
-            <select
+            <Select
               value={r.type ?? ""}
-              onChange={(e) =>
+              onChange={(choice) =>
                 set({
                   ...r,
-                  type: (e.target.value as Rule["type"]) || undefined,
+                  type: (choice as Rule["type"]) || undefined,
                 })
               }
-            >
-              <option value="">Any</option>
-              <option value="expense">Expense</option>
-              <option value="income">Income</option>
-            </select>
+              options={[
+                { value: "", label: "Any" },
+                { value: "expense", label: "Expense" },
+                { value: "income", label: "Income" },
+              ]}
+            />
           </label>
         </div>
         <details className="dialog-fold">
@@ -430,42 +432,42 @@ function RuleForm({ rule }: { rule?: Rule }) {
               </label>
               <label>
                 Account group
-                <select
+                <Select
                   value={r.groupId ?? ""}
-                  onChange={(e) =>
-                    set({ ...r, groupId: e.target.value || undefined })
+                  onChange={(choice) =>
+                    set({ ...r, groupId: choice || undefined })
                   }
-                >
-                  <option value="">Any</option>
-                  {[
-                    ...new Set(
-                      data.accounts.map((a) => a.groupId).filter(Boolean),
-                    ),
-                  ].map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: "Any" },
+                    ...[
+                      ...new Set(
+                        data.accounts
+                          .map((a) => a.groupId)
+                          .filter((id): id is string => !!id),
+                      ),
+                    ].map((g) => ({ value: g, label: g })),
+                  ]}
+                />
               </label>
               <label>
                 Source
-                <select
+                <Select
                   value={r.source ?? ""}
-                  onChange={(e) =>
+                  onChange={(choice) =>
                     set({
                       ...r,
-                      source: (e.target.value as Rule["source"]) || undefined,
+                      source: (choice as Rule["source"]) || undefined,
                     })
                   }
-                >
-                  <option value="">Any</option>
-                  <option value="manual">Manual</option>
-                  <option value="csv">File</option>
-                  {!demo && (
-                    <>
-                      <option value="simplefin">SimpleFIN</option>
-                    </>
-                  )}
-                </select>
+                  options={[
+                    { value: "", label: "Any" },
+                    { value: "manual", label: "Manual" },
+                    { value: "csv", label: "File" },
+                    ...(!demo
+                      ? [{ value: "simplefin", label: "SimpleFIN" }]
+                      : []),
+                  ]}
+                />
               </label>
               <label>
                 Day of month
@@ -544,21 +546,20 @@ function RuleForm({ rule }: { rule?: Rule }) {
               </label>
               <label>
                 Budget
-                <select
+                <Select
                   value={r.exclude === undefined ? "" : String(r.exclude)}
-                  onChange={(e) =>
+                  onChange={(choice) =>
                     set({
                       ...r,
-                      exclude: e.target.value
-                        ? e.target.value === "true"
-                        : undefined,
+                      exclude: choice ? choice === "true" : undefined,
                     })
                   }
-                >
-                  <option value="">Unchanged</option>
-                  <option value="true">Exclude</option>
-                  <option value="false">Include</option>
-                </select>
+                  options={[
+                    { value: "", label: "Unchanged" },
+                    { value: "true", label: "Exclude" },
+                    { value: "false", label: "Include" },
+                  ]}
+                />
               </label>
             </div>
           </div>
@@ -695,25 +696,27 @@ export function Payees({
           />
         </div>
         {tab === "organize" && data.categories.some((c) => c.archived) && (
-          <select
+          <Select
             aria-label="Category status"
             value={archived ? "archived" : "active"}
-            onChange={(e) => archive(e.target.value === "archived")}
-          >
-            <option value="active">Active</option>
-            <option value="archived">Archived</option>
-          </select>
+            onChange={(choice) => archive(choice === "archived")}
+            options={[
+              { value: "active", label: "Active" },
+              { value: "archived", label: "Archived" },
+            ]}
+          />
         )}
         {tab === "rules" && (
-          <select
+          <Select
             value={status}
-            onChange={(e) => filter(e.target.value)}
+            onChange={filter}
             aria-label="Rule status"
-          >
-            <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="paused">Paused</option>
-          </select>
+            options={[
+              { value: "", label: "All statuses" },
+              { value: "active", label: "Active" },
+              { value: "paused", label: "Paused" },
+            ]}
+          />
         )}
         {edit && (
           <button

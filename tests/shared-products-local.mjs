@@ -1,4 +1,6 @@
 // Only generated test manifests, local bindings and dry runs. Never read launch files.
+import {configure} from "../scripts/configure-shards.mts";
+import {products,token} from "../scripts/shard-provision.mts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -105,9 +107,19 @@ function bundle(file, product) {
         },
       ]),
     ),
+    // Include Budget's SPA router in service-binding requests, as in production.
+    ...(file === "budget" && {
+      assets: {
+        directory: c.assets.directory,
+        binding: c.assets.binding,
+        run_worker_first: c.assets.run_worker_first,
+        assetConfig: { not_found_handling: c.assets.not_found_handling },
+        routerConfig: { has_user_worker: true },
+      },
+    }),
     serviceBindings: {
       ...map(c.services, "service"),
-      ...(c.assets
+      ...(c.assets && file !== "budget"
         ? {
             ASSETS: (req) => {
               const path = new URL(req.url).pathname;
@@ -145,6 +157,25 @@ try {
   execFileSync(process.execPath, ["scripts/configure-hosted.mjs", path, dir], {
     stdio: "inherit",
   });
+  const sharded=join(dir,"shards");
+  const inventory=products.map(product=>({product,id:token(),databaseId:randomUUID(),name:"phooey-test-"+product}));
+  configure(dir,sharded,inventory,"test",manifest);
+  const alias=JSON.parse(readFileSync(join(sharded,"alias.west.json"),"utf8"));
+  assert.deepEqual(alias.vars,{ORIGIN:slots[0].origin});
+  assert.deepEqual(alias.services,[{binding:"GATEWAY",service:config("portal").name}]);
+  assert(!alias.d1_databases && !alias.r2_buckets && !alias.queues);
+  const routes=JSON.parse(readFileSync(join(sharded,"portal.json"),"utf8")).routes;
+  for(const id of ["east","canary"])assert.equal(routes.filter(r=>r.pattern===id+".example.test" && r.custom_domain).length,1);
+  for(const name of ["portal",...products]){
+    const file=join(sharded,name+".json");
+    const overlay=JSON.parse(readFileSync(file,"utf8"));
+    assert.equal(overlay.vars.SHARDED,"true");
+    if(name!=="portal")assert.equal(overlay.d1_databases.length,2);
+    else assert(!overlay.services.some(s=>s.binding==="WORKSPACE_CAPACITY"||s.binding.startsWith("WORKSPACE_SERVICE_")));
+    execFileSync("node_modules/.bin/wrangler",["deploy","--dry-run","--config",file],{
+     stdio:"inherit",env:{...process.env,WRANGLER_SEND_METRICS:"false"}
+    });
+  }
   const plan = config("product.manifest");
   assert.equal(
     config("portal").services.filter((s) =>
@@ -275,6 +306,11 @@ try {
       .bind(id, id === "west" ? 0 : Math.floor(Date.now() / 1000) + 7200, id)
       .run();
     homes.set(id, db);
+  }
+  const { BUDGET } = await mf.getBindings(workers[0].name);
+  for (const [id, expected] of [["fresh", 204], ["missing", 503]]) {
+    const probe = await BUDGET.fetch("https://budget-internal.invalid/ready/" + id);
+    assert.equal(probe.status, expected, "Budget readiness for " + id);
   }
   const scheduler = await mf.getWorker(workers[1].name);
   await scheduler.scheduled({ cron: "* * * * *" });

@@ -1,3 +1,4 @@
+import { capacityError, headroom, isSharded, newWorkspace } from "./shards";
 import { z } from "zod";
 import { AppError, assert, hash, id, now } from "../../finance/src/server/util";
 import {
@@ -12,10 +13,36 @@ import {
 import { freshSession } from "./identities";
 import { processClosure } from "./closure";
 import { escape, page } from "./html";
+import { isPlan, trialDays, type Plan } from "./pricing";
+import {
+  confirmPlan,
+  editablePlan,
+  planEditor,
+  planSummary,
+  reviewPlan,
+} from "./admin-plans";
+import {
+  grantTrial,
+  maxTrialDays,
+  trialProducts,
+  trialSummary,
+} from "./admin-trials";
 
 type DirectoryEntry = Pick<
   Customer,
-  "id" | "email" | "is_admin" | "paid_until" | "trial_ends_at" | "complimentary"
+  | "id"
+  | "email"
+  | "is_admin"
+  | "paid_until"
+  | "trial_ends_at"
+  | "cancel_at"
+  | "free_plan"
+  | "plan"
+  | "gift_from"
+  | "gift_until"
+  | "subscription"
+  | "budget_trial_until"
+  | "finance_trial_until"
 > & {
   pending_free: number;
   workspace: string | null;
@@ -190,14 +217,46 @@ async function deleteAccount(
   return redirect("/admin?deleted=1");
 }
 
-function accessLabel(user: DirectoryEntry) {
-  if (user.is_admin) return "Admin access";
-  if (user.pending_free) return "Awaiting signup";
-  if (user.complimentary) return "Complimentary";
-  if (user.trial_ends_at > now() && user.paid_until > now())
-    return "Free trial";
-  if (user.paid_until > now()) return "Subscribed";
-  return user.paid_until ? "Expired" : "No subscription";
+function directoryAccess(user: DirectoryEntry) {
+  const time = now();
+  const active =
+    user.is_admin ||
+    user.free_plan ||
+    Math.max(
+      user.paid_until,
+      user.budget_trial_until,
+      user.finance_trial_until,
+    ) > time;
+  return `<span class="access-badge${active ? " access-active" : ""}">${user.pending_free ? "Awaiting signup" : active ? "Active" : "Inactive"}</span><small>${planSummary(user)}</small>`;
+}
+
+async function trialConfirmation(
+  env: HostedEnv,
+  admin: Customer,
+  grant: string | null,
+) {
+  if (!grant) return "";
+  const saved = await env.CONTROL.prepare(
+    `SELECT g.days,g.plan,c.email,c.pending_free,c.budget_trial_until,c.finance_trial_until
+     FROM admin_trial_grants g JOIN customers c ON c.id=g.customer
+     WHERE g.id=? AND g.granted_by=? AND g.granted_at>unixepoch()-600
+       AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=c.id)`,
+  )
+    .bind(grant, admin.id)
+    .first<
+      Pick<
+        DirectoryEntry,
+        "email" | "pending_free" | "budget_trial_until" | "finance_trial_until"
+      > & { plan: Plan; days: number }
+    >();
+  if (!saved) return "";
+  const signup = saved.pending_free
+    ? ` Share the <a href="${escape(portal(env))}/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3D${saved.plan}">signup link</a> with them.`
+    : "";
+  return `<p class="form-success" role="status">Granted a ${saved.days}-day trial of ${trialProducts[saved.plan]} to <strong>${escape(saved.email)}</strong>.${signup}
+    ${trialSummary(saved)
+      .map((term) => `<small>${term}</small>`)
+      .join("")}</p>`;
 }
 
 async function grantFreeAccount(
@@ -208,13 +267,18 @@ async function grantFreeAccount(
   const db = env.CONTROL;
   const reserved = id();
   try {
-    const [, , lookup] = await db.batch<{ complimentary: number }>([
+    const batch = await db.batch<{ complimentary: number }>([
       db
         .prepare(
           `INSERT INTO customers(id,subject,email,pending_free)
         SELECT ?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM customers WHERE email=? COLLATE NOCASE)`,
         )
         .bind(reserved, "free-invite:" + reserved, email, email),
+      ...(isSharded(env)?[db.prepare(`INSERT INTO shard_claim(customer,workspace,plan,hold)
+      SELECT c.id,coalesce(w.id,?1),'bundle',0 FROM customers c LEFT JOIN workspaces w ON w.owner=c.id
+      WHERE c.email=?2 COLLATE NOCASE AND (SELECT count(*) FROM customers WHERE email=?2 COLLATE NOCASE)=1
+      AND c.paid_until<=unixepoch() AND c.subscription IS NULL AND c.checkout_id IS NULL AND c.checkout_attempt IS NULL
+      AND NOT EXISTS(SELECT 1 FROM free_accounts WHERE customer=c.id)`).bind(newWorkspace(),email)]:[]),
       db
         .prepare(
           `INSERT INTO free_accounts(customer,granted_by)
@@ -230,6 +294,7 @@ async function grantFreeAccount(
         )
         .bind(email),
     ]);
+    const lookup = batch[batch.length-1];
     assert(
       lookup.results.length === 1,
       409,
@@ -241,6 +306,7 @@ async function grantFreeAccount(
       "This account already has billing activity. Manage its existing subscription in Stripe.",
     );
   } catch (error) {
+    if (String(error).includes("Plan capacity unavailable")) capacityError(error);
     if (String(error).includes("No available hosted workspace"))
       throw new AppError(
         409,
@@ -264,29 +330,80 @@ export async function adminRoute(
       admin,
       url.searchParams.get("delete") || "",
     );
+  if (request.method === "GET" && url.searchParams.has("plan"))
+    return planEditor(env, url.searchParams.get("plan") || "");
   let enteredEmail = "";
+  let trialEmail = "";
+  let plan = env.BUDGET_ORIGIN ? "" : "finance";
+  let days = String(trialDays);
+  let trialError = "";
   let formError = "";
   let responseStatus = 200;
   if (request.method === "POST") {
     const fields = await request.formData();
-    if (fields.get("action") === "delete") {
+    const action = fields.get("action");
+    assert(fields.getAll("action").length <= 1, 400, "Choose one action.");
+    if (action === "review-plan")
+      return reviewPlan(env, request, admin, fields);
+    if (action === "confirm-plan")
+      return confirmPlan(env, request, admin, fields);
+    if (action === "delete") {
       const deletion = new URLSearchParams();
       for (const key of ["target", "ticket", "confirmation"])
         deletion.set(key, String(fields.get(key) ?? ""));
       return deleteAccount(env, request, admin, deletion, ctx);
     }
-    enteredEmail = String(fields.get("email") ?? "")
+    const trial = action === "trial";
+    assert(
+      trial ||
+        (action === null && [...fields.keys()].every((key) => key === "email")),
+      400,
+      "Unknown access request.",
+    );
+    const address = String(fields.get("email") ?? "")
       .trim()
       .toLowerCase();
+    if (trial) {
+      trialEmail = address;
+      plan = String(fields.get("plan") ?? "");
+      days = String(fields.get("days") ?? "");
+    } else enteredEmail = address;
     try {
-      const email = z.email().max(254).safeParse(enteredEmail);
-      assert(email.success, 400, "Enter a valid email address.");
+      const email = z.email().max(254).safeParse(address);
+      assert(
+        email.success && fields.getAll("email").length === 1,
+        400,
+        "Enter a valid email address.",
+      );
+      if (trial) {
+        assert(
+          fields.getAll("plan").length === 1 && isPlan(plan),
+          400,
+          "Choose the apps for this trial.",
+        );
+        assert(
+          fields.getAll("days").length === 1 &&
+            /^[1-9]\d*$/.test(days) &&
+            Number(days) <= maxTrialDays,
+          400,
+          `Enter a whole number of days from 1 to ${maxTrialDays}.`,
+        );
+        const grant = await grantTrial(
+          env,
+          admin,
+          email.data,
+          plan,
+          Number(days),
+        );
+        return redirect("/admin?trial=" + grant);
+      }
       await grantFreeAccount(env, admin, email.data);
       return redirect("/admin?saved=1");
     } catch (error) {
       if (!(error instanceof AppError) || ![400, 409].includes(error.status))
         throw error;
-      formError = error.message;
+      if (trial) trialError = error.message;
+      else formError = error.message;
       responseStatus = error.status;
     }
   }
@@ -308,11 +425,12 @@ export async function adminRoute(
     `SELECT
     (SELECT count(*) FROM customers c WHERE NOT EXISTS(SELECT 1 FROM suite_closures sc WHERE sc.customer=c.id AND sc.stage='complete')) AS accounts,
     (SELECT count(*) FROM free_accounts) AS free,
-    (SELECT count(*) FROM workspaces WHERE owner IS NULL AND id IN (SELECT workspace FROM routable_workspaces)) AS available`,
+    (SELECT count(*) FROM available_workspaces) AS available`,
   ).first<{ accounts: number; free: number; available: number }>();
+  const room = isSharded(env) ? await headroom(env.CONTROL) : null;
   const size = 50;
   const { results } = await env.CONTROL.prepare(
-    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.complimentary,a.pending_free,w.id AS workspace,e.blocker
+    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.cancel_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,w.id AS workspace,e.blocker
     FROM hosted_accounts a JOIN admin_deletion_eligibility e ON e.id=a.id
     LEFT JOIN workspaces w ON w.owner=a.id
     WHERE NOT EXISTS(SELECT 1 FROM suite_closures sc WHERE sc.customer=a.id AND sc.stage='complete')
@@ -324,25 +442,55 @@ export async function adminRoute(
     .slice(0, size)
     .map(
       (user) =>
-        `<tr><th scope="row">${escape(user.email)}${user.is_admin ? "<small>Administrator</small>" : ""}</th><td><span class="access-badge${user.is_admin || user.complimentary || user.paid_until > now() ? " access-active" : ""}">${accessLabel(user)}</span></td><td>${escape(user.workspace ?? "Unassigned")}</td><td>${
+        `<tr><th scope="row">${escape(user.email)}${user.is_admin ? "<small>Administrator</small>" : ""}</th><td>${directoryAccess(user)}</td><td>${escape(user.workspace ?? "Unassigned")}</td><td>${editablePlan(user) && user.workspace && user.blocker !== "closing" ? `<a class="admin-plan-link" href="/admin?plan=${encodeURIComponent(user.id)}" aria-label="Manage plan for ${escape(user.email)}">Manage plan</a>` : ""}${
           user.blocker
             ? `<a class="admin-deletion-protected" href="/admin?delete=${encodeURIComponent(user.id)}" title="${escape(deletionHelp[user.blocker])}">${escape(deletionReasons[user.blocker])}</a>`
             : `<a class="admin-delete-link" href="/admin?delete=${encodeURIComponent(user.id)}" aria-label="Delete account ${escape(user.email)}">Delete</a>`
         }</td></tr>`,
     )
     .join("");
+  const changed =
+    request.method === "GET" &&
+    url.searchParams.has("changed") &&
+    (await env.CONTROL.prepare(
+      "SELECT c.email,p.cancellation FROM admin_plan_changes p JOIN customers c ON c.id=p.customer WHERE p.id=? AND p.actor=? AND p.status='applied' AND p.created>unixepoch()-600",
+    )
+      .bind(url.searchParams.get("changed"), admin.id)
+      .first<{ email: string; cancellation: string | null }>());
+  const confirmation =
+    request.method === "GET"
+      ? await trialConfirmation(env, admin, url.searchParams.get("trial"))
+      : "";
+  const options: Plan[] = env.BUDGET_ORIGIN
+    ? ["budget", "finance", "bundle"]
+    : ["finance"];
   return page(
     "Hosted accounts",
-    `<div class="admin-directory"><div class="admin-toolbar"><p>Manage access to Finance and Invoicer.</p><div class="actions"><a href="/cloud/open">Open dashboard</a><a href="/cloud/account">Your account</a></div></div>
-    <dl class="admin-stats"><div><dt>Total accounts</dt><dd>${counts?.accounts ?? 0}</dd></div><div><dt>Free accounts</dt><dd>${counts?.free ?? 0}</dd></div><div><dt>Available workspaces</dt><dd>${counts?.available ?? 0}</dd></div></dl>
+    `<div class="admin-directory"><div class="admin-toolbar"><p>Manage access to Budget, Finance and Invoicer.</p><div class="actions"><a href="/cloud/open">Open dashboard</a><a href="/cloud/account">Your account</a></div></div>
+    <dl class="admin-stats"><div><dt>Total accounts</dt><dd>${counts?.accounts ?? 0}</dd></div><div><dt>Free accounts</dt><dd>${counts?.free ?? 0}</dd></div>${room ? `<div><dt>Budget places</dt><dd>${room.budget}</dd></div><div><dt>Finance with Invoicer</dt><dd>${room.finance}</dd></div><div><dt>Bundle places</dt><dd>${room.bundle}</dd></div>` : `<div><dt>Available workspaces</dt><dd>${counts?.available ?? 0}</dd></div>`}</dl>
+    <section class="admin-grant"><h2>Grant a free trial</h2>
+    <p>Enter an existing or new account email. Trials start now and end automatically. Grants can extend a trial without shortening it or changing billing.</p>
+    <form method="post" action="/admin" aria-label="Grant a free trial">
+      <input type="hidden" name="action" value="trial">
+      <label>Email address<input type="email" name="email" required maxlength="254" autocomplete="off" placeholder="name@example.com" value="${escape(trialEmail)}"></label>
+      <label>Apps<select name="plan" required>
+        ${options.length > 1 ? '<option value="">Choose apps</option>' : ""}
+        ${options.map((key) => `<option value="${key}"${plan === key ? " selected" : ""}>${trialProducts[key]}</option>`).join("")}
+      </select></label>
+      <label class="trial-days">Trial days<input type="number" name="days" required min="1" max="${maxTrialDays}" step="1" value="${escape(days)}"></label>
+      <button>Grant trial</button>
+    </form>
+    ${trialError ? `<p class="form-error" role="alert">${escape(trialError)}</p>` : ""}
+    ${confirmation}</section>
     <section class="admin-grant"><h2>Create a free account</h2>
-    <p>Give someone access to Finance and Invoicer. They can sign up with this email and open their workspace without a card.</p>
+    <p>Give someone ongoing access to all available apps without an expiry date. They can sign up with this email and open their workspace without a card.</p>
     <form method="post" action="/admin"><label for="grant-email">Email address<input id="grant-email" type="email" name="email" required maxlength="254" autocomplete="off" placeholder="name@example.com" value="${escape(enteredEmail)}" ${formError ? 'aria-invalid="true" aria-describedby="grant-error"' : ""}></label><button>Create free account</button></form>
     ${formError ? `<p class="form-error" id="grant-error" role="alert">${escape(formError)}</p>` : ""}
     ${url.searchParams.get("saved") === "1" ? `<p class="form-success" role="status">Free access is ready. Share the <a href="${escape(portal(env))}/cloud/signup">signup link</a> with the account owner.</p>` : ""}</section>
-    <section><h2>User directory</h2>
+    <section id="directory"><h2>User directory</h2>
+    ${changed ? `<p class="form-success" role="status">${changed.cancellation === "immediate" ? "Subscription canceled" : changed.cancellation === "period_end" ? "Cancellation scheduled" : "Plan updated"} for ${escape(changed.email)}.</p>` : ""}
     ${url.searchParams.get("deleted") === "1" ? '<p class="form-success" role="status">Account deletion started. Access is revoked immediately. The account disappears when credential removal finishes.</p>' : ""}
-    <div class="directory-table" role="region" aria-label="User directory" tabindex="0"><table aria-label="Hosted user directory"><thead><tr><th scope="col">Email address</th><th scope="col">Access</th><th scope="col">Workspace</th><th scope="col">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="directory-table" role="region" aria-label="User directory" tabindex="0"><table aria-label="Hosted user directory"><thead><tr><th scope="col">Email address</th><th scope="col">Plan and access</th><th scope="col">Workspace</th><th scope="col">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${!rows ? "<p>No accounts on this page.</p>" : ""}
     <nav aria-label="Directory pages"><span>Page ${current}</span>${current > 1 ? `<a href="/admin?page=${current - 1}">Previous page</a>` : ""}${results.length > size ? `<a href="/admin?page=${current + 1}">Next page</a>` : ""}</nav>
     </section></div>`,

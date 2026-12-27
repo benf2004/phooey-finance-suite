@@ -275,7 +275,7 @@ small {
   outline-offset: 3px;
 }
 input,
-select,
+.ph-select,
 textarea {
   font: inherit;
   background: var(--paper);
@@ -331,7 +331,7 @@ a {
   cursor: default;
   background: var(--canvas);
 }
-:where(button, a, input, select, textarea) {
+:where(button, a, input, .ph-select, textarea) {
   transition:
     color 90ms,
     background-color 90ms,
@@ -521,7 +521,7 @@ dialog
       [type="color"],
       [type="range"]
     ),
-    select
+    .ph-select
   ) {
   min-height: 36px;
   padding-block: 7px;
@@ -586,7 +586,7 @@ dialog .dialog-fold > summary {
         [type="color"],
         [type="range"]
       ),
-      select
+      .ph-select
     ) {
     font-size: 16px;
     min-height: 40px;
@@ -607,13 +607,6 @@ dialog .split {
 }
 .choice small {
   text-transform: capitalize;
-}
-.products {
-  padding: 12px 0;
-  border-block: 1px solid var(--line);
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
 }
 .mobile-menu,
 .compact,
@@ -906,7 +899,7 @@ button.line:hover {
     padding-inline: 6px;
   }
   input,
-  select,
+  .ph-select,
   textarea {
     font-size: 16px;
   }
@@ -1155,10 +1148,10 @@ nav button.selected,
     display: none;
   }
 }
-select:enabled {
+.ph-select:enabled {
   cursor: pointer;
 }
-:is(input, select, textarea):enabled:hover {
+:is(input, .ph-select, textarea):enabled:hover {
   border-color: color-mix(in srgb, var(--muted), var(--blue) 32%);
 }
 :is(
@@ -1168,7 +1161,7 @@ select:enabled {
       [type="range"],
       [type="color"]
     ),
-    select,
+    .ph-select,
     textarea
   ):enabled:focus {
   outline: none;
@@ -1226,7 +1219,7 @@ button:enabled:active {
   left: 10px;
   pointer-events: none;
 }
-.icon-control :is(select, input) {
+.icon-control :is(.ph-select, input) {
   padding-left: 38px;
 }
 .transaction-start input[inputmode="decimal"] {

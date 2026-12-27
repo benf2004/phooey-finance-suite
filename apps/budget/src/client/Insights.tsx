@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { useMemo, useState } from "react";
 import { ArrowLeftRight, BookmarkPlus, Download, X } from "lucide-react";
 import { useBudget } from "./workspace";
@@ -299,22 +300,19 @@ export function Pivot({
     return (
       <label>
         {label}
-        <select
+        <Select
           value={value}
-          onChange={(event) => {
-            const next = event.target.value as View["dimension"];
+          onChange={(choice) => {
+            const next = choice as View["dimension"];
             if (next === other) swap();
             else set(next);
           }}
-        >
-          {Object.entries(dimensions).map(([key, title]) =>
-            key !== "type" || value === "type" ? (
-              <option key={key} value={key}>
-                {title}
-              </option>
-            ) : null,
+          options={Object.entries(dimensions).map(([key, title]) =>
+            key !== "type" || value === "type"
+              ? { value: key, label: title }
+              : null,
           )}
-        </select>
+        />
       </label>
     );
   }

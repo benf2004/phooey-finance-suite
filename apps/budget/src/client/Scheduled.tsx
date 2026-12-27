@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import {
   canTransact,
   canBudget,
@@ -9,7 +10,14 @@ import {
   dueDates,
 } from "../planned-postings";
 import { PlanningPanels } from "./PlanningPanels";
-import { ChevronDown, History, Trash2 } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowLeftRight,
+  ChevronDown,
+  History,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import { addDays, periodFor, periodCount } from "../engine-calendar";
 import type { Bill, Schedule } from "../model";
@@ -130,11 +138,15 @@ export function BillForm({ bill }: { bill?: Bill }) {
       <div className="pair">
         <label>
           Type
-          <select value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="expense">Expense</option>
-            <option value="income">Income</option>
-            <option value="transfer">Transfer</option>
-          </select>
+          <Select
+            value={type}
+            onChange={setType}
+            options={[
+              { value: "expense", label: "Expense", icon: ArrowUpRight },
+              { value: "income", label: "Income", icon: ArrowDownLeft },
+              { value: "transfer", label: "Transfer", icon: ArrowLeftRight },
+            ]}
+          />
         </label>
         <label>
           Amount ({currency})
@@ -201,14 +213,15 @@ export function BillForm({ bill }: { bill?: Bill }) {
         {canPlan && (
           <label>
             How to budget
-            <select
+            <Select
               value={mode}
-              onChange={(e) => setMode(e.target.value as Bill["mode"])}
-            >
-              <option value="scheduled">Forecast only</option>
-              <option value="due">Full amount due</option>
-              <option value="spread">Save over time</option>
-            </select>
+              onChange={(choice) => setMode(choice as Bill["mode"])}
+              options={[
+                { value: "scheduled", label: "Forecast only" },
+                { value: "due", label: "Full amount due" },
+                { value: "spread", label: "Save over time" },
+              ]}
+            />
           </label>
         )}
       </div>
@@ -282,21 +295,22 @@ export function BillForm({ bill }: { bill?: Bill }) {
         <div className="stack">
           <label>
             Remind me before payment
-            <select
+            <Select
               value={reminder}
-              onChange={(e) => setReminder(e.target.value)}
-            >
-              <option value="">No reminder</option>
-              {[0, 1, 2, 3, 7, 14, 30].map((n) => (
-                <option key={n} value={String(n)}>
-                  {n === 0
-                    ? "On the due date"
-                    : n === 1
-                      ? "1 day"
-                      : n + " days"}
-                </option>
-              ))}
-            </select>
+              onChange={setReminder}
+              options={[
+                { value: "", label: "No reminder" },
+                ...[0, 1, 2, 3, 7, 14, 30].map((n) => ({
+                  value: String(n),
+                  label:
+                    n === 0
+                      ? "On the due date"
+                      : n === 1
+                        ? "1 day"
+                        : n + " days",
+                })),
+              ]}
+            />
           </label>
           <label className="check">
             <input

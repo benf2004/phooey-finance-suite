@@ -457,7 +457,10 @@ export async function processClosure(env: HostedEnv, customer: string) {
       await advance("workspace");
     }
     if (job.stage === "workspace") {
-      if (job.workspace) {
+      if (job.workspace && (env.SHARDED !== "true" ||
+          !await db.prepare(`SELECT 1 FROM shard_cells b WHERE b.workspace=?1 AND b.product='budget'
+            AND NOT EXISTS(SELECT 1 FROM shard_cells WHERE workspace=?1 AND product<>'budget')
+            AND NOT EXISTS(SELECT 1 FROM product_routes WHERE workspace=?1 AND generation>0)`).bind(job.workspace).first())) {
         const api =
           workspaceService(env,job.workspace,"closure");
         assert(api, 503, "Workspace service unavailable.");

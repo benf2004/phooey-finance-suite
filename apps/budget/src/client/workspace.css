@@ -39,8 +39,14 @@ body {
   flex-wrap: wrap;
   gap: 12px;
 }
-.report-range {
+.range-picker {
   position: relative;
+  min-width: min(190px, 100%);
+  max-width: 100%;
+}
+.report-range {
+  width: 100%;
+  text-align: left;
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -56,7 +62,7 @@ body {
 .report-range:hover {
   background: var(--tint);
 }
-.report-range:focus-within {
+.report-range:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -81,22 +87,13 @@ body {
   margin-left: auto;
   color: var(--muted);
 }
-.report-range select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  font-size: 16px;
-}
 @media (max-width: 850px) {
   .report-range {
     min-height: 44px;
   }
 }
-@media (max-width: 540px) {
-  .report-range {
+@media (max-width: 700px) {
+  .range-picker {
     order: 1;
     width: 100%;
   }
@@ -134,12 +131,55 @@ body {
 .user small {
   padding: 0 12px 6px;
 }
-.app-links {
-  display: grid;
-  gap: 3px;
-  margin-top: 12px;
+.product-hub {
+  grid-column: 1 / -1;
 }
-.app-links a,
+.product-hub button {
+  width: 100%;
+}
+.user .product-hub button svg:last-child {
+  margin-left: auto;
+  width: 16px;
+}
+.user .product-hub button[aria-expanded="true"],
+#hub-links a:is(:hover, :focus-visible) {
+  color: #fff;
+  background: #1264df;
+}
+.user .product-hub button[aria-expanded="true"] svg {
+  color: inherit;
+}
+#hub-links {
+  position: fixed;
+  inset: auto;
+  z-index: 20;
+  margin: 0;
+  padding: 5px;
+  width: min(206px, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 8px 28px #0b1c3930, 0 2px 6px #0b1c3914;
+  color: var(--ink);
+}
+#hub-links a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: inherit;
+  font-weight: 550;
+  text-decoration: none;
+}
+#hub-links svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
 .user :is(a, button) {
   font-size: 14px;
   font-weight: 550;
@@ -151,13 +191,11 @@ body {
   color: var(--muted);
   border-radius: 10px;
 }
-.app-links a:hover,
 .user :is(a, button):hover,
 .user [aria-current="page"] {
   background: var(--tint);
   color: var(--blue);
 }
-.app-links svg,
 .user svg {
   flex: none;
   width: 18px;
@@ -218,7 +256,7 @@ body {
 }
 button,
 input:not([type="checkbox"], [type="radio"]),
-select,
+.ph-select,
 textarea,
 .shell .picker-menu,
 .primary,
@@ -228,7 +266,7 @@ textarea,
 button,
 a,
 input,
-select,
+.ph-select,
 textarea {
   font-family: "DM Sans", sans-serif;
 }
@@ -243,13 +281,13 @@ textarea {
 .shell .secondary,
 .shell input:not([type="checkbox"], [type="radio"], [type="range"]),
 .shell textarea,
-.shell select {
+.shell .ph-select {
   background-color: var(--paper);
 }
 .shell .secondary:hover:enabled {
   background-color: var(--tint);
 }
-:is(a, button, input, select, textarea, summary):focus-visible {
+:is(a, button, input, .ph-select, textarea, summary):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -485,14 +523,17 @@ main.welcome article > section {
   .user :is(small, a, button:last-child) {
     grid-column: 1 / -1;
   }
+  .collapsed .product-hub button svg:last-child {
+    display: none;
+  }
   .collapsed .user {
     grid-template-columns: 1fr;
   }
   .collapsed .user .theme-toggle {
     justify-self: center;
   }
-  .collapsed .app-links a,
-  .collapsed .user :is(a, button) {
+  .collapsed .user > a,
+  .collapsed .user button {
     justify-content: center;
   }
 }
@@ -505,7 +546,6 @@ main.welcome article > section {
     gap: 3px;
   }
   .shell #navigation button,
-  .app-links a,
   .user :is(a, button) {
     min-height: 34px;
     padding-block: 6px;
@@ -525,15 +565,9 @@ main.welcome article > section {
     justify-content: center;
     padding: 0;
   }
-  .app-links {
-    margin: 0;
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .user small {
     padding: 0 8px;
   }
-  .app-links a,
   .user :is(a, button) {
     gap: 8px;
     padding-inline: 8px;
@@ -544,6 +578,15 @@ main.welcome article > section {
     text-align: left;
     gap: 8px;
     padding-inline: 8px;
+  }
+  .product-hub {
+    justify-self: start;
+  }
+  #hub-links {
+    width: clamp(176px, 100vw - 178px, 206px);
+  }
+  #hub-links a {
+    min-height: 44px;
   }
   .shell #navigation button svg {
     flex: none;
@@ -725,20 +768,6 @@ main.welcome article > section {
     .shell .transaction-list .accountId {
       display: none;
     }
-  }
-}
-
-@media (forced-colors: none) {
-  select:not([multiple]):not([size]) {
-    appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2357667b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
-    background-position: right 10px center !important;
-    background-repeat: no-repeat !important;
-    padding-inline-end: 36px !important;
-    text-overflow: ellipsis;
-  }
-  [data-theme="dark"] select:not([multiple]):not([size]) {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23bac7df' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
   }
 }
 

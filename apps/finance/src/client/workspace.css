@@ -28,8 +28,8 @@
   min-height: 39px;
   padding-inline: 16px;
 }
-.explorer-header select,
-.flow-controls select {
+.explorer-header .ph-select,
+.flow-controls .ph-select {
   background-color: var(--surface);
   color: var(--ink);
   min-height: 38px;
@@ -381,8 +381,8 @@ textarea {
     gap: 12px;
   }
   .explorer-header .button,
-  .explorer-header select,
-  .flow-controls select,
+  .explorer-header .ph-select,
+  .flow-controls .ph-select,
   .flow-switch button {
     min-height: 42px;
   }

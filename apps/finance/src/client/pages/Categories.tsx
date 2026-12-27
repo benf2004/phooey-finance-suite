@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import {
   iconCatalog,
   iconLabel,
@@ -309,41 +310,34 @@ function CategoryEditor({
         </Field>
         <div className="field-row">
           <Field label="Type">
-            <select
+            <Select
               value={data.type}
-              onChange={(e) =>
-                setData({ ...data, type: e.target.value as typeof data.type })
+              onChange={(choice) =>
+                setData({ ...data, type: choice as typeof data.type })
               }
-            >
-              {["expense", "income", "transfer"].map((v) => (
-                <option key={v} value={v}>
-                  {formatEnumLabel(v)}
-                </option>
-              ))}
-            </select>
+              options={["expense", "income", "transfer"].map((v) => ({
+                value: v,
+                label: formatEnumLabel(v),
+              }))}
+            />
           </Field>
           <Field label="Tax treatment">
-            <select
+            <Select
               value={data.tax_treatment}
-              onChange={(e) =>
+              onChange={(choice) =>
                 setData({
                   ...data,
-                  tax_treatment: e.target.value as typeof data.tax_treatment,
+                  tax_treatment: choice as typeof data.tax_treatment,
                 })
               }
-            >
-              {[
+              options={[
                 "personal",
                 "business_income",
                 "business_expense",
                 "tax_payment",
                 "excluded",
-              ].map((v) => (
-                <option value={v} key={v}>
-                  {formatEnumLabel(v)}
-                </option>
-              ))}
-            </select>
+              ].map((v) => ({ value: v, label: formatEnumLabel(v) }))}
+            />
           </Field>
         </div>
         <div className="field-row">
@@ -487,17 +481,18 @@ function RuleEditor({
         </div>
         <div className="field-row">
           <Field label="Match field">
-            <select
+            <Select
               value={data.match_field}
-              onChange={(e) =>
+              onChange={(choice) =>
                 change({
-                  match_field: e.target.value as typeof data.match_field,
+                  match_field: choice as typeof data.match_field,
                 })
               }
-            >
-              <option value="description">Description</option>
-              <option value="merchant">Merchant</option>
-            </select>
+              options={[
+                { value: "description", label: "Description" },
+                { value: "merchant", label: "Merchant" },
+              ]}
+            />
           </Field>
           <Field label="Contains (case insensitive)">
             <input
@@ -520,16 +515,17 @@ function RuleEditor({
             />
           </Field>
           <Field label="Direction">
-            <select
+            <Select
               value={data.direction}
-              onChange={(e) =>
-                change({ direction: e.target.value as typeof data.direction })
+              onChange={(choice) =>
+                change({ direction: choice as typeof data.direction })
               }
-            >
-              <option value="any">Any direction</option>
-              <option value="in">Money in</option>
-              <option value="out">Money out</option>
-            </select>
+              options={[
+                { value: "any", label: "Any direction" },
+                { value: "in", label: "Money in" },
+                { value: "out", label: "Money out" },
+              ]}
+            />
           </Field>
         </div>
         <div className="field-row">

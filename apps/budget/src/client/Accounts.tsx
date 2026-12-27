@@ -1,4 +1,8 @@
 import {
+  AccountTypeGrid,
+  AccountTypeField,
+} from "../../../../packages/shared/AccountTypeGrid";
+import {
   accountLabels,
   isCredit,
   isValued,
@@ -20,7 +24,6 @@ import { useBudget } from "./workspace";
 import "./accounts-dialog.css";
 
 import {
-  AccountOptions,
   AccountHint,
   VehicleFields,
 } from "../../../../packages/shared/AccountFields";
@@ -48,6 +51,27 @@ export function AccountForm({ account }: { account?: Account }) {
   );
   const [includeCredit, setIncludeCredit] = useState(!!account?.includeCredit);
   const linked = !!account?.providerId;
+  const [picker, setPicker] = useState<"create" | "change" | null>(
+    account ? null : "create",
+  );
+  if (picker)
+    return (
+      <Dialog
+        key="types"
+        wide
+        title={picker === "create" ? "Create account" : "Change account type"}
+        close={picker === "create" ? close : () => setPicker(null)}
+      >
+        <AccountTypeGrid
+          existing={account?.kind}
+          selected={picker === "change" ? kind : undefined}
+          onSelect={(kind) => {
+            setKind(kind);
+            setPicker(null);
+          }}
+        />
+      </Dialog>
+    );
   return (
     <Dialog
       title={account ? "Edit account" : "Add account"}
@@ -103,18 +127,12 @@ export function AccountForm({ account }: { account?: Account }) {
         />
       </label>
       <div className="pair">
-        <label>
-          Account type
-          <span className="account-kind-field">
-            <AccountIcon account={{ kind }} />
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as Account["kind"])}
-            >
-              <AccountOptions existing={account?.kind} />
-            </select>
-          </span>
-        </label>
+        <AccountTypeField
+          kind={kind}
+          onChangeType={
+            isValued(account?.kind) ? undefined : () => setPicker("change")
+          }
+        />
         <label>
           Currency
           <CurrencyPicker

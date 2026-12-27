@@ -1,4 +1,4 @@
-// No fetch handler, management token, tenant keys or customer data bindings.
+// Private binding and cron only. No management token, tenant keys or customer data bindings.
 // Only release slots explicitly staged and verified by the operator.
 type Env = {
   CONTROL: D1Database;
@@ -12,10 +12,9 @@ type Env = {
   EXPECTED_WORKSPACES: number;
 };
 
-const free = `SELECT count(*) FROM workspaces w
+const free = `SELECT count(*) FROM available_workspaces w
   JOIN budget_households h ON h.id=w.id
-  JOIN routable_workspaces r ON r.workspace=w.id
-  WHERE w.owner IS NULL AND h.owner IS NULL AND h.state='ready'
+  WHERE h.owner IS NULL AND h.state='ready'
     AND h.binding='BUDGET_DB_'||replace(w.id,'-','_')`;
 
 // Eligibility and the free count are evaluated in the same write statement.
@@ -27,6 +26,7 @@ const eligible = `SELECT w.id, j.value AS slot FROM json_each(?1) j
   WHERE w.id GLOB 'spare[0-9][0-9][0-9]' AND w.origin='@'||w.id
     AND w.owner IS NULL AND h.owner IS NULL AND h.state='ready'
     AND h.binding='BUDGET_DB_'||w.id
+    AND NOT EXISTS(SELECT 1 FROM checkout_holds WHERE workspace=w.id)
     AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE workspace=w.id)
     AND 2=(SELECT count(*) FROM product_routes WHERE workspace=w.id
       AND generation=0 AND state='draining' AND target IS NULL
@@ -44,30 +44,43 @@ const activate = `INSERT INTO product_switch
   ORDER BY id LIMIT (SELECT CASE WHEN n<2 THEN 4-n ELSE 0 END FROM (SELECT (${free}) n))`;
 
 export default {
+  async fetch(req: Request, env: Env) {
+    if (
+      req.method !== "POST" ||
+      req.url !== "https://capacity-internal.invalid/refill"
+    )
+      return new Response(null, { status: 404 });
+    await refill(env);
+    return new Response(null, { status: 204 });
+  },
   async scheduled(_event: ScheduledController, env: Env) {
-    const ids = new Set(env.RESERVE.map((s) => s.id));
-    if (!ids.size || ids.size > 12 || ids.size !== env.RESERVE.length)
-      throw Error("Invalid workspace reserve");
-    const slots = JSON.stringify(env.RESERVE);
-    const check = env.CONTROL.prepare(status).bind(slots);
-    const [before, , after] = await env.CONTROL.batch<{
-      ready: number;
-      staged: number;
-      total: number;
-    }>([
-      check,
-      env.CONTROL.prepare(activate).bind(slots, env.EXPECTED_WORKSPACES),
-      check,
-    ]);
-    const { ready, staged, total } = after.results[0];
-    if (total !== env.EXPECTED_WORKSPACES)
-      throw Error("Workspace inventory changed. Verify the deployment.");
-    console.log("workspace.capacity", {
-      ready,
-      staged,
-      activated: ready - before.results[0].ready,
-    });
-    if (staged === 0)
-      console.warn("Workspace reserve exhausted. Review the group limit.");
+    await refill(env);
   },
 } satisfies ExportedHandler<Env>;
+
+async function refill(env: Env) {
+  const ids = new Set(env.RESERVE.map((s) => s.id));
+  if (!ids.size || ids.size > 12 || ids.size !== env.RESERVE.length)
+    throw Error("Invalid workspace reserve");
+  const slots = JSON.stringify(env.RESERVE);
+  const check = env.CONTROL.prepare(status).bind(slots);
+  const [before, , after] = await env.CONTROL.batch<{
+    ready: number;
+    staged: number;
+    total: number;
+  }>([
+    check,
+    env.CONTROL.prepare(activate).bind(slots, env.EXPECTED_WORKSPACES),
+    check,
+  ]);
+  const { ready, staged, total } = after.results[0];
+  if (total !== env.EXPECTED_WORKSPACES)
+    throw Error("Workspace inventory changed. Verify the deployment.");
+  console.log("workspace.capacity", {
+    ready,
+    staged,
+    activated: ready - before.results[0].ready,
+  });
+  if (staged === 0)
+    console.warn("Workspace reserve exhausted. Review the group limit.");
+}

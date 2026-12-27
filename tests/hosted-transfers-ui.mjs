@@ -188,7 +188,7 @@ async function checkTransfers(browser, control, db, width) {
   await button(register, "Visa card payment").click();
   await expect(
     editor.getByRole("combobox", { name: "Type", exact: true }),
-  ).toHaveValue("transfer");
+  ).toHaveAttribute("value", "transfer");
   await expect(details).toContainText("No suggestions within three days");
   await capture("details", "Link the other side");
   await button(details, "Link the other side").click();

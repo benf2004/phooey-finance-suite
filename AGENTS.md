@@ -1,6 +1,12 @@
 # Phooey monorepo
 
-This is the canonical Phooey repository. Work from this root and the latest main. Use a short-lived worktree/branch for concurrent changes; do not create another permanent clone per feature.
+This is the canonical Phooey repository. Work from this root and the latest main. Use a short-lived worktree and branch for concurrent changes. Do not create another permanent clone per feature.
+
+## Temporary work and disk space
+
+- Remove temporary worktrees after their changes are merged and verified. Check for active use, uncommitted changes, untracked files and unique ignored files first. Preserve any unique work and use `git worktree remove` without forcing removal.
+- Clean up temporary build directories when finished. Remove only directories created for your task, including custom Xcode DerivedData directories, after their builds and tests have stopped.
+- Avoid installing all three products' dependencies for unrelated changes. Reuse existing installs when possible and install only what the affected builds and tests require.
 
 ## Source map
 
@@ -17,11 +23,17 @@ This is the canonical Phooey repository. Work from this root and the latest main
 
 Finance and the account portal intentionally share the root Vite entry/build assets (index.html and apps/finance/public). The root Wrangler configurations build Finance or the combined self-hosted suite; the hosted account gateway is apps/account/src/worker.ts and routes hosted products to isolated storage services. Do not split or duplicate that gateway, change tenancy, or weaken authentication to match directory names. Budget and Invoicer keep separate manifests and lockfiles; shared code has one source.
 
+## Web dropdowns
+
+Do not add native HTML `<select>` elements anywhere in Phooey, including hidden controls and those created programmatically. Use the shared `Select` component in `packages/shared/Select.tsx` for single-choice dropdowns. It enables search automatically for eight or more options. Add icons when they help distinguish choices, and keep a text label for every option.
+
 ## Build and test
 
-Run from the repository root:
+Choose the relevant commands and run them from the repository root.
 
-- npm ci; npm --prefix apps/budget ci; npm --prefix apps/invoicer ci
+- `npm ci` — root dependencies for Finance, Account and suite tooling
+- `npm --prefix apps/budget ci` — Budget dependencies
+- `npm --prefix apps/invoicer ci` — Invoicer dependencies
 - npm run typecheck; npm test — Finance, Account and suite tests
 - npm --prefix apps/budget test; npm --prefix apps/invoicer test
 - npm run build — Finance client and hosted gateway dry-run bundle

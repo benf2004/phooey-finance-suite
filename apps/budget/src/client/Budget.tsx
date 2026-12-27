@@ -16,7 +16,9 @@ import {
   CalendarDays,
   TrendingUp,
 } from "lucide-react";
-import { addDays } from "../engine";
+import { addDays, calculate } from "../engine";
+import type { Result } from "../model";
+import { reportDay, type ReportDates } from "./report-range";
 import { descendants } from "../planning";
 import {
   dashboardKey,
@@ -30,11 +32,12 @@ import {
   calendarDate,
   money,
   registerRows,
+  reportQuery,
   transactionLabel,
 } from "./format";
 import { Dialog } from "./shared";
 import { TransactionForm } from "./transaction-editor";
-import { useBudget } from "./workspace";
+import { Context, useBudget } from "./workspace";
 import { CategoryIcon, IconBadge } from "./CategoryIcon";
 import { PayeeIcon, TransactionIcon } from "./LedgerIcons";
 import { openPlan } from "./plan-navigation";
@@ -124,18 +127,25 @@ function StartingPoint() {
   );
 }
 
+function fullPeriod({ report, period }: Result) {
+  return (
+    report.start === period.start && report.end === addDays(period.end, -1)
+  );
+}
+
 function Watches({ ids }: { ids: string[] }) {
   const { data, result, go, today } = useBudget();
-  const { currency, period } = result;
+  const { currency, period, report } = result;
+  const showPlan = fullPeriod(result);
   const owners = budgetOwnerIds(
     data,
     period.start <= today && today < period.end ? today : period.start,
   );
-  const planRows = spendingPlan(data, result);
+  const planRows = showPlan ? spendingPlan(data, result).budgets : [];
   const limitsFor = limitLookup(
     data.categories,
     period.start,
-    planRows.budgets.flatMap((row) => row.limits ?? []),
+    planRows.flatMap((row) => row.limits ?? []),
   );
   const purchases = new Map(
     result.report.categories.map((c) => [c.id, c.amount]),
@@ -152,10 +162,9 @@ function Watches({ ids }: { ids: string[] }) {
   return list.map((category) => {
     const key = category.id;
     const id = owners.get(key);
-    const plan =
-      limitsFor(key)[0] ?? planRows.budgets.find((b) => b.budgetId === id);
+    const plan = limitsFor(key)[0] ?? planRows.find((b) => b.budgetId === id);
     const envelope = data.envelopes?.find((e) => e.id === id);
-    const children = descendants(data.categories, key, period.start);
+    const children = descendants(data.categories, key, report.end);
     const amount = children.reduce(
       (sum, child) => sum + (purchases.get(child) ?? 0),
       0,
@@ -170,18 +179,26 @@ function Watches({ ids }: { ids: string[] }) {
         type="button"
         className="home-item"
         key={key}
-        onClick={() => openPlan(go, key)}
+        onClick={() => {
+          if (showPlan) return openPlan(go, key);
+          const expenses = report.transactions.filter(
+            (t) => t.type === "expense",
+          );
+          go("transactions", reportQuery(data, expenses, currency, children));
+        }}
       >
         <CategoryIcon
           category={category}
           categories={data.categories}
-          day={period.start}
+          day={report.end}
         />
         <span className="home-copy">
           {category.name}
-          <small className={plan && plan.remaining < 0 ? "negative" : ""}>
-            {caption}
-          </small>
+          {showPlan && (
+            <small className={plan && plan.remaining < 0 ? "negative" : ""}>
+              {caption}
+            </small>
+          )}
         </span>
         <span>{money(amount, currency)}</span>
         <ChevronRight aria-hidden />
@@ -243,8 +260,8 @@ function Cards({ layout }: { layout: Layout }) {
   const recent = useMemo(
     () =>
       registerRows(data, {
-        start: result.period.start,
-        end: addDays(result.period.end, -1),
+        start: result.report.start,
+        end: result.report.end,
         currency: result.currency,
       }),
     [data, result],
@@ -252,7 +269,15 @@ function Cards({ layout }: { layout: Layout }) {
   const fmt = (n: number) => (n > 0 ? "+" : "") + money(n, result.currency);
   const actions = {
     upcoming: ["View schedule", () => go("scheduled")],
-    recent: ["All transactions", () => go("transactions")],
+    recent: [
+      "All transactions",
+      () =>
+        go("transactions", {
+          start: result.report.start,
+          end: result.report.end,
+          currency: result.currency,
+        }),
+    ],
     watch: ["Spending limits", () => openPlan(go)],
     goals: ["Savings envelopes", () => openPlan(go, undefined, "envelopes")],
   } as const;
@@ -374,7 +399,97 @@ function Cards({ layout }: { layout: Layout }) {
     </div>
   );
 }
-export function Budget() {
+
+// A limit and its rollover belong to one budget period. For other ranges
+// show the same posted cash flow and transaction breakdown as Reports.
+function RangeOverview() {
+  const { data, result, go } = useBudget();
+  const { report, currency } = result;
+  const totals = [
+    ["Income", TrendingUp, money(report.income, currency), "income"],
+    ["Total spent", ReceiptText, money(report.expenses, currency), "expense"],
+    ["Posted transactions", ListChecks, report.transactions.length, undefined],
+  ] as const;
+  return (
+    <>
+      <div className="home-hero">
+        <div className="home-section-head">
+          <span>
+            <Wallet aria-hidden />
+            Net cash flow
+          </span>
+          <button onClick={() => go("reports")}>
+            View reports <ArrowRight aria-hidden />
+          </button>
+        </div>
+        <strong>{money(report.net, currency)}</strong>
+      </div>
+      <section aria-label="Range totals" className="home-stats">
+        {totals.map(([label, Icon, amount, type]) => (
+          <button
+            key={label}
+            onClick={() => {
+              const rows = report.transactions.filter(
+                (t) => !type || t.type === type,
+              );
+              go("transactions", reportQuery(data, rows, currency));
+            }}
+          >
+            <Icon aria-hidden />
+            {label}
+            <strong>{amount}</strong>
+            <ChevronRight aria-hidden />
+          </button>
+        ))}
+      </section>
+    </>
+  );
+}
+
+export function Budget({ dates }: { dates?: ReportDates }) {
+  const workspace = useBudget();
+  const { data, today, day, result } = workspace;
+  const date = dates ? reportDay(today, dates) : day;
+  const computed = useMemo(() => {
+    if (
+      !dates ||
+      (date === day &&
+        dates.start === result.report.start &&
+        dates.end === result.report.end)
+    )
+      return result;
+    try {
+      return calculate(data, date, dates);
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "Check the selected dates.";
+    }
+  }, [data, dates, date, day, result]);
+  if (typeof computed === "string")
+    return (
+      <p className="error" role="alert">
+        {computed}
+      </p>
+    );
+  return (
+    <Context.Provider
+      value={{
+        ...workspace,
+        day: date,
+        result: computed,
+        go(page, query) {
+          if (page === "plan") workspace.changeDay(date);
+          workspace.go(page, query);
+        },
+      }}
+    >
+      <Dashboard key={computed.report.start + computed.report.end} />
+    </Context.Provider>
+  );
+}
+
+function Dashboard() {
   const { result, data, session, household, go, open, demo } = useBudget();
   const key = dashboardKey(household.id, session.userId);
   const [layout, setLayout] = useState(() => {
@@ -446,72 +561,80 @@ export function Budget() {
       <div className={"home-layout" + (detail ? " inspecting" : "")}>
         <div className="home-body">
           <div className="home-overview">
-            <div className="home-hero">
-              <div className="home-section-head">
-                <span>
-                  <Wallet aria-hidden />
-                  {configured
-                    ? remaining < 0
-                      ? "Over budget"
-                      : "Left in budget"
-                    : "Spending limits"}
-                </span>
-                <button onClick={() => openPlan(go)}>
-                  {configured ? "View budget" : "Set up budget"}
-                  <ArrowRight aria-hidden />
-                </button>
-              </div>
-              <strong>
-                {configured ? fmt(Math.abs(remaining)) : "Choose your limits"}
-              </strong>
-              {configured ? (
-                <>
-                  <div className="home-meter">
-                    <span style={{ width: ratio + "%" }} />
+            {!fullPeriod(result) ? (
+              <RangeOverview />
+            ) : (
+              <>
+                <div className="home-hero">
+                  <div className="home-section-head">
+                    <span>
+                      <Wallet aria-hidden />
+                      {configured
+                        ? remaining < 0
+                          ? "Over budget"
+                          : "Left in budget"
+                        : "Spending limits"}
+                    </span>
+                    <button onClick={() => openPlan(go)}>
+                      {configured ? "View budget" : "Set up budget"}
+                      <ArrowRight aria-hidden />
+                    </button>
                   </div>
-                  <span className="home-progress">
-                    {fmt(spent)} spent of {fmt(total)}{" "}
-                    <span>Resets {calendarDate(period.end)}</span>
-                  </span>
-                </>
-              ) : (
-                <p>Set limits for the categories you want to track.</p>
-              )}
-            </div>
-            <section aria-label="Period totals" className="home-stats">
-              <button
-                onClick={() => toggle("limits")}
-                aria-expanded={detail === "limits"}
-              >
-                <ListChecks aria-hidden />
-                Spending limits<strong>{fmt(target)}</strong>
-                <ChevronRight aria-hidden />
-              </button>
-              <button
-                onClick={() => toggle("rollover")}
-                aria-expanded={detail === "rollover"}
-              >
-                <CornerDownRight aria-hidden />
-                Rollover<strong>{fmt(carry)}</strong>
-                <ChevronRight aria-hidden />
-              </button>
-              <button
-                onClick={() => toggle("outside")}
-                aria-expanded={detail === "outside"}
-              >
-                <ReceiptText aria-hidden />
-                Outside budget<strong>{fmt(outside)}</strong>
-                <ChevronRight aria-hidden />
-              </button>
-              <button
-                onClick={viewSpending}
-                aria-label={"View period spending, " + fmt(result.spent)}
-              >
-                <TrendingUp aria-hidden />
-                Total spent<strong>{fmt(result.spent)}</strong>
-                <ChevronRight aria-hidden />
-              </button>
-            </section>
+                  <strong>
+                    {configured
+                      ? fmt(Math.abs(remaining))
+                      : "Choose your limits"}
+                  </strong>
+                  {configured ? (
+                    <>
+                      <div className="home-meter">
+                        <span style={{ width: ratio + "%" }} />
+                      </div>
+                      <span className="home-progress">
+                        {fmt(spent)} spent of {fmt(total)}{" "}
+                        <span>Resets {calendarDate(period.end)}</span>
+                      </span>
+                    </>
+                  ) : (
+                    <p>Set limits for the categories you want to track.</p>
+                  )}
+                </div>
+                <section aria-label="Period totals" className="home-stats">
+                  <button
+                    onClick={() => toggle("limits")}
+                    aria-expanded={detail === "limits"}
+                  >
+                    <ListChecks aria-hidden />
+                    Spending limits<strong>{fmt(target)}</strong>
+                    <ChevronRight aria-hidden />
+                  </button>
+                  <button
+                    onClick={() => toggle("rollover")}
+                    aria-expanded={detail === "rollover"}
+                  >
+                    <CornerDownRight aria-hidden />
+                    Rollover<strong>{fmt(carry)}</strong>
+                    <ChevronRight aria-hidden />
+                  </button>
+                  <button
+                    onClick={() => toggle("outside")}
+                    aria-expanded={detail === "outside"}
+                  >
+                    <ReceiptText aria-hidden />
+                    Outside budget<strong>{fmt(outside)}</strong>
+                    <ChevronRight aria-hidden />
+                  </button>
+                  <button
+                    onClick={viewSpending}
+                    aria-label={"View period spending, " + fmt(result.spent)}
+                  >
+                    <TrendingUp aria-hidden />
+                    Total spent<strong>{fmt(result.spent)}</strong>
+                    <ChevronRight aria-hidden />
+                  </button>
+                </section>
+              </>
+            )}
           </div>
           <div className="home-tools">
             <button className="quiet" onClick={customize}>

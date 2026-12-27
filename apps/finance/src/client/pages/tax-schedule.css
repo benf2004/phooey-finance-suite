@@ -16,7 +16,7 @@
   margin-bottom: 16px;
 }
 .tax-controls input,
-.tax-controls select {
+.tax-controls .ph-select {
   min-width: 0;
   font-size: 14px;
 }

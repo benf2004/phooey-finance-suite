@@ -52,14 +52,19 @@ struct MobileAuthorization {
     func exchange(_ code: String, http: BudgetHTTP) async throws -> Credential {
         let invalid = BudgetFailure("Sign-in expired or is unavailable. Please sign in again.")
         guard code.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else { throw invalid }
+        let signingKey = P256.Signing.PrivateKey()
+        let publicKey = Self.urlSafe(signingKey.publicKey.x963Representation)
         let result = try await http.request(
             BudgetServer.hosted.origin + "/auth/mobile/exchange", method: "POST",
-            body: try JSONEncoder().encode(["code": code, "verifier": verifier]))
+            body: try JSONEncoder().encode(["code": code, "verifier": verifier, "key": publicKey]))
         guard result.status == 200 else { throw invalid }
-        let session = try result.cookie(BudgetServer.hosted.cookieName)
-        let expires = Date(timeIntervalSince1970: result.json["expires"].double)
-        let key = Credential(token: session.value, expires: min(expires, session.expires))
-        guard key.validToken else { throw invalid }
+        var key = try result.hostedCredential()
+        // Gateways predating device registration still issue a bounded session.
+        if !result.json["device"].isNull {
+            let id = result.json["device"].string
+            guard id.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else { throw invalid }
+            key.device = BudgetDevice(id: id, signingKey: signingKey.rawRepresentation)
+        }
         return key
     }
 
@@ -73,5 +78,63 @@ struct MobileAuthorization {
     static func urlSafe(_ value: Data) -> String {
         value.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+private extension BudgetHTTP.Reply {
+    func hostedCredential() throws -> Credential {
+        let session = try cookie(BudgetServer.hosted.cookieName)
+        let expires = Date(timeIntervalSince1970: json["expires"].double)
+        let key = Credential(token: session.value, expires: min(expires, session.expires))
+        guard key.validToken else { throw BudgetFailure("Couldn’t verify the Budget session.") }
+        return key
+    }
+}
+
+/// Stored only inside the device-local Keychain credential. Each login uses
+/// a new key. The server receives the public key and proofs, never the secret.
+struct BudgetDevice: Codable {
+    let id: String
+    let signingKey: Data
+
+    private func submit(_ http: BudgetHTTP, revoke: Bool) async throws -> BudgetHTTP.Reply {
+        let key = try P256.Signing.PrivateKey(rawRepresentation: signingKey)
+        let origin = BudgetServer.hosted.origin
+        var fields = ["device": id, "key": MobileAuthorization.urlSafe(key.publicKey.x963Representation)]
+        let failure = BudgetFailure("Couldn’t renew your Budget session. Try again.")
+        var action = "revoke"
+        if !revoke {
+            let reply = try await http.request(
+                origin + "/auth/mobile/challenge", method: "POST", body: try JSONEncoder().encode(fields))
+            action = reply.json["nonce"].string
+            guard reply.status == 200, action.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+            else { throw failure }
+            fields["nonce"] = action
+        }
+        let message = Data("budget-ios:\(origin):\(id):\(action)".utf8)
+        fields["signature"] = MobileAuthorization.urlSafe(try key.signature(for: message).rawRepresentation)
+        return try await http.request(
+            origin + (revoke ? "/auth/mobile/revoke" : "/auth/mobile/refresh"),
+            method: "POST", body: try JSONEncoder().encode(fields))
+    }
+
+    func renew(_ previous: Credential, http: BudgetHTTP) async throws -> Credential {
+        let reply = try await submit(http, revoke: false)
+        if reply.status == 401 {
+            throw ServiceError(status: 401, message: "This device was signed out. Sign in again to continue.")
+        }
+        guard reply.status == 200 else { throw BudgetFailure("Couldn’t renew your Budget session. Try again.") }
+        guard !previous.user.isEmpty, reply.json["userId"].string == previous.user else {
+            throw ServiceError(status: 401, message: "Sign in again to verify your account.")
+        }
+        var next = try reply.hostedCredential()
+        next.user = previous.user
+        next.household = previous.household
+        next.device = self
+        return next
+    }
+
+    func revoke(http: BudgetHTTP) async throws {
+        guard try await submit(http, revoke: true).status == 204 else { throw URLError(.badServerResponse) }
     }
 }

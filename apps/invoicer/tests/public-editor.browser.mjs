@@ -1,3 +1,4 @@
+import { chooseOption } from "../../../tests/choose-option.mjs";
 // Run with Node 24 from invoicer/ after a root build.
 // Route the actual public assets on both the marketing domain and local preview path.
 import { chromium, expect } from "@playwright/test";
@@ -197,7 +198,23 @@ try {
     await expect(button("Currency")).toHaveText("EUR");
     await page.getByText("Branding & format", { exact: true }).click();
     await button("Modern").click();
-    await page.getByRole("combobox", { name: "Paper size" }).selectOption("a4");
+    await chooseOption(page.getByRole("combobox", { name: "Paper size" }), "a4");
+    const locale = page.getByRole("combobox", { name: "Date & number format" });
+    await locale.click();
+    const search = page.getByRole("combobox", { name: "Search options" });
+    await expect(search).toBeFocused();
+    await search.fill("no such locale");
+    await expect(page.getByText("No matching options")).toBeVisible();
+    await search.press("Escape");
+    await expect(locale).toBeFocused();
+    await locale.press("Enter");
+    await search.fill("ENGLISH");
+    await expect(page.getByRole("option")).toHaveCount(4);
+    await search.press("ArrowDown");
+    await search.press("Enter");
+    await expect(locale).toHaveAttribute("value", "en-GB");
+    await expect(locale).toBeFocused();
+    await chooseOption(locale, "en-US");
     await checkWidth();
     await page
       .getByRole("textbox", { name: "Notes", exact: true })

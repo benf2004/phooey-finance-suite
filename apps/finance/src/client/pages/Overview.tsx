@@ -1,3 +1,4 @@
+import { Select } from "../../../../../packages/shared/Select";
 import { isCash } from "../../../../../packages/shared/account-kinds";
 import { roundedTax, upcomingTaxes } from "../tax-schedule";
 import { shortDate } from "../report-selection";
@@ -161,20 +162,17 @@ export default function Overview() {
                 />
               </label>
             </div>
-            <select
+            <Select
               aria-label="Report currency"
               className="report-currency"
               value={currency}
-              onChange={(e) => {
-                if (details.reset()) setCurrency(e.target.value);
+              onChange={(choice) => {
+                if (details.reset()) setCurrency(choice);
               }}
-            >
-              {[...new Set(["USD", ...accounts.map((a) => a.currency)])].map(
-                (c) => (
-                  <option key={c}>{c}</option>
-                ),
-              )}
-            </select>
+              options={[
+                ...new Set(["USD", ...accounts.map((a) => a.currency)]),
+              ].map((c) => ({ value: c, label: c }))}
+            />
           </div>
         </header>
         <ErrorNotice

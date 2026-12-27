@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { budgetDevice, deviceKey, registerBudgetDevice } from "./budget-device";
 import { budgetPage } from "../../budget/src/routes";
 import { budgetLoginFor, dedicatedBudgetEnabled } from "./suite-identities";
 import { checkOrigin, rateLimit } from "../../finance/src/server/auth";
@@ -15,7 +16,7 @@ import {
   consume,
   cookie,
   customer,
-  hasAccess,
+  hasBudget,
   pkceChallenge,
   portal,
   readCookie,
@@ -52,18 +53,14 @@ export async function budgetHandoff(req: Request, env: HostedEnv) {
     );
   const signup = singleParam(params, "signup") === "1";
   if (!account) {
-    const response = redirect(
-      signup
-        ? "/cloud/signup?next=/cloud/budget"
-        : "/cloud/start?next=/cloud/budget",
-      cookie("budget_nonce", nonce, 600),
-    );
-    if (signup) response.headers.append("Set-Cookie", cookie("budget_signup", nonce, 600));
-    return response;
+    // Carry the offer in the verified sign-in destination. It must survive
+    // profile setup and MFA without relying on a second, expiring nonce.
+    if (signup) return redirect("/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbudget");
+    return redirect("/cloud/start?next=/cloud/budget", cookie("budget_nonce", nonce, 600));
   }
   // A signup starts on Budget's offer. Ordinary sign-ins, invitations and
   // native handoffs keep their existing destinations.
-  if (!scoped && !hasAccess(account) && (signup || readCookie(req, "budget_signup") === nonce))
+  if (!scoped && !hasBudget(account) && (signup || readCookie(req, "budget_signup") === nonce))
     return redirect("/cloud/account?plan=budget", cookie("budget_signup", "", 0));
   const ticket = await challenge(
     env,
@@ -88,9 +85,9 @@ async function budgetSession(
   env: HostedEnv,
   origin: string,
   grant: { customer: string; session: string; source?: string },
+  key?: string,
 ) {
   // Logout or a security reset can invalidate the portal session even after a handoff was issued.
-  const raw = randomToken();
   const personal = await budgetLoginFor(env, grant.customer, "personal");
   const sponsor = await budgetLoginFor(env, grant.customer, "sponsor");
   assert(!sponsor, 403, "Use your separate Budget sign-in.");
@@ -99,6 +96,9 @@ async function budgetSession(
       personal.state === "active" && personal.budget_audience === origin &&
       personal.portal_audience === portal(env) + "#budget_portal"
     : !grant.source, 403, "Restart Budget sign-in.");
+  if (key)
+    return registerBudgetDevice(env, origin, grant, personal?.portal_audience ?? portal(env), key);
+  const raw = randomToken();
   const digest = await hash(raw);
   const insert = env.CONTROL.prepare(
     `INSERT INTO sessions(digest,customer,audience,expires)
@@ -149,17 +149,17 @@ async function startNative(req: Request, url: URL, env: HostedEnv) {
 
 async function exchangeNative(req: Request, url: URL, env: HostedEnv) {
   checkOrigin(req);
-  const { code, verifier } = z
-    .object({ code: proof, verifier: proof })
+  const { code, verifier, key } = z
+    .object({ code: proof, verifier: proof, key: deviceKey.optional() })
     .parse(await readJSON(req, 1024));
   const grant = await consume(
     env,
     "budget-native-code:" + url.origin + ":" + (await pkceChallenge(verifier)),
     code,
   );
-  const { expires, value } = await budgetSession(env, url.origin, grant);
+  const { value, ...session } = await budgetSession(env, url.origin, grant, key);
   return Response.json(
-    { expires },
+    session,
     {
       headers: { "Cache-Control": "private, no-store", "Set-Cookie": value },
     },
@@ -185,6 +185,8 @@ export async function budgetDomain(req: Request, env: HostedEnv) {
       return startNative(req, url, env);
     if (url.pathname === "/auth/mobile/exchange" && req.method === "POST")
       return exchangeNative(req, url, env);
+    if (req.method === "POST" && ["/auth/mobile/challenge", "/auth/mobile/refresh", "/auth/mobile/revoke"].includes(url.pathname))
+      return budgetDevice(req, env, url);
     return new Response(null, { status: 405 });
   }
   if (
@@ -206,7 +208,7 @@ export async function budgetDomain(req: Request, env: HostedEnv) {
     // Keep the page on the Budget host. The portal needs only the nonce
     // and whether to start at the sign-up screen.
     const next = singleParam(url.searchParams, "next");
-    const signup = singleParam(url.searchParams, "signup") === "1";
+    const signup = !invite && singleParam(url.searchParams, "signup") === "1";
     const entry = budgetPage(next) ? nonce + "." + next : nonce;
     const res = redirect(
       portal(env) +

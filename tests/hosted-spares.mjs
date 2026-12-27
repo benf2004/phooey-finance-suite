@@ -89,6 +89,8 @@ const run = async (...args) => {
   }
   if (cmd === "queues info")
     return "Number of Consumers: 1\nConsumers: worker:phooey-group-finance-spares";
+  if (cmd === "versions view" && config.name === "phooey-hosted-portal" && read(join(dir, "resources.json")).cloudReserve)
+    assert.ok(config.services.some(s => s.binding === "WORKSPACE_CAPACITY" && s.service === "phooey-workspace-capacity"));
   const key = option("--config")
     .split("/")
     .pop()

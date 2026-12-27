@@ -1,10 +1,11 @@
+import {openCell,type ShardBindings} from "../../../../packages/shards/storage";
 import { z } from "zod";
 import type { Member, Role, Session } from "../model";
 import { body, check, hash, now, token } from "./helpers";
 import { verify } from "./storage";
 export type Maintenance = { kind: "maintenance"; householdId: string; token: string };
 export type Message = Maintenance | { householdId: string; jobId: string };
-export interface Env {
+export interface Env extends ShardBindings {
   LOGO_DEV_PUBLISHABLE_KEY?:string;
   DB?: D1Database;
   CONTROL?: D1Database;
@@ -32,7 +33,11 @@ export type Access = {
 };
 export const registry = (env: Env) => env.CONTROL ?? env.DB!;
 export const hosted = (env: Env) => !!env.CONTROL;
-export function getDatabase(env: Env, access: Pick<Access, "id" | "binding">) {
+export async function getDatabase(env: Env, access: Pick<Access, "id" | "binding">, probe=false) {
+  if (hosted(env) && env.SHARDED==="true") {
+    check(access.binding==="BUDGET_DB_"+access.id.replaceAll("-","_"),503,"Unexpected household binding.");
+    return (await openCell(env, env.CONTROL!, "budget", access.id,probe)).db;
+  }
   const db = hosted(env)
     ? env[`BUDGET_DB_${access.id.replaceAll("-", "_")}`]
     : env.DB;
@@ -138,7 +143,10 @@ export async function identity(req: Request, env: Env): Promise<Actor | null> {
     if (!raw) return null;
     return env
       .CONTROL!.prepare(
-        "SELECT c.id,coalesce(c.display_name,c.email) name,c.email FROM sessions s JOIN hosted_accounts c ON c.id=s.customer WHERE s.digest=? AND s.audience=? AND s.expires>?",
+        `SELECT c.id,coalesce(c.display_name,c.email) name,c.email
+         FROM sessions s JOIN hosted_accounts c ON c.id=s.customer
+         WHERE s.digest IN (?1, (SELECT device FROM budget_mobile_access WHERE digest=?1 AND expires>?3))
+           AND s.audience=?2 AND s.expires>?3`,
       )
       .bind(await hash(raw), env.BUDGET_ORIGIN!, now())
       .first<Actor>();
@@ -163,7 +171,10 @@ export async function logout(req: Request, env: Env) {
           JOIN sessions s ON s.digest=o.digest WHERE s.digest=? AND s.audience=?
         )`,
       ).bind(digest,env.BUDGET_ORIGIN!),
-      env.CONTROL!.prepare("DELETE FROM sessions WHERE digest=? AND audience=?")
+      env.CONTROL!.prepare(
+        `DELETE FROM sessions WHERE audience=?2 AND
+         digest IN (?1, (SELECT device FROM budget_mobile_access WHERE digest=?1))`,
+      )
         .bind(digest,env.BUDGET_ORIGIN!),
     ]);
     return Response.json(
@@ -227,7 +238,7 @@ export async function session(env: Env, actor: Actor): Promise<Session> {
       ownUnavailable = true;
     if (slot?.state === "ready" && !slot.owner) {
       try {
-        await verify(getDatabase(env, slot), slot.id);
+        await verify(await getDatabase(env, slot), slot.id);
         await registry(env)
           .prepare(
             "UPDATE budget_households SET state='active',owner=? WHERE id=? AND owner IS NULL AND state='ready' AND EXISTS(SELECT 1 FROM budget_entitlements e WHERE e.principal=? AND e.household=? AND (e.paid_until>unixepoch() OR e.complimentary OR e.is_admin))",

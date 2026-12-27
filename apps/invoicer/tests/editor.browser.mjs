@@ -1,3 +1,4 @@
+import { chooseOption } from "../../../tests/choose-option.mjs";
 // Run from invoicer after npm run build, using the suite's Playwright installation.
 // Serve only local build assets and intercept all API requests with sample data.
 import { chromium, expect } from "@playwright/test";
@@ -464,7 +465,7 @@ try {
   await expect(row).toBeFocused();
   await page.emulateMedia({ colorScheme: "dark" });
   await shot("mobile-dark");
-  await field("Business").selectOption("second");
+  await chooseOption(field("Business"), "second");
   await expect(field("Search invoices")).toHaveValue("");
   await expect(row).not.toBeVisible();
   await page.getByRole("link", { name: "Customers", exact: true }).click();
@@ -537,13 +538,14 @@ try {
   async function newKey(name, write = false) {
     await button("Create key").click();
     await field("Key name").fill(name);
-    await expect(page.getByRole("combobox", { name: "Access" })).toHaveValue(
-      "read",
-    );
+    await expect(
+      page.getByRole("combobox", { name: "Access" }),
+    ).toHaveAttribute("value", "read");
     if (write)
-      await page
-        .getByRole("combobox", { name: "Access" })
-        .selectOption("write");
+      await chooseOption(
+        page.getByRole("combobox", { name: "Access" }),
+        "write",
+      );
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Create key" })
@@ -564,13 +566,13 @@ try {
     "sample_prefix_test_secret",
   );
   await newKey("Lookup");
-  await field("Business").selectOption("default");
+  await chooseOption(field("Business"), "default");
   await expect(tab("API keys")).toBeVisible();
   await expect(page.locator("body")).not.toContainText(
     "sample_prefix_test_secret",
   );
   await expect(page.locator(".empty-keys")).toBeVisible();
-  await field("Business").selectOption("second");
+  await chooseOption(field("Business"), "second");
   await expect(page.locator(".key-list")).toContainText("Read only");
   page.once("dialog", (dialog) => dialog.dismiss());
   await button("Revoke Lookup").click();
@@ -593,11 +595,11 @@ try {
   await button("New invoice").click();
   await field("Item 1 description").fill("Keep me");
   page.once("dialog", (dialog) => dialog.dismiss());
-  await field("Business").selectOption("default");
-  await expect(field("Business")).toHaveValue("second");
+  await chooseOption(field("Business"), "default");
+  await expect(field("Business")).toHaveAttribute("value", "second");
   await expect(field("Item 1 description")).toHaveValue("Keep me");
   page.once("dialog", (dialog) => dialog.accept());
-  await field("Business").selectOption("default");
+  await chooseOption(field("Business"), "default");
   await expect(row).toBeVisible();
   await expect(field("Search invoices")).toHaveValue("");
   await expect(button("All invoices")).toHaveAttribute("aria-pressed", "true");

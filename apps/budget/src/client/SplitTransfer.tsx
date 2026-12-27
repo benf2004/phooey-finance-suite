@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { useMemo, useState } from "react";
 import type { Action, Transaction } from "../model";
@@ -258,26 +259,23 @@ export function SplitTransfer({
                 show(40);
               }}
             />
-            <select
+            <Select
               aria-label="Filter by account"
               value={account}
-              onChange={(e) => {
-                filter(e.target.value);
+              onChange={(choice) => {
+                filter(choice);
                 show(40);
               }}
-            >
-              <option value="">All accounts</option>
-              {data.accounts
-                .filter(
-                  (a) =>
-                    canTransact(a) && !a.archived && a.currency === currency,
-                )
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-            </select>
+              options={[
+                { value: "", label: "All accounts" },
+                ...data.accounts
+                  .filter(
+                    (a) =>
+                      canTransact(a) && !a.archived && a.currency === currency,
+                  )
+                  .map((a) => ({ value: a.id, label: a.name })),
+              ]}
+            />
           </div>
           <div>
             {available.slice(0, limit).map(option)}

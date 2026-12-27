@@ -27,6 +27,19 @@
     /* Editing works with browser storage disabled. */
   }
 
+  for (const action of document.querySelectorAll(".workspace-panel form")) {
+    action.addEventListener("submit", (event) => {
+      if (action.getAttribute("aria-busy") === "true") {
+        event.preventDefault();
+        return;
+      }
+      action.setAttribute("aria-busy", "true");
+      const button = action.querySelector("button");
+      button.disabled = true;
+      button.textContent = "Please wait…";
+    });
+  }
+
   let unlinkForm;
   if (document.querySelector(".social-notice")) {
     const url = new URL(location.href);

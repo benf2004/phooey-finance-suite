@@ -949,7 +949,11 @@ button[data-action="setup-code"][aria-expanded="true"]:hover {
   flex: 1 1 240px;
   margin: 0;
 }
-.admin-directory input {
+.admin-directory .trial-days {
+  flex: 0 1 108px;
+}
+.admin-directory input,
+.admin-directory select {
   width: 100%;
 }
 .admin-directory table {
@@ -962,7 +966,45 @@ button[data-action="setup-code"][aria-expanded="true"]:hover {
   max-width: 100%;
 }
 .admin-directory th:first-child {
-  width: 38%;
+  width: 30%;
+}
+.admin-directory thead th:nth-child(2) {
+  width: 32%;
+}
+.admin-plan-link {
+  display: block;
+  width: fit-content;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.admin-plan {
+  max-width: 620px;
+  overflow-wrap: anywhere;
+}
+.admin-plan section {
+  margin: 24px 0;
+  padding: clamp(18px, 4vw, 28px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.admin-plan p + h2 {
+  margin-top: 24px;
+}
+.admin-plan form {
+  margin-top: 20px;
+}
+.admin-plan form p {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 0 0 20px;
+}
+.admin-plan label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.admin-plan form a {
+  display: inline-block;
+  margin: 12px;
 }
 .admin-directory tbody th {
   font-weight: 500;
@@ -1097,6 +1139,9 @@ button[data-action="setup-code"][aria-expanded="true"]:hover {
   }
   .admin-directory .admin-grant {
     padding: 20px;
+  }
+  .admin-directory .trial-days {
+    flex: 1 1 100%;
   }
   .admin-directory form button {
     width: 100%;

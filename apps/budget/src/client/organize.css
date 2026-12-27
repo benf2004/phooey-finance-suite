@@ -35,7 +35,7 @@
   margin-bottom: 12px;
   flex-wrap: wrap;
 }
-.org-toolbar select {
+.org-toolbar .ph-select {
   width: auto;
   max-width: 100%;
 }
@@ -334,10 +334,10 @@
     padding: 10px;
     gap: 4px;
   }
-  .org-toolbar:has(select) .org-search {
+  .org-toolbar:has(.ph-select) .org-search {
     flex-basis: 100%;
   }
-  .org-toolbar select {
+  .org-toolbar .ph-select {
     flex: 1;
   }
   .org-list .org-square {

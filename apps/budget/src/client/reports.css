@@ -2,11 +2,11 @@
   min-width: 0;
   margin-top: 22px;
 }
-.reports :is(button, select, input, summary, .rp-scroll):focus-visible {
+.reports :is(button, input, summary, .rp-scroll):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-.reports :is(select, input) {
+.reports :is(.ph-select, input) {
   min-width: 0;
   max-width: 100%;
   min-height: 36px;
@@ -79,7 +79,7 @@
   color: var(--muted);
   min-width: 0;
 }
-.rp-filters :is(select, input) {
+.rp-filters :is(.ph-select, input) {
   width: 100%;
   margin-top: 5px;
   display: block;
@@ -326,7 +326,7 @@
 }
 @media (max-width: 850px) {
   .reports table button,
-  .reports :is(button, select, input, summary) {
+  .reports :is(button, input, summary) {
     min-height: 44px;
   }
   .rp-toolbar {
@@ -378,7 +378,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .rp-filters :is(input, select) {
+  .rp-filters :is(input, .ph-select) {
     font-size: 16px;
     padding-inline: 6px;
   }
@@ -401,7 +401,7 @@
     grid-template-columns: 1fr;
   }
 }
-.reports .heading select {
+.reports .heading .ph-select {
   width: auto;
 }
 .reports table th:first-child {
@@ -642,8 +642,8 @@
   font-size: 13px;
   color: var(--muted);
 }
-.rp-axes select,
-.rp-rates select {
+.rp-axes .ph-select,
+.rp-rates .ph-select {
   font-size: 14px;
   font-weight: 450;
 }

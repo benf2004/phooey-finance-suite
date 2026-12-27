@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { Field } from "./ui";
 
 export function TransactionTaxFields({
@@ -14,17 +15,16 @@ export function TransactionTaxFields({
   return (
     <div className="field-row">
       <Field label="Jurisdiction">
-        <select
+        <Select
           required
           value={jurisdiction}
-          onChange={(e) => setJurisdiction(e.target.value)}
-        >
-          <option disabled value="">
-            Choose…
-          </option>
-          <option value="federal">Federal</option>
-          <option value="state">State</option>
-        </select>
+          onChange={setJurisdiction}
+          options={[
+            { value: "", label: "Choose…", disabled: true },
+            { value: "federal", label: "Federal" },
+            { value: "state", label: "State" },
+          ]}
+        />
       </Field>
       <Field label="Tax year">
         <input

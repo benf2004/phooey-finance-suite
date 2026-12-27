@@ -4,7 +4,7 @@
   border-block: 1px solid var(--line);
   margin-block: 24px;
 }
-.budget-import :is(form, fieldset, label, select, input, .stack, .pair) {
+.budget-import :is(form, fieldset, label, .ph-select, input, .stack, .pair) {
   min-width: 0;
   max-width: 100%;
 }
@@ -43,23 +43,6 @@
 .budget-import .bank-setup label {
   flex: 1 1 230px;
   max-width: 470px;
-}
-.budget-import .bank-link {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, min(45%, 330px));
-  align-items: center;
-  gap: 12px;
-  padding-block: 12px;
-  border-top: 1px solid var(--line);
-}
-.budget-import .bank-link:last-child {
-  border-bottom: 1px solid var(--line);
-}
-.budget-import .bank-link:has(:checked) {
-  color: var(--blue);
-}
-.budget-import .bank-link select {
-  color: var(--ink);
 }
 .budget-import label:has(input[type="file"]) {
   align-self: start;
@@ -151,9 +134,6 @@
   accent-color: var(--blue);
 }
 @media (max-width: 600px) {
-  .budget-import .bank-link {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .budget-import .csv-rows :is(th, td) {
     padding-inline: 4px;
   }
@@ -167,7 +147,7 @@
 .budget-import .csv-in {
   color: #137046;
 }
-.budget-import .csv-rows td select {
+.budget-import .csv-rows td .ph-select {
   display: block;
   margin-top: 6px;
 }

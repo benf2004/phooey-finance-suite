@@ -69,6 +69,8 @@ import Observation
         monitor?.cancel()
         expiry?.cancel()
     }
+    @ObservationIgnored private var renewal: Task<Credential, Error>?
+    private(set) var waitingForRenewal = false
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var indexes: [String: [String: JSON]] = [:]
@@ -170,6 +172,9 @@ import Observation
     private func lock() {
         if !household.id.isEmpty { widgets?.set(false, for: scope) }
         expiry?.cancel()
+        renewal?.cancel()
+        renewal = nil
+        waitingForRenewal = false
         clearSelection()
         authenticated = false
         credential = nil
@@ -182,7 +187,9 @@ import Observation
         credential = key
         if !server.isHosted { invitation = nil }
         authenticated = true
+        waitingForRenewal = key.expires <= .now && key.canRenew
         expiry?.cancel()
+        if waitingForRenewal { return }
         expiry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, key.expires.timeIntervalSinceNow)))
             guard !Task.isCancelled else { return }
@@ -191,6 +198,11 @@ import Observation
     }
     func checkExpiry() {
         if let credential, credential.expires <= Date() {
+            if credential.canRenew {
+                waitingForRenewal = true
+                widgets?.clear()
+                return
+            }
             lock()
             error = "Your session expired. Sign in again to continue."
         }
@@ -205,10 +217,10 @@ import Observation
             }
         }
         monitor?.start(queue: DispatchQueue(label: "Budget.network"))
-        guard let key = vault.load(), key.expires > Date() else { widgets?.clear(); return }
+        guard let key = vault.load(), key.expires > Date() || key.canRenew else { widgets?.clear(); return }
         authorize(key)
         do {
-            if let snap = try local.read(key.user, key.household) {
+            if !waitingForRenewal, let snap = try local.read(key.user, key.household) {
                 try validate(snap.session, for: key)
                 guard snap.session["households"].array.contains(where: { $0.id == key.household }) else {
                     throw BudgetFailure("Refresh to verify your household.")
@@ -223,7 +235,7 @@ import Observation
         await refresh()
     }
     /// The password or installation key never leaves the authentication client.
-    /// Only a verified, short-lived session can be persisted.
+    /// Persist the session and any device key only after verifying the user.
     func signIn(_ value: Credential) async throws {
         try Task.checkCancellation()
         guard !busy, !signedIn, value.validToken else {
@@ -251,7 +263,7 @@ import Observation
     func signOut() async {
         guard !busy else { return }
         let key = credential
-        let user = session["userId"].string
+        let user = key?.user ?? session["userId"].string
         let previous = local
         lock()
         invitation = nil
@@ -259,7 +271,15 @@ import Observation
         if !user.isEmpty {
             do { try previous.prune(user, keeping: []) } catch { self.error = error.localizedDescription }
         }
-        if let key { _ = try? await perform("/api/logout", key, "POST", nil) }
+        if let key {
+            if key.canRenew, let device = key.device {
+                do {
+                    try await device.revoke(http: http)
+                    return
+                } catch { /* Also try the ordinary logout endpoint while the cookie is valid. */ }
+            }
+            if key.validToken { _ = try? await perform("/api/logout", key, "POST", nil) }
+        }
     }
     func receive(_ input: String) {
         guard server.isHosted else {
@@ -300,13 +320,48 @@ import Observation
     func request(_ path: String, method: String = "GET", body: JSON? = nil) async throws -> JSON {
         try await send(path, method, try body?.encoded())
     }
+    // Share a single refresh across simultaneous reads. A late response must
+    // never put a signed-out device or a different household back in Keychain.
+    private func renew(_ key: Credential) async throws -> Credential {
+        guard let current = credential, current.device?.id == key.device?.id,
+            key.canRenew, let device = key.device else { throw CancellationError() }
+        if current.token != key.token { return current }
+        if let renewal { return try await renewal.value }
+        let task = Task {
+            var next = try await device.renew(key, http: http)
+            try Task.checkCancellation()
+            guard let active = self.credential, active.token == key.token else { throw CancellationError() }
+            next.household = active.household
+            try self.vault.save(next)
+            self.authorize(next)
+            return next
+        }
+        renewal = task
+        defer { if credential?.device?.id == device.id { renewal = nil } }
+        return try await task.value
+    }
+
     private func send(_ path: String, _ method: String, _ bytes: Data?) async throws -> JSON {
         checkExpiry()
         guard let key = credential else { throw BudgetFailure("Sign in to Budget.") }
         let identity = generation
         let route = path.hasPrefix("/api/") ? path : "/api/households/" + household.id + path
         do {
-            let response = try await perform(route, key, method, bytes)
+            let due = key.canRenew && key.expires.timeIntervalSinceNow < 120
+            let access = due ? try await renew(key) : key
+            try Task.checkCancellation()
+            guard generation == identity else { throw CancellationError() }
+            let response: JSON
+            do {
+                response = try await perform(route, access, method, bytes)
+            } catch let failure as ServiceError where failure.status == 401 && key.canRenew && !due {
+                // A clock difference can make the server expire the cookie first.
+                guard generation == identity else { throw CancellationError() }
+                let fresh = try await renew(key)
+                try Task.checkCancellation()
+                guard generation == identity else { throw CancellationError() }
+                response = try await perform(route, fresh, method, bytes)
+            }
             guard generation == identity else { throw CancellationError() }
             online = true
             return response

@@ -24,6 +24,27 @@ Keep general billing management limited to payment methods and cancellation. For
 
 Managed sync is unavailable. Do not create a sync line item. The quote counts distinct active Plaid Item IDs across the entire subscription. One or two cost $5/year total, then each additional Item costs $5/year. Customer-owned SimpleFIN remains independently billed.
 
+## Admin trials
+
+Apply CONTROL migration `0022_admin_trials.sql` after 0021 before releasing the account gateway. Hosted Budget needs the private `/ready/*` route to run before the asset fallback. No changes to Stripe prices or subscriptions are needed.
+
+On `/admin`, use **Grant a free trial** with the primary account email. Choose Budget, Finance with Invoicer, or all three apps and enter 1–3,650 whole days. The clock starts immediately. For a new address, share the signup link shown after saving. The recipient must verify the same address. For a separate Budget login, grant access to the sponsor.
+
+A repeat grant keeps the later expiry for each selected product. It leaves other products and existing billing alone. A manual trial counts toward the one introductory trial per account. Expiration keeps the workspace assigned for future use. The directory and account settings show active trial deadlines in UTC.
+
+## Managing existing plans
+
+Apply CONTROL migration `0024_admin_plans.sql` after 0023 before deploying the gateway. Existing complimentary accounts retain all apps. In **Admin → User directory**, check **Plan and access** for the current products, source of access and UTC dates. Select **Manage plan** to review a change for that account. Multiple grants can overlap. Changing one leaves the others intact.
+
+- For a manual trial, leave the days blank to keep the expiry. Adding an app gives it the remaining trial time. Entering days sets a new term for all selected apps. **End trial** ends both manual grants.
+- A complimentary plan can cover either product or both. Removing it keeps the workspace and its data.
+- For an active annual Stripe subscription or Stripe trial, sign in again if prompted and review the account, product change, prices and date before selecting **Confirm Stripe plan change**. The existing Stripe item changes immediately with [no prorations](https://docs.stripe.com/billing/subscriptions/change-price). The new annual price applies at the next billing date. The current trial or paid term keeps its end date. Gifts are read-only. Discounts and scheduled changes block price changes.
+- Apply CONTROL migration `0025_subscription_cancellation.sql` after 0024 before deploying cancellation controls. In **Manage plan → Cancel subscription**, choose **End of billing period** (the default), **End of trial** for a Stripe trial, or **Immediately**. Select **Review cancellation**, check the email, apps and cutoff, then confirm. [Stripe cancellation](https://docs.stripe.com/billing/subscriptions/cancel) stops renewal without issuing an automatic refund or credit. Immediate cancellation is permanent. It ends only subscription access and preserves manual grants and workspace data. Accounts with active or queued gifts remain protected.
+
+Admin and the account page show the scheduled cutoff after reconciliation. A scheduled subscription can still be ended immediately. Stripe webhook reconciliation clears the schedule if renewal resumes or the subscription ends. Existing schedules created before migration appear after the next reconciliation.
+
+Plan changes are recorded in `admin_plan_changes`. If a Stripe update is unverified, check the subscription and webhook reconciliation before retrying. Never grant paid access by manually changing the local plan.
+
 ## Updating production
 
 Build the portal, workspace and Invoicer from the same clean checkout of the latest `origin/main`. Run `npm run check`, then `npm run build` and `npm --prefix apps/invoicer run build:hosted` to replace the self-hosted test assets with the hosted builds. Use that checkout for any Melody updates too.
@@ -32,7 +53,7 @@ Record the commit SHA in each deployment message. Check that `origin/main` still
 
 ## Deployment model
 
-The commercial portal and workspace Workers are separate from the personal deployment. The portal holds customer identity, subscription state, sign-in challenges, and the workspace registry in CONTROL. Each provisioned workspace has a distinct ledger D1 database, private R2 bucket, queue, hostname, and encryption key. The paid beta uses a pre-provisioned pool. A workspace is reserved before opening checkout. An occupied slot stays assigned on cancellation. Never assign an existing customer's ledger or bucket to another person. Provision additional empty slots as demand grows.
+The commercial portal and workspace Workers are separate from the personal deployment. The portal holds customer identity, subscription state, sign-in challenges, and the workspace registry in CONTROL. Each provisioned workspace has a distinct ledger D1 database, private R2 bucket, queue, hostname, and encryption key. The paid beta uses a pre-provisioned pool. Checkout holds an empty slot until Stripe confirms access or expiry. A confirmed subscription or trial permanently assigns that slot, including after cancellation. Never assign an existing customer's ledger or bucket to another person. Provision additional empty slots as demand grows.
 
 Each hosted app sends signed-out visitors from its root to its own public site. The **Sign in** links start the appropriate session on the app domain.
 
@@ -54,7 +75,7 @@ See the [sign-in pre-launch review](sign-in-review.md) for test coverage and out
 
 For an existing installation, ship the Melody changes, apply CONTROL migrations through `0010_signup_profile.sql` in order, then update the workspace Workers and the portal together. The Melody client setup adds a unique index on non-social sign-in addresses, excluding deleted identities. If duplicate addresses prevent index creation, review those identities before retrying. Google and Apple identities can still share an address.
 
-Signup requires the owner’s name. A business name is optional. For email signup, Melody sends a six-digit code before creating the password login. The code expires after five minutes or five attempts. Resending replaces the code for that signup. Step 1 verifies the address. Step 2 collects the owner’s name and password, with an optional business name. Changing the address discards the code, ticket and password. An existing customer can sign in and manage their password in Account settings. The Melody release applies `apps/account/hosted/melody/client.sql` to its own database for signup challenges and the two profile attributes. The portal saves the supplied details when creating the customer or claiming an invitation. New Google and Apple users complete their profile after the provider verifies their email.
+Signup requires the owner’s name. A business name is optional. For email signup, Melody sends a six-digit code before creating the password login. The code expires after five minutes or five attempts. Resending replaces the code for that signup. Step 1 verifies the address. Step 2 collects the owner’s name, an optional business name and a password. The browser checks that both password entries match and sends the password once. Changing the address discards the code, ticket and both password entries. An existing customer can sign in and manage their password in Account settings. The Melody release applies `apps/account/hosted/melody/client.sql` to its own database for signup challenges and the two profile attributes. The portal saves the supplied details when creating the customer or claiming an invitation. New Google and Apple users complete their profile after the provider verifies their email.
 
 The optional **Set up two-factor authentication next** checkbox opens setup after signup. Users can enroll an authenticator app or a passkey, or skip setup and continue to their original destination. Checking the box alone does not enable two-factor authentication.
 
@@ -101,7 +122,13 @@ For deprecated single-user Finance deployments, set ADMIN_KEY to a random secret
 
 The iPhone target is apps/finance/ios/PhooeyFinance.xcodeproj. Its system-browser sign-in uses a one-use code bound to the app's verifier and the subscriber's workspace. Choose an Apple development team and provision the bundle identifier before archiving. The app has no App Store listing until it is signed, submitted and released.
 
-Point the Stripe webhook at `https://finance.phooey.foo/cloud/webhook` for checkout.session.completed, customer.subscription.created/updated/deleted, invoice.paid, and invoice.payment_failed. Use a separate signing secret per environment. Handlers verify the signed body and read the current subscription at Stripe. Repeated and out-of-order deliveries can be retried safely. Monitor failed webhook deliveries in Stripe.
+Point the Stripe webhook at `https://finance.phooey.foo/cloud/webhook` for checkout.session.completed, checkout.session.expired, customer.subscription.created/updated/deleted, invoice.paid, and invoice.payment_failed. Use a separate signing secret per environment. Handlers verify the signed body and read the current subscription at Stripe. Repeated and out-of-order deliveries can be retried safely. Monitor failed webhook deliveries in Stripe.
+
+## Trial signup and recovery
+
+Apply CONTROL migration `0023_checkout_holds.sql` before updating Workers. For installations with a cloud reserve, deploy the private [capacity Worker](shared-products-runbook.md#automatic-workspace-refill) before the portal that calls it. Regenerate hosted configs from the verified manifest and deploy Budget with the `/ready/*` Worker route before the account gateway. Keep the expiry webhook enabled. The portal’s scheduled job also checks older holds against Stripe in batches of ten. Never clear an existing owner to free a slot.
+
+In staging, follow the Budget trial link through verification, optional second-factor setup and Stripe Checkout. Confirm the $10 annual price, a 30-day trial without a card, and an active household on return. Test cancellation, expired login, lost webhook delivery and concurrent signup. An eligible Finance trial owner can open `/cloud/account?plan=budget` and choose **Switch my trial to Budget**. Verify that Stripe updates the existing item, retains the trial deadline and ends Finance and Invoicer access. Paid Finance subscriptions retain the separate bundle upgrade path.
 
 ## Release rehearsal
 

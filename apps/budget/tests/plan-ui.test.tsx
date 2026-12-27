@@ -174,7 +174,7 @@ describe("Plan setup and permissions", () => {
     expect(editor).toContain('aria-label="Transit limit"');
     expect(editor).not.toContain("Budget name");
     expect(editor).toMatch(
-      /Repeats.*Once.*Weekly.*Custom.*Roll over unused limit/,
+      /Repeats.*role="combobox".*Each budget period.*Roll over unused limit/,
     );
   });
 });
@@ -460,7 +460,7 @@ describe("Plan assignments and navigation", () => {
     ]);
     const row = spendingPlan(d, calculate(d, today)).budgets[0];
     const html = render(d, <LimitEdit row={row} />);
-    expect(html).toContain("This and future periods");
+    expect(html).toMatch(/Apply to.*role="combobox".*value="once"/);
     expect(html).toContain("This period");
     expect(html).toContain("Restore regular limit");
     expect(html).toContain("-$17.00");

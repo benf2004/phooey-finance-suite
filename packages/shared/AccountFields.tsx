@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import {
   Banknote,
   Bitcoin,
@@ -13,8 +14,6 @@ import {
   Wallet,
 } from "lucide-react";
 import {
-  accountGroups,
-  accountLabels,
   canBudget,
   isCredit,
   isValued,
@@ -41,30 +40,6 @@ export const accountIcons = {
   asset: PiggyBank,
   other: Wallet,
 };
-export function AccountOptions({ existing }: { existing?: AccountKind }) {
-  return (
-    <>
-      {accountGroups.map((group) => {
-        const choices = group.kinds.filter(
-          (k) =>
-            !existing || (isValued(existing) ? k === existing : !isValued(k)),
-        );
-        return choices.length ? (
-          <optgroup key={group.name} label={group.name}>
-            {choices.map((k) => (
-              <option key={k} value={k}>
-                {accountLabels[k]}
-              </option>
-            ))}
-          </optgroup>
-        ) : null;
-      })}
-      {(existing === "asset" || existing === "other") && (
-        <option value={existing}>{accountLabels[existing]}</option>
-      )}
-    </>
-  );
-}
 export function AccountHint({ kind }: { kind: AccountKind }) {
   if (isValued(kind))
     return (
@@ -101,39 +76,35 @@ export function VehicleFields({
     <>
       <label className="field">
         Vehicle class
-        <select
+        <Select
           value={value.category}
-          onChange={(e) =>
+          onChange={(choice) =>
             onChange({
               ...value,
-              category: e.target.value as Vehicle["category"],
+              category: choice as Vehicle["category"],
             })
           }
-        >
-          {Object.entries(vehicleClasses).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
+          options={Object.entries(vehicleClasses).map(([k, v]) => ({
+            value: k,
+            label: v,
+          }))}
+        />
       </label>
       <label className="field">
         Depreciation
-        <select
+        <Select
           value={value.pattern}
-          onChange={(e) =>
+          onChange={(choice) =>
             onChange({
               ...value,
-              pattern: e.target.value as Vehicle["pattern"],
+              pattern: choice as Vehicle["pattern"],
             })
           }
-        >
-          {Object.entries(patterns).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
+          options={Object.entries(patterns).map(([k, v]) => ({
+            value: k,
+            label: v,
+          }))}
+        />
       </label>
       {value.pattern === "custom" && (
         <label className="field">

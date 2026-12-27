@@ -1,3 +1,4 @@
+import { budgetDevice } from "./fixtures/budget-device";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { issueSession, pkceChallenge } from "../apps/account/src/control";
@@ -129,13 +130,16 @@ async function native() {
     const callback = new URL(accepted.headers.get("location")!);
     expect(callback.searchParams.get("state")).toBe(state);
     const code = callback.searchParams.get("code");
+    const { key } = await budgetDevice(budget);
     const redeem = () =>
       request(budget + "/auth/mobile/exchange", {
         method: "POST",
         headers: { Origin: budget, "Content-Type": "application/json" },
-        body: JSON.stringify({ code, verifier }),
+        body: JSON.stringify({ code, verifier, key }),
       });
-    expect((await redeem()).status).toBe(200);
+    const issued = await redeem();
+    expect(issued.status).toBe(200);
+    expect(await issued.json()).toMatchObject({ device: expect.any(String) });
     expect((await redeem()).status).toBe(400);
     expect(
       sql.prepare("SELECT customer FROM sessions WHERE audience=?").all(budget),

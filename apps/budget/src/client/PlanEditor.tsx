@@ -1,3 +1,4 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canBudget } from "../../../../packages/shared/account-kinds";
 import { useMemo, useState } from "react";
 import { z } from "zod";
@@ -72,10 +73,9 @@ function Recurrence({
       <div className={date ? "pair target-fields" : undefined}>
         <label>
           {label}
-          <select
+          <Select
             value={rule}
-            onChange={(event) => {
-              const next = event.target.value;
+            onChange={(next) => {
               change(next);
               const preset = intervals.find((o) => o.label === next);
               if (preset) {
@@ -91,18 +91,20 @@ function Recurrence({
                 set(nextSchedule);
               } else if (next === "Custom" && !date) set({ ...value, anchor });
             }}
-          >
-            {!calendar && (
-              <>
-                <option>Each budget period</option>
-                <option>Once</option>
-              </>
-            )}
-            {intervals.map(({ label }) => (
-              <option key={label}>{label}</option>
-            ))}
-            <option>Custom</option>
-          </select>
+            options={[
+              ...(!calendar
+                ? [
+                    {
+                      value: "Each budget period",
+                      label: "Each budget period",
+                    },
+                    { value: "Once", label: "Once" },
+                  ]
+                : []),
+              ...intervals.map(({ label }) => ({ value: label, label })),
+              { value: "Custom", label: "Custom" },
+            ]}
+          />
         </label>
         {date && (
           <label>
@@ -270,21 +272,22 @@ export function LimitEdit({ row }: { row: BudgetRow }) {
         </label>
         <label>
           Apply to
-          <select
+          <Select
             disabled={!target || target.once}
             value={temporary ? "once" : "future"}
-            onChange={(e) => {
-              const once = e.target.value === "once";
+            onChange={(choice) => {
+              const once = choice === "once";
               setTemporary(once);
               if (!edited)
                 setInput(
                   inputFor(once ? row.target : (target?.amount ?? 0), currency),
                 );
             }}
-          >
-            <option value="once">This period</option>
-            <option value="future">This and future periods</option>
-          </select>
+            options={[
+              { value: "once", label: "This period" },
+              { value: "future", label: "This and future periods" },
+            ]}
+          />
         </label>
       </div>
       <small>
@@ -855,20 +858,24 @@ export function PlanEditor({
                   <div className="pair pf-rule">
                     <label>
                       Limit rule
-                      <select
+                      <Select
                         value={strategy}
-                        onChange={(e) => {
-                          setStrategy(e.target.value as typeof strategy);
-                          if (e.target.value !== "fixed") {
+                        onChange={(choice) => {
+                          setStrategy(choice as typeof strategy);
+                          if (choice !== "fixed") {
                             setRollover(true);
                             setRule("Each budget period");
                           }
                         }}
-                      >
-                        <option value="fixed">Fixed amount</option>
-                        <option value="refill">Refill to this limit</option>
-                        <option value="balance">Reach a balance by date</option>
-                      </select>
+                        options={[
+                          { value: "fixed", label: "Fixed amount" },
+                          { value: "refill", label: "Refill to this limit" },
+                          {
+                            value: "balance",
+                            label: "Reach a balance by date",
+                          },
+                        ]}
+                      />
                     </label>
                     {strategy === "balance" && (
                       <div>
@@ -938,17 +945,17 @@ export function PlanEditor({
                   <div className="pair">
                     <label>
                       Cover overspending from
-                      <select
+                      <Select
                         value={cover}
-                        onChange={(e) => setCover(e.target.value)}
-                      >
-                        <option value="">No automatic moves</option>
-                        {choices.map((r) => (
-                          <option key={r.budgetId} value={r.budgetId}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setCover}
+                        options={[
+                          { value: "", label: "No automatic moves" },
+                          ...choices.map((r) => ({
+                            value: r.budgetId,
+                            label: r.name,
+                          })),
+                        ]}
+                      />
                     </label>
                     {cover && (
                       <label>

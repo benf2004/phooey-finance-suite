@@ -1,6 +1,23 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
-import { currencies, type Preset } from "../shared/model";
+import { currencies, type InvoiceDocument, type Preset } from "../shared/model";
+
+const formats = {
+  "en-US": "English (US)",
+  "en-GB": "English (UK)",
+  "en-CA": "English (Canada)",
+  "en-AU": "English (Australia)",
+  "de-DE": "German",
+  "fr-FR": "French",
+  "es-ES": "Spanish",
+  "it-IT": "Italian",
+  "pt-PT": "Portuguese",
+} satisfies Record<InvoiceDocument["locale"], string>;
+
+export const localeOptions = Object.entries(formats).map(([value, name]) => ({
+  value,
+  label: name + " · " + value,
+}));
 
 interface Choice {
   id: string;

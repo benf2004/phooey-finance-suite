@@ -149,12 +149,16 @@ if (m.budgetOrigin) {
   }
   (gateway.routes??=[]).push({pattern:new URL(host).hostname,custom_domain:true});
   (gateway.services??=[]).push({binding:'BUDGET',service:'phooey-hosted-budget'});
+  if (m.cloudReserve?.length)
+    gateway.services.push({ binding: "WORKSPACE_CAPACITY", service: "phooey-workspace-capacity" });
   const queue='phooey-hosted-budget-jobs';
   budget={
     name:'phooey-hosted-budget',main:resolve(root,'apps/budget/src/worker.ts'),
     compatibility_date:base.compatibility_date,compatibility_flags:base.compatibility_flags,
     workers_dev:false,preview_urls:false,
-    assets:{...base.assets,run_worker_first:['/api/*','/mcp','/oauth/*','/.well-known/*'],directory:resolve(root,'apps/budget/dist-hosted')},
+    // Checkout and gift redemption require a 204 from the private readiness
+    // handler. The SPA fallback would return index.html with status 200.
+    assets:{...base.assets,run_worker_first:['/ready/*','/api/*','/mcp','/oauth/*','/.well-known/*'],directory:resolve(root,'apps/budget/dist-hosted')},
     vars: {
       BUDGET_ORIGIN: host,
       ...(logo && { LOGO_DEV_PUBLISHABLE_KEY: logo }),

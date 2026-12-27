@@ -2,6 +2,8 @@
 
 This is the operator guide for the [migration design](shared-product-workers.md). Configuration is opt-in. Generating it never changes live routes. Use synthetic data locally and rehearse in an isolated staging account before requesting a production release.
 
+For the coordinated three-product database migration, follow [Shared D1 storage](sharded-storage.md). The storage overlay requires a separate release decision.
+
 ## Local checks
 
 Use Node 24.11+ and the three dependency installs in [AGENTS.md](../AGENTS.md). Run in order because the suite and hosted builds replace the same static assets.
@@ -21,7 +23,9 @@ The [capacity check](../tests/hosted-capacity.mjs) compiles a temporary 5,000-wo
 
 ## Automatic workspace refill
 
-The private [capacity Worker](../deployment/workspace-capacity/worker.ts) runs on Cloudflare at 01:52, 07:52, 13:52 and 19:52 UTC. It has only a CONTROL binding and a verified list of reserve slots. It has no HTTP handler, public routes, cloud management credentials or tenant keys. It counts unassigned, routable workspaces with a ready Budget household. Below two free workspaces it releases enough reserve slots to restore four, up to the remaining reserve. One D1 transaction checks ownership and routing, activates each pair through `product_switch` and reports ready, staged and activated counts. Repeated or overlapping ticks cannot overfill the pool.
+The private [capacity Worker](../deployment/workspace-capacity/worker.ts) runs on Cloudflare at 01:52, 07:52, 13:52 and 19:52 UTC. It has only a CONTROL binding and a verified list of reserve slots. The account gateway can also request an immediate refill over its private `WORKSPACE_CAPACITY` binding when a reservation finds no slot. The Worker accepts only a fixed internal POST and takes no caller-supplied slot or resource identifiers. It has no public routes, cloud management credentials or tenant keys. Both paths count unassigned, routable workspaces with a ready Budget household, excluding pending checkouts. Below two free workspaces it releases enough reserve slots to restore four, up to the remaining reserve. One D1 transaction checks ownership and routing, activates each pair through `product_switch` and reports ready, staged and activated counts. Repeated or overlapping ticks cannot overfill the pool.
+
+Apply CONTROL migration `0023_checkout_holds.sql` before deploying either Worker. Install the capacity Worker before the gateway. The portal retries allocation once after requesting a refill. Unpublished attempts become reclaimable after 15 minutes. A published checkout holds its slot until Stripe confirms expiry or access, even if the customer closes the browser. The old owner records stay intact.
 
 Resource creation happens at release time. The `spares` group is capped at 12 total including assigned, staged and quarantined workspaces. Each slot has three databases, one bucket, one queue and independent keys. Watch `workspace.capacity` and reserve exhaustion warnings in Cloudflare logs. An exhausted group needs operator review before adding another group. The Worker cannot buy infrastructure or deploy code.
 

@@ -1,6 +1,7 @@
 // Run after npm run build. Exercise the packaged gateway in workerd, including
 // Request construction, provider verification and the private Melody binding.
 // All identities, signing keys and D1 data are disposable. No external network.
+import { budgetDevice } from "./fixtures/budget-device.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -134,11 +135,33 @@ async function login(combined) {
   const accept = await request(handoff.headers.get("location"), 303, entry);
   const callback = new URL(accept.headers.get("location"));
   assert.equal(callback.searchParams.get("state"), proof.state);
+  const signer = await budgetDevice(budget);
   const exchange = await request(budget + "/auth/mobile/exchange", 200, "", {
     code: callback.searchParams.get("code"),
     verifier,
+    ...(combined ? { key: signer.key } : {}),
   });
-  assert(cookie(exchange, "session"));
+  const original = cookie(exchange, "session");
+  if (!combined) return;
+
+  const { device } = await exchange.json();
+  const mobile = budget + "/auth/mobile/";
+  const registration = { device, key: signer.key };
+  const challenge = await request(mobile + "challenge", 200, "", registration);
+  const { nonce: renewal } = await challenge.json();
+  const renewalProof = {
+    ...registration,
+    nonce: renewal,
+    signature: await signer.sign(device, renewal),
+  };
+  const refreshed = await request(mobile + "refresh", 200, "", renewalProof);
+  assert.notEqual(cookie(refreshed, "session"), original);
+  assert.equal((await refreshed.json()).userId, "owner");
+  await request(mobile + "refresh", 400, "", renewalProof);
+  await request(mobile + "revoke", 204, "", {
+    ...registration,
+    signature: await signer.sign(device, "revoke"),
+  });
 }
 try {
   const db = await mf.getD1Database("CONTROL");

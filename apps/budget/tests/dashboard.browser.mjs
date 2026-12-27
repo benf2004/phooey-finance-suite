@@ -1,3 +1,4 @@
+import { chooseOption } from "../../../tests/choose-option.mjs";
 // Local demo only. Open a temporary Vite process and an isolated browser.
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
@@ -75,14 +76,79 @@ try {
         const file = name + (width === 390 ? "-mobile" : "") + ".png";
         await preview.screenshot({
           path: fileURLToPath(
-            new URL("../../finance/public/business/assets/" + file, import.meta.url),
+            new URL(
+              "../../finance/public/business/assets/" + file,
+              import.meta.url,
+            ),
           ),
           animations: "disabled",
         });
       }
       await preview.close();
     }
-    const limits = page.getByRole("button", { name: /^Spending limits/ });
+    const range = page.getByRole("combobox", { name: "Date range" });
+    const option = (name) => page.getByRole("option", { name, exact: true });
+    await range.click();
+    assert.deepEqual(await page.getByRole("option").allTextContents(), [
+      "This month",
+      "Last month",
+      "Last 3 months",
+      "Last 6 months",
+      "Last 12 months",
+      "This quarter",
+      "This year",
+      "Previous year",
+      "All time",
+      "Custom",
+    ]);
+    await check("date menu");
+    await page.screenshot({ path: output + width + "-menu.png" });
+    await range.press("ArrowDown");
+    await range.press("Enter");
+    assert.match(await range.innerText(), /Last month/);
+    assert.equal(
+      await page.getByText("Market House", { exact: true }).count(),
+      0,
+    );
+    await range.click();
+    await option("All time").click();
+    await page.getByRole("button", { name: /^Total spent/ }).click();
+    await button("Back to Dashboard").click();
+    assert.match(await range.innerText(), /All time/);
+    await range.click();
+    await option("Last 3 months").click();
+    const spent = await page
+      .locator(".home-stats button")
+      .filter({ hasText: "Total spent" })
+      .locator("strong")
+      .innerText();
+    await button("View reports").click();
+    const expenses = page
+      .locator(".rp-metrics > div")
+      .filter({ hasText: "Expenses" });
+    assert.equal(await expenses.locator("strong").innerText(), spent);
+    assert.match(await range.innerText(), /Last 3 months/);
+    await range.click();
+    assert.equal(
+      await option("Last 3 months").getAttribute("aria-selected"),
+      "true",
+    );
+    await option("Custom").click();
+    await dialog.getByLabel("From").fill("2020-02-01");
+    await dialog.getByLabel("Through").fill("2020-02-12");
+    await button("Apply").click();
+    await dialog.waitFor({ state: "hidden" });
+    await button("Dashboard").click();
+    assert.match(await range.innerText(), /2020/);
+    await page.getByText("No transactions this period.").waitFor();
+    await range.click();
+    await range.press("Escape");
+    assert.equal(await range.getAttribute("aria-expanded"), "false");
+    await range.click();
+    await option("This month").click();
+    const limits = page
+      .locator(".home-stats")
+      .getByRole("button", { name: /^Spending limits/ });
     await limits.click();
     await dialog.getByRole("heading", { name: "Period breakdown" }).waitFor();
     await check("breakdown");
@@ -125,7 +191,7 @@ try {
     await check("watched category");
     await page.screenshot({ path: output + width + "-plan.png" });
     await dialog
-      .getByRole("button", { name: /^View Groceries spending/ })
+      .getByRole("button", { name: /^View Groceries direct spending/ })
       .click();
     const edit = button("Change category for Market House, Groceries");
     await edit.waitFor();
@@ -202,8 +268,8 @@ try {
       page.getByRole("group", { name: "Settings sections" }),
     ).click();
     const theme = page.getByRole("combobox", { name: "Theme", exact: true });
-    assert.equal(await theme.inputValue(), wasDark ? "" : "dark");
-    await theme.selectOption(wasDark ? "dark" : "");
+    assert.equal(await theme.getAttribute("value"), wasDark ? "" : "dark");
+    await chooseOption(theme, wasDark ? "dark" : "");
     if (await menu.isVisible()) await menu.click();
     await toggle.waitFor();
     await check("sidebar theme");

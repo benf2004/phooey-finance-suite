@@ -1,3 +1,6 @@
+import { headroom } from "./shards";
+import { maintenance } from "../../../packages/shards/storage";
+import { isPlan } from "./pricing";
 import { workspaceService } from "./product-routing";
 import { budgetAssociation } from "./budget-native";
 import { z } from "zod";
@@ -14,6 +17,7 @@ import {
   readJSON,
 } from "../../finance/src/server/util";
 import {
+  reapCheckouts,
   hasFinance as active,
   hasAccess,
   hasBudget,
@@ -50,7 +54,7 @@ import {budgetDomain, budgetHandoff} from "./budget-domain";
 import { invoiceAlias, invoiceDomain, invoiceEntry, invoiceHandoff, invoiceOrigin } from "./invoicer-domain";
 import { forwardInvoice, publicInvoiceRead } from "./invoicer";
 import { socialProviders, startSocial, finishSocial } from "./social";
-import { addBudget, checkout, billingPortal, webhook, refreshCheckout } from "./billing";
+import { addBudget, checkout, billingPortal, webhook, refreshCheckout, refreshHeldCheckouts, switchTrial } from "./billing";
 import { accountPage, accountUpdate, saveHostedName } from "./account";
 import { finishSignup, signupBody } from "./signup";
 import { readAccountPreferences } from "../../finance/src/server/preferences";
@@ -263,8 +267,15 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       return marketingPage(env, new Request(new URL("/business/", req.url), req));
     if (p.startsWith("/assets/") && read) return env.ASSETS.fetch(req);
     if (!isApp) {
-      if (read && ["/cloud/signup", "/cloud/start", "/dashboard", "/dashboard/", "/cloud/account", "/cloud/open", "/invoicer", "/invoicer/"].includes(p))
+      if (read && ["/cloud/signup", "/cloud/start", "/dashboard", "/dashboard/", "/cloud/account", "/cloud/open", "/invoicer", "/invoicer/"].includes(p)) {
+        const plan = url.searchParams.get("plan");
+        const next = url.searchParams.get("next");
+        if (p === "/cloud/account" && isPlan(plan))
+          return redirect(portal(env) + p + "?plan=" + plan);
+        if ((p === "/cloud/start" || p === "/cloud/signup") && next?.startsWith("/cloud/account?plan=") && signInDestination(next) === next)
+          return redirect(portal(env) + p + "?next=" + encodeURIComponent(next));
         return redirect(portal(env) + p);
+      }
       return new Response("Not found", { status: 404 });
     }
   }
@@ -402,7 +413,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
             (separateBudget ? '<p>Your separate Budget sign-in is a different account.</p>' : "") :
             '<p>This browser is signed out. Sign in to manage sessions on your other devices.</p>') +
           '<div class="actions"><a class="button" href="/cloud/start?next=/cloud/account">Sign in</a><a href="https://phooey.foo/">Back to Phooey</a></div>');
-    for (const name of ["session", "dashboard", "sheets", "pending", "ceremony", "login", "review", "social_google", "social_apple", "invoice_nonce", "finance_start", "mobile", "budget_nonce", "budget_signup", "budget_review", "budget_email_review"])
+    for (const name of ["session", "dashboard", "sheets", "pending", "ceremony", "login", "review", "social_google", "social_apple", "invoice_nonce", "finance_start", "mobile", "budget_nonce", "budget_signup", "signup_plan", "budget_review", "budget_email_review"])
       res.headers.append("Set-Cookie", cookie(name, "", 0));
     return res;
   }
@@ -447,6 +458,8 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
         return sessionExpired();
       if (c) {
         if (p === "/cloud/open" && !active(c)) return redirect("/cloud/account");
+        if(env.SHARDED==="true" && !active(c) && hasBudget(c))
+          return read && !p.startsWith("/api/") ? redirect(portal(env)+"/cloud/account?plan=budget") : jsonError("Finance subscription required.",402);
         const assigned = await workspace(env, c.id);
         const service = assigned && workspaceService(env, assigned.id);
         if (assigned && env.CANONICAL_APP === "true")
@@ -482,7 +495,16 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if (req.method === "GET" && (p === "/cloud/social/google" || p === "/cloud/social/apple"))
       return startSocial(env, req, p.endsWith("google") ? "google" : "apple");
     if ((p === "/cloud/start" || p === "/cloud/signup") && req.method === "GET") {
+      const retry = readCookie(req, "signup_plan");
+      if (!url.searchParams.has("next") && isPlan(retry))
+        return redirect(p + "?next=" + encodeURIComponent("/cloud/account?plan=" + retry));
       const destination = signInDestination(url.searchParams.get("next") ?? undefined);
+      if(env.SHARDED==="true" && p==="/cloud/signup" && !c && destination.startsWith("/cloud/account?plan=")){
+        const plan=destination.slice("/cloud/account?plan=".length);
+        if(isPlan(plan) && !(await headroom(env.CONTROL))[plan])
+          return page("New signups for this plan are paused",
+            '<p>Please try again later. Existing accounts still work.</p><a class="button" href="/cloud/start?next='+encodeURIComponent(destination)+'">Sign in to an existing account</a>',503);
+      }
       const mode = url.searchParams.get("signins");
       if (dedicatedBudgetEnabled(env) && !budgetInvitesEnabled(env) && p === "/cloud/signup" && !c &&
           destination === "/cloud/account?plan=bundle" && mode !== "shared" && mode !== "separate")
@@ -519,6 +541,9 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       const next = signInDestination(p + url.search) === p + url.search ? p + url.search : p;
       return redirect("/cloud/start?next=" + encodeURIComponent(next));
     }
+    const offer = p === "/cloud/switch-trial" ? "budget" : url.searchParams.get("plan");
+    if (!c && (p === "/cloud/checkout" || p === "/cloud/switch-trial") && isPlan(offer))
+      return redirect("/cloud/start?next=" + encodeURIComponent("/cloud/account?plan=" + offer));
     if (!c) return redirect("/cloud/start");
     if(isApp&&p==="/cloud/sessions")return activeSessions(req,env,c);
     if(isApp&&(p==="/cloud/gifts"||p.startsWith("/cloud/gifts/")))return giftPage(req,env,c);
@@ -527,6 +552,11 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if (p === "/cloud/checkout" && req.method === "POST") {
       const plan = url.searchParams.size === 1 ? url.searchParams.get("plan") : null;
       return redirect(c.is_admin ? "/cloud/open" : await checkout(env, c, plan));
+    }
+    if (p === "/cloud/switch-trial" && req.method === "POST") {
+      await switchTrial(env, c);
+      // Keep the POST redirect on the portal to respect the form-action policy.
+      return redirect("/cloud/account?plan=budget");
     }
     if (p === "/cloud/add-budget" && req.method === "POST")
       return redirect(await addBudget(env, c));
@@ -555,8 +585,14 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     }
     if (p === "/cloud/account") {
       assert(read, 405, "Use GET.");
-      if (url.searchParams.get("checkout") === "complete" && !hasAccess(c) && c.checkout_id) {
-        await refreshCheckout(env, c);
+      if (url.searchParams.get("checkout") === "complete" && c.checkout_id) {
+        if (c.paid_until <= now()) await refreshCheckout(env, c);
+        const current = await customer(env, req);
+        if (current?.plan === "budget" && hasBudget(current) && env.BUDGET_ORIGIN)
+          return redirect(env.BUDGET_ORIGIN + "/auth/login");
+        if (current?.checkout_plan === "budget" && current.paid_until <= now() && current.checkout_id)
+          return page("Checking your Budget subscription",
+            '<p>We’re waiting for confirmation from Stripe. You don’t need to start another trial.</p><a class="button" href="/cloud/account?checkout=complete">Check again</a><a href="/cloud/account?plan=budget">Return to Budget plan</a>');
         return redirect("/cloud/account");
       }
       // An existing dashboard may already have a name from before hosted profiles.
@@ -570,7 +606,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
           c.display_name = data?.displayName ?? null;
         }
       }
-      const links = slot && (active(c) || c.finance_until > now() - 30 * 86400)
+      const links = slot && (active(c) || (!hasBudget(c) && c.finance_until > now() - 30 * 86400))
         ? { dashboard: workspaceLink(env, slot), invoicer: workspaceLink(env, slot, true) }
         : null;
       return accountPage(req, env, c, links);
@@ -697,6 +733,7 @@ function jsonError(error: string, status: number) {
 }
 export default {
   async fetch(req: Request, env: HostedEnv, ctx: ExecutionContext) {
+    if(env.PHOOEY_MAINTENANCE==="true")return maintenance();
     try {
       if (env.WORKSPACE_ID) assert(await dedicatedActive(env),503,"Workspace unavailable.");
       return await route(req, env, ctx);
@@ -733,6 +770,11 @@ export default {
       const message = conflict
         ? "This record changed. Review its current values before saving."
         : errorMessage(e);
+      const failed = new URL(req.url);
+      const plan = failed.pathname === "/cloud/switch-trial" ? "budget"
+        : failed.pathname === "/cloud/checkout" ? failed.searchParams.get("plan") : null;
+      if (isPlan(plan) && req.headers.get("Accept")?.includes("text/html"))
+        return page("Unable to continue", `<p role="alert">${escape(message)}</p><a class="button" href="/cloud/account?plan=${plan}">Return to ${plan === "budget" ? "Budget" : "your plan"}</a>`, status);
       return req.headers.get("Accept")?.includes("text/html")
         ? page(
             "Unable to continue",
@@ -745,18 +787,21 @@ export default {
     }
   },
   async scheduled(event: ScheduledController, env: HostedEnv) {
+    if(env.PHOOEY_MAINTENANCE==="true")return;
     if (!env.WORKSPACE_ID) {
       await retryClosures(env);
-      if (
+      await refreshHeldCheckouts(env);
+      if(env.SHARDED==="true")await reapCheckouts(env.CONTROL);
+      if (env.SHARDED !== "true" &&
         !(await env.CONTROL.prepare(
-          "SELECT id FROM workspaces WHERE owner IS NULL AND id IN (SELECT workspace FROM routable_workspaces) LIMIT 1",
+          "SELECT id FROM available_workspaces LIMIT 1",
         ).first())
       )
         await operationalAlert(env, "workspace_capacity");
-      if (env.BUDGET_ORIGIN) {
+      if (env.SHARDED !== "true" && env.BUDGET_ORIGIN) {
         const spare = await env.CONTROL.prepare(
-          `SELECT 1 FROM workspaces w JOIN budget_households h ON w.id=h.id
-           WHERE w.owner IS NULL AND w.id IN (SELECT workspace FROM routable_workspaces) AND h.owner IS NULL AND h.state='ready' LIMIT 1`,
+          `SELECT 1 FROM available_workspaces w JOIN budget_households h ON w.id=h.id
+           WHERE h.owner IS NULL AND h.state='ready' AND h.binding='BUDGET_DB_'||replace(w.id,'-','_') LIMIT 1`,
         ).first();
         if (!spare) await operationalAlert(env, "budget_capacity");
         const badMapping = await env.CONTROL.prepare(
@@ -792,6 +837,7 @@ export default {
     } else await legacy.scheduled(event, env);
   },
   async queue(batch: MessageBatch<{ jobId: string }>, env: HostedEnv) {
+    if(env.PHOOEY_MAINTENANCE==="true")return batch.retryAll({delaySeconds:60});
     if (!await dedicatedActive(env)) return batch.retryAll({delaySeconds:60});
     const slot = await ownerSlot(env);
     if (slot?.owner && active(slot)) {

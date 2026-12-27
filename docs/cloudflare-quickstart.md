@@ -28,7 +28,7 @@ For an existing deployment, retain the $19 bundle ID in `stripePrice`. Set `stri
 
 Melody returns the browser to `https://finance.phooey.foo/cloud/callback`. The launch command registers this Finance client automatically. Renew the Apple JWT before the expiry date printed by the setup script.
 
-Select Stripe events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`. Bank syncing is billed separately.
+Select Stripe events `checkout.session.completed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`. Bank syncing is billed separately.
 
 To deploy just the private identity Worker before configuring billing, run `npm run hosted:launch -- prepare` followed by `npm run hosted:auth`. The public sign-in URL becomes available once the Finance portal owns its domain.
 

@@ -118,7 +118,7 @@
 .invoice-paper * {
   min-width: 0;
 }
-.invoice-paper select,
+.invoice-paper .ph-select,
 .invoice-paper input,
 .invoice-paper textarea {
   font: inherit;
@@ -151,7 +151,7 @@
   background: none;
   border-color: transparent;
 }
-.invoice-paper.is-locked :is(button, .upload-label, select) {
+.invoice-paper.is-locked :is(button, .upload-label, .ph-select) {
   display: none;
 }
 .invoice-paper .editable-label {

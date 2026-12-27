@@ -1,3 +1,4 @@
+import { chooseOption } from "./choose-option.mjs";
 // Run after npm run build. Every request stays inside an isolated browser and Worker.
 import { chromium, expect } from "@playwright/test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -294,7 +295,7 @@ try {
   await expect(button(editor, "Category")).toHaveText("Office");
   await expect(
     editor.getByRole("combobox", { name: "Type", exact: true }),
-  ).toHaveValue("expense");
+  ).toHaveAttribute("value", "expense");
   await expect(
     editor.getByRole("textbox", { name: "Notes", exact: true }),
   ).toHaveValue("Note survives unlink");
@@ -319,9 +320,10 @@ try {
   await expect(page).toHaveURL(origin + "/transactions?account=bank");
   await page.setViewportSize({ width: 390, height: 844 });
   await button(register, "Card payment").click();
-  await editor
-    .getByRole("combobox", { name: "Type", exact: true })
-    .selectOption("transfer");
+  await chooseOption(
+    editor.getByRole("combobox", { name: "Type", exact: true }),
+    "transfer",
+  );
   await expect(
     details.getByRole("heading", { name: "Matching transaction" }),
   ).toBeVisible();
@@ -360,7 +362,7 @@ try {
   await button(editor, "Unlink transfer").click();
   await expect(
     editor.getByRole("combobox", { name: "Type", exact: true }),
-  ).toHaveValue("income");
+  ).toHaveAttribute("value", "income");
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.goto(origin + "/transactions");
   // One selected row opens the manual search directly in transaction details.
@@ -399,9 +401,10 @@ try {
   await page.goto(origin + "/transactions?new=1");
   await expect(button(create, "Account")).toContainText("Checking");
   await create.getByLabel("Date", { exact: true }).fill("2026-09-02");
-  await create
-    .getByRole("combobox", { name: "Type", exact: true })
-    .selectOption("transfer");
+  await chooseOption(
+    create.getByRole("combobox", { name: "Type", exact: true }),
+    "transfer",
+  );
   await expect(
     draft.getByRole("heading", { name: "Matching transaction" }),
   ).toBeVisible();
@@ -512,7 +515,7 @@ try {
   await editor.getByRole("option", { name: /Card repayment/ }).click();
   await expect(
     editor.getByRole("combobox", { name: "Type", exact: true }),
-  ).toHaveValue("transfer");
+  ).toHaveAttribute("value", "transfer");
   await editor.getByLabel(/^Amount/).fill("19.87");
   await expect(button(details, "Link the other side")).toBeDisabled();
   await expect(details).toContainText("Save the change in payment direction");
@@ -560,7 +563,7 @@ try {
     await button(register, "Saved card payment").click();
     await expect(
       editor.getByRole("combobox", { name: "Type", exact: true }),
-    ).toHaveValue("transfer");
+    ).toHaveAttribute("value", "transfer");
     await expect(row(details, "First credit")).toBeVisible();
     await expect(details.getByText("OR", { exact: true })).toBeVisible();
     await capture("actions");
@@ -572,16 +575,15 @@ try {
     );
     await capture("picker");
     const account = details.getByRole("combobox", { name: "Matching account" });
-    await expect(account.getByRole("option", { name: "Checking" })).toHaveCount(
-      1,
-    );
-    await account.selectOption("reserve-card");
+    await account.click();
+    await expect(page.getByRole("option", { name: "Checking" })).toHaveCount(1);
+    await chooseOption(account, "reserve-card");
     await expect(details.getByRole("listitem")).toHaveCount(1);
     await expect(row(details, "Second credit")).toBeVisible();
-    await account.selectOption("card");
+    await chooseOption(account, "card");
     await expect(details.getByRole("listitem")).toHaveCount(2);
     await expect(row(details, "Second credit")).toHaveCount(0);
-    await account.selectOption("");
+    await chooseOption(account, "");
     await expect(details.getByRole("listitem")).toHaveCount(3);
     await filterCandidates("No such account", 0);
     await expect(button(details, "Confirm link")).toHaveCount(0);
@@ -636,9 +638,10 @@ try {
   }
   // Phone users can search without a destination or amount and cancel before saving.
   await page.goto(origin + "/transactions?new=1");
-  await create
-    .getByRole("combobox", { name: "Type", exact: true })
-    .selectOption("transfer");
+  await chooseOption(
+    create.getByRole("combobox", { name: "Type", exact: true }),
+    "transfer",
+  );
   await expect(button(draft, "Link the other side")).toBeInViewport();
   await capture("add");
   await button(draft, "Link the other side").click();
@@ -732,9 +735,10 @@ try {
   await page.reload();
   await button(register, "Dividend paid").click();
   await button(details, "Link the other side").click();
-  await details
-    .getByRole("combobox", { name: "Matching account" })
-    .selectOption("bank");
+  await chooseOption(
+    details.getByRole("combobox", { name: "Matching account" }),
+    "bank",
+  );
   await confirmCandidate("Dividend reinvested");
   await mutate(button(details, "Unlink transfer"), "DELETE", "/dividend");
   await expect(button(details, "Link the other side")).toBeVisible();

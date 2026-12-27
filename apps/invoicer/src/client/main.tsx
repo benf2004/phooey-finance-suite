@@ -1,3 +1,4 @@
+import { Select } from "@shared/Select";
 import {
   invoicePath,
   currentPath,
@@ -285,23 +286,19 @@ function App() {
     </button>
   );
   const themePicker = (
-    <label className="theme-picker" title="Appearance">
+    <Select
+      className="theme-picker"
+      title="Appearance"
+      aria-label="Appearance"
+      value={theme.value}
+      onChange={(choice) =>
+        setTheme(themeChoices.find((t) => t.value === choice)!)
+      }
+      options={themeChoices}
+    >
       <theme.icon size={18} />
       <span>{theme.label}</span>
-      <select
-        aria-label="Appearance"
-        value={theme.value}
-        onChange={(e) =>
-          setTheme(themeChoices.find((t) => t.value === e.target.value)!)
-        }
-      >
-        {themeChoices.map((t) => (
-          <option key={t.value} value={t.value}>
-            {t.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    </Select>
   );
   function switchBusiness(id: string, target: string) {
     listView.current = blankList;
@@ -365,29 +362,25 @@ function App() {
           <div className="invoice-main">
             <header className="workspace-context">
               <Wordmark onHome={goHome} />
-              <label className="business-switcher" title={selectedBusiness}>
+              <Select
+                className="business-switcher"
+                title={selectedBusiness}
+                aria-label="Business"
+                id="business-switch"
+                value={businessId}
+                onChange={(choice) => {
+                  if (canLeaveDraft())
+                    switchBusiness(choice, path === "/api" ? "/api" : "/");
+                }}
+                options={businesses.map((b) => ({
+                  value: b.id,
+                  label: b.name,
+                }))}
+              >
                 <Building2 size={17} />
                 <strong>{selectedBusiness}</strong>
                 <ChevronDown size={16} />
-                <select
-                  aria-label="Business"
-                  id="business-switch"
-                  value={businessId}
-                  onChange={(e) => {
-                    if (canLeaveDraft())
-                      switchBusiness(
-                        e.target.value,
-                        path === "/api" ? "/api" : "/",
-                      );
-                  }}
-                >
-                  {businesses.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              </Select>
               <button
                 className="text-button"
                 aria-label="Add business"

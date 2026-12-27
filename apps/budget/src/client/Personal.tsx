@@ -1,6 +1,9 @@
+import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { useState, useEffect } from "react";
 import {
+  Sun,
+  Moon,
   Bell,
   BellOff,
   Mail,
@@ -41,16 +44,11 @@ export function Personal() {
     return (
       <label className="pref-line" key={name}>
         {title}
-        <select
+        <Select
           value={localStorage.getItem(id) ?? options[0][0]}
-          onChange={(e) => update(id, e.target.value)}
-        >
-          {options.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          onChange={(choice) => update(id, choice)}
+          options={options.map(([value, label]) => ({ value, label }))}
+        />
       </label>
     );
   }
@@ -62,13 +60,14 @@ export function Personal() {
       </h2>
       <label className="pref-line">
         Theme
-        <select
+        <Select
           value={darkMode ? "dark" : ""}
-          onChange={(e) => changeDarkMode(e.target.value === "dark")}
-        >
-          <option value="">Light</option>
-          <option value="dark">Dark</option>
-        </select>
+          onChange={(choice) => changeDarkMode(choice === "dark")}
+          options={[
+            { value: "", label: "Light", icon: Sun },
+            { value: "dark", label: "Dark", icon: Moon },
+          ]}
+        />
       </label>
       {select("density", "Navigation and row spacing", [
         ["", "Standard"],

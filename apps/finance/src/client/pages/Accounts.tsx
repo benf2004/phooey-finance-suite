@@ -1,4 +1,8 @@
 import {
+  AccountTypeGrid,
+  AccountTypeField,
+} from "../../../../../packages/shared/AccountTypeGrid";
+import {
   accountLabels,
   isValued,
   isCredit,
@@ -26,7 +30,6 @@ import {
 import { formatMoney } from "../../shared/money";
 import type { Account } from "../../shared/models";
 import {
-  AccountOptions,
   AccountHint,
   VehicleFields,
 } from "../../../../../packages/shared/AccountFields";
@@ -180,6 +183,27 @@ function AccountEditor({
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
   const valued = isValued(data.kind);
+  const [picker, setPicker] = useState<"create" | "change" | null>(
+    account ? null : "create",
+  );
+  if (picker)
+    return (
+      <Modal
+        key="types"
+        wide
+        title={picker === "create" ? "Create account" : "Change account type"}
+        onClose={picker === "create" ? onClose : () => setPicker(null)}
+      >
+        <AccountTypeGrid
+          existing={account?.kind}
+          selected={picker === "change" ? data.kind : undefined}
+          onSelect={(kind) => {
+            setData({ ...data, kind });
+            setPicker(null);
+          }}
+        />
+      </Modal>
+    );
   return (
     <Modal title={account ? "Edit account" : "Add account"} onClose={onClose}>
       <form
@@ -224,16 +248,12 @@ function AccountEditor({
           />
         </Field>
         <div className="field-row">
-          <Field label="Account type">
-            <select
-              value={data.kind}
-              onChange={(e) =>
-                setData({ ...data, kind: e.target.value as typeof data.kind })
-              }
-            >
-              <AccountOptions existing={account?.kind} />
-            </select>
-          </Field>
+          <AccountTypeField
+            kind={data.kind}
+            onChangeType={
+              isValued(account?.kind) ? undefined : () => setPicker("change")
+            }
+          />
           <Field label="Currency">
             <input
               required

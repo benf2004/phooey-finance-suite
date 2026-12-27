@@ -12,6 +12,7 @@ import React, {
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
+  CalendarDays,
   Plug,
   FileText,
   Shapes,
@@ -63,6 +64,7 @@ import {
   type TransactionAppearance,
 } from "../shared/transaction-appearance";
 const Overview = lazy(() => import("./pages/Overview"));
+const Calendar = lazy(() => import("./pages/Calendar"));
 const Transactions = lazy(() => import("./pages/Transactions"));
 const AttachmentDocumentPage = lazy(() => import("./AttachmentDocumentPage"));
 const Payees = lazy(() => import("./Payees"));
@@ -74,6 +76,7 @@ const Settings = lazy(() => import("./pages/Settings"));
 const nav = [
   { path: "/", name: "Overview", icon: LayoutDashboard },
   { path: "/transactions", name: "Transactions", icon: ArrowLeftRight },
+  { path: "/calendar", name: "Calendar", icon: CalendarDays },
   { path: "/accounts", name: "Accounts", icon: Landmark },
   { path: "/payees", name: "Payees", icon: Users },
   { path: "/categories", name: "Categories & rules", icon: Shapes },
@@ -81,6 +84,9 @@ const nav = [
   { path: "/taxes", name: "Tax planner", icon: Calculator },
   { path: "/connections", name: "Connections", icon: Plug },
 ];
+const quickNav = ["/", "/accounts", "/transactions", "/payees"].map(
+  (path) => nav.find((item) => item.path === path)!,
+);
 function Wordmark({ onHome }: { onHome?: () => void }) {
   return (
     <div className="wordmark">
@@ -541,7 +547,9 @@ function App() {
                 ? Connections
                 : active === "/settings"
                   ? Settings
-                  : Overview;
+                  : active === "/calendar"
+                    ? Calendar
+                    : Overview;
   const workspaceTools = (
     <div className="topbar-actions">
       {isPreview ? (
@@ -792,7 +800,7 @@ function App() {
             </main>
             {compactNavigation && (
               <nav className="finance-tabs" aria-label="Quick navigation">
-                {[menu[0], menu[2], menu[1], menu[3]].map((n) => (
+                {quickNav.map((n) => (
                   <a
                     key={n.path}
                     href={workspaceHref(n.path)}

@@ -1,3 +1,4 @@
+import { budgetDevice } from "./fixtures/budget-device";
 import { describe, expect, it } from "vitest";
 import { sqlite, fixture, app } from "./fixtures/hosted";
 import {
@@ -253,8 +254,12 @@ describe("Budget product boundaries", () => {
     const { request, cookie } = hosting();
     const { route } = await startBudgetLogin(request, "?signup=1");
     const prompt = await request(route.href);
-    const Cookie = [...prompt.headers.getSetCookie().map(c => c.split(";")[0]), await cookie("guest",app)].join("; ");
-    const resumed = await request(app + "/cloud/budget", {headers:{Cookie}});
+    const login = new URL(prompt.headers.get("Location")!, app);
+    expect(login.pathname).toBe("/cloud/signup");
+    expect(login.searchParams.get("next")).toBe("/cloud/account?plan=budget");
+    expect(await (await request(login.href)).text()).toContain("/cloud/social/google?next=%2Fcloud%2Faccount%3Fplan%3Dbudget");
+    const Cookie = await cookie("guest", app);
+    const resumed = await request(login.href, {headers:{Cookie}});
     expect(resumed.headers.get("Location")).toBe("/cloud/account?plan=budget");
     const ordinary = await startBudgetLogin(request, "");
     const regular = await request(ordinary.route.href, {headers:{Cookie}});
@@ -323,7 +328,6 @@ describe("Budget product boundaries", () => {
 
   it.each([
     ["", "/cloud/start", ""],
-    ["?signup=1", "/cloud/signup", ""],
     ["?signup=1&signup=1", "/cloud/start", ""],
     ["?next=transactions", "/cloud/start", "transactions"],
   ])(
@@ -338,8 +342,7 @@ describe("Budget product boundaries", () => {
       expect(route.href).toBe(
         app +
           "/cloud/budget?nonce=" +
-          nonce +
-          (path === "/cloud/signup" ? "&signup=1" : ""),
+          nonce,
       );
       const prompt = await request(route.href);
       const login = new URL(prompt.headers.get("location")!, app);
@@ -590,11 +593,11 @@ describe("Budget product boundaries", () => {
       (await request(target, { headers: { Cookie: browser } })).status,
     ).toBe(400);
     const code = callback.searchParams.get("code");
-    return (proof = verifier, from = origin) =>
+    return (proof = verifier, from = origin, key?: string) =>
       request(origin + "/auth/mobile/exchange", {
         method: "POST",
         headers: { Origin: from, "Content-Type": "application/json" },
-        body: JSON.stringify({ code, verifier: proof }),
+        body: JSON.stringify({ code, verifier: proof, key }),
       });
   }
   it("exchanges one verifier-bound native code for a guest Budget session", async () => {
@@ -644,6 +647,120 @@ describe("Budget product boundaries", () => {
     ).toBeUndefined();
     expect((await call(guest, "/logout", {})).status).toBe(200);
     expect((await call(guest, "/session")).status).toBe(401);
+  });
+  async function registeredDevice() {
+    const ctx = hosting();
+    const { key, sign } = await budgetDevice(origin);
+    const exchange = await nativeGrant(ctx, "owner");
+    const accepted = await exchange(undefined, origin, key);
+    expect(accepted.status).toBe(200);
+    const { device } = await accepted.json<{ device: string }>();
+    const cookie = accepted.headers.getSetCookie()[0].split(";")[0];
+    const post = (path: string, extra = {}, from = origin) =>
+      ctx.request(origin + "/auth/mobile/" + path, {
+        method: "POST",
+        headers: { Origin: from, "Content-Type": "application/json" },
+        body: JSON.stringify({ device, key, ...extra }),
+      });
+    const proof = async () => {
+      const res = await post("challenge");
+      const { nonce } = await res.json<{ nonce: string }>();
+      return { nonce, signature: await sign(device, nonce) };
+    };
+    return { ctx, device, cookie, post, proof, sign };
+  }
+  it("renews only Budget after the portal and access cookie expire, with a single-use device proof", async () => {
+    const { ctx, cookie, device, post, proof } = await registeredDevice();
+    const { call, db } = ctx;
+    expect((await call(cookie, "/session")).status).toBe(200);
+    expect(
+      (await call("__Host-phooey_session=" + device, "/session")).status,
+    ).toBe(401);
+    db.raw.exec(
+      "UPDATE budget_mobile_access SET expires=0; DELETE FROM sessions WHERE expires<unixepoch()+86401",
+    );
+    expect((await call(cookie, "/session")).status).toBe(401);
+    const expired = await proof();
+    db.raw.exec("UPDATE challenges SET expires=0");
+    expect((await post("refresh", expired)).status).toBe(400);
+    const input = await proof();
+    const other = await budgetDevice(origin);
+    expect((await post("refresh", input, app)).status).toBe(403);
+    expect(
+      (
+        await post("refresh", {
+          ...input,
+          signature: await other.sign(device, input.nonce),
+        })
+      ).status,
+    ).toBe(401);
+    const response = await post("refresh", input);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toMatchObject({ userId: "owner" });
+    const next = response.headers.getSetCookie()[0].split(";")[0];
+    expect(next).not.toBe(cookie);
+    expect((await post("refresh", input)).status).toBe(400);
+    expect((await call(next, "/session")).status).toBe(200);
+    expect(db.raw.prepare("SELECT audience FROM sessions").all()).toEqual([
+      { audience: origin },
+    ]);
+    const rotated = await post("refresh", await proof());
+    expect(rotated.status).toBe(200);
+    expect((await call(next, "/session")).status).toBe(401);
+  });
+  it.each(["device", "logout", "remote", "reset"])(
+    "blocks outstanding proofs and access after %s revocation",
+    async (mode) => {
+      const { ctx, cookie, device, post, proof, sign } =
+        await registeredDevice();
+      const pending = await proof();
+      if (mode === "device") {
+        expect((await post("revoke", pending)).status).toBe(401);
+        expect(
+          (await post("revoke", { signature: await sign(device, "revoke") }))
+            .status,
+        ).toBe(204);
+      } else if (mode === "logout") {
+        expect((await ctx.call(cookie, "/logout", {})).status).toBe(200);
+      } else if (mode === "remote") {
+        const Cookie = await ctx.cookie("owner", app);
+        const url = app + "/cloud/sessions";
+        const page = await ctx.request(url, { headers: { Cookie } });
+        const html = await page.text();
+        expect(html).toContain("Budget on iOS");
+        const revoke = html.match(
+          /Budget on iOS[^]*?name="revoke" value="([a-f0-9]+)"/,
+        )![1];
+        expect(
+          (
+            await ctx.request(url, {
+              method: "POST",
+              headers: { Cookie, Origin: app },
+              body: new URLSearchParams({ revoke }),
+            })
+          ).status,
+        ).toBe(303);
+      } else {
+        ctx.db.raw.exec(
+          "UPDATE customers SET security_version=security_version+1 WHERE id='owner'",
+        );
+      }
+      expect((await ctx.call(cookie, "/session")).status).toBe(401);
+      expect((await post("refresh", pending)).status).toBe(401);
+      expect(
+        ctx.db.raw.prepare("SELECT * FROM budget_mobile_access").all(),
+      ).toEqual([]);
+    },
+  );
+  it("requires recent portal authentication for a persistent native session", async () => {
+    const ctx = hosting();
+    const exchange = await nativeGrant(ctx, "owner");
+    ctx.db.raw.exec("UPDATE sessions SET expires=unixepoch()+3600");
+    expect(
+      (await exchange(undefined, origin, (await budgetDevice(origin)).key))
+        .status,
+    ).toBe(403);
   });
   it("rechecks the source portal session and expires native grants", async () => {
     const ctx = hosting();

@@ -206,6 +206,77 @@ final class AuthenticationTests: XCTestCase {
             }
         }
 
+        @MainActor private func googleCredential(_ backend: AuthenticationFixture) async throws -> Credential {
+            backend.requireCode = false
+            let signIn = HostedSignIn(http: backend.client)
+            let result = try await signIn.provider(.google) { _, _, _ in ["identityToken": "testToken"] }
+            guard case .session(let key) = result, key.canRenew else { throw URLError(.badServerResponse) }
+            return key
+        }
+
+        @MainActor func testGoogleSessionRenewsAfterRelaunchAndOfflineRetry() async throws {
+            let backend = AuthenticationFixture()
+            defer { try? FileManager.default.removeItem(at: backend.folder.folder) }
+            let key = try await googleCredential(backend)
+            let first = BudgetStore(local: backend.folder, vault: backend, monitor: nil, http: backend.client)
+            try await first.signIn(key)
+            let saved = try XCTUnwrap(backend.load())
+            let expired = Credential(token: saved.token, expires: .now.addingTimeInterval(-86400),
+                user: saved.user, household: saved.household, device: saved.device)
+            try backend.save(JSONDecoder().decode(Credential.self, from: JSONEncoder().encode(expired)))
+            backend.renewalOffline = true
+            let app = BudgetStore(local: backend.folder, vault: backend, monitor: nil, http: backend.client)
+            await app.start()
+            XCTAssertTrue(app.authenticated)
+            XCTAssertTrue(app.waitingForRenewal)
+            XCTAssertTrue(app.data.isNull)
+            XCTAssertFalse(app.online)
+            XCTAssertTrue(backend.load()?.canRenew == true)
+            backend.renewalOffline = false
+            await app.refresh()
+            XCTAssertFalse(app.waitingForRenewal)
+            XCTAssertFalse(app.data.isNull)
+            XCTAssertEqual(app.scope, first.scope)
+            XCTAssertTrue(backend.load()?.validToken == true)
+            XCTAssertNotEqual(backend.load()?.token, saved.token)
+            XCTAssertEqual(backend.requests.filter { $0 == "/auth/mobile/refresh" }.count, 1)
+            XCTAssertEqual(backend.requests.filter { $0.hasSuffix("/google/finish") }.count, 1)
+            await app.signOut()
+            XCTAssertTrue(backend.deviceRevoked)
+            XCTAssertNil(backend.load())
+            XCTAssertFalse(app.authenticated)
+        }
+
+        @MainActor func testConcurrentReadsShareOneRenewal() async throws {
+            let backend = AuthenticationFixture()
+            defer { try? FileManager.default.removeItem(at: backend.folder.folder) }
+            let app = BudgetStore(local: backend.folder, vault: backend, monitor: nil, http: backend.client)
+            try await app.signIn(googleCredential(backend))
+            backend.expireAccess = true
+            async let first = app.request("/api/session")
+            async let second = app.request("/api/session")
+            let sessions = try await [first, second]
+            XCTAssertEqual(sessions.map { $0["userId"].string }, ["owner", "owner"])
+            XCTAssertEqual(backend.requests.filter { $0 == "/auth/mobile/refresh" }.count, 1)
+        }
+
+        @MainActor func testEarlyExpiryRenewsOnceAndRejectsRevokedOrChangedIdentity() async throws {
+            for mode in ["renew", "revoked", "changed"] {
+                let backend = AuthenticationFixture()
+                defer { try? FileManager.default.removeItem(at: backend.folder.folder) }
+                let app = BudgetStore(local: backend.folder, vault: backend, monitor: nil, http: backend.client)
+                try await app.signIn(googleCredential(backend))
+                backend.expireAccess = true
+                backend.deviceRevoked = mode == "revoked"
+                backend.wrongSession = mode == "changed"
+                await app.refresh()
+                XCTAssertEqual(backend.requests.filter { $0 == "/auth/mobile/refresh" }.count, 1)
+                XCTAssertEqual(app.authenticated, mode == "renew")
+                XCTAssertEqual(backend.load() != nil, mode == "renew")
+                XCTAssertEqual(app.data.isNull, mode != "renew")
+            }
+        }
+
         @MainActor func testGooglePreparationIsSingleUseAndExpires() async throws {
             for expired in [false, true] {
                 let backend = AuthenticationFixture()

@@ -1,3 +1,4 @@
+import { Select } from "@shared/Select";
 import { useState, type ReactNode } from "react";
 import { Plus, Trash2, RefreshCw, Palette } from "lucide-react";
 import {
@@ -9,7 +10,7 @@ import {
 } from "../shared/model";
 import { AutoTextarea, InvoiceParty } from "./invoice-fields";
 import { Field, BrandingControls } from "./branding";
-import { CurrencyPicker } from "./pickers";
+import { localeOptions, CurrencyPicker } from "./pickers";
 
 interface DocumentProps {
   doc: InvoiceDocument;
@@ -494,26 +495,13 @@ export function InvoiceOptions({
           }}
         />
         <Field label="Date & number format">
-          <select
+          <Select
             value={doc.locale}
-            onChange={(e) =>
-              update("locale", e.target.value as InvoiceDocument["locale"])
+            onChange={(choice) =>
+              update("locale", choice as InvoiceDocument["locale"])
             }
-          >
-            {[
-              "en-US",
-              "en-GB",
-              "en-CA",
-              "en-AU",
-              "de-DE",
-              "fr-FR",
-              "es-ES",
-              "it-IT",
-              "pt-PT",
-            ].map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
+            options={localeOptions}
+          />
         </Field>
       </details>
     </fieldset>

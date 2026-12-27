@@ -1,66 +1,58 @@
 import { useId, useRef, useState } from "react";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import { calendarRange } from "./format";
+import { Select } from "../../../../packages/shared/Select";
 import { Dialog } from "./shared";
-import {
-  presets,
-  reportDates,
-  type ReportDates,
-  type ReportRange,
-} from "./report-range";
+import { presets, type ReportDates, type ReportRange } from "./report-range";
+
+const choices = { ...presets, custom: "Custom" };
+const options = Object.entries(choices).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 export function ReportDatePicker({
-  today,
+  dates,
   value,
   onChange,
 }: {
-  today: string;
+  dates: ReportDates;
   value: ReportRange;
   onChange: (range: ReportRange) => void;
 }) {
-  const trigger = useRef<HTMLSelectElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<ReportDates>();
-  const dates = reportDates(today, value);
-  const preset = typeof value === "string" ? value : undefined;
+  const selected = typeof value === "string" ? value : "custom";
   const description = useId();
   const summary = calendarRange(dates.start, dates.end);
   const reversed = !!draft?.end && draft.start > draft.end;
 
+  function choose(key: string) {
+    if (key === "custom") setDraft(dates);
+    else onChange(key as keyof typeof presets);
+  }
+
   return (
     <>
-      <label className="report-range">
-        <CalendarDays aria-hidden />
-        <span aria-hidden>
-          {preset && <strong>{presets[preset]}</strong>}
-          <span id={description}>{summary}</span>
-        </span>
-        <ChevronDown aria-hidden />
-        <select
+      <div className="range-picker">
+        <Select
+          className="report-range"
           ref={trigger}
           aria-label="Date range"
-          aria-describedby={preset ? description : undefined}
-          value={preset ?? "applied"}
-          onChange={(event) => {
-            const choice = event.target.value;
-            if (choice === "custom") setDraft(dates);
-            else if (Object.hasOwn(presets, choice))
-              onChange(choice as keyof typeof presets);
-          }}
+          aria-describedby={description}
+          value={selected}
+          options={options}
+          onChange={choose}
+          onReselect={selected === "custom" ? () => setDraft(dates) : undefined}
         >
-          {Object.entries(presets).map(([key, name]) => (
-            <option key={key} value={key}>
-              {name}
-            </option>
-          ))}
-          {/* Keep Custom selectable when editing an already applied range. */}
-          {!preset && (
-            <option hidden disabled value="applied">
-              {summary}
-            </option>
-          )}
-          <option value="custom">Custom</option>
-        </select>
-      </label>
+          <CalendarDays aria-hidden />
+          <span id={description}>
+            {selected !== "custom" && <strong>{presets[selected]}</strong>}
+            <span>{summary}</span>
+          </span>
+          <ChevronDown aria-hidden />
+        </Select>
+      </div>
       {draft && (
         <Dialog
           title="Custom date range"

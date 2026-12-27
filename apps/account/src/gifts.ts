@@ -1,6 +1,8 @@
+import { headroom, isSharded } from "./shards";
 import { assert, hash, id, now, randomToken, readText } from "../../finance/src/server/util";
 import { rateLimit } from "../../finance/src/server/auth";
 import {
+  budgetSlotReady,
   portal,
   redirect,
   reserve,
@@ -78,6 +80,7 @@ async function buy(env: HostedEnv, c: Customer): Promise<Response> {
     await reconcileGift(env, gift.checkout);
     return redirect("/cloud/gifts");
   }
+  if(isSharded(env))assert((await headroom(env.CONTROL)).bundle>0,503,"Gift purchases are temporarily paused.");
   const session = await stripe(
     env,
     "checkout/sessions",
@@ -123,7 +126,7 @@ export async function claimGift(env: HostedEnv, c: Customer, code: string) {
     invalid,
   );
   assert(
-    !c.complimentary && !c.is_admin,
+    !c.free_plan && !c.complimentary && !c.is_admin,
     409,
     "This account already has complimentary access.",
   );
@@ -157,21 +160,8 @@ export async function claimGift(env: HostedEnv, c: Customer, code: string) {
   }
   const slot = await reserve(env, c.id);
   if (env.BUDGET_ORIGIN) {
-    const mapped = await env.CONTROL.prepare(
-      "SELECT 1 FROM budget_households WHERE id=? AND binding=? AND ((state='ready' AND owner IS NULL) OR (state='active' AND owner=(SELECT storage_owner FROM budget_entitlements e WHERE e.household=budget_households.id AND e.sponsor=?)))",
-    )
-      .bind(slot.id, "BUDGET_DB_" + slot.id.replaceAll("-", "_"), c.id)
-      .first();
-    const readiness =
-      mapped &&
-      (await env.BUDGET?.fetch(
-        new Request(
-          "https://budget-internal.invalid/ready/" +
-            encodeURIComponent(slot.id),
-        ),
-      ));
     assert(
-      readiness?.status === 204,
+      await budgetSlotReady(env, slot.id, c.id),
       503,
       "Budget is not ready. Your code is still available.",
     );

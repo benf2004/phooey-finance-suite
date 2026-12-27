@@ -16,10 +16,9 @@ import {
   ArrowLeftRight,
   ChartNoAxesCombined,
   CalendarDays,
+  CalendarClock,
   LayoutDashboard,
   ListChecks,
-  ReceiptText,
-  ChartPie,
   CircleUserRound,
   Landmark,
   Shapes,
@@ -45,9 +44,10 @@ import { useLocation, useIdentity } from "./identity";
 import { Context, useRecords, type Page } from "./workspace";
 import { Brand, Dialog } from "./shared";
 import { ReportDatePicker } from "./ReportDatePicker";
-import type { ReportRange } from "./report-range";
+import { reportDates, type ReportRange } from "./report-range";
 import { active, describeError, range, type RegisterQuery } from "./format";
 import { Budget } from "./Budget";
+import { ProductHub } from "./ProductHub";
 const Plan = lazy(async () => ({ default: (await import("./Plan")).Plan }));
 import { TransactionForm, loadEntry } from "./transaction-editor";
 const Transactions = lazy(async () => ({
@@ -81,13 +81,15 @@ import "./style.css";
 import "../../../invoicer/src/suite/shell.css";
 import "./workspace.css";
 
+const Calendar = lazy(() => import("./Calendar"));
 const Reports = lazy(() => import("./Reports"));
 const pages = [
   ["budget", "Dashboard", LayoutDashboard],
   ["plan", "Budget", ListChecks],
   ["transactions", "Transactions", ArrowLeftRight],
+  ["calendar", "Calendar", CalendarDays],
   ["accounts", "Accounts", Landmark],
-  ["scheduled", "Scheduled", CalendarDays],
+  ["scheduled", "Scheduled", CalendarClock],
   ["reports", "Reports", ChartNoAxesCombined],
   ["wealth", "Assets & debt", WalletCards],
   ["organize", "Organize", Shapes],
@@ -122,7 +124,7 @@ function isDirectory(
 }
 function Frame({
   demo,
-  page,
+  page: requestedPage,
   session,
   household,
   change,
@@ -130,6 +132,13 @@ function Frame({
   signOut,
   onExpired,
 }: FrameProps) {
+  const bundled = import.meta.env.BASE_URL === "/budget/";
+  const portal = bundled ? undefined : session.portal;
+  const accountUrl =
+    portal && (session.accountUrl || portal + "/cloud/account?plan=budget");
+  const hasHub = !session.budgetOnly && (bundled || !!session.financeUrl);
+  // Existing #hub links open the menu over the dashboard.
+  const page = requestedPage === "hub" ? "budget" : requestedPage;
   const { data, replaceDemo, problem, save, refresh, notice, message } =
     useRecords(household.id, demo, onExpired);
   const preferenceKey = household.id + ":" + session.userId;
@@ -193,6 +202,10 @@ function Frame({
   const [jump, setJump] = useState<string | null>(null);
   const close = () => open(null);
   const today = dateInZone(data?.settings.timeZone ?? "UTC");
+  const dates = useMemo(
+    () => reportDates(today, reportRange, data),
+    [today, reportRange, data],
+  );
   const day = selected || today;
   const result = useMemo(() => data && calculate(data, day), [data, day]);
   // Keep the originating report, plan or dashboard alive while inspecting
@@ -250,9 +263,10 @@ function Frame({
   const title = pages.find(([id]) => id === navPage)?.[1] ?? "Settings";
   useEffect(() => {
     document.title = title + " · phooey! budget";
-    setMenu(false);
+    const showHub = hasHub && requestedPage === "hub";
+    setMenu(showHub && window.matchMedia("(max-width: 850px)").matches);
     open(null);
-  }, [title]);
+  }, [title, hasHub, requestedPage]);
   if (!data || !result)
     return (
       <Gate
@@ -293,7 +307,7 @@ function Frame({
   const addAccount =
     !active(data.accounts).filter(canTransact).length || page === "accounts";
   const addBill = page === "scheduled" && !addAccount;
-  const showPeriod = ["budget", "plan", "organize"].includes(page);
+  const showPeriod = ["plan", "organize"].includes(page);
   const homeChoices = session.households.map((h) => (
     <button
       type="button"
@@ -309,27 +323,7 @@ function Frame({
       <small>{h.role}</small>
     </button>
   ));
-  const bundled = import.meta.env.BASE_URL === "/budget/";
-  const portal = bundled ? undefined : session.portal;
-  const accountLabel = session.budgetOnly ? "Budget sign-in" : "Phooey account";
-  const suiteAccount = portal && (
-    <a aria-label={accountLabel} href={session.accountUrl || portal + "/cloud/account"}>
-      <CircleUserRound aria-hidden />
-      <span>{accountLabel}</span>
-    </a>
-  );
-  const appLinks = !session.budgetOnly && (bundled || session.financeUrl) && (
-    <>
-      <a aria-label="Finance" href={bundled ? "/" : (session.financeUrl || portal) + "/cloud/open"}>
-        <ChartPie aria-hidden />
-        <span>Finance</span>
-      </a>
-      <a aria-label="Invoicer" href={(session.financeUrl || portal || "") + "/invoicer/"}>
-        <ReceiptText aria-hidden />
-        <span>Invoicer</span>
-      </a>
-    </>
-  );
+  const accountLabel = session.budgetOnly ? "Budget sign-in" : "phooey! account";
   const settingsActive = page === "settings" || page === "household";
   const themeLabel = darkMode ? "Switch to light mode" : "Switch to dark mode";
   const user = (
@@ -354,7 +348,21 @@ function Frame({
       >
         {darkMode ? <Sun aria-hidden /> : <Moon aria-hidden />}
       </button>
-      {suiteAccount}
+      {hasHub && (
+        <ProductHub
+          key={requestedPage}
+          accountUrl={accountUrl}
+          financeUrl={bundled ? undefined : session.financeUrl}
+          collapsed={collapsed}
+          initiallyOpen={requestedPage === "hub"}
+        />
+      )}
+      {!hasHub && accountUrl && (
+        <a aria-label={accountLabel} href={accountUrl}>
+          <CircleUserRound aria-hidden />
+          <span>{accountLabel}</span>
+        </a>
+      )}
       <button
         aria-label={demo ? "Exit sample" : "Sign out"}
         title={demo ? "Exit sample" : "Sign out"}
@@ -443,7 +451,6 @@ function Frame({
                 <span>{label}</span>
               </button>
             ))}
-            {appLinks && <div className="app-links">{appLinks}</div>}
           </nav>
           {user}
         </aside>
@@ -451,13 +458,13 @@ function Frame({
           data-sample={demo || undefined}
           aria-label={demo ? "Sample budget" : undefined}
         >
-          <header className="page-title">
+          {page !== "calendar" && <header className="page-title">
             <h1 ref={pageHeading} tabIndex={-1}>
               {title}
             </h1>
-            {page === "reports" && (
+            {(page === "budget" || page === "reports") && (
               <ReportDatePicker
-                today={today}
+                dates={dates}
                 value={reportRange}
                 onChange={setReportRange}
               />
@@ -526,7 +533,7 @@ function Frame({
                 </button>
               )}
             {demo && <span className="sample">Sample data</span>}
-          </header>
+          </header>}
           {!!problem && (
             <p className="error" role="alert">
               {problem} <button onClick={() => void refresh()}>Retry</button>
@@ -554,7 +561,7 @@ function Frame({
           <Suspense fallback={<p role="status">Loading {title}…</p>}>
             {(page === "budget" || origin?.page === "budget") && (
               <Activity mode={page === "budget" ? "visible" : "hidden"}>
-                <Budget />
+                <Budget dates={dates} />
               </Activity>
             )}
             {(page === "plan" || origin?.page === "plan") && (
@@ -569,12 +576,15 @@ function Frame({
                 backTo={origin?.page}
               />
             )}
+            {page === "calendar" && (
+              <Calendar heading={<h1 ref={pageHeading} tabIndex={-1}>{title}</h1>} />
+            )}
             {page === "accounts" && <Accounts />}
             {page === "scheduled" && <Scheduled />}
             {(page === "reports" || origin?.page === "reports") && (
               <Activity mode={page === "reports" ? "visible" : "hidden"}>
                 <Suspense fallback={<p role="status">Loading reports…</p>}>
-                  <Reports selection={reportRange} />
+                  <Reports selection={dates} />
                 </Suspense>
               </Activity>
             )}
@@ -602,14 +612,6 @@ function Frame({
                 key={location.hash}
                 sharing={page === "household"}
                 homes={homeChoices}
-                products={
-                  appLinks && (
-                    <div className="products">
-                      {suiteAccount}
-                      {appLinks}
-                    </div>
-                  )
-                }
                 onRemoved={onExpired}
               />
             )}
@@ -779,19 +781,19 @@ function App() {
         title={
           user.ownUnavailable
             ? "Your household is unavailable"
-            : "No active household"
+            : user.portal && !user.budgetOnly ? "Set up Budget" : "No active household"
         }
       >
         <p>
           {user.ownUnavailable
             ? "Try again in a moment."
-            : "Open an invitation from a household owner."}{" "}
-          {user.portal && !user.budgetOnly &&
-            "You can also start a Budget trial or check your subscription."}
+            : user.portal && !user.budgetOnly
+              ? "Start a trial or check your Budget plan. If someone invited you to a household, open their invitation to join."
+              : "Open an invitation from a household owner."}
         </p>
         {user.portal && (
           <a className="primary" href={user.budgetOnly ? user.accountUrl : user.portal + "/cloud/account?plan=budget"}>
-            {user.budgetOnly ? "Budget sign-in" : "Phooey account"}
+            {user.budgetOnly ? "Budget sign-in" : "View my Budget plan"}
           </a>
         )}
         <button className="secondary" onClick={() => void verify()}>
