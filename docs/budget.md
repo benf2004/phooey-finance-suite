@@ -10,7 +10,7 @@ Budget is a separate app in this repository. It shares parsers, a few bank trans
 
 ## Local suite
 
-For Budget alone, follow the [Cloudflare deployment guide](self-hosted.md) or the [local development instructions](../apps/budget/README.md#local-setup).
+For Budget alone, follow the [Cloudflare deployment guide](budget-cloudflare.md) or the [local development instructions](../apps/budget/README.md#local-setup).
 
 Use Node 24.11 or newer and run the following from the repository root.
 
@@ -38,7 +38,7 @@ For envelope funding, follow the [Budget walkthrough](../apps/budget/README.md#p
 
 ## Upgrade a self-hosted suite
 
-Use this section to add Budget at `/budget/` on an existing Finance and Invoicer site. The single-key business login is deprecated. If you only need Budget, use the [standalone setup](self-hosted.md#put-budget-online).
+Use this section to add Budget at `/budget/` on an existing Finance and Invoicer site. For a fresh [three-app suite](self-hosted.md) or [Budget alone](budget-cloudflare.md), use the corresponding setup guide.
 
 ### 1. Save the working site settings
 

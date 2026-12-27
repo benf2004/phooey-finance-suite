@@ -1,165 +1,147 @@
 # Self-host Phooey on Cloudflare
 
-Run **phooey! budget** for one household in your own Cloudflare account. You'll get a private household ledger at a public HTTPS address that you can open from any device. You don't need a Phooey subscription, a bank connection or a custom domain.
+Run **Finance, Invoicer and Budget** in your own Cloudflare account. Choose how people will sign in before you create any resources.
 
-The button sets up Budget in your browser. You can also [deploy with Wrangler](#deploy-with-wrangler) from a terminal. **Already running Phooey?** Go to [Existing installations](#existing-installations) before creating anything.
+| | [One owner key](#one-owner-key) | [Individual accounts](self-hosted-account.md) |
+| --- | --- | --- |
+| Best for | One person managing their own finances and invoices | People who need separate logins and private workspaces |
+| Sign-in | One key for all three apps. Budget also supports household invitations. | Verified email and password, password resets, passkeys and two-factor authentication |
+| Deployment | One Worker at a `workers.dev` address | An Account gateway and five private Workers on your own domain |
+| Storage | One D1 database per app | One shard per app, plus Account and identity storage |
+| Setup | Deploy button or Wrangler | [Set up Account and the three apps](self-hosted-account.md) with Wrangler |
 
-[Finance and Invoicer](#finance-and-invoicer) use a separate setup for individual accounts.
+Both options use Cloudflare services that can incur charges. Neither requires a Phooey subscription. If you only want a household budget, see [Budget alone](budget-cloudflare.md). If you already have a site, read [Existing installations](#existing-installations) first.
 
-## Put Budget online
+## One owner key
 
-### 1. Prepare your Cloudflare account
+**Anyone with the owner key can read and change all three apps.** Keep it to yourself. To share Budget, invite household members from inside Budget. For separate business logins or independent households, choose [individual accounts](self-hosted-account.md).
 
-1. Sign in to the [Cloudflare dashboard](https://dash.cloudflare.com/) and choose the account that will own the household data.
-2. Open **Workers & Pages**. Choose a [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) if prompted. This becomes part of your site address.
-3. Use [Workers Paid](https://developers.cloudflare.com/workers/platform/limits/) for Budget's 30-second CPU limit and [activate R2](https://developers.cloudflare.com/r2/get-started/). Review the charges before continuing.
+### 1. Prepare Cloudflare
 
-### 2. Save two secrets
+1. Sign in to the [Cloudflare dashboard](https://dash.cloudflare.com/) and select the account that will own your data.
+2. Open **Workers & Pages** and set up a [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) if prompted. You don't need to buy a domain.
+3. Use [Workers Paid](https://developers.cloudflare.com/workers/platform/limits/) for the supplied CPU limit and [activate R2 storage](https://developers.cloudflare.com/r2/get-started/). Review the charges before continuing.
 
-In your password manager, generate **two different random 64-character strings** of letters and numbers. Save them under these names and keep a secure backup.
+### 2. Save three secrets
 
-| Secret | What it's for |
-| --- | --- |
-| `ADMIN_KEY` | Your Owner access key. Use it to sign in to Budget. |
-| `BUDGET_SECRET` | Protects saved bank connections. Keep the original value when updating the site. |
+Only `ADMIN_KEY` is used to sign in. Save all three values separately in a password manager and keep a secure backup.
 
-During deployment, enter these values only in Cloudflare's Worker secret fields or at Wrangler's secret prompts. Keep them out of Git, build logs and configuration files.
+| Worker secret | How to make it | What it does |
+| --- | --- | --- |
+| `ADMIN_KEY` | Generate 64 random letters and numbers. | Grants owner access to all three apps. |
+| `ENCRYPTION_KEY` | Generate 32 random bytes encoded in Base64. | Protects Finance bank connections. |
+| `BUDGET_SECRET` | Generate another independent 64-character random string. | Protects Budget bank connections. |
 
-### 3. Deploy to Cloudflare
+To generate all three, run these commands in a private terminal with OpenSSL. Copy the output of each line in table order. Keep the trailing `=` on the Base64 value.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/benf2004/phooey-finance/tree/main/deployment/budget)
+```sh
+openssl rand -hex 32
+openssl rand -base64 32
+openssl rand -hex 32
+```
 
-1. Click the button and select the Cloudflare account from step 1. Connect your GitHub or GitLab account when prompted. Cloudflare creates a copy of the [deployment template](../deployment/budget) in your account.
-2. Choose a repository name. Review the [Worker and storage names](#where-your-data-lives). Choose names that are available in your account. Reusing a Worker name can replace a live site.
-3. Paste each saved value into its matching **Worker secret** field. Check that the build command is `npm run build` and the deploy command is `npm run deploy`.
-4. Select **Deploy**. Cloudflare creates the resources and fills in the database ID. The build downloads a pinned Phooey release. The deploy command applies the database migrations and publishes Budget.
-5. When the deployment succeeds, open the Worker's **workers.dev** address and bookmark it. With the default name it looks like `https://phooey-budget.your-subdomain.workers.dev`.
+Keep secrets out of Git, build settings and `wrangler.jsonc`. Losing an encryption secret can make saved bank credentials unreadable.
 
-### 4. Sign in and check your household
+### 3. Deploy the suite
 
-1. Select **Sign in**. Paste the value you saved as `ADMIN_KEY` into **Access key**. The sample budget on the welcome page resets when you leave.
-2. Set your time zone and currency in **Settings**. Add a manual account with a starting balance, then sign out and back in. Check that the account and balance are still there.
-3. [Download your first backup](#back-up-your-data). You can now [set spending limits](budget.md#first-household) or [connect SimpleFIN](budget.md#bank-access), which is billed separately.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/benf2004/phooey-finance/tree/main/deployment/suite)
 
-To share the household, open **Settings → Household & sharing**, choose **Viewer** or **Editor** and send the invitation privately. Anyone with the link can claim it once within 24 hours. Have the recipient save their own access key. **Never share the Owner key.** Everyone in the household can see its full financial history.
+1. Click the button, select your Cloudflare account and connect GitHub or GitLab. Cloudflare copies the [suite template](../deployment/suite) into a repository you control. Prefer the terminal? Use [Wrangler](#deploy-the-suite-with-wrangler) instead.
+2. Choose an unused Worker name. The default is `phooey-suite`. Reusing a name can replace an existing site.
+3. Review the resources below. Use new databases, private buckets and queues. If you rename the Budget queue, also set `BUDGET_QUEUE` to its exact name so background jobs reach Budget.
+4. Paste each value from step 2 into its matching **Worker secret** field. Confirm the build and deploy commands are `npm run build` and `npm run deploy` in the template repository.
+5. Select **Deploy**. Cloudflare provisions the resources. The template builds a pinned release, applies all three sets of database migrations and publishes the Worker. Bookmark the HTTPS address when it succeeds.
 
-## Where your data lives
-
-Cloudflare runs Budget even when your computer is off. Each binding below is the name Budget uses to find a resource in your account.
-
-| Resource | Default name | Binding | Purpose |
+| App | D1 database | Private R2 bucket | Queue |
 | --- | --- | --- | --- |
-| Worker | `phooey-budget` | — | Serves the website and runs scheduled tasks |
-| D1 database | `phooey-budget` | `DB` | Stores household records and membership |
-| Private R2 bucket | `phooey-budget-files` | `FILES` | Holds files and recovery copies |
-| Queue | `phooey-budget-jobs` | `JOBS` | Processes background jobs such as imports |
+| Finance | `phooey-finance` (`DB`) | `phooey-finance-files` | `phooey-finance-jobs` |
+| Invoicer | `invoicer` (`INVOICER_DB`) | — | — |
+| Budget | `phooey-budget` (`BUDGET_DB`) | `phooey-budget-files` | `phooey-budget-jobs` |
 
-Keep R2 private. Set [retention rules](budget-files.md#backups-and-recovery) for staging files and recovery copies, preserving unfinished imports. For a second household with private records, use a separate Worker, database, bucket, queue and secrets.
+### 4. Check all three apps
 
-## Back up your data
+1. **Finance** — Open the Worker address. Enter the value of `ADMIN_KEY` in **Admin key**. Create a manual account, refresh and check its balance.
+2. **Invoicer** — Open it from Finance or add `/invoicer/` to the address. It shares your Finance session. Save a draft and preview the PDF.
+3. **Budget** — Open `/budget/`, select **Sign in** and enter the same owner key in **Access key**. Set your time zone and currency. Add a test account and check that it stays saved after you sign out and back in.
 
-As Owner, open **Settings → Data → JSON backup → Download backup**. Store the unencrypted file securely outside the project. Repeat regularly and before every update.
+Finance and Invoicer sign out together. Budget has a separate session. On a shared device, sign out of both sessions. Your three databases stay separate. Saving an invoice won't create a Finance transaction.
 
-A JSON backup leaves out membership, credentials, attachments and pending jobs. For full recovery, also back up your [D1 database](https://developers.cloudflare.com/d1/best-practices/import-export-data/), private R2 files, configuration and release revision. Store the two secrets separately. [Test recovery](budget.md#backup-restore-and-deletion) on isolated resources with schedules and queue delivery disabled.
+To invite someone into Budget, open **Settings → Household & sharing** and choose **Viewer** or **Editor**. Send their one-time link privately. It expires after 24 hours. Have them save their personal key. They can see the household's full history, with no access to your business apps.
 
-## Deploy with Wrangler
+### 5. Back up your data
 
-Choose this path to deploy from a terminal without connecting a Git account to Cloudflare. Skip it if you used the button. Complete [steps 1 and 2](#put-budget-online) first. These commands create resources in your Cloudflare account. Run one line at a time and stop if a command fails.
+- **Finance** — Finish imports, then open **Settings → Data → Export & backup → Full backup**.
+- **Budget** — As Owner, open **Settings → Data → JSON backup → Download backup**.
+- **Invoicer** — [Export the Invoicer D1 database](https://developers.cloudflare.com/d1/best-practices/import-export-data/) separately. It holds customers, invoices and numbering.
+
+Store exports securely outside the project. For full recovery, back up all three databases, both private buckets, the release revision, the Worker configuration and the original secrets. Keep secrets separate from data. See [Finance recovery](operations.md) and [Budget recovery and file retention](budget-files.md#backups-and-recovery). Keep both buckets private and preserve unfinished imports.
+
+## Deploy the suite with Wrangler
+
+Skip this section if you used the button. Complete [steps 1 and 2](#one-owner-key) first.
 
 ### Install the tools
 
-Install [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/en/download) 24.11 or newer, which includes npm. On macOS or Linux, open Terminal. On Windows, use [Ubuntu in WSL](https://learn.microsoft.com/en-us/windows/wsl/install) and install both tools inside Ubuntu.
+Install [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/en/download) 24.11 or newer, including npm. Use Terminal on macOS or Linux. On Windows, install both tools inside [Ubuntu in WSL](https://learn.microsoft.com/en-us/windows/wsl/install). Run one line at a time and stop if a command fails.
 
 ```sh
-git --version
-node --version
-npm --version
-```
-
-Each command should print a version. Download the full repository for Budget's shared packages. If you already have a checkout, open its top folder and start at `npm ci`.
-
-```sh
-cd ~
 git clone --branch main https://github.com/benf2004/phooey-finance.git phooey
 cd phooey
 npm ci
 npm --prefix apps/budget ci
-```
-
-### 1. Connect to Cloudflare
-
-Stay in the top `phooey` folder. Approve Wrangler's sign-in request in your browser, then check the account name and ID.
-
-```sh
+npm --prefix apps/invoicer ci
 npx wrangler login
 npx wrangler whoami
 ```
 
-If you have multiple accounts, set `export CLOUDFLARE_ACCOUNT_ID="YOUR_ACCOUNT_ID"` in this terminal, replacing the placeholder with the intended ID.
+Approve sign-in in your browser. Verify the account ID. If you have multiple accounts, run `export CLOUDFLARE_ACCOUNT_ID="YOUR_ACCOUNT_ID"` with the intended ID. Stay in the repository root.
 
-### 2. Create storage and a queue
+**Setting up individual accounts?** [Continue with Account storage](self-hosted-account.md#3-create-storage). The commands below are for the one-key Worker only.
 
-Check that the [default names](#where-your-data-lives) are unused in that account. Choose new names in both the commands and the configuration if needed.
+### Create the resources
+
+Check that `phooey-suite` and the names below are unused. Save each D1 `database_id` with its database name.
 
 ```sh
+npx wrangler d1 create phooey-finance --no-update-config
+npx wrangler d1 create invoicer --no-update-config
 npx wrangler d1 create phooey-budget --no-update-config
+npx wrangler r2 bucket create phooey-finance-files --no-update-config
 npx wrangler r2 bucket create phooey-budget-files --no-update-config
+npx wrangler queues create phooey-finance-jobs
 npx wrangler queues create phooey-budget-jobs
 ```
 
-Copy the `database_id` from the first command. Run `npx wrangler d1 list` to find it again.
+In [wrangler.suite.jsonc](../wrangler.suite.jsonc), replace the three `database_id` placeholders. Match `DB` to Finance, `INVOICER_DB` to Invoicer and `BUDGET_DB` to Budget. Keep the binding names. If you chose different resource names, update them throughout the file, including both queue entries and `BUDGET_QUEUE`.
 
-### 3. Connect the database and check the build
+### Check the build and publish
 
-Open [apps/budget/wrangler.jsonc](../apps/budget/wrangler.jsonc). Replace `00000000-0000-0000-0000-000000000002` with your D1 ID, keeping the quotes. If you renamed resources, update `name`, `database_name`, `bucket_name` and both `queue` entries as needed. Keep the binding names unchanged.
-
-For an unchanged public release, run these lines in the same terminal. If you changed the code, use [your published revision](budget.md#promo-and-release-source) for the source link.
+For an unchanged public release, run these lines in the same terminal. For a modified build, use [your published revision](budget.md#promo-and-release-source).
 
 ```sh
 export VITE_BUDGET_SOURCE_URL="https://github.com/benf2004/phooey-finance/tree/$(git rev-parse HEAD)"
-npm --prefix apps/budget run check:deploy
+npm run build:suite
+npx wrangler deploy --dry-run --config wrangler.suite.jsonc
 ```
 
-This dry run publishes nothing. Check that `DB`, `FILES` and `JOBS` match your new resources.
-
-### 4. Upload the two secrets
-
-Run each command separately. Paste the matching value from your password manager **at the prompt**. [Saving a secret](https://developers.cloudflare.com/workers/configuration/secrets/) changes the live Worker. Confirm creation only for the intended new Worker.
+Check for three databases, two buckets and two queues. Run each [secret command](https://developers.cloudflare.com/workers/configuration/secrets/) separately and paste the matching value at the prompt. Saving a secret changes the live Worker. Confirm creation only for the intended new site.
 
 ```sh
-npx wrangler secret put ADMIN_KEY --config apps/budget/wrangler.jsonc --env=""
-npx wrangler secret put BUDGET_SECRET --config apps/budget/wrangler.jsonc --env=""
+npx wrangler secret put ADMIN_KEY --config wrangler.suite.jsonc
+npx wrangler secret put ENCRYPTION_KEY --config wrangler.suite.jsonc
+npx wrangler secret put BUDGET_SECRET --config wrangler.suite.jsonc
+npm run deploy:suite
 ```
 
-### 5. Publish Budget
-
-```sh
-npm --prefix apps/budget run deploy
-```
-
-Keep `--prefix apps/budget` in the command. It builds Budget, updates the remote database and publishes the Worker. Confirm migrations only for your intended database. Open the printed HTTPS address and [check your household](#4-sign-in-and-check-your-household).
+Verify each database before confirming migrations. Open the printed HTTPS address and [check all three apps](#4-check-all-three-apps).
 
 ## Existing installations
 
-If Budget runs at `/budget/` alongside other apps, follow the [suite upgrade guide](budget.md#upgrade-a-self-hosted-suite). Each app needs its own database and backup.
+[Back up first](#5-back-up-your-data). Keep the Worker name, routes, database IDs, buckets, queues and all secrets. Rolling back code won't undo migrations.
 
-For standalone Budget, [back up first](#back-up-your-data) and review the [Budget upgrade checks](../apps/budget/docs/planning-upgrade.md). Keep the working release, Worker name, routes, D1 ID, bucket, queue and both secrets. Rolling back Worker code won't undo database migrations.
+- **Button** — In your template repository, compare the new release's `wrangler.suite.jsonc` with `wrangler.jsonc`. Preserve your bindings and the template's `source/` paths. Change `revision` in `build.sh` to the full public commit ID. Pushing to the connected production branch can trigger a live deployment.
+- **Wrangler** — Carry over your configuration, reinstall dependencies, repeat the source link and dry run, then use `npm run deploy:suite`. Skip resource and secret creation.
+- **Finance and Invoicer only** — Follow the [suite upgrade](budget.md#upgrade-a-self-hosted-suite) before adding Budget. Both bundles default to the same Worker name.
+- **Individual accounts** — Use the [Account maintenance instructions](self-hosted-account.md#updates-and-recovery). Never apply the one-key migrations to a shard.
 
-- **Button deployment** — In the repository Cloudflare created, review the new release and compare its [Budget configuration](../apps/budget/wrangler.jsonc) with your `wrangler.jsonc`. Keep your resource IDs and the template's `source/apps/budget/` paths. Update `revision` in `build.sh` to the full commit ID of the public release. Pushing to the connected production branch triggers a live build and deployment.
-- **Wrangler deployment** — Open the new release, reinstall dependencies and carry over your original settings in `apps/budget/wrangler.jsonc`. Verify the account and database with `npx wrangler whoami` and `npx wrangler d1 list`. Repeat the [source link and dry run](#3-connect-the-database-and-check-the-build), then [publish Budget](#5-publish-budget). Skip resource and secret creation.
-
-After either update, verify balances, household access and the last bank refresh.
-
-## Troubleshooting
-
-| What you see | What to check |
-| --- | --- |
-| The button doesn't show Budget or both secrets | Check that the template path ends in `deployment/budget`. Stop before deploying and use [Wrangler](#deploy-with-wrangler) if needed. |
-| The build failed | Open the Worker's build log and find the first failed command. Check the release revision and Node version. If resources already exist, inspect them before retrying. |
-| A database is missing or a name is taken | Check the account, database ID and resource names against the Worker's bindings. Don't delete resources to free a name. |
-| Sign-in fails | Open your Worker URL, choose **Sign in** and use the Owner access key. Check that both Worker secrets exist and have different values. |
-| Records seem to be missing | Verify the URL, household and D1 binding before restoring anything. Check whether you opened the sample budget. |
-
-## Finance and Invoicer
-
-To run Finance and Invoicer with individual accounts, you need to operate sign-in and workspace access on your own domains. Review the [Account deployment model](hosted-launch.md#deployment-model), [private product Workers](shared-products-runbook.md) and [shared storage](sharded-storage.md) before planning that deployment. The production launcher targets Phooey's domains. The Budget button deploys only the household app.
+Changing sign-in models requires a separate data migration. A fresh Account deployment starts empty. Keep your existing site and backups until you've verified ownership, balances, invoices, files and access on the replacement.

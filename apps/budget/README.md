@@ -2,7 +2,7 @@
 
 A Cloudflare budgeting app for individuals and shared households. The app uses the Finance repository's shared parsers and a dedicated Budget ledger. All amounts are integer minor units. The local sample is synthetic and resets on reload.
 
-**[Self-host Budget on Cloudflare](../../docs/self-hosted.md)** with the deploy button or Wrangler.
+**[Self-host Budget on Cloudflare](../../docs/budget-cloudflare.md)** or [deploy all three apps](../../docs/self-hosted.md) with an owner key or individual accounts.
 
 ## Local setup
 
@@ -12,7 +12,7 @@ Run `npm --prefix apps/budget run db:migrate:local` and `npm --prefix apps/budge
 
 ## Cloudflare
 
-Follow [Put Budget online](../../docs/self-hosted.md#put-budget-online) for the full setup, including storage, sign-in keys and deployment. For an existing site, use the [update steps](../../docs/self-hosted.md#existing-installations) to keep the original keys and database.
+Follow [Put Budget online](../../docs/budget-cloudflare.md#put-budget-online) for the full setup, including storage, sign-in keys and deployment. For an existing site, use the [update steps](../../docs/budget-cloudflare.md#existing-installations) to keep the original keys and database.
 
 The scheduled trigger checks hourly. The Owner can choose two daily SimpleFIN sync hours in Connections, defaulting to 06:00 and 18:00 UTC. Configure R2 expiration for exports and stale sync staging, preserving unprocessed imports until they can be resumed. Run the migrations against the correct database before deploying. Confirm that owner login, sign-out, invitation and restore work in a non-production environment first.
 

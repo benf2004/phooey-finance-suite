@@ -2,7 +2,7 @@
 
 phooey! finance and phooey! invoicer
 
-Hosted Finance and Invoicer use Account for sign-in. Operators running an independent service maintain their own authentication. Single-user sign-in is deprecated across both products and their bundles. See [operator guidance](docs/self-hosted.md#finance-and-invoicer). Budget household access is unchanged.
+Hosted Finance and Invoicer use Account for sign-in. The [self-hosted suite](docs/self-hosted.md) supports one owner key or individual accounts on an independent deployment. Budget household invitations are available in both. Legacy Finance password and standalone Invoicer admin logins remain deprecated.
 
 ## Platform
 adaptive

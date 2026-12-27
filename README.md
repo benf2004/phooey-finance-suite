@@ -4,9 +4,7 @@ Track accounts, categorize transactions, plan a household budget and create invo
 
 ## Self-hosting
 
-[Deploy phooey! budget to your own Cloudflare account](docs/self-hosted.md) for one household. The guide walks you through the Deploy to Cloudflare button, Owner sign-in, sharing and backups. For a running site, follow the [update steps](docs/self-hosted.md#existing-installations).
-
-For Finance and Invoicer with individual accounts, see the [Account deployment model](docs/self-hosted.md#finance-and-invoicer) and [shared storage guide](docs/sharded-storage.md).
+[Self-host Finance, Invoicer and Budget on Cloudflare](docs/self-hosted.md). Choose the [Deploy to Cloudflare button for one owner](docs/self-hosted.md#one-owner-key) or [set up individual accounts](docs/self-hosted-account.md) with email verification, password recovery and private workspaces. You can also [run Budget alone](docs/budget-cloudflare.md).
 
 ## Quick start
 

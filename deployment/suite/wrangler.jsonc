@@ -1,7 +1,7 @@
 {
-  "$schema": "source/apps/budget/node_modules/wrangler/config-schema.json",
-  "name": "phooey-budget",
-  "main": "source/apps/budget/src/worker.ts",
+  "$schema": "source/node_modules/wrangler/config-schema.json",
+  "name": "phooey-suite",
+  "main": "source/packages/suite/suite.ts",
   "compatibility_date": "2026-11-12",
   "compatibility_flags": [
     "nodejs_compat"
@@ -9,19 +9,35 @@
   "workers_dev": true,
   "preview_urls": false,
   "assets": {
-    "directory": "source/apps/budget/dist",
+    "directory": "source/dist/client",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": [
       "/api/*",
       "/mcp",
       "/oauth/*",
-      "/.well-known/*"
+      "/.well-known/*",
+      "/invoicer",
+      "/invoicer/*",
+      "/budget",
+      "/budget/*"
     ]
   },
   "d1_databases": [
     {
       "binding": "DB",
+      "database_name": "phooey-finance",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "source/apps/finance/migrations"
+    },
+    {
+      "binding": "INVOICER_DB",
+      "database_name": "invoicer",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "source/apps/invoicer/migrations"
+    },
+    {
+      "binding": "BUDGET_DB",
       "database_name": "phooey-budget",
       "database_id": "00000000-0000-0000-0000-000000000002",
       "migrations_dir": "source/apps/budget/migrations"
@@ -30,6 +46,10 @@
   "r2_buckets": [
     {
       "binding": "FILES",
+      "bucket_name": "phooey-finance-files"
+    },
+    {
+      "binding": "BUDGET_FILES",
       "bucket_name": "phooey-budget-files"
     }
   ],
@@ -37,10 +57,19 @@
     "producers": [
       {
         "binding": "JOBS",
+        "queue": "phooey-finance-jobs"
+      },
+      {
+        "binding": "BUDGET_JOBS",
         "queue": "phooey-budget-jobs"
       }
     ],
     "consumers": [
+      {
+        "queue": "phooey-finance-jobs",
+        "max_batch_size": 1,
+        "max_retries": 3
+      },
       {
         "queue": "phooey-budget-jobs",
         "max_batch_size": 1,
@@ -50,10 +79,15 @@
   },
   "triggers": {
     "crons": [
+      "17 6,18 * * *",
       "37 * * * *"
     ]
   },
-  "vars": {},
+  "vars": {
+    "APP_NAME": "phooey! finance",
+    "SOURCE_URL": "https://github.com/benf2004/phooey-finance",
+    "BUDGET_QUEUE": "phooey-budget-jobs"
+  },
   "observability": {
     "enabled": true,
     "logs": {

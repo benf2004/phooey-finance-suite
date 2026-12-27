@@ -1,0 +1,18 @@
+{
+  "name": "phooey-suite",
+  "private": true,
+  "scripts": {
+    "build": "bash build.sh",
+    "deploy": "npm run migrate -- DB --remote && npm run migrate -- INVOICER_DB --remote && npm run migrate -- BUDGET_DB --remote && npm run wrangler -- deploy",
+    "migrate": "source/node_modules/.bin/wrangler d1 migrations apply",
+    "wrangler": "source/node_modules/.bin/wrangler"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_KEY": { "description": "Save a random 64-character owner key. It gives full access to all three apps." },
+      "ENCRYPTION_KEY": { "description": "For Finance, generate 32 random bytes encoded in Base64 with `openssl rand -base64 32`. Keep a secure backup." },
+      "BUDGET_SECRET": { "description": "Generate an independent random 64-character value to protect Budget bank connections." },
+      "BUDGET_QUEUE": { "description": "Use exactly the name of the BUDGET_JOBS queue." }
+    }
+  }
+}

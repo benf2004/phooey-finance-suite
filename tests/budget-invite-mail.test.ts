@@ -13,6 +13,17 @@ describe("private transactional Budget mail",()=>{
   const [destination,params]=send.mock.calls[0];expect(destination).toBe("https://api.resend.com/emails");expect(params.redirect).toBe("manual");
   const data=JSON.parse(params.body);expect(data.to).toEqual(["fiction@example.test"]);expect(data.text).toContain(invite.url);expect(data.html).toContain(invite.url);expect(data.from).toBe("Phooey <noreply@example.test>");
  });
+ it("accepts only the configured HTTPS account origin for an independent suite",async()=>{
+  const send=vi.fn(async()=>new Response(null,{status:200}));
+  const settings={...env,ACCOUNT_ORIGIN:"https://account.family.example"};
+  const local={...invite,url:invite.url.replace("account.phooey.foo","account.family.example")};
+  expect((await deliver(request(local),settings,send)).status).toBe(200);
+  expect((await deliver(request(invite),settings,send)).status).toBe(400);
+  expect((await deliver(request(local),env,send)).status).toBe(400);
+  const insecure={...local,url:local.url.replace("https:","http:")};
+  expect((await deliver(request(insecure),{...settings,ACCOUNT_ORIGIN:"http://account.family.example"},send)).status).toBe(400);
+  expect(send).toHaveBeenCalledTimes(1);
+ });
  it("supports exact change proof and previous address notices without links",async()=>{
   const send=vi.fn(async()=>new Response(null,{status:200})) as any;
   const changed={...invite,subject:"Verify your new Phooey Budget login",expiresIn:1800,url:"https://account.phooey.foo/cloud/signup/budget-email/accept?token="+token};
