@@ -128,25 +128,16 @@
   flex: none;
   width: 31px;
   height: 31px;
-  border-radius: 10px;
-  color: var(--green);
+  border-radius: 50%;
+  color: color-mix(in srgb, var(--avatar-color) 85%, var(--ink));
   font:
     700 12px "DM Sans",
     sans-serif;
   overflow: hidden;
-  background: var(--green-soft);
+  background: color-mix(in srgb, var(--avatar-color) 13%, var(--surface));
 }
-.pf-avatar[data-tone="1"] {
-  color: light-dark(#006a59, #9ceadd);
-  background: light-dark(#e4f5ef, #17443a);
-}
-.pf-avatar[data-tone="2"] {
-  color: light-dark(#905111, #ffd3a7);
-  background: light-dark(#faefdf, #513622);
-}
-.pf-avatar[data-tone="3"] {
-  color: light-dark(#4247a1, #cfcbff);
-  background: light-dark(#eeebfe, #332e61);
+[data-theme="dark"] .pf-avatar {
+  color: color-mix(in srgb, var(--avatar-color) 45%, white);
 }
 .pf-avatar img {
   width: 100%;

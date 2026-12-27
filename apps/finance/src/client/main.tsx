@@ -18,7 +18,6 @@ import {
   Ellipsis,
   PanelLeftClose,
   PanelLeftOpen,
-  Building2,
   ArrowLeftRight,
   Landmark,
   Tags,
@@ -508,7 +507,9 @@ function App() {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         if (document.querySelector("dialog[open]")) return;
         e.preventDefault();
-        navigate("/transactions?focus=search");
+        const field = document.querySelector<HTMLInputElement>("#transaction-search");
+        if (field) field.focus();
+        else navigate("/transactions?focus=search");
       }
     };
     addEventListener("keydown", key);
@@ -534,7 +535,6 @@ function App() {
   const appearanceTabActive =
     active === "/settings" &&
     path.searchParams.get("tab") === "appearance";
-  const title = menu.find((n) => n.path === active)?.name ?? "Settings";
   const Page =
     active === "/payees"
       ? Payees
@@ -553,36 +553,25 @@ function App() {
                   : active === "/calendar"
                     ? Calendar
                     : Overview;
-  const workspaceTools = (
-    <div className="topbar-actions">
-      {isPreview ? (
-        <button
-          className="badge amber preview-info"
-          onClick={() => setPreviewDialog("info")}
-          title="About the demo and reset options"
-        >
-          Demo data
-        </button>
-      ) : (
-        session.demo && <span className="badge amber">Demo data</span>
-      )}
-      <button
-        className="search-trigger"
-        aria-label="Search transactions"
-        onClick={() => navigate("/transactions?focus=search")}
-      >
-        <Search size={16} />
-        <span>Search transactions</span>
-        <kbd>⌘ K</kbd>
-      </button>
-      <button
-        className="icon-button"
-        aria-label={theme === "light" ? "Use dark theme" : "Use light theme"}
-        onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-      >
-        {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
-      </button>
-    </div>
+  const sample = isPreview ? (
+    <button
+      className="badge amber preview-info"
+      onClick={() => setPreviewDialog("info")}
+      title="About the demo and reset options"
+    >
+      Demo data
+    </button>
+  ) : (
+    session.demo && <span className="badge amber">Demo data</span>
+  );
+  const themeToggle = (
+    <button
+      className="icon-button"
+      aria-label={theme === "light" ? "Use dark theme" : "Use light theme"}
+      onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+    >
+      {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+    </button>
   );
   return (
     <WorkspaceContext
@@ -669,6 +658,7 @@ function App() {
               {menu.map((n) => (
                 <a
                   key={n.path}
+                  data-page={n.path}
                   className={active === n.path ? "active" : ""}
                   href={workspaceHref(n.path)}
                   aria-label={n.name}
@@ -688,7 +678,17 @@ function App() {
                 </a>
               ))}
             </nav>
+            {active !== "/transactions" && active !== "/tags" && (
+              <button className="finance-search" aria-label="Search transactions"
+                title="Search transactions (⌘/Ctrl K)"
+                onClick={() => navigate("/transactions?focus=search")}>
+                <Search size={17} />
+                <span className="nav-label">Search</span>
+                <kbd className="nav-label">⌘ K</kbd>
+              </button>
+            )}
             <div className="sidebar-bottom">
+              {!compactNavigation && sample}
               <div className="profile">
                 <a
                   className="account-settings"
@@ -717,6 +717,7 @@ function App() {
                     <small>Finance settings</small>
                   </span>
                 </a>
+                {themeToggle}
               </div>
               {(session.budgetUrl ||
                 session.invoicerUrl ||
@@ -758,7 +759,9 @@ function App() {
             </div>
           </aside>
           <div className="main" inert={compactNavigation && mobile}>
-            <header className="topbar">
+            {compactNavigation && <header className="topbar">
+              <Wordmark onHome={() => navigate("/")} />
+              {sample}
               <button
                 className="icon-button mobile-toggle"
                 aria-label="Toggle navigation"
@@ -771,13 +774,7 @@ function App() {
               >
                 <Menu size={21} />
               </button>
-              <div className="breadcrumb">
-                <Building2 size={17} aria-hidden="true" />
-                <strong title={accountName}>{accountName}</strong>
-                <span> / {title}</span>
-              </div>
-              {workspaceTools}
-            </header>
+            </header>}
             <main className="content" id="main-content" tabIndex={-1}>
               {session.transferProgress && (
                 <TransferScanStatus initial={session.transferProgress} />

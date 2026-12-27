@@ -1295,6 +1295,8 @@ function TransactionLedger() {
               {!tagsOnly && !requestSignIn && (
                 <Button
                   variant="secondary"
+                  aria-label="Transfer matches"
+                  title="Transfer matches"
                   onClick={() => {
                     const next = new URLSearchParams(route.search);
                     next.delete("edit");
@@ -1304,7 +1306,7 @@ function TransactionLedger() {
                     navigate("/transactions?" + next, { replace: !!report });
                   }}
                 >
-                  <Link2 size={15} /> Transfer matches
+                  <Link2 size={15} /> <span className="action-label">Transfer matches</span>
                 </Button>
               )}
               <Button

@@ -1,3 +1,4 @@
+import { RecentTransaction } from "../../../../packages/shared/RecentTransaction";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { lazy, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -340,41 +341,19 @@ function Cards({ layout }: { layout: Layout }) {
             {name === "recent" &&
               (recent.length ? (
                 recent.slice(0, size).map((t) => (
-                  <button
-                    type="button"
+                  <RecentTransaction
                     key={t.id}
-                    className="home-item"
-                    onClick={() => open(<TransactionForm transaction={t} />)}
-                  >
-                    <PayeeIcon data={data} name={t.payee} payeeId={t.payeeId} />
-                    <span className="home-copy">
-                      {t.payee}
-                      <small>
-                        {transactionLabel(t, data.categories)}
-                        {t.pending ? " · Pending" : ""}
-                      </small>
-                    </span>
-                    <span className="home-amount">
-                      <span
-                        className={
-                          t.type === "transfer"
-                            ? ""
-                            : t.amount > 0
-                              ? "positive-value"
-                              : "negative"
-                        }
-                      >
+                    onOpen={() => open(<TransactionForm transaction={t} />)}
+                    icon={<PayeeIcon data={data} name={t.payee} payeeId={t.payeeId} />}
+                    name={t.payee}
+                    category={<>{transactionLabel(t, data.categories)}{t.pending ? " · Pending" : ""}</>}
+                    amount={
+                      <span className={t.type === "transfer" ? "" : t.amount > 0 ? "positive-value" : "negative"}>
                         {fmt(t.amount)}
                       </span>
-                      <small>
-                        {calendarDate(
-                          t.date,
-                          result.report.start.slice(0, 4) !==
-                            result.report.end.slice(0, 4),
-                        )}
-                      </small>
-                    </span>
-                  </button>
+                    }
+                    date={calendarDate(t.date, result.report.start.slice(0, 4) !== result.report.end.slice(0, 4))}
+                  />
                 ))
               ) : (
                 <div className="home-empty">

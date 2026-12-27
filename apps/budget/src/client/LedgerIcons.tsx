@@ -1,4 +1,4 @@
-import { isCredit, isValued } from "../../../../packages/shared/account-kinds";
+import { accountColor } from "../../../../packages/shared/ledger-colors";
 import { Context } from "./workspace";
 import { brandUrl, sampleBrand } from "../../../../packages/shared/brands";
 import { useContext, useState } from "react";
@@ -11,13 +11,7 @@ import { accountIcons } from "../../../../packages/shared/AccountFields";
 export function AccountIcon({ account }: { account?: Pick<Account, "kind"> }) {
   const kind = account?.kind ?? "cash";
   const Icon = accountIcons[kind];
-  const color = isCredit(kind)
-    ? "#b65a12"
-    : isValued(kind)
-      ? "#7647c2"
-      : kind === "cash" || kind === "savings"
-        ? "#07826c"
-        : "#3165e2";
+  const color = accountColor(kind);
   return (
     <IconBadge color={color}>
       <Icon />

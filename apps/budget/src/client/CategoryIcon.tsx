@@ -1,3 +1,4 @@
+import { avatarColor } from "../../../../packages/shared/ledger-colors";
 import { fluentGlyph } from "../../../../packages/shared/icons/catalog";
 import "../../../../packages/shared/icons/font.css";
 import {
@@ -32,6 +33,8 @@ import type { CSSProperties, ReactNode } from "react";
 import type { Category } from "../model";
 import { parentAt } from "../planning";
 import "./icons.css";
+
+export { avatarColor };
 
 export const symbols = {
   house: House,
@@ -106,24 +109,6 @@ const colors: Record<keyof typeof symbols, string> = {
   phone: "#3465d9",
   other: "#65738a",
 };
-
-const avatarColors = [
-  "#6c46bf",
-  "#b63669",
-  "#147367",
-  "#b04b20",
-  "#2d5ec2",
-  "#0c728d",
-  "#8e3da0",
-  "#427329",
-];
-
-export function avatarColor(name: string) {
-  let hash = 0;
-  for (const c of name.toLowerCase())
-    hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
-  return avatarColors[hash % avatarColors.length];
-}
 
 export function IconBadge({
   color,

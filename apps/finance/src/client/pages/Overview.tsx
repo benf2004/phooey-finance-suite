@@ -1,3 +1,10 @@
+import { RecentTransaction } from "../../../../../packages/shared/RecentTransaction";
+import {
+  ReportDatePicker,
+  type RangeDialogProps,
+} from "../../../../../packages/shared/ReportDatePicker";
+import { PayeeIcon, usePayeeName } from "../Payees";
+import { extractedMerchant } from "../../shared/payees";
 import { Select } from "../../../../../packages/shared/Select";
 import { isCash } from "../../../../../packages/shared/account-kinds";
 import { roundedTax, upcomingTaxes } from "../tax-schedule";
@@ -8,16 +15,11 @@ import { useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  ArrowRightLeft,
   CalendarDays,
   Plus,
   ChevronRight,
 } from "lucide-react";
-import {
-  DateRangeSelect,
-  calendarRanges,
-  type CalendarPeriod,
-} from "../DateRangeSelect";
+import { calendarRanges, type CalendarPeriod } from "../DateRangeSelect";
 import {
   CashFlowChart,
   CashFlowControls,
@@ -27,14 +29,63 @@ import {
 import { useWorkspace } from "../context";
 import { TransactionAmount } from "../TransactionAmount";
 import { api } from "../api";
-import { Button, Panel, Empty, ErrorNotice, TextLink, useAsync } from "../ui";
+import {
+  Button,
+  Modal,
+  Panel,
+  Empty,
+  ErrorNotice,
+  TextLink,
+  useAsync,
+} from "../ui";
 import { formatMoney, today } from "../../shared/money";
 import type { Ledger } from "../../server/ledger";
 import type { taxState } from "../../server/taxes";
 import type { Transaction } from "../../shared/models";
 type Report = Awaited<ReturnType<Ledger["report"]>>;
 type TaxState = Awaited<ReturnType<typeof taxState>>;
+function RangeDialog({
+  title,
+  action,
+  children,
+  close,
+  onSave,
+  saveDisabled,
+}: RangeDialogProps) {
+  return (
+    <Modal title={title} onClose={close}>
+      <form
+        className="form-stack"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (saveDisabled) return;
+          await onSave();
+          close();
+        }}
+      >
+        {children}
+        <div className="form-footer">
+          <Button type="button" variant="secondary" onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saveDisabled}>
+            {action}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+const dateFormat = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
 export default function Overview() {
+  const nameFor = usePayeeName();
   const {
     accounts,
     categories: catalog,
@@ -55,6 +106,10 @@ export default function Overview() {
   const [customRange, setCustomRange] = useState(details.initial.customRange);
   const { from, to } = period === "custom" ? customRange : ranges[period];
   const [currency, setCurrency] = useState(details.initial.currency);
+  const currencies = [...new Set(["USD", ...accounts.map((a) => a.currency)])];
+  const presets = Object.fromEntries(
+    Object.entries(ranges).map(([key, range]) => [key, range.label]),
+  ) as Record<CalendarPeriod, string>;
   const valid = Boolean(from && to && from <= to);
   const report = useAsync(
     () =>
@@ -124,55 +179,38 @@ export default function Overview() {
             <Plus size={16} /> Add transaction
           </Button>
           <div className="explorer-filters">
-            <DateRangeSelect
-              ranges={ranges}
-              value={period}
-              onChange={(value) => {
-                if (value === "all" || !details.reset()) return;
-                if (value === "custom") setCustomRange({ from, to });
-                setPeriod(value);
+            <ReportDatePicker<CalendarPeriod>
+              presets={presets}
+              dates={{ start: from, end: to }}
+              value={period === "custom" ? { start: from, end: to } : period}
+              summary={
+                valid
+                  ? dateFormat.formatRange(new Date(from), new Date(to))
+                  : "Choose dates"
+              }
+              Dialog={RangeDialog}
+              onChange={(range) => {
+                if (!details.reset()) return;
+                if (typeof range === "string") setPeriod(range);
+                else {
+                  setCustomRange({ from: range.start, to: range.end });
+                  setPeriod("custom");
+                }
               }}
             />
-            <div className="overview-dates">
-              <label>
-                Start
-                <input
-                  aria-label="Report start date"
-                  type="date"
-                  value={from}
-                  onChange={(e) => {
-                    if (!details.reset()) return;
-                    setPeriod("custom");
-                    setCustomRange({ from: e.target.value, to });
-                  }}
-                />
-              </label>
-              <label>
-                End
-                <input
-                  aria-label="Report end date"
-                  aria-invalid={!valid}
-                  type="date"
-                  value={to}
-                  onChange={(e) => {
-                    if (!details.reset()) return;
-                    setPeriod("custom");
-                    setCustomRange({ from, to: e.target.value });
-                  }}
-                />
-              </label>
-            </div>
-            <Select
-              aria-label="Report currency"
-              className="report-currency"
-              value={currency}
-              onChange={(choice) => {
-                if (details.reset()) setCurrency(choice);
-              }}
-              options={[
-                ...new Set(["USD", ...accounts.map((a) => a.currency)]),
-              ].map((c) => ({ value: c, label: c }))}
-            />
+            {currencies.length > 1 ? (
+              <Select
+                aria-label="Report currency"
+                className="report-currency"
+                value={currency}
+                onChange={(choice) => {
+                  if (details.reset()) setCurrency(choice);
+                }}
+                options={currencies.map((c) => ({ value: c, label: c }))}
+              />
+            ) : (
+              <span className="report-currency">{currency}</span>
+            )}
           </div>
         </header>
         <ErrorNotice
@@ -182,100 +220,101 @@ export default function Overview() {
               : report.error
           }
         />
-        <section className="flow-panel" aria-label="Cash flow">
-          <div className="flow-head">
-            <div className="flow-metrics">
-              {(
-                [
-                  {
-                    label: "Income",
-                    flow: "income",
-                    icon: ArrowDownLeft,
-                    value: g?.income,
-                    enabled: income,
-                  },
-                  {
-                    label: "Expenses",
-                    flow: "expense",
-                    icon: ArrowUpRight,
-                    value: g?.expenses,
-                    enabled: expenses,
-                  },
-                  {
-                    label: "Net",
-                    flow: "net",
-                    icon: ArrowRightLeft,
-                    value: g?.net,
-                    enabled: income || expenses,
-                  },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.label}
-                  className={"metric-" + m.flow}
-                  disabled={!ready || !m.enabled}
-                  aria-pressed={selected?.title === m.label}
-                  onClick={() =>
-                    details.select({
-                      title: m.label,
-                      flow: m.flow,
-                      from,
-                      to,
-                      currency,
-                    })
-                  }
-                >
-                  <span>
-                    <m.icon size={16} />
-                    {m.label}
-                    {m.enabled && <ChevronRight size={14} />}
-                  </span>
-                  <strong>
-                    {ready ? formatMoney(m.value ?? 0, currency) : "—"}
-                  </strong>
-                </button>
-              ))}
+        <div className="overview-primary">
+          <section className="flow-panel" aria-label="Cash flow">
+            <div className="flow-head">
+              <div className="flow-metrics">
+                {(
+                  [
+                    {
+                      label: "Net",
+                      flow: "net",
+                      icon: null,
+                      value: g?.net,
+                      enabled: income || expenses,
+                    },
+                    {
+                      label: "Income",
+                      flow: "income",
+                      icon: ArrowDownLeft,
+                      value: g?.income,
+                      enabled: income,
+                    },
+                    {
+                      label: "Expenses",
+                      flow: "expense",
+                      icon: ArrowUpRight,
+                      value: g?.expenses,
+                      enabled: expenses,
+                    },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.label}
+                    className={"metric-" + m.flow}
+                    disabled={!ready || !m.enabled}
+                    aria-pressed={selected?.title === m.label}
+                    onClick={() =>
+                      details.select({
+                        title: m.label,
+                        flow: m.flow,
+                        from,
+                        to,
+                        currency,
+                      })
+                    }
+                  >
+                    <span>
+                      {m.icon && <m.icon size={16} />}
+                      {m.flow === "net" ? "Net cash flow" : m.label}
+                      {m.enabled && <ChevronRight size={14} />}
+                    </span>
+                    <strong>
+                      {ready ? formatMoney(m.value ?? 0, currency) : "—"}
+                    </strong>
+                  </button>
+                ))}
+              </div>
+              <CashFlowControls
+                view={view}
+                setView={setView}
+                grouping={grouping}
+                setGrouping={setGrouping}
+              />
             </div>
-            <CashFlowControls
-              view={view}
-              setView={setView}
-              grouping={grouping}
-              setGrouping={setGrouping}
-            />
-          </div>
-          {ready && g && Object.keys(g.months).length ? (
-            <CashFlowChart
-              months={g.months}
-              from={from}
-              to={to}
-              period={grouping}
-              view={view}
-              theme={theme}
-              currency={currency}
-              select={details.select}
-            />
-          ) : (
-            <div className="flow-empty">
-              {report.loading ? (
-                <p role="status">Loading cash flow…</p>
-              ) : ready ? (
-                <Empty
-                  title="No posted transactions in this period"
-                  detail="Choose another period or add a transaction."
-                  action={
-                    <TextLink onClick={() => navigate("/accounts")}>
-                      Manage accounts
-                    </TextLink>
-                  }
-                />
-              ) : (
-                <p>Cash flow is unavailable for this period.</p>
-              )}
-            </div>
-          )}
-        </section>
-        <div className="explorer-lower">
+            {ready && g && Object.keys(g.months).length ? (
+              <CashFlowChart
+                months={g.months}
+                from={from}
+                to={to}
+                period={grouping}
+                view={view}
+                theme={theme}
+                currency={currency}
+                select={details.select}
+              />
+            ) : (
+              <div className="flow-empty">
+                {report.loading ? (
+                  <p role="status">Loading cash flow…</p>
+                ) : ready ? (
+                  <Empty
+                    title="No posted transactions in this period"
+                    detail="Choose another period or add a transaction."
+                    action={
+                      <TextLink onClick={() => navigate("/accounts")}>
+                        Manage accounts
+                      </TextLink>
+                    }
+                  />
+                ) : (
+                  <p>Cash flow is unavailable for this period.</p>
+                )}
+              </div>
+            )}
+          </section>
           <Panel
+            className="recent-activity"
             title="Recent transactions"
             action={
               <TextLink onClick={() => navigate(txPath)}>View all</TextLink>
@@ -287,62 +326,45 @@ export default function Overview() {
                 Loading transactions…
               </p>
             ) : valid && !recent.error && recent.data?.items.length ? (
-              <div className="table-scroll">
-                <table className="flow-register">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Description</th>
-                      <th className="hide-mobile">Category</th>
-                      <th>Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recent.data.items.map((t) => (
-                      <tr
-                        key={t.id}
-                        data-current={
-                          details.detail.transaction === t.id || undefined
-                        }
-                      >
-                        <td>
-                          {new Date(t.posted + "T12:00:00").toLocaleDateString(
-                            "en-US",
-                            { month: "short", day: "numeric" },
-                          )}
-                        </td>
-                        <td>
-                          <button
-                            className="transaction-name"
-                            onClick={() => details.openTransaction(t.id)}
-                          >
-                            {t.description}
-                          </button>
-                        </td>
-                        <td className="hide-mobile">
-                          {t.split_count ? (
-                            "Split transaction"
-                          ) : (
-                            <span className="category-inline">
-                              <CategorySymbol
-                                name={t.category_name ?? ""}
-                                {...catalog.find((c) => c.id === t.category_id)}
-                              />
-                              {t.category_name ?? "Uncategorized"}
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <TransactionAmount
-                            amount={t.amount}
-                            currency={t.currency}
-                            showPositiveSign
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="recent-list">
+                {recent.data.items.map((t) => {
+                  const name = nameFor(t);
+                  return (
+                    <RecentTransaction
+                      key={t.id}
+                      current={details.detail.transaction === t.id}
+                      onOpen={() => details.openTransaction(t.id)}
+                      icon={
+                        <PayeeIcon
+                          name={name}
+                          search={
+                            !!t.merchant.trim() ||
+                            extractedMerchant(t.description)
+                          }
+                        />
+                      }
+                      name={name}
+                      category={
+                        t.split_count
+                          ? "Split transaction"
+                          : (t.category_name ?? "Uncategorized")
+                      }
+                      amount={
+                        <TransactionAmount
+                          amount={t.amount}
+                          currency={t.currency}
+                          showPositiveSign
+                        />
+                      }
+                      date={
+                        shortDate(t.posted) +
+                        (from.slice(0, 4) === to.slice(0, 4)
+                          ? ""
+                          : ", " + t.posted.slice(0, 4))
+                      }
+                    />
+                  );
+                })}
               </div>
             ) : (
               !recent.error && (
@@ -352,6 +374,8 @@ export default function Overview() {
               )
             )}
           </Panel>
+        </div>
+        <div className="explorer-details">
           <Panel
             title="Expenses by category"
             action={
@@ -409,8 +433,6 @@ export default function Overview() {
               </p>
             )}
           </Panel>
-        </div>
-        <div className="explorer-details">
           <Panel
             title="Account balances"
             action={
@@ -463,7 +485,9 @@ export default function Overview() {
                     ? "—"
                     : formatMoney(total, "USD", 0)}
                 </div>
-                <p style={{ fontSize: 12 }}>Estimated tax for this date</p>
+                <p style={{ fontSize: 12 }}>
+                  Estimated tax for this date · USD
+                </p>
                 <div style={{ marginTop: 18 }}>
                   {[federal, state].map(
                     (item) =>

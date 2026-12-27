@@ -1,3 +1,4 @@
+import { avatarColor } from "../../../../packages/shared/ledger-colors";
 import { fluentGlyph } from "../../../../packages/shared/icons/catalog";
 import "../../../../packages/shared/icons/font.css";
 import {
@@ -122,7 +123,7 @@ export function CategorySymbol({
       className="finance-symbol"
       aria-hidden="true"
       data-icon={icon || "automatic"}
-      style={{ "--category-color": color } as React.CSSProperties}
+      style={{ "--category-color": color || avatarColor(name) } as React.CSSProperties}
     >
       {glyph ? (
         <span className="fluent-glyph">{glyph}</span>

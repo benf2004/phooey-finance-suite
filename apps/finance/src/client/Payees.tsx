@@ -1,3 +1,4 @@
+import { avatarColor } from "../../../../packages/shared/ledger-colors";
 import { useCallback, useMemo, useState } from "react";
 import {
   Plus,
@@ -70,7 +71,7 @@ export function PayeeIcon({
     <span
       aria-hidden="true"
       className="pf-avatar"
-      data-tone={value.charCodeAt(0) % 5}
+      style={{ "--avatar-color": avatarColor(value) } as React.CSSProperties}
     >
       {logo && failed !== logo ? (
         <img

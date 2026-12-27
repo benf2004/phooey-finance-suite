@@ -78,6 +78,10 @@ export function Register({
   const submit = useSubmit();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const currency =
+    items.length && items.every((t) => t.currency === items[0].currency)
+      ? items[0].currency
+      : undefined;
   const all = items.every((t) => selected.has(t.id));
   const Arrow = descending ? ArrowDown : ArrowUp;
   async function patch(tx: Transaction, edit: TransactionFieldEdit) {
@@ -107,6 +111,9 @@ export function Register({
             <X size={16} />
           </button>
         </div>
+      )}
+      {currency && (
+        <div className="register-currency">Amounts in {currency}</div>
       )}
       <div className="register-scroll">
         <table className="transactions-table" aria-label="Transactions">
@@ -291,7 +298,9 @@ export function Register({
                       currency={t.currency}
                       showPositiveSign
                     />{" "}
-                    <span className="amount-code">{t.currency}</span>
+                    {!currency && (
+                      <span className="amount-code">{t.currency}</span>
+                    )}
                     {partial && (
                       <small className="split-contribution">
                         {formatMoney(
@@ -314,24 +323,33 @@ export function Register({
                     </div>
                   </td>
                   <td className="payee">
-                    <button
-                      type="button"
-                      className="transaction-name cell-content"
-                      onClick={() => open(t.id)}
-                      title={name}
-                      aria-label={name}
-                      aria-haspopup="dialog"
-                    >
-                      <PayeeIcon
-                        name={name}
-                        search={
-                          !!t.merchant.trim() ||
-                          extractedMerchant(t.description)
-                        }
-                      />
-                      <span className="payee-text">{name}</span>
-                      {!!t.pending && <Clock3 size={13} aria-label="Pending" />}
-                    </button>
+                    <div className="payee-actions">
+                      <button
+                        type="button"
+                        className="transaction-name cell-content"
+                        onClick={() => open(t.id)}
+                        title={name}
+                        aria-label={name}
+                        aria-haspopup="dialog"
+                      >
+                        <PayeeIcon
+                          name={name}
+                          search={
+                            !!t.merchant.trim() ||
+                            extractedMerchant(t.description)
+                          }
+                        />
+                        <span className="payee-text">{name}</span>
+                        {!!t.pending && (
+                          <Clock3 size={13} aria-label="Pending" />
+                        )}
+                      </button>
+                      {!!t.attachment_count && (
+                        <div className="mobile-receipt">
+                          <ReceiptShortcut tx={t} open={open} upload={upload} />
+                        </div>
+                      )}
+                    </div>
                   </td>
                   <td className="notes" title={note}>
                     {note}

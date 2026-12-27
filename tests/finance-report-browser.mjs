@@ -8,6 +8,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 const root = await mkdtemp(".finance-check-");
 const config = {
   configFile: false,
+  publicDir: "apps/finance/public",
   plugins: [react()],
   logLevel: "warn",
   build: { outDir: root },
@@ -123,6 +124,12 @@ try {
   await expect(supplies).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await review("overview");
+  await expect(page.locator(".recent-transaction")).toHaveCount(8);
+  await expect(page.getByRole("combobox", { name: "Report currency" })).toHaveCount(0);
+  await page.locator(".recent-transaction").first().click();
+  await expect(details).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
   await supplies.click();
   await expect(breakdown.locator(".report-total")).toContainText("$82.00");
   await expect(
@@ -172,6 +179,9 @@ try {
   await breakdown.getByRole("button", { name: "Open ledger" }).click();
   await expect(page.locator(".transactions-table tbody tr")).toHaveCount(2);
   await review("ledger");
+  await page.keyboard.press("Control+k");
+  await expect(page.locator("#transaction-search")).toBeFocused();
+  await expect(page.locator(".transactions-table tbody tr")).toHaveCount(2);
   const market = page
     .locator(".transactions-table tr")
     .filter({ hasText: "Studio Market" });

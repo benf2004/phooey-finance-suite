@@ -76,20 +76,31 @@ export default function Connections() {
               Use this URL in your MCP client, then sign in to review its
               requested permissions.
             </p>
-            <div className="code-block">{serverUrl}</div>
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                if (requestSignIn) return requestSignIn();
-                await navigator.clipboard.writeText(serverUrl);
-                notify("MCP URL copied");
-              }}
-            >
-              <Copy size={14} />
-              Copy server URL
-            </Button>
-            <div className="form-section">
-              <h3>Personal access tokens</h3>
+            <div className="connection-address">
+              <code>{serverUrl}</code>
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  if (requestSignIn) return requestSignIn();
+                  try {
+                    await navigator.clipboard.writeText(serverUrl);
+                    notify("MCP URL copied");
+                  } catch {
+                    notify(
+                      "Couldn’t copy the URL. Select and copy it manually.",
+                    );
+                  }
+                }}
+              >
+                <Copy size={14} />
+                Copy server URL
+              </Button>
+            </div>
+            <details className="details token-settings">
+              <summary>
+                Personal access tokens
+                {tokens.data && " (" + tokens.data.length + ")"}
+              </summary>
               <p>
                 For clients that support Bearer tokens. Grant only the access
                 the client needs.
@@ -102,34 +113,35 @@ export default function Connections() {
                 <Plus size={15} />
                 Create access token
               </Button>
-            </div>
-            {tokens.data?.map((t) => (
-              <div className="token-row" key={t.id}>
-                <div>
-                  <strong>{t.name}</strong>
-                  <small>{JSON.parse(t.scopes).join(", ")}</small>
-                  <small>
-                    Expires {new Date(t.expires_at * 1000).toLocaleDateString()}
-                    {t.last_used_at
-                      ? " · Last used " +
-                        new Date(t.last_used_at).toLocaleDateString()
-                      : ""}
-                  </small>
+              {tokens.data?.map((t) => (
+                <div className="token-row" key={t.id}>
+                  <div>
+                    <strong>{t.name}</strong>
+                    <small>{JSON.parse(t.scopes).join(", ")}</small>
+                    <small>
+                      Expires{" "}
+                      {new Date(t.expires_at * 1000).toLocaleDateString()}
+                      {t.last_used_at
+                        ? " · Last used " +
+                          new Date(t.last_used_at).toLocaleDateString()
+                        : ""}
+                    </small>
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label={"Revoke " + t.name}
+                    onClick={() =>
+                      void run(
+                        () => post("/tokens/" + t.id, {}, "DELETE"),
+                        "Access revoked",
+                      )
+                    }
+                  >
+                    <Trash2 size={15} />
+                  </button>
                 </div>
-                <button
-                  className="icon-button"
-                  aria-label={"Revoke " + t.name}
-                  onClick={() =>
-                    void run(
-                      () => post("/tokens/" + t.id, {}, "DELETE"),
-                      "Access revoked",
-                    )
-                  }
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            ))}
+              ))}
+            </details>
           </div>
         </Panel>
       </div>
