@@ -16,20 +16,20 @@ export const trialProducts = {
 
 type Terms = Pick<Customer, "budget_trial_until" | "finance_trial_until">;
 
+export const termDate = (until: number) =>
+  new Date(until * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
 export function trialSummary(c: Terms) {
   const budget = c.budget_trial_until;
   const finance = c.finance_trial_until;
-  const date = (until: number) =>
-    new Date(until * 1000).toISOString().slice(0, 16).replace("T", " ") +
-    " UTC";
   const terms: string[] = [];
   const time = now();
   if (budget > time && budget === finance)
-    terms.push(`${trialProducts.bundle} trial ends ${date(budget)}`);
+    terms.push(`${trialProducts.bundle} trial ends ${termDate(budget)}`);
   else {
-    if (budget > time) terms.push(`Budget trial ends ${date(budget)}`);
+    if (budget > time) terms.push(`Budget trial ends ${termDate(budget)}`);
     if (finance > time)
-      terms.push(`${trialProducts.finance} trial ends ${date(finance)}`);
+      terms.push(`${trialProducts.finance} trial ends ${termDate(finance)}`);
   }
   return terms;
 }
@@ -46,13 +46,13 @@ export async function grantTrial(
   assert(!budget || env.BUDGET_ORIGIN, 409, "Budget is unavailable.");
   const { results } = await db
     .prepare(
-      `SELECT c.id,c.is_admin,c.complimentary,w.id AS workspace
+      `SELECT c.id,c.is_admin,c.free_plan,w.id AS workspace
      FROM hosted_accounts c LEFT JOIN workspaces w ON w.owner=c.id
      WHERE c.email=? COLLATE NOCASE LIMIT 2`,
     )
     .bind(email)
     .all<
-      Pick<Customer, "id" | "is_admin" | "complimentary"> & {
+      Pick<Customer, "id" | "is_admin" | "free_plan"> & {
         workspace: string | null;
       }
     >();
@@ -63,9 +63,9 @@ export async function grantTrial(
   );
   const target = results[0];
   assert(
-    !target?.is_admin && !target?.complimentary,
+    !target?.is_admin && !target?.free_plan,
     409,
-    "This account already has full access.",
+    "This account already has complimentary or administrator access.",
   );
   const customer = target?.id ?? id();
   const slot =

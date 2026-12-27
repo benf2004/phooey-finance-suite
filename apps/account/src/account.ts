@@ -107,18 +107,18 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
     bundle: "Finance, Invoicer and Budget",
   };
   const active = hasAccess(c);
-  const grants = c.complimentary || c.is_admin ? [] : trialSummary(c);
-  const manualOnly = grants.length > 0 && c.paid_until <= now();
+  const grants = c.is_admin ? [] : trialSummary(c);
+  const manualOnly = !c.free_plan && grants.length > 0 && c.paid_until <= now();
   const gift = c.gift_from <= now() && c.gift_until > now();
   const plan = active ? (gift ? "bundle" : c.plan) : selected;
   const price = annualPrices[plan];
   const extra = annualPrices.bundle - annualPrices.finance;
   const inTrial =
-    !c.is_admin && !c.complimentary && c.paid_until > now() && c.trial_ends_at > now();
+    !c.is_admin && !c.free_plan && c.paid_until > now() && c.trial_ends_at > now();
   const status = c.is_admin
     ? "Administrator · Full access included"
-    : c.complimentary
-      ? "Complimentary account"
+    : c.free_plan
+      ? "Complimentary account · " + names[c.free_plan]
       : manualOnly ? "Free trial" : inTrial
         ? "Free trial through " +
           new Date(c.trial_ends_at * 1000).toISOString().slice(0, 10)
@@ -133,7 +133,7 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
     <h2 id="workspace-title">${budgetRequest && !hasBudget(c) ? (trial || switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
     <div class="settings-panel">
       <p class="plan-status">${status}</p>
-      ${c.is_admin || c.complimentary || manualOnly ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
+      ${c.is_admin || c.free_plan || manualOnly ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
       ${grants.map(term => `<p>${term}.</p>`).join("")}
       ${manualOnly ? "<p>This trial ends automatically without a charge.</p>" : ""}
       ${switchable && budgetRequest ? `

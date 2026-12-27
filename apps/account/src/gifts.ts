@@ -124,7 +124,7 @@ export async function claimGift(env: HostedEnv, c: Customer, code: string) {
     invalid,
   );
   assert(
-    !c.complimentary && !c.is_admin,
+    !c.free_plan && !c.complimentary && !c.is_admin,
     409,
     "This account already has complimentary access.",
   );

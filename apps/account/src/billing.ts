@@ -75,7 +75,7 @@ function prices(env: HostedEnv) {
 }
 
 // Price IDs are server configuration. Historical IDs only ever bought the suite.
-function planForPrice(env: HostedEnv, id: unknown): Plan | undefined {
+export function planForPrice(env: HostedEnv, id: unknown): Plan | undefined {
   if (typeof id !== "string" || !id) return;
   const current = prices(env);
   const matches = (Object.keys(current) as Plan[]).filter(
@@ -89,12 +89,7 @@ function planForPrice(env: HostedEnv, id: unknown): Plan | undefined {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-async function preparePlan(
-  env: HostedEnv,
-  c: Customer,
-  plan: Plan,
-  checkout = false,
-) {
+export async function validatedPrice(env: HostedEnv, plan: Plan) {
   assert(
     plan === "finance" || env.BUDGET_ORIGIN,
     503,
@@ -112,6 +107,16 @@ async function preparePlan(
     503,
     `The $${annualPrices[plan]} annual price is unavailable.`,
   );
+  return priceId;
+}
+
+async function preparePlan(
+  env: HostedEnv,
+  c: Customer,
+  plan: Plan,
+  checkout = false,
+) {
+  const priceId = await validatedPrice(env, plan);
   const skip: string[] = [];
   const needsBudget = plan !== "finance";
   while (true) {
@@ -150,7 +155,7 @@ export const canSwitchTrial = (env: HostedEnv, c: Customer) =>
     c.paid_until === c.trial_ends_at &&
     !c.gift_until &&
     !c.is_admin &&
-    !c.complimentary,
+    !c.free_plan && !c.complimentary,
   );
 
 // Correct the product on the existing trial only after explicit confirmation.
@@ -220,7 +225,7 @@ export const canAddBudget = (env: HostedEnv, c: Customer) =>
     c.paid_until > now() &&
     c.gift_until <= now() &&
     c.trial_ends_at <= now() &&
-    !c.complimentary &&
+    !c.free_plan && !c.complimentary &&
     !c.is_admin
   );
 
@@ -277,7 +282,7 @@ export async function checkout(
     "Administrator accounts already include dashboard access.",
   );
   assert(
-    !c.complimentary,
+    !c.free_plan && !c.complimentary,
     409,
     "Your account already has complimentary access.",
   );
@@ -438,7 +443,7 @@ export async function billingPortal(env: HostedEnv, c: Customer) {
     })
   ).url as string;
 }
-async function reconcile(env: HostedEnv, subscriptionId: string) {
+export async function reconcile(env: HostedEnv, subscriptionId: string, expectedCustomer?: string) {
   // Read the current provider state after taking the revision snapshot. Concurrent deliveries retry.
   const probe = await stripe(
     env,
@@ -451,6 +456,7 @@ async function reconcile(env: HostedEnv, subscriptionId: string) {
     .first<Customer>();
   if (
     !customer ||
+    (expectedCustomer !== undefined && customer.id !== expectedCustomer) ||
     (await env.CONTROL.prepare("SELECT 1 FROM suite_closures WHERE customer=?")
       .bind(customer.id)
       .first())

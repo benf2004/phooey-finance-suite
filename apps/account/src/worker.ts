@@ -595,7 +595,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
           c.display_name = data?.displayName ?? null;
         }
       }
-      const links = slot && (active(c) || c.finance_until > now() - 30 * 86400)
+      const links = slot && (active(c) || (!hasBudget(c) && c.finance_until > now() - 30 * 86400))
         ? { dashboard: workspaceLink(env, slot), invoicer: workspaceLink(env, slot, true) }
         : null;
       return accountPage(req, env, c, links);

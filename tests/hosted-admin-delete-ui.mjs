@@ -178,8 +178,28 @@ try {
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
+  await page
+    .getByRole("link", { name: "Manage plan for protected@example.test" })
+    .click();
+  await expect(page.getByLabel("Apps")).toHaveValue("finance");
+  await page.getByLabel("Days from today").fill("5");
+  await page.getByRole("button", { name: "Review change" }).click();
+  await expect(
+    page.getByText("Stripe billing stays unchanged.", { exact: false }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Confirm plan change" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Plan updated for protected@example.test.",
+  );
+  expect(
+    await db
+      .prepare(
+        "SELECT finance_trial_until-unixepoch() AS remaining FROM customers WHERE id='protected'",
+      )
+      .first("remaining"),
+  ).toBeLessThanOrEqual(5 * 86400);
   console.log(
-    "PASS: actual hosted admin directory, guarded review, native POST, completion, protected workspace and trial grant",
+    "PASS: actual hosted admin directory, guarded review, native POST, completion, protected workspace, trial grant and confirmed plan edit",
   );
   await context.close();
 } finally {

@@ -73,6 +73,7 @@ export type Customer = {
   backup_phone: string | null;
   security_version: number;
   complimentary: number;
+  free_plan: Plan | null;
   is_admin: number;
   stripe_customer: string | null;
   subscription: string | null;

@@ -12,7 +12,7 @@ import {
   type HostedEnv,
 } from "./control";
 import { providerOf, socialAccounts } from "./identities";
-import { trialSummary } from "./admin-trials";
+import { trialSummary, trialProducts } from "./admin-trials";
 import { trialDays, annualPrices } from "./pricing";
 import { escape, page } from "./html";
 import {
@@ -112,10 +112,10 @@ export async function finishSignup(req: Request, env: HostedEnv) {
   const budget = !!env.BUDGET_ORIGIN && (destination === "/cloud/budget" || destination === "/cloud/account?plan=budget");
   const bundle = !!env.BUDGET_ORIGIN && destination === "/cloud/account?plan=bundle";
   const pendingTrial = await env.CONTROL.prepare(
-    `SELECT budget_trial_until,finance_trial_until FROM customers
+    `SELECT budget_trial_until,finance_trial_until,free_plan FROM hosted_accounts
       WHERE pending_free=1 AND email=? COLLATE NOCASE
-      AND (budget_trial_until>unixepoch() OR finance_trial_until>unixepoch())`,
-  ).bind(email).first<Pick<Customer,"budget_trial_until"|"finance_trial_until">>();
+      AND (free_plan IS NOT NULL OR budget_trial_until>unixepoch() OR finance_trial_until>unixepoch())`,
+  ).bind(email).first<Pick<Customer,"budget_trial_until"|"finance_trial_until"|"free_plan">>();
   const inviteChoice = budgetInvitesEnabled(env) && bundle && !pendingTrial;
   const offer = budget ? `Budget · $${annualPrices.budget}/year` :
     bundle ? `Finance, Invoicer and Budget · $${annualPrices.bundle}/year` :
@@ -201,7 +201,7 @@ export async function finishSignup(req: Request, env: HostedEnv) {
   return page(
     "Finish creating your account",
     `<p class="security-account"><span>${provider ? socialAccounts[provider].name : "Verified email"}</span> <strong>${escape(email)}</strong></p>
-    <p>${pendingTrial ? trialSummary(pendingTrial).join(". ") + ". This trial ends automatically without a charge." : `${offer} after a ${trialDays}-day free trial. No card required.`}</p>
+    <p>${pendingTrial?.free_plan ? "Complimentary access to " + trialProducts[pendingTrial.free_plan] + "." : pendingTrial ? trialSummary(pendingTrial).join(". ") + ". This trial ends automatically without a charge." : `${offer} after a ${trialDays}-day free trial. No card required.`}</p>
     <form method="post" action="/cloud/signup/profile" class="signup-profile">
       <input type="hidden" name="flow" value="${digest}">
       ${error ? `<p class="form-error" role="alert" id="profile-error">${escape(error)}</p>` : ""}

@@ -32,6 +32,16 @@ On `/admin`, use **Grant a free trial** with the primary account email. Choose B
 
 A repeat grant keeps the later expiry for each selected product. It leaves other products and existing billing alone. A manual trial counts toward the one introductory trial per account. Expiration keeps the workspace assigned for future use. The directory and account settings show active trial deadlines in UTC.
 
+## Managing existing plans
+
+Apply CONTROL migration `0024_admin_plans.sql` after 0023 before deploying the gateway. Existing complimentary accounts retain all apps. In **Admin → User directory**, check **Plan and access** for the current products, source of access and UTC dates. Select **Manage plan** to review a change for that account. Multiple grants can overlap. Changing one leaves the others intact.
+
+- For a manual trial, leave the days blank to keep the expiry. Adding an app gives it the remaining trial time. Entering days sets a new term for all selected apps. **End trial** ends both manual grants.
+- A complimentary plan can cover either product or both. Removing it keeps the workspace and its data.
+- For an active annual Stripe subscription or Stripe trial, sign in again if prompted and review the account, product change, prices and date before selecting **Confirm Stripe plan change**. The existing Stripe item changes immediately with [no prorations](https://docs.stripe.com/billing/subscriptions/change-price). The new annual price applies at the next billing date. The current trial or paid term keeps its end date. Gifts are read-only. Discounts, scheduled changes, cancellations and other unsupported billing states require separate review in Stripe.
+
+Plan changes are recorded in `admin_plan_changes`. If a Stripe update is unverified, check the subscription and webhook reconciliation before retrying. Never grant paid access by manually changing the local plan.
+
 ## Updating production
 
 Build the portal, workspace and Invoicer from the same clean checkout of the latest `origin/main`. Run `npm run check`, then `npm run build` and `npm --prefix apps/invoicer run build:hosted` to replace the self-hosted test assets with the hosted builds. Use that checkout for any Melody updates too.
