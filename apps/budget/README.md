@@ -27,6 +27,10 @@ The GitHub source link provides code. Back up financial data separately. Export 
 
 **Dashboard** and **Reports** share a date range. Choose **This month**, **Last month**, the last 3, 6 or 12 months, **This quarter**, **This year**, **Previous year**, **All time**, or **Custom**. The rolling ranges include the current calendar month. Custom includes both dates.
 
+**Dashboard** shows cash balances through today or the end of the selected range, whichever comes first. The change compares the first and last known closing balances shown. Select one of the top three spending categories to see its transactions. For a full budget period with spending limits, the chart ranks only in-budget purchases. Otherwise it ranks spending across the selected dates.
+
+Use **Customize** beside **Add transaction** to reorder or resize Recent activity, Upcoming, Category watchlist and Savings envelopes. **Restore default layout** shows the 12 most recent transactions alongside the overview. Preferences apply to this household on this device.
+
 Dashboard shows spending limits and rollover for one complete budget period. For other ranges, it shows net cash flow, income and spending. Clearing report filters keeps the date range. Forecasts start today when the range includes today, or on the nearest selected date.
 
 In **Reports → Spending**, open **Watchlist** to compare up to three top spending categories with the previous period. Choose **Edit categories** to save your own list on this device. Select an amount to see the purchases behind it. Budget progress appears when the report covers one full budget period without filters.

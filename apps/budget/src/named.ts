@@ -162,7 +162,7 @@ export type BudgetRow = Omit<CategoryBalance, "limits"> &
     categories: string[];
     limits?: (LimitBalance & Portion)[];
   };
-type OutsideRow = Portion & { categoryId: string };
+type CategoryPortion = Portion & { categoryId: string };
 type EnvelopeRow = Portion & { envelopeId: string };
 function empty(): Pick<Portion, "allowed" | "transactionIds"> {
   return { transactionIds: [], allowed: Object.create(null) };
@@ -243,7 +243,8 @@ export function spendingPlan(data: Data, result: Result) {
   const limitsFor =
     caps.length && limitLookup(data.categories, period.start, caps);
   const rows = new Map(budgets.map((r) => [r.budgetId, r]));
-  const outside = new Map<string, OutsideRow>();
+  const budgetCategories = new Map<string, CategoryPortion>();
+  const outside = new Map<string, CategoryPortion>();
   const envelopes = new Map<string, EnvelopeRow>();
   const labels = new Map(data.categories.map((c) => [c.id, c.name]));
   const selected = planAccounts(data, period.start);
@@ -258,6 +259,16 @@ export function spendingPlan(data: Data, result: Result) {
       )
       .map((a) => a.id),
   );
+  function categoryPortion(group: Map<string, CategoryPortion>, id: string) {
+    if (!group.has(id))
+      group.set(id, {
+        ...empty(),
+        name: labels.get(id) ?? "Uncategorized",
+        categoryId: id,
+        spent: 0,
+      });
+    return group.get(id)!;
+  }
   const assignment = purchaseAssignment(data);
   for (const raw of data.transactions) {
     const t = budgetPortion(raw);
@@ -280,16 +291,15 @@ export function spendingPlan(data: Data, result: Result) {
       const owner = owners.get(id);
       const row = owner ? rows.get(owner) : undefined;
       const filter = owner ? rules.get(owner)?.accounts : undefined;
+      let bucket: Portion;
       if (!env && row && (!filter || filter.includes(t.accountId))) {
         include(row, t.id, part.categoryId);
         if (limitsFor && row.limits)
           for (const limit of limitsFor(id))
             include(limit, t.id, part.categoryId);
-        continue;
-      }
-
-      let bucket: Portion;
-      if (env) {
+        // Rank each purchase once, even under shared or nested limits.
+        bucket = categoryPortion(budgetCategories, id);
+      } else if (env) {
         if (!envelopes.has(env.id))
           envelopes.set(env.id, {
             ...empty(),
@@ -299,14 +309,7 @@ export function spendingPlan(data: Data, result: Result) {
           });
         bucket = envelopes.get(env.id)!;
       } else {
-        if (!outside.has(id))
-          outside.set(id, {
-            ...empty(),
-            name: labels.get(id) ?? "Uncategorized",
-            categoryId: id,
-            spent: 0,
-          });
-        bucket = outside.get(id)!;
+        bucket = categoryPortion(outside, id);
       }
       include(bucket, t.id, part.categoryId);
       bucket.spent = cents(bucket.spent - part.amount);
@@ -314,6 +317,7 @@ export function spendingPlan(data: Data, result: Result) {
   }
   return {
     budgets,
+    budgetCategories: [...budgetCategories.values()],
     outside: [...outside.values()],
     envelopes: [...envelopes.values()],
     outsideSpent: cents([...outside.values()].reduce((n, r) => n + r.spent, 0)),

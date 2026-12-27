@@ -315,19 +315,26 @@ body {
 .app .sidebar nav a.active svg {
   stroke-width: 2;
 }
-.app .finance-apps {
-  margin: 18px 0;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+.app .sidebar-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
 }
-.finance-apps > span {
-  padding: 0 12px 4px;
-  font-size: 12px;
+.finance-logout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 550;
   color: var(--muted);
-  font-weight: 590;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
 }
-.finance-apps a svg:last-child {
-  margin-left: auto;
+.finance-logout:hover {
+  background: var(--green-soft);
 }
 .app .sidebar .profile {
   padding-top: 15px;
@@ -405,7 +412,10 @@ body {
   .app.sidebar-collapsed .sidebar nav a {
     padding-inline: 0;
   }
-  .app.sidebar-collapsed .finance-apps a svg:last-child {
+  .app.sidebar-collapsed .sidebar-bottom button {
+    justify-content: center;
+  }
+  .app.sidebar-collapsed .product-hub button svg:last-child {
     display: none;
   }
   .app.sidebar-collapsed .sidebar .profile a {
@@ -415,6 +425,9 @@ body {
   }
 }
 @media (max-width: 850px) {
+  .app .product-hub {
+    justify-self: start;
+  }
   .app .sidebar {
     width: min(86vw, 288px);
   }
