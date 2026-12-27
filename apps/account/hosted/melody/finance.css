@@ -54,6 +54,13 @@
   gap: 10px;
   min-width: 0;
 }
+/* Match the Google iframe's light document so its transparent margins stay clear in dark mode. */
+.finance-methods #finance-google iframe {
+  color-scheme: light;
+}
+.finance-content .text-criticalIndicatorColor {
+  color: var(--error);
+}
 .finance-methods #apple-login-btn,
 .finance-methods #appleid-signin {
   width: 100%;
