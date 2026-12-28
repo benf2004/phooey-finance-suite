@@ -48,6 +48,13 @@ final class ComponentTests: XCTestCase {
         add.tap()
         XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6))
         record(app, "NewAccount")
+        let initials = app.textFields["Initials"].firstMatch
+        XCTAssertFalse(initials.exists)
+        let details = app.buttons["Group & Initials"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        details.tap()
+        XCTAssertTrue(initials.waitForExistence(timeout: 5))
+        record(app, "Expanded")
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 6))
     }

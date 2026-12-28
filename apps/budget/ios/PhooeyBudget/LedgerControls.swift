@@ -121,7 +121,9 @@ struct LedgerField: View {
         layout {
             LedgerFieldLabel(title: title, symbol: symbol)
                 .layoutPriority(1)
+                .accessibilityHidden(true)
             TextField(title, text: $value, prompt: Text(hint).foregroundColor(Color.budgetMuted))
+                .accessibilityLabel(title)
                 .multilineTextAlignment(size >= .xxLarge ? .leading : .trailing)
                 .frame(minWidth: 44, minHeight: 44)
                 .keyboardType(keyboard)

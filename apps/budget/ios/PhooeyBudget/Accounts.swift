@@ -469,6 +469,7 @@ struct AccountEditor: View {
     @Environment(BudgetStore.self) private var store
     var account: JSON? = nil
     @State private var item: JSON = [:]
+    @State private var showAppearance = false
     @State private var opening = ""
     @State private var limit = ""
     @State private var category = "sedan"
@@ -557,8 +558,10 @@ struct AccountEditor: View {
                 }
             }
             Section {
-                LedgerField("Group", $item.ledgerString("groupId"), hint: "Home / Checking")
-                LedgerField("Initials", $item.ledgerString("logo"))
+                DisclosureGroup("Group & Initials", isExpanded: $showAppearance) {
+                    LedgerField("Group", $item.ledgerString("groupId"), hint: "Home / Checking")
+                    LedgerField("Initials", $item.ledgerString("logo"))
+                }
                 Toggle("Exclude from Budget and Reports", isOn: $item.ledgerBool("excluded"))
                 if account != nil { Toggle("Archive Account", isOn: $item.ledgerBool("archived")) }
             }
@@ -570,6 +573,7 @@ struct AccountEditor: View {
                     "id": .string(newID()), "currency": .string(store.currency), "kind": "checking",
                     "date": .string(store.today),
                 ]
+            showAppearance = !item["groupId"].string.isEmpty || !item["logo"].string.isEmpty
             let unit = item["currency"].string
             if vehicle {
                 let settings = item["vehicle"]

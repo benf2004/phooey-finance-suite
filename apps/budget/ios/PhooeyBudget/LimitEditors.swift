@@ -56,7 +56,8 @@ struct LimitEditor: View {
         _accounts = State(initialValue: Set(rule["accounts"].array.map(\.string)))
         _cover = State(initialValue: rule["coverFrom"].string)
         _priority = State(initialValue: rule["priority"].int)
-        _showAdjustments = State(initialValue: !rule["snooze"].isNull || !rule["coverFrom"].string.isEmpty)
+        _showAdjustments = State(initialValue: !rule["accounts"].isNull || !rule["snooze"].isNull
+            || !rule["coverFrom"].string.isEmpty)
     }
 
     private var eligible: [JSON] {
@@ -152,6 +153,7 @@ struct LimitEditor: View {
                 do { try draft.load(store) } catch { issue = error.localizedDescription }
             }
         }
+        .sensoryFeedback(.selection, trigger: draft.selectedChoices.map(\.id))
         .task(id: key) { await preparePreview() }
         .presentationSizing(.page)
     }
@@ -274,15 +276,15 @@ struct LimitEditor: View {
             }
         }
         Section {
-            Toggle("Use specific accounts", isOn: $specific)
-                .onChange(of: specific) { if specific && accounts.isEmpty { accounts = Set(eligible.map(\.id)) } }
-            if specific {
-                ForEach(eligible) { PlanSetChoice(title: $0.planName, id: $0.id, selected: $accounts) }
-            }
-        }
-        if recurring != "once" {
-            Section {
-                DisclosureGroup("Adjustments", isExpanded: $showAdjustments) {
+            DisclosureGroup(recurring == "once" ? "Accounts" : "Accounts & Adjustments", isExpanded: $showAdjustments) {
+                Toggle("Use specific accounts", isOn: $specific)
+                    .onChange(of: specific) {
+                        if specific && accounts.isEmpty { accounts = Set(eligible.map(\.id)) }
+                    }
+                if specific {
+                    ForEach(eligible) { PlanSetChoice(title: $0.planName, id: $0.id, selected: $accounts) }
+                }
+                if recurring != "once" {
                     Toggle("Pause contributions", isOn: $snooze)
                     if snooze { datePicker("Resume from", $until) }
                     Picker("Cover overspending from", selection: $cover) {
@@ -641,7 +643,7 @@ struct PlanSettingsEditor: View {
                     }
                 } footer: {
                     if invalidDays { Text("Enter a whole number from 1 to 366.") }
-                    else { Text("Payments due within \(days) days take priority over envelope funding.") }
+                    else { Text("Reserve upcoming payments before funding envelopes.") }
                 }
                 if let candidate = try? action() { FundingEstimate(candidate: candidate) }
             } else {

@@ -852,9 +852,10 @@ struct TransactionEditor: View {
         draft = value
         amount = value["amount"].isNull ? "" : moneyText(abs(value["amount"].int), currency)
         tags = value["tags"].ledgerText
-        expanded = preferenceValue(store, "fields") == "show"
-        showNote = expanded || !value["note"].string.isEmpty
-        showTags = expanded || !tags.isEmpty
+        let showFields = preferenceValue(store, "fields") == "show"
+        expanded = showFields || value["excluded"].bool || !value["originalCurrency"].string.isEmpty
+        showNote = showFields || !value["note"].string.isEmpty
+        showTags = showFields || !tags.isEmpty
         received = ""
         template = ""
         toAccount = ""
