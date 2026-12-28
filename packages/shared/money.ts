@@ -1,10 +1,13 @@
 export function parseMoney(input: string): number {
-  const normalized = input
+  // Validate grouping before removing separators. A decimal comma must
+  // never turn an entry such as 12,34 into a payment of 1,234.00.
+  const amount = input
     .trim()
-    .replace(/[$,\s]/g, "")
-    .replace(/^\((.*)\)$/, "-$1");
-  if (!/^-?\d+(\.\d{1,2})?$/.test(normalized))
+    .replace(/^\(\s*(.*?)\s*\)$/, "-$1")
+    .replace(/^(-?)\s*\$\s*/, "$1");
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:\.\d{1,2})?$/.test(amount))
     throw new Error("Enter an amount with at most two decimal places");
+  const normalized = amount.replace(/[,\s]/g, "");
   const negative = normalized.startsWith("-");
   const [whole, frac = ""] = normalized.replace("-", "").split(".");
   const cents = Number(whole) * 100 + Number(frac.padEnd(2, "0"));

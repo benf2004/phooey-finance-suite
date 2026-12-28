@@ -20,6 +20,14 @@ describe("money and import correctness", () => {
     expect(() => parseMoney("1.001")).toThrow();
     expect(() => parseMoney("Infinity")).toThrow();
   });
+  it("rejects malformed grouping before it changes the amount", () => {
+    for (const invalid of ["12,34", "1,2,345", "1,,000", "1.2,3", "1$2", "1 2"])
+      expect(() => parseMoney(invalid), invalid).toThrow();
+    expect(parseMoney("-$1,234.50")).toBe(-123450);
+    expect(parseMoney("$ -1,234.50")).toBe(-123450);
+    expect(parseMoney("1 234 567.89")).toBe(123456789);
+    expect(parseMoney("($ 1,234.50)")).toBe(-123450);
+  });
   it("parses quoted commas, quotes, CRLF and embedded newlines", () =>
     expect(
       parseCSV(
