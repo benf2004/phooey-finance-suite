@@ -339,7 +339,7 @@ private struct FinancePayeeEditor: View {
                             tags = item.tags.joined(separator: ", ")
                         }
                     }
-                    if observed.isEmpty || target.isEmpty { NamedField("Preferred name", text: $item.name) }
+                    if observed.isEmpty || target.isEmpty { NamedField("Preferred name", text: $item.name, hint: "Required") }
                     if item.name.isEmpty, let first = observed.first { Button("Use \(first)") { item.name = first } }
                     if entry != nil { Toggle("Remember This Payee", isOn: $remember) }
                 } footer: {
@@ -361,7 +361,7 @@ private struct FinancePayeeEditor: View {
                             Text("None").tag(String?.none)
                             ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
                         }.pickerStyle(.navigationLink)
-                        NamedField("Tags, separated by commas", text: $tags)
+                        NamedField("Tags", text: $tags, hint: "Separate with commas")
                         NamedField("Website", text: $item.domain)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
@@ -370,6 +370,7 @@ private struct FinancePayeeEditor: View {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ledgerRust)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -502,14 +503,17 @@ private struct RulesScreen: View {
 private struct NamedField: View {
     let title: String
     @Binding var text: String
-    init(_ title: String, text: Binding<String>) {
+    let hint: String
+    init(_ title: String, text: Binding<String>, hint: String = "Optional") {
+        self.hint = hint
         self.title = title
         _text = text
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if !text.isEmpty { Text(title).font(.caption).foregroundStyle(.secondary) }
-            TextField(title, text: $text, axis: .vertical)
+            Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(title, text: $text, prompt: Text(hint), axis: .vertical)
+                .accessibilityLabel(title)
         }.frame(minHeight: 44)
     }
 }
@@ -518,6 +522,7 @@ private struct RuleEditor: View {
     @EnvironmentObject private var session: WorkspaceSession
     @Environment(\.dismiss) private var dismiss
     let catalog: Catalog
+    private let savedName: String
     @ViewState private var rule: Rule
     @ViewState private var minimum: String
     @ViewState private var maximum: String
@@ -534,6 +539,7 @@ private struct RuleEditor: View {
 
     init(catalog: Catalog, initial: Rule) {
         self.catalog = catalog
+        savedName = initial.name
         _rule = ViewState(initialValue: initial)
         _minimum = ViewState(initialValue: initial.min_amount.map { (Decimal($0) / 100).description } ?? "")
         _maximum = ViewState(initialValue: initial.max_amount.map { (Decimal($0) / 100).description } ?? "")
@@ -546,10 +552,11 @@ private struct RuleEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    NamedField("Rule name", text: $rule.name)
+                    NamedField("Rule name", text: $rule.name, hint: "Required")
                     Toggle("Active", isOn: Binding(get: { rule.enabled == 1 }, set: { rule.enabled = $0 ? 1 : 0 }))
                     LabeledContent("Priority") {
-                        TextField("0–10000", text: $priority).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                        TextField("0–10000", text: $priority).accessibilityLabel("Priority")
+                            .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                     }
                 } footer: { Text("Lower numbers run first.") }
                 Section("Match all conditions") {
@@ -558,7 +565,7 @@ private struct RuleEditor: View {
                         Text("Bank merchant").tag("merchant")
                         Text("Payee after aliases").tag("payee")
                     }
-                    NamedField("Contains", text: $rule.pattern)
+                    NamedField("Contains", text: $rule.pattern, hint: "Required")
                     Picker("Account", selection: $rule.account_id) {
                         Text("Any").tag(String?.none)
                         ForEach(catalog.accounts) { Text($0.name).tag(Optional($0.id)) }
@@ -571,7 +578,7 @@ private struct RuleEditor: View {
                     NamedField("Minimum amount", text: $minimum).keyboardType(.numbersAndPunctuation)
                     NamedField("Maximum amount", text: $maximum).keyboardType(.numbersAndPunctuation)
                 }
-                Section("Apply changes") {
+                Section {
                     NamedField("Set payee", text: $payee).onChange(of: payee) { createPayee = false }
                     if canCreatePayee { Toggle("Save as New Payee", isOn: $createPayee) }
                     if !catalog.payees.isEmpty {
@@ -583,13 +590,20 @@ private struct RuleEditor: View {
                         Text("Unchanged").tag(String?.none)
                         ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
                     }.pickerStyle(.navigationLink)
-                    NamedField("Add tags, separated by commas", text: $tags)
+                    NamedField("Add tags", text: $tags, hint: "Separate with commas")
+                } header: {
+                    Text("Apply changes")
+                } footer: {
+                    if payee.trimmed.isEmpty && rule.category_id == nil && tags.tags.isEmpty {
+                        Text("Choose a payee, category or tag to enable Save.")
+                    }
                 }
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ledgerRust)
                 }
                 if !rule.id.isEmpty { Button("Delete Rule", role: .destructive) { deleting = true } }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(rule.id.isEmpty ? "Add Rule" : "Rule").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -598,8 +612,9 @@ private struct RuleEditor: View {
                         (payee.trimmed.isEmpty && rule.category_id == nil && tags.tags.isEmpty))
                 }
             }.disabled(busy)
-            .confirmationDialog("Delete this rule?", isPresented: $deleting, titleVisibility: .visible) {
+            .confirmationDialog("Delete “\(savedName)”?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete Rule", role: .destructive) { save(delete: true) }
+                Button("Cancel", role: .cancel) {}
             } message: { Text("Existing transactions will keep their changes.") }
         }.interactiveDismissDisabled(busy)
     }
