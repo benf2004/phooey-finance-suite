@@ -26,11 +26,8 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
       .first<Customer>();
   const c = await load();
   assert(c, 401, "Sign in again to manage your plan.");
-  assert(
-    subscriptionPilot(env, c.id),
-    403,
-    "Native plans are not yet available.",
-  );
+  // A device can read its own membership even outside the billing pilot.
+  const billingEnabled = subscriptionPilot(env, c.id);
   await rateLimit(db, "storekit:" + c.id, 90, 300);
   if (await budgetLoginFor(env, c.id, "personal")) {
     const request = z
@@ -41,7 +38,11 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
       403,
       "Sign in with the original subscription account.",
     );
-    return accountJson({ sponsored: true });
+    return accountJson({
+      sponsored: true,
+      billingEnabled: false,
+      canManageProfile: billingEnabled,
+    });
   }
   const input = z
     .object({
@@ -57,7 +58,17 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
       original: z.string().optional(),
     })
     .parse(await readJSON(req, 1024));
-  if (input.action === "status" && c.checkout_id && c.paid_until <= now())
+  assert(
+    input.action === "status" || billingEnabled,
+    403,
+    "Use the Phooey account set up for App Store testing.",
+  );
+  if (
+    billingEnabled &&
+    input.action === "status" &&
+    c.checkout_id &&
+    c.paid_until <= now()
+  )
     await refreshCheckout(env, c);
   if (input.action === "prepare")
     return accountJson(await preparePurchase(env, c, input.product));
@@ -82,6 +93,7 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     current.complimentary
   );
   return accountJson({
+    billingEnabled,
     provider: apple
       ? "Apple"
       : stripePaid
@@ -98,9 +110,11 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     renew: apple ? !!current.apple_renew : stripePaid && !current.cancel_at,
     trialUntil: trial ? current.trial_until : 0,
     trialPlan: trial ? current.trial_plan : null,
-    eligible: eligibleForTrial(current),
-    canExpand: trial && !paid && current.trial_plan !== "bundle",
+    eligible: billingEnabled && eligibleForTrial(current),
+    canExpand:
+      billingEnabled && trial && !paid && current.trial_plan !== "bundle",
     canBuy:
+      billingEnabled &&
       configured(env) &&
       !paid &&
       !included &&
@@ -120,7 +134,7 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
     readCookie(req, personal ? "budget_portal" : "session"),
   );
   assert(
-    c && subscriptionPilot(env, c.id) && (await freshSession(env, session)),
+    c && (await freshSession(env, session)),
     401,
     "Confirm your identity again.",
   );
@@ -128,6 +142,12 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
   const { action } = z
     .object({ action: z.enum(["profile", "cancel-stripe"]) })
     .parse(await readJSON(req, 1024));
+  const pilot = subscriptionPilot(env, c.id);
+  assert(
+    pilot || (!personal && action === "profile"),
+    403,
+    "This action isn’t available for this account.",
+  );
   if (action === "cancel-stripe") {
     assert(
       !personal &&
@@ -192,6 +212,7 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
     backupEmail: c.backup_email,
     backupPhone: c.backup_phone,
     personal: !!personal,
+    canClose: pilot,
     emailChange: personal
       ? await env.CONTROL.prepare(
           "SELECT new_email,digest FROM suite_budget_email_changes WHERE personal=?",

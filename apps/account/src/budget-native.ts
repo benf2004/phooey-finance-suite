@@ -1,4 +1,4 @@
-import { subscriptionPilot } from "./subscription-rollout";
+import { accountJson } from "./account-credentials";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
@@ -74,9 +74,7 @@ export async function budgetProvider(
   const session = await hash(readCookie(req, "session"));
   if (linking)
     assert(
-      owner &&
-        subscriptionPilot(env, owner.id) &&
-        (await freshSession(env, session)),
+      owner && (await freshSession(env, session)),
       403,
       "Confirm your identity again.",
     );
@@ -195,21 +193,12 @@ export async function budgetProvider(
     );
   }
 
-  assert(
-    signup,
-    403,
-    "Choose Sign up to create an account, or sign in another way to connect " +
-      name +
-      ".",
-  );
   const email = z.email().max(254).safeParse(claims.email);
-  assert(
-    (claims.email_verified === true || claims.email_verified === "true") &&
-      email.success,
-    403,
-    "Share a verified email address with " + name + " or sign up with email.",
-  );
-  const address = email.data.toLowerCase();
+  const address =
+    email.success &&
+    (claims.email_verified === true || claims.email_verified === "true")
+      ? email.data.toLowerCase()
+      : null;
   await requireNativeStart(env, attempt.budget);
   assert(
     !(await env.CONTROL.prepare(
@@ -220,19 +209,44 @@ export async function budgetProvider(
     403,
     "This Budget sign-in was replaced. Use the new login.",
   );
-  // Avoid creating a provider profile for a known collision. completeSignIn
-  // repeats the address check atomically when claiming or creating a customer.
-  assert(
-    !(await env.CONTROL.prepare(
+  // Only a signed, verified provider claim can trigger this guidance. A
+  // matching address never signs anyone in or links the new subject.
+  if (
+    address &&
+    (await env.CONTROL.prepare(
       `SELECT 1 FROM customers WHERE pending_free=0 AND email=? COLLATE NOCASE
-       UNION ALL SELECT 1 FROM login_identity_emails WHERE email=? LIMIT 1`,
+     UNION ALL SELECT 1 FROM login_identity_emails WHERE email=? LIMIT 1`,
     )
       .bind(address, address)
-      .first()),
-    409,
-    "A Phooey account already uses this email. Sign in another way and connect " +
+      .first())
+  ) {
+    return accountJson(
+      {
+        code: "account_link_required",
+        error:
+          "This email already belongs to a Phooey account. Sign in as usual, then open Profile and Security and choose Link " +
+          name +
+          ".",
+      },
+      409,
+    );
+  }
+  assert(
+    signup,
+    403,
+    "This " +
       name +
-      " in Account settings.",
+      " sign-in isn’t linked. Sign in as usual and choose Link " +
+      name +
+      " in Profile and Security, or choose Sign up for a new account.",
+  );
+  assert(
+    address,
+    403,
+    name +
+      " didn’t provide a verified email. Sign up with email, or sign in as usual and link " +
+      name +
+      " in Profile and Security.",
   );
   const ticket = await challenge(
     env,

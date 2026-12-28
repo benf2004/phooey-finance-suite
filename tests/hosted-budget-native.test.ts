@@ -265,6 +265,7 @@ it("blocks an email claimed while the native profile form was open", async () =>
     profile,
   );
   expect(result.status).toBe(409);
+  expect(await result.json()).toMatchObject({ code: "account_link_required" });
   expect(sql.prepare("SELECT id FROM customers").all()).toEqual([
     { id: "owner" },
   ]);
@@ -404,4 +405,79 @@ it("requires the enrolled second key before issuing a session", async () => {
       key.authenticate(challenge, "owner"),
     ),
   );
+});
+
+it.each(["apple", "google"] as const)(
+  "guides a verified %s email match to linking on sign-in and signup",
+  async (method) => {
+    const { provider, nonce, melody, sql } = await native();
+    const email = "OWNER@example.test";
+    for (const signup of [false, true]) {
+      const finish = await provider(method, {
+        ...newIdentity,
+        email,
+        email_verified: "true",
+      });
+      const conflict = await finish(nonce, signup);
+      expect(conflict.status).toBe(409);
+      expect(await conflict.json()).toMatchObject({
+        code: "account_link_required",
+        error: expect.stringContaining("Link " + socialAccounts[method].name),
+      });
+      const denied = await (
+        await provider(method, { ...newIdentity, email, email_verified: false })
+      )(nonce, signup);
+      expect(denied.status).toBe(403);
+      expect(await denied.text()).not.toContain("account_link_required");
+    }
+    expect(sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+    expect(
+      sql
+        .prepare(
+          "SELECT * FROM login_identities WHERE subject LIKE '%first-time'",
+        )
+        .all(),
+    ).toEqual([]);
+    expect(melody).not.toHaveBeenCalled();
+  },
+);
+
+it("allows Apple linking outside the billing pilot only after fresh authentication and provider verification", async () => {
+  const { env, post, melody, sql } = await native();
+  env.STOREKIT_ENVIRONMENT = "Production";
+  sql
+    .prepare("DELETE FROM login_identities WHERE subject=?")
+    .run(socialAccounts.apple.issuer + "|linked");
+  const path = "budget-link/apple/";
+  expect((await post(path + "options")).status).toBe(403);
+  const session = (await issueSession(env, "owner", portal)).split(";")[0];
+  const options = await post(path + "options", session);
+  expect(options.status).toBe(200);
+  const { nonce } = (await options.json()) as { nonce: string };
+  const token = await new SignJWT({
+    iss: socialAccounts.apple.issuer,
+    sub: "new-apple",
+    aud: bundle,
+    nonce,
+    iat: now(),
+    exp: now() + 300,
+    email: "owner@example.test",
+    email_verified: "true",
+  })
+    .setProtectedHeader({ alg: "RS256", kid: "test" })
+    .sign(keys.privateKey);
+  melody
+    .mockResolvedValueOnce(Response.json({ subject: "new-apple" }))
+    .mockResolvedValueOnce(Response.json({ sent: true }));
+  const finish = await post(path + "finish", session + "; " + cookie(options), {
+    identityToken: token,
+  });
+  expect(finish.status).toBe(200);
+  expect(
+    sql
+      .prepare("SELECT customer FROM login_identities WHERE subject=?")
+      .get(socialAccounts.apple.issuer + "|new-apple"),
+  ).toMatchObject({ customer: "owner" });
+  sql.exec("UPDATE sessions SET expires=unixepoch()+1800");
+  expect((await post(path + "options", cookie(finish))).status).toBe(403);
 });

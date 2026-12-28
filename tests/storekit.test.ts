@@ -434,8 +434,18 @@ it("isolates the sandbox by authenticated customer and preserves ordinary Stripe
     STRIPE_PRICE: "suite",
     STRIPE_BUDGET_PRICE: "budget",
   });
-  expect((await mobile("status")).status).toBe(403);
-  expect((await mobile("start")).status).toBe(403);
+  const status = await mobile("status");
+  expect(status.status).toBe(200);
+  expect(await status.json()).toMatchObject({
+    billingEnabled: false,
+    canBuy: false,
+    eligible: false,
+    canExpand: false,
+    provider: "",
+  });
+  for (const action of ["start", "expand", "sync", "prepare", "cancel"]) {
+    expect((await mobile(action)).status).toBe(403);
+  }
   expect((await web("/cloud/trial?plan=budget")).status).toBe(403);
   expect(current().trial_until).toBe(0);
   await expect(
@@ -476,4 +486,42 @@ it("isolates the sandbox by authenticated customer and preserves ordinary Stripe
   expect((await web("/cloud/checkout?plan=budget")).status).toBe(303);
   expect(form?.get("subscription_data[trial_period_days]")).toBe("30");
   expect(form?.get("payment_method_collection")).toBe("if_required");
+});
+
+it("shows an existing plan outside the pilot without granting billing access", async () => {
+  const { env, db, cookie, mobile, request } = await setup();
+  env.STOREKIT_ENVIRONMENT = "Production";
+  db.raw.exec(
+    "UPDATE customers SET plan='budget',paid_until=unixepoch()+86400,subscription='sub',stripe_customer='cus'",
+  );
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValue(Error("no billing calls"));
+  expect(await (await mobile("status")).json()).toMatchObject({
+    billingEnabled: false,
+    provider: "Stripe",
+    plan: "budget",
+    canBuy: false,
+    eligible: false,
+  });
+  const profile = (action: string) =>
+    request(app + "/cloud/native/profile", {
+      method: "POST",
+      headers: {
+        Origin: app,
+        Cookie: cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action }),
+    });
+  expect(await (await profile("profile")).json()).toMatchObject({
+    id: "owner",
+    canClose: false,
+  });
+  expect((await profile("cancel-stripe")).status).toBe(403);
+  expect(fetch).not.toHaveBeenCalled();
+  db.raw.exec("UPDATE sessions SET expires=unixepoch()+1800");
+  expect((await profile("profile")).status).toBe(401);
+  db.raw.exec("DELETE FROM budget_mobile_access");
+  expect((await mobile("status")).status).toBe(401);
 });
