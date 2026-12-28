@@ -19,6 +19,19 @@ for (const file of [
   test(file + " has valid navigation and public contact details", async () => {
     const html = await readFile(new URL(file, dist), "utf8");
     assert.equal(html.match(/<h1>/g)?.length, 1);
+    const brand = html.match(
+      /<header>\s*<div class="brand"[^>]*>([\s\S]*?)<\/div>/,
+    )?.[1];
+    assert.ok(brand);
+    const links = [...brand.matchAll(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/g)];
+    assert.deepEqual(
+      links.map(
+        ([, href]) => new URL(href, "https://legal.phooey.foo/" + file).href,
+      ),
+      ["https://phooey.foo/", "https://legal.phooey.foo/"],
+    );
+    assert.match(links[0][2], /alt="phooey!"/);
+    assert.equal(links[1][2], "legal");
     const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0];
     for (const slug of ["contact", "privacy", "terms"])
       assert.ok(footer?.includes('href="/' + slug + '/"'));
@@ -35,7 +48,15 @@ for (const file of [
     }
     if (file === "privacy/index.html" || file === "terms/index.html") {
       const day = file.startsWith("privacy") ? "28" : "26";
-      assert.ok(html.includes('Effective <time datetime="2026-12-' + day + '">December ' + day + ', 2026'));
+      assert.ok(
+        html.includes(
+          'Effective <time datetime="2026-12-' +
+            day +
+            '">December ' +
+            day +
+            ", 2026",
+        ),
+      );
       assert.doesNotMatch(html, /Draft for review|Not yet in effect/i);
     }
     if (file.includes("/")) {

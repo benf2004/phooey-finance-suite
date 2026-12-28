@@ -71,6 +71,31 @@ footer a {
   min-height: 44px;
   text-decoration: none;
 }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 21px;
+  font-weight: 520;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+.brand a {
+  color: inherit;
+}
+.brand img {
+  display: block;
+  height: auto;
+}
+@media (max-width: 520px) {
+  .brand {
+    gap: 4px;
+    font-size: 18px;
+  }
+  .brand img {
+    width: 73px;
+  }
+}
 main {
   padding-block: clamp(2rem, 6vw, 5rem);
 }
@@ -170,9 +195,6 @@ section {
     --muted: #d5c3d0;
     --plum: #ffbc9c;
     --line: #574352;
-  }
-  .brand img {
-    filter: brightness(0) invert(1);
   }
 }
 @media print {
