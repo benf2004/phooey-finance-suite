@@ -30,6 +30,7 @@ export function newAddition(creation: Creation): Addition {
     ? { kind: "category", value: asCategory(creation, id) }
     : {
         kind: "payee",
+        ids: [],
         value: { id, name: creation.query.trim(), aliases: [] },
       };
 }
@@ -111,7 +112,7 @@ export function TransactionCreate({
       <small>
         {isCategory
           ? "This category will be saved with your transaction."
-          : "Saving this transaction adds the payee and links past entries with the same name."}
+          : "Saving this transaction adds the payee for future use."}
       </small>
     </section>
   );

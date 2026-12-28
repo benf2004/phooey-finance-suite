@@ -832,6 +832,8 @@ function mergeBankRecord(data: Data, item: Entry) {
     const { payee, payeeId, rawPayee, ...bankFields } = item;
     Object.assign(existing, bankFields);
     if (
+      // Re-fetching an unchanged statement must not apply a future-only alias.
+      (existing.rawPayee || existing.payee) !== (rawPayee || payee) &&
       !existing.edited &&
       existing.type !== "transfer" &&
       !existing.ruleFields?.payee
@@ -856,7 +858,7 @@ function mergeBankRecord(data: Data, item: Entry) {
     type: item.amount < 0 ? "expense" : "income",
     review: possible || undefined,
   };
-  annotate(data, entry);
+  annotate(data, entry, true);
   entry.note ??= entry.rawPayee;
   data.transactions.push(entry);
 }

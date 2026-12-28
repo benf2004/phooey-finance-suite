@@ -200,6 +200,7 @@ export function demo(): Data {
       id: "cafe",
       name: "Juniper Café",
       aliases: ["Juniper Coffee"],
+      aliasModes: { "Juniper Coffee": "contains" },
       categoryId: "cat4",
       tags: ["Weekend"],
     },
@@ -208,6 +209,13 @@ export function demo(): Data {
     { id: "essentials", name: "Essentials" },
     { id: "weekend", name: "Weekend", reminder: addDays(today, 4) },
   ];
+  // Show a recognized statement alongside the original text in the editor.
+  for (const row of data.transactions)
+    if (row.payee === "Juniper Café") {
+      row.payeeId = "cafe";
+      row.rawPayee = "POS JUNIPER COFFEE #42";
+      row.source = "csv";
+    }
   data.transactions[0].tags = ["Essentials"];
   data.transactions[1].tags = ["Weekend"];
   data.rules = [

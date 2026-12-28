@@ -80,6 +80,7 @@ export function payeeOptions(
     value: p.name,
     label: p.name,
     keywords: p.aliases.join(" "),
+    detail: "Saved",
     payee: p,
   }));
   for (const t of history) {

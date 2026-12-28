@@ -392,7 +392,12 @@ function applyList(data: Data, list: Action[], allowMatching: boolean) {
               "Clear future exceptions that fall between the new start dates first.",
             );
         }
-        data.settings = { ...next, history, activated: previous.activated };
+        data.settings = {
+          ...next,
+          history,
+          activated: previous.activated,
+          ignoredPayees: previous.ignoredPayees,
+        };
         break;
       }
       case "budget": {

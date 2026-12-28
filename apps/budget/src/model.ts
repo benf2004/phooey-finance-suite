@@ -9,6 +9,7 @@ import type {
   FundingSettings,
   EnvelopeAction,
 } from "./envelopes";
+import type { AliasMode } from "../../../packages/shared/payee-matching";
 import type { NamedBudget, BudgetAction } from "./named";
 import type { PlanningAction, PlanEvent, Goal, Project } from "./planning";
 import type { WealthAction, Asset, Price, Rate, View } from "./wealth";
@@ -20,6 +21,7 @@ export type Schedule = {
   interval: number;
 };
 export type Settings = {
+  ignoredPayees?: string[];
   activated?: string;
   name: string;
   timeZone: string;
@@ -67,6 +69,7 @@ export type Transaction = {
   tags?: string[];
   payeeId?: string;
   rawPayee?: string;
+  payeeEdited?: boolean;
   ruleId?: string;
   dismissed?: string[];
   ruleFields?: Record<string, string>;
@@ -131,6 +134,8 @@ export type Payee = {
   id: string;
   name: string;
   aliases: string[];
+  aliasModes?: Record<string, AliasMode>;
+  domain?: string;
   categoryId?: string;
   tags?: string[];
   location?: string;
@@ -239,7 +244,8 @@ export type Action =
   | EnvelopeAction
   | BudgetAction
   | WealthAction
-  | { kind: "payee"; value: Payee }
+  | { kind: "payee"; value: Payee; ids?: string[] }
+  | { kind: "ignorePayees"; names: string[]; ignored: boolean }
   | { kind: "mergePayees"; from: string; to: string }
   | { kind: "tag"; value: Tag }
   | { kind: "template"; value: Template }

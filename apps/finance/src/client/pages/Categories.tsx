@@ -1,3 +1,7 @@
+import { PayeePicker } from "../Payees";
+import { TagInput, TagPills } from "../../../../../packages/shared/TagInput";
+import { useTagSuggestions } from "../TransactionTags";
+import { announceUndo } from "../PayeeHistory";
 import { Select } from "../../../../../packages/shared/Select";
 import {
   iconCatalog,
@@ -44,7 +48,7 @@ function useRuleDeletion(onDeleted?: () => void) {
     if (pending.current) return;
     if (
       !confirm(
-        `Delete rule “${name}”? Existing transactions and their categories will stay. This rule will no longer categorize future transactions.`,
+        `Delete rule “${name}”? Existing transactions and their categories will stay. This rule will stop running on future transactions.`,
       )
     )
       return;
@@ -159,7 +163,7 @@ export default function Categories() {
       ) : (
         <Panel
           title="Rules"
-          caption="First matching rule wins. Manual edits always take priority."
+          caption="Aliases identify the payee first. The first active match wins. Manual edits take priority."
         >
           {rules.data?.length ? (
             <div className="table-scroll">
@@ -169,7 +173,7 @@ export default function Categories() {
                     <th>Priority</th>
                     <th>Rule</th>
                     <th>Matches</th>
-                    <th>Category</th>
+                    <th>Actions</th>
                     <th />
                   </tr>
                 </thead>
@@ -185,6 +189,8 @@ export default function Categories() {
                         {r.match_field} contains “{r.pattern}”
                       </td>
                       <td>
+                        {r.set_payee && <div>Set payee to {r.set_payee}</div>}
+                        {!!r.tags?.length && <TagPills value={r.tags} />}
                         {categories
                           .filter((c) => c.id === r.category_id)
                           .map((c) => (
@@ -225,8 +231,10 @@ export default function Categories() {
             </div>
           ) : rules.loading ? (
             <Loading />
-          ) : !rules.error && (
-            <p className="panel-body muted">No categorization rules yet.</p>
+          ) : (
+            !rules.error && (
+              <p className="panel-body muted">No categorization rules yet.</p>
+            )
           )}
         </Panel>
       )}
@@ -397,7 +405,9 @@ function RuleEditor({
 }) {
   const submit = useSubmit();
   const deletion = useRuleDeletion(onClose);
-  const { categories, refresh, notify } = useWorkspace();
+  const suggestions = useTagSuggestions();
+  const [selected, pick] = useState<string[]>([]);
+  const { payees = [], refresh, notify } = useWorkspace();
   const [data, setData] = useState({
       name: rule?.name ?? "",
       pattern: rule?.pattern ?? "",
@@ -408,7 +418,10 @@ function RuleEditor({
       min_amount: rule?.min_amount ?? null,
       max_amount: rule?.max_amount ?? null,
       direction: rule?.direction ?? "any",
-      category_id: rule?.category_id ?? categories[0]?.id ?? "",
+      category_id: rule?.category_id ?? null,
+      set_payee: rule?.set_payee ?? "",
+      create_payee: false,
+      tags: rule?.tags ?? ([] as string[]),
     }),
     [error, setError] = useState<string | null>(null),
     [saving, setBusy] = useState(false),
@@ -451,6 +464,7 @@ function RuleEditor({
               ruleId ? "PUT" : "POST",
             );
             setRuleId(saved.id);
+            setData({ ...data, create_payee: false });
             refresh();
             notify("Rule saved");
           } catch (e) {
@@ -490,7 +504,8 @@ function RuleEditor({
               }
               options={[
                 { value: "description", label: "Description" },
-                { value: "merchant", label: "Merchant" },
+                { value: "merchant", label: "Bank merchant" },
+                { value: "payee", label: "Payee after aliases" },
               ]}
             />
           </Field>
@@ -558,14 +573,51 @@ function RuleEditor({
             />
           </Field>
         </div>
-        <Field label="Assign category">
-          <CategoryPicker
-            label="Assign category"
-            value={data.category_id}
-            empty=""
-            onChange={(category_id) => change({ category_id })}
-          />
-        </Field>
+        <div className="field-row">
+          <Field label="Set payee" hint="Choose a payee or type a name.">
+            <PayeePicker
+              label="Set payee"
+              value={data.set_payee}
+              onChange={(set_payee) =>
+                change({ set_payee, create_payee: false })
+              }
+            />
+          </Field>
+          <Field label="Assign category">
+            <CategoryPicker
+              label="Assign category"
+              value={data.category_id ?? ""}
+              empty="Unchanged"
+              onChange={(category_id) =>
+                change({ category_id: category_id || null })
+              }
+            />
+          </Field>
+        </div>
+        {data.set_payee &&
+          !payees.some(
+            (p) => p.name.toLowerCase() === data.set_payee.toLowerCase(),
+          ) && (
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={data.create_payee}
+                onChange={(e) => change({ create_payee: e.target.checked })}
+              />
+              Save “{data.set_payee}” in Payees
+            </label>
+          )}
+        <TagInput
+          label="Add tags"
+          inputLabel="Add tags"
+          value={data.tags}
+          onChange={(tags) => change({ tags })}
+          suggestions={suggestions}
+        />
+        <small className="pa-note">
+          Set a payee, category or tags. For a bank name that always means the
+          same payee, add an alias in Payees.
+        </small>
         <label className="checkbox-label">
           <input
             type="checkbox"
@@ -597,6 +649,7 @@ function RuleEditor({
               setBusy(true);
               try {
                 setPreview(await post("/rules/preview", data));
+                pick([]);
                 setError(null);
               } catch (e) {
                 setError((e as Error).message);
@@ -621,12 +674,43 @@ function RuleEditor({
               Manually edited and split transactions are excluded. Preview does
               not change your ledger.
             </p>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                pick(
+                  selected.length
+                    ? []
+                    : preview.matches.slice(0, 500).map((t) => t.id),
+                )
+              }
+            >
+              {selected.length ? "Clear selection" : "Select all shown"}
+            </Button>
             <div className="import-preview">
               <table>
                 <tbody>
                   {preview.matches.slice(0, 500).map((t) => (
                     <tr key={t.id}>
-                      <td>{t.description}</td>
+                      <td>
+                        <label className="checkbox-label">
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(t.id)}
+                            onChange={(e) =>
+                              pick(
+                                e.target.checked
+                                  ? [...selected, t.id]
+                                  : selected.filter((id) => id !== t.id),
+                              )
+                            }
+                          />
+                          {t.description}
+                        </label>
+                        {data.set_payee && (
+                          <small>Set payee to {data.set_payee}</small>
+                        )}
+                      </td>
                       <td className="money">
                         <TransactionAmount
                           amount={t.amount}
@@ -641,7 +725,7 @@ function RuleEditor({
             <Button
               type="button"
               variant="secondary"
-              disabled={!ruleId || !preview.total}
+              disabled={!selected.length}
               busy={busy}
               onClick={async () => {
                 setBusy(true);
@@ -651,15 +735,19 @@ function RuleEditor({
                     data,
                     ruleId ? "PUT" : "POST",
                   );
-                  const result = await post<{ updated: number }>(
-                    "/rules/" + saved.id + "/apply",
-                    {
-                      items: preview.matches
-                        .slice(0, 500)
-                        .map((t) => ({ id: t.id, revision: t.revision })),
-                    },
-                  );
-                  notify(`${result.updated} transactions categorized`);
+                  setRuleId(saved.id);
+                  setData({ ...data, create_payee: false });
+                  const result = await post<{
+                    updated: number;
+                    undoId?: string;
+                  }>("/rules/" + saved.id + "/apply", {
+                    items: preview.matches
+                      .filter((t) => selected.includes(t.id))
+                      .map((t) => ({ id: t.id, revision: t.revision })),
+                  });
+                  if (result.undoId)
+                    announceUndo(result.undoId, result.updated);
+                  else notify(`${result.updated} transactions updated`);
                   refresh();
                   onClose();
                 } catch (e) {
@@ -669,7 +757,7 @@ function RuleEditor({
                 }
               }}
             >
-              Save and apply to {Math.min(500, preview.total)} matches
+              Save and apply to {selected.length} selected
             </Button>
           </div>
         )}

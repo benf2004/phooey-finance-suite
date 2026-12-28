@@ -1,0 +1,685 @@
+import SwiftUI
+
+private struct Option: Identifiable, Decodable {
+    let id, name: String
+    let type: String?
+}
+
+private struct Payee: Identifiable, Decodable {
+    var id = UUID().uuidString.lowercased()
+    var revision = 0
+    var name = ""
+    var aliases: [String] = []
+    var aliasModes: [String: String]?
+    var ignored: Bool?
+    var tags: [String] = []
+    var category_id: String?
+    var domain = ""
+
+    var ref: [String: Any] { ["id": id, "revision": revision] }
+    var rows: [PayeeAlias] { aliases.map { PayeeAlias(text: $0, mode: aliasModes?[$0]) } }
+    var change: [String: Any] {
+        let value: [String: Any] = [
+            "name": name, "aliases": aliases, "aliasModes": aliasModes ?? [:],
+            "category_id": category_id as Any? ?? NSNull(), "tags": tags, "domain": domain, "ignored": ignored == true,
+        ]
+        return ["id": id, "revision": revision, "value": value]
+    }
+}
+
+private struct BankName: Decodable {
+    let name: String, uses: Int, last: String, payeeId: String?
+}
+
+private struct Rule: Identifiable, Decodable {
+    var id = ""
+    var name = ""
+    var priority = 100
+    var enabled = 1
+    var pattern = ""
+    var match_field = "description"
+    var account_id: String?
+    var min_amount: Int?
+    var max_amount: Int?
+    var direction = "any"
+    var category_id: String?
+    var set_payee: String?
+    var tags: [String]?
+
+    var change: [String: Any] {
+        var fields: [String: Any] = [
+            "name": name, "priority": priority, "enabled": enabled != 0,
+            "pattern": pattern, "match_field": match_field, "direction": direction,
+            "tags": tags ?? [],
+        ]
+        fields["account_id"] = account_id
+        fields["category_id"] = category_id
+        fields["min_amount"] = min_amount
+        fields["max_amount"] = max_amount
+        fields["set_payee"] = set_payee
+        return fields
+    }
+
+    func effects(_ categories: [Option]) -> String {
+        let category = categories.first { $0.id == category_id }?.name ?? ""
+        return [set_payee ?? "", category, tags?.joined(separator: ", ") ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+private struct HistoryMatch: Identifiable, Decodable {
+    let id: String, revision: Int, description: String, amount: Int, currency: String
+    let posted: String?, before: String?, after: String?, payee: String?
+    var ref: [String: Any] { ["id": id, "revision": revision] }
+    func item(effect: String) -> PayeeHistoryItem {
+        PayeeHistoryItem(
+            id: id, before: before ?? payee ?? description, after: after ?? effect,
+            detail: [posted, money(amount, currency)].compactMap { $0 }.joined(separator: " · "))
+    }
+}
+
+private struct Preview: Decodable {
+    let matches: [HistoryMatch]
+    let conflicts: [String]?
+    let limited: Bool?
+}
+
+private struct Outcome: Decodable { let undoId: String? }
+
+private extension WorkspaceSession {
+    func write(_ path: String, _ fields: [String: Any], method: String = "POST") async throws -> Data {
+        try await data(path, method: method, body: JSONSerialization.data(withJSONObject: fields),
+                       key: UUID().uuidString.lowercased())
+    }
+}
+
+private struct Catalog {
+    let payees: [Payee], names: [BankName], categories: [Option], accounts: [Option], rules: [Rule]
+    let records: [PayeeRecord]
+
+    @MainActor init(session: WorkspaceSession) async throws {
+        let payees: [Payee] = try await session.get("api/payees")
+        let names: [BankName] = try await session.get("api/payee-names")
+        let categories: [Option] = try await session.get("api/categories")
+        let accounts: [Option] = try await session.get("api/accounts")
+        let rules: [Rule] = try await session.get("api/rules")
+        self.payees = payees
+        self.names = names
+        self.categories = categories.filter { $0.type != "transfer" }
+        self.accounts = accounts
+        self.rules = rules
+        let groups = Dictionary(grouping: names, by: \.payeeId)
+        let saved = payees.map { payee in
+            let rows = groups[payee.id] ?? []
+            let defaults = [categories.first { $0.id == payee.category_id }?.name ?? "", payee.tags.joined(separator: ", ")]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+            return PayeeRecord(id: payee.id, name: payee.name, aliases: payee.aliases, defaults: defaults,
+                               uses: rows.reduce(0) { $0 + $1.uses }, last: rows.map(\.last).max() ?? "",
+                               saved: payee.ignored != true, ignored: payee.ignored == true)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        records = saved + (groups[nil] ?? []).map {
+            PayeeRecord(id: "observed:" + $0.name, name: $0.name, uses: $0.uses, last: $0.last)
+        }
+    }
+}
+
+private struct PayeeRequest: Identifiable {
+    let id = UUID()
+    let selected: [PayeeRecord]
+}
+
+struct PayeesScreen: View {
+    @EnvironmentObject private var session: WorkspaceSession
+    @ViewState private var catalog: Catalog?
+    @ViewState private var error: String?
+    @ViewState private var busy = false
+    @ViewState private var request: PayeeRequest?
+
+    var body: some View {
+        Group {
+            if let catalog {
+                PayeeDirectory(records: catalog.records, editable: !busy) {
+                    NavigationLink {
+                        RulesScreen(initial: catalog)
+                    } label: {
+                        Label("Rules", systemImage: "wand.and.stars")
+                    }.badge(catalog.rules.count)
+                    if let undoId = session.lastHistoryEdit {
+                        Button("Undo Last Transaction Changes", systemImage: "arrow.uturn.backward") {
+                            perform {
+                                _ = try await session.write("api/payees/undo", ["undoId": undoId])
+                                session.lastHistoryEdit = nil
+                            }
+                        }
+                    }
+                    if let error { RetryRow(message: error) { await load() } }
+                } icon: { record in
+                    Image(systemName: record.saved ? "bookmark.fill" : "building.columns")
+                        .foregroundStyle(.secondary)
+                } open: { rows in
+                    request = PayeeRequest(selected: rows)
+                } ignore: { row in
+                    var item = catalog.payees.first { $0.id == row.id } ?? Payee(name: row.name)
+                    item.ignored = !row.ignored
+                    var fields = item.change
+                    if row.ignored { fields["value"] = NSNull() }
+                    perform { _ = try await session.write("api/payees", fields) }
+                }
+                .sheet(item: $request) { target in
+                    FinancePayeeEditor(catalog: catalog, rows: target.selected)
+                }
+                .refreshable { await load() }
+            } else if let error {
+                RetryRow(message: error) { await load() }
+            } else {
+                ProgressView("Loading payees")
+            }
+        }
+        .navigationTitle("Payees")
+        .task(id: session.organizationRevision) { await load() }
+    }
+
+    private func perform(_ action: @escaping () async throws -> Void) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await action()
+                session.organizationRevision += 1
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func load() async {
+        error = nil
+        do {
+            let next = try await Catalog(session: session)
+            if !Task.isCancelled { catalog = next }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+}
+
+struct EntryPayeeEditor: View {
+    @EnvironmentObject private var session: WorkspaceSession
+    let entry: LedgerEntry
+    @ViewState private var catalog: Catalog?
+    @ViewState private var error: String?
+    var body: some View {
+        Group {
+            if let catalog {
+                FinancePayeeEditor(catalog: catalog, rows: [], entry: entry)
+            } else if let error {
+                RetryRow(message: error) { await load() }
+            } else { ProgressView("Loading payees") }
+        }.task { await load() }
+    }
+    private func load() async {
+        do { catalog = try await Catalog(session: session) }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
+private extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    var tags: [String] { components(separatedBy: ",").map(\.trimmed).filter { !$0.isEmpty } }
+}
+
+private struct SavedPayeeChoices: View {
+    @Environment(\.dismiss) private var dismiss
+    var payees: [Payee]
+    var allowNew = false
+    var choose: (Payee?) -> Void
+    @ViewState private var search = ""
+    var body: some View {
+        let filtered = payees.filter { item in
+            item.ignored != true && (search.isEmpty || item.name.localizedStandardContains(search)
+                || item.aliases.contains { $0.localizedStandardContains(search) })
+        }
+        List {
+            if allowNew { Button("New Payee", systemImage: "plus") { choose(nil); dismiss() } }
+            ForEach(filtered) { saved in
+                Button(saved.name) { choose(saved); dismiss() }
+            }
+            if !search.isEmpty && filtered.isEmpty { ContentUnavailableView.search(text: search) }
+        }
+        .navigationTitle("Saved Payees").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Payee or alias")
+    }
+}
+
+private struct FinancePayeeEditor: View {
+    @EnvironmentObject private var session: WorkspaceSession
+    @Environment(\.dismiss) private var dismiss
+    let catalog: Catalog
+    let entry: LedgerEntry?
+    let observed: [String]
+    let merging: [Payee]
+    @ViewState private var target: String
+    @ViewState private var item: Payee
+    @ViewState private var rows: [PayeeAlias]
+    @ViewState private var tags: String
+    @ViewState private var remember: Bool
+    @ViewState private var selected = Set<String>()
+    @ViewState private var preview: Preview?
+    @ViewState private var checkedQuery: Data?
+    @ViewState private var error: String?
+    @ViewState private var busy = false
+    @ViewState private var confirming = false
+
+    init(catalog: Catalog, rows: [PayeeRecord], entry: LedgerEntry? = nil) {
+        self.catalog = catalog
+        self.entry = entry
+        let ids = Set(rows.filter(\.saved).map(\.id))
+        let payees = catalog.payees.filter { ids.contains($0.id) }
+        let names = entry.map { [$0.bankName] } ?? rows.filter { !$0.saved }.map(\.name)
+        let saved = payees.first ?? Payee(name: entry?.label ?? "")
+        var aliases = saved.rows
+        aliases.addNames(names, excluding: "")
+        observed = names
+        merging = payees.count > 1 ? payees : []
+        _target = ViewState(initialValue: saved.revision == 0 ? "" : saved.id)
+        _item = ViewState(initialValue: saved)
+        _rows = ViewState(initialValue: aliases)
+        _tags = ViewState(initialValue: saved.tags.joined(separator: ", "))
+        _remember = ViewState(initialValue: entry == nil)
+    }
+
+    private var fields: [String: Any] {
+        var value = item
+        value.name = value.name.trimmed
+        let aliases = rows.filter { item.revision != 0 || $0.key != PayeeAlias(text: value.name).key }
+        value.aliases = aliases.labels
+        value.aliasModes = aliases.modes
+        if tags != item.tags.joined(separator: ", ") { value.tags = tags.tags }
+        var result = value.change
+        if !merging.isEmpty { result["merge"] = merging.filter { $0.id != value.id }.map(\.ref) }
+        return result
+    }
+    private var query: Data? {
+        guard remember, !item.name.trimmed.isEmpty, !rows.hasDuplicate else { return nil }
+        var request = fields
+        if var value = request["value"] as? [String: Any] {
+            // Defaults do not affect matching. Editing them must preserve the user's selection.
+            value["category_id"] = NSNull()
+            value["tags"] = [String]()
+            value["domain"] = ""
+            request["value"] = value
+        }
+        return try? JSONSerialization.data(withJSONObject: request, options: .sortedKeys)
+    }
+    private var title: String {
+        if entry != nil { return "Rename Payee" }
+        if !merging.isEmpty { return "Merge Payees" }
+        return item.revision > 0 ? "Payee" : "Set Up Payee"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if let entry { LabeledContent("Bank name", value: entry.bankName) }
+                    if !observed.isEmpty || !merging.isEmpty {
+                        NavigationLink {
+                            SavedPayeeChoices(payees: merging.isEmpty ? catalog.payees : merging,
+                                              allowNew: merging.isEmpty) { target = $0?.id ?? "" }
+                        } label: {
+                            LabeledContent(merging.isEmpty ? "Link to" : "Keep", value: target.isEmpty ? "New payee" : item.name)
+                        }
+                        .onChange(of: target) {
+                            item = catalog.payees.first { $0.id == target } ?? Payee()
+                            rows = item.rows
+                            rows.addNames(observed, excluding: item.name)
+                            tags = item.tags.joined(separator: ", ")
+                        }
+                    }
+                    NamedField("Preferred name", text: $item.name)
+                        .disabled(!observed.isEmpty && !target.isEmpty)
+                    if item.name.isEmpty, let first = observed.first { Button("Use \(first)") { item.name = first } }
+                    if entry != nil { Toggle("Remember This Payee", isOn: $remember) }
+                } footer: {
+                    if !merging.isEmpty { Text("The other names become aliases. The selected payee keeps its defaults.") }
+                    else if !remember { Text("Only this transaction will change.") }
+                }
+                if remember {
+                    AliasEditor(name: item.name, aliases: $rows, legacy: "Bank match", limit: 100)
+                    if let preview {
+                        if let conflicts = preview.conflicts, !conflicts.isEmpty {
+                            Label("Skipped conflicting names · " + conflicts.joined(separator: ", "),
+                                  systemImage: "exclamationmark.triangle")
+                        }
+                        let matches = preview.matches.filter { $0.id != entry?.id }.map { $0.item(effect: item.name) }
+                        PayeeHistory(matches: matches, selected: $selected, limit: 500)
+                    } else if query != nil && error == nil { ProgressView("Checking past transactions") }
+                    Section("Defaults") {
+                        Picker("Category", selection: $item.category_id) {
+                            Text("None").tag(String?.none)
+                            ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
+                        }.pickerStyle(.navigationLink)
+                        NamedField("Tags, separated by commas", text: $tags)
+                        NamedField("Website or URL", text: $item.domain)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(merging.isEmpty ? "Save" : "Merge") {
+                        if merging.isEmpty { save() } else { confirming = true }
+                    }.disabled(item.name.trimmed.isEmpty || (remember && (preview == nil || query != checkedQuery || rows.hasDuplicate)))
+                }
+            }
+            .disabled(busy)
+            .confirmationDialog("Merge into \(item.name)?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Merge Payees", role: .destructive) { save() }
+            } message: { Text("Merging payees can’t be undone.") }
+            .task(id: query) {
+                if checkedQuery == query && preview != nil { return }
+                preview = nil
+                selected = []
+                error = nil
+                guard let body = query else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(350))
+                    let result = try await session.data("api/payees/preview", method: "POST", body: body)
+                    guard !Task.isCancelled, query == body else { return }
+                    preview = try JSONDecoder().decode(Preview.self, from: result)
+                    checkedQuery = body
+                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
+        }.interactiveDismissDisabled(busy)
+    }
+
+    private func save() {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                var change = fields
+                if remember {
+                    guard let preview else { return }
+                    change["items"] = preview.matches.filter { selected.contains($0.id) }.map(\.ref)
+                }
+                let response: Data
+                if let entry {
+                    var request: [String: Any] = ["revision": entry.revision,
+                                                   "edit": ["field": "payee", "value": item.name.trimmed]]
+                    if remember { request["rememberPayee"] = change }
+                    response = try await session.write("api/transactions/" + entry.id, request, method: "PATCH")
+                } else {
+                    response = try await session.write("api/payees", change)
+                }
+                let result = try JSONDecoder().decode(Outcome.self, from: response)
+                if let undo = result.undoId { session.lastHistoryEdit = undo }
+                session.organizationRevision += 1
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct RulesScreen: View {
+    @EnvironmentObject private var session: WorkspaceSession
+    let initial: Catalog
+    @ViewState private var editing: Rule?
+    @ViewState private var preview: Rule?
+    @ViewState private var catalog: Catalog?
+    @ViewState private var error: String?
+    @ViewState private var busy = false
+
+    var body: some View {
+        let data = catalog ?? initial
+        List {
+            if let error { RetryRow(message: error) { await reload() } }
+            Section {
+                ForEach(data.rules) { rule in
+                    HStack {
+                        Button { editing = rule } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(rule.name).fontWeight(.medium)
+                                Text("\(rule.enabled == 0 ? "Paused · " : "")Priority \(rule.priority) · \(rule.pattern)")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                Label(rule.effects(data.categories), systemImage: "arrow.turn.down.right")
+                                    .font(.subheadline)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Menu {
+                            Button("Preview Matches", systemImage: "eye") { preview = rule }
+                            Button(rule.enabled == 0 ? "Resume" : "Pause",
+                                   systemImage: rule.enabled == 0 ? "play" : "pause") {
+                                busy = true
+                                var changed = rule
+                                changed.enabled = rule.enabled == 0 ? 1 : 0
+                                Task {
+                                    defer { busy = false }
+                                    do {
+                                        _ = try await session.write("api/rules/" + rule.id, changed.change, method: "PUT")
+                                        session.organizationRevision += 1
+                                    } catch { self.error = error.localizedDescription }
+                                }
+                            }
+                        } label: {
+                            Label("Options for \(rule.name)", systemImage: "ellipsis.circle")
+                                .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                        }
+                    }
+                }
+                if data.rules.isEmpty {
+                    ContentUnavailableView("No Rules", systemImage: "wand.and.stars",
+                                           description: Text("Add a rule to rename, categorize or tag transactions."))
+                }
+            } footer: {
+                Text("Aliases identify the payee first. Then the first matching active rule runs. Lower priority numbers run first.")
+            }
+        }
+        .disabled(busy)
+        .navigationTitle("Rules")
+        .toolbar { Button("Add Rule", systemImage: "plus") { editing = Rule() } }
+        .sheet(item: $editing) { RuleEditor(catalog: data, initial: $0) }
+        .sheet(item: $preview) { RulePreview(catalog: data, rule: $0) }
+        .refreshable { await reload() }
+        .onChange(of: session.organizationRevision) { Task { await reload() } }
+    }
+    private func reload() async {
+        error = nil
+        do { catalog = try await Catalog(session: session) } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct NamedField: View {
+    let title: String
+    @Binding var text: String
+    init(_ title: String, text: Binding<String>) {
+        self.title = title
+        _text = text
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !text.isEmpty { Text(title).font(.caption).foregroundStyle(.secondary) }
+            TextField(title, text: $text, axis: .vertical)
+        }.frame(minHeight: 44)
+    }
+}
+
+private struct RuleEditor: View {
+    @EnvironmentObject private var session: WorkspaceSession
+    @Environment(\.dismiss) private var dismiss
+    let catalog: Catalog
+    @ViewState private var rule: Rule
+    @ViewState private var minimum: String
+    @ViewState private var maximum: String
+    @ViewState private var tags: String
+    @ViewState private var payee: String
+    @ViewState private var priority: String
+    @ViewState private var createPayee = false
+    private var canCreatePayee: Bool {
+        !payee.trimmed.isEmpty && !catalog.payees.contains { $0.name.caseInsensitiveCompare(payee.trimmed) == .orderedSame }
+    }
+    @ViewState private var error: String?
+    @ViewState private var busy = false
+    @ViewState private var deleting = false
+
+    init(catalog: Catalog, initial: Rule) {
+        self.catalog = catalog
+        _rule = ViewState(initialValue: initial)
+        _minimum = ViewState(initialValue: initial.min_amount.map { (Decimal($0) / 100).description } ?? "")
+        _maximum = ViewState(initialValue: initial.max_amount.map { (Decimal($0) / 100).description } ?? "")
+        _tags = ViewState(initialValue: initial.tags?.joined(separator: ", ") ?? "")
+        _payee = ViewState(initialValue: initial.set_payee ?? "")
+        _priority = ViewState(initialValue: String(initial.priority))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    NamedField("Rule name", text: $rule.name)
+                    Toggle("Active", isOn: Binding(get: { rule.enabled == 1 }, set: { rule.enabled = $0 ? 1 : 0 }))
+                    LabeledContent("Priority") {
+                        TextField("0–10000", text: $priority).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                    }
+                } footer: { Text("Lower numbers run first.") }
+                Section("Match all conditions") {
+                    Picker("Field", selection: $rule.match_field) {
+                        Text("Bank description").tag("description")
+                        Text("Bank merchant").tag("merchant")
+                        Text("Payee after aliases").tag("payee")
+                    }
+                    NamedField("Contains", text: $rule.pattern)
+                    Picker("Account", selection: $rule.account_id) {
+                        Text("Any").tag(String?.none)
+                        ForEach(catalog.accounts) { Text($0.name).tag(Optional($0.id)) }
+                    }.pickerStyle(.navigationLink)
+                    Picker("Direction", selection: $rule.direction) {
+                        Text("Any").tag("any")
+                        Text("Money in").tag("in")
+                        Text("Money out").tag("out")
+                    }
+                    NamedField("Minimum amount", text: $minimum).keyboardType(.numbersAndPunctuation)
+                    NamedField("Maximum amount", text: $maximum).keyboardType(.numbersAndPunctuation)
+                }
+                Section("Apply changes") {
+                    NamedField("Set payee", text: $payee).onChange(of: payee) { createPayee = false }
+                    if canCreatePayee { Toggle("Save as New Payee", isOn: $createPayee) }
+                    if !catalog.payees.isEmpty {
+                        NavigationLink("Choose Saved Payee") {
+                            SavedPayeeChoices(payees: catalog.payees) { payee = $0?.name ?? "" }
+                        }
+                    }
+                    Picker("Category", selection: $rule.category_id) {
+                        Text("Unchanged").tag(String?.none)
+                        ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
+                    }.pickerStyle(.navigationLink)
+                    NamedField("Add tags, separated by commas", text: $tags)
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+                if !rule.id.isEmpty { Button("Delete Rule", role: .destructive) { deleting = true } }
+            }
+            .navigationTitle(rule.id.isEmpty ? "Add Rule" : "Rule").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }.disabled(rule.name.trimmed.isEmpty || rule.pattern.trimmed.isEmpty ||
+                        (payee.trimmed.isEmpty && rule.category_id == nil && tags.tags.isEmpty))
+                }
+            }.disabled(busy)
+            .confirmationDialog("Delete this rule?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Delete Rule", role: .destructive) { save(delete: true) }
+            } message: { Text("Existing transactions will keep their changes.") }
+        }.interactiveDismissDisabled(busy)
+    }
+
+    private func amount(_ value: String) throws -> Int? {
+        if value.trimmed.isEmpty { return nil }
+        let raw = value.trimmed.replacingOccurrences(of: ",", with: ".")
+        guard raw.wholeMatch(of: /-?[0-9]+(?:\.[0-9]{1,2})?/) != nil,
+              let number = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")),
+              abs(number) < 90_000_000_000_000
+        else { throw WorkspaceError("Enter amounts with up to two decimal places.") }
+        return NSDecimalNumber(decimal: number * 100).intValue
+    }
+
+    private func save(delete: Bool = false) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let url = rule.id.isEmpty ? "api/rules" : "api/rules/" + rule.id
+                if delete {
+                    _ = try await session.write(url, [:], method: "DELETE")
+                } else {
+                    guard let number = Int(priority), (0...10000).contains(number) else {
+                        throw WorkspaceError("Enter a priority from 0 to 10000.")
+                    }
+                    rule.priority = number
+                    rule.min_amount = try amount(minimum)
+                    rule.max_amount = try amount(maximum)
+                    if tags != rule.tags?.joined(separator: ", ") { rule.tags = tags.tags }
+                    rule.set_payee = payee.trimmed
+                    var fields = rule.change
+                    if createPayee && canCreatePayee { fields["create_payee"] = true }
+                    _ = try await session.write(url, fields, method: rule.id.isEmpty ? "POST" : "PUT")
+                }
+                session.organizationRevision += 1
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct RulePreview: View {
+    @EnvironmentObject private var session: WorkspaceSession
+    @Environment(\.dismiss) private var dismiss
+    let catalog: Catalog
+    let rule: Rule
+    @ViewState private var result: Preview?
+    @ViewState private var selected = Set<String>()
+    @ViewState private var error: String?
+    @ViewState private var busy = false
+
+    var body: some View {
+        let effect = rule.effects(catalog.categories)
+        NavigationStack {
+            Form {
+                LabeledContent(rule.name, value: effect)
+                if let error { Text(error).foregroundStyle(.red) }
+                if let result {
+                    if result.limited == true { Text("Only the latest 5,000 eligible transactions were checked.") }
+                    PayeeHistory(matches: result.matches.map { $0.item(effect: effect) }, selected: $selected,
+                                 limit: 500, applyingRule: true)
+                } else if error == nil { ProgressView("Checking past transactions") }
+            }
+            .navigationTitle("Preview Matches").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply() }.disabled(selected.isEmpty) }
+            }.disabled(busy)
+            .task {
+                do {
+                    let response = try await session.write("api/rules/preview", rule.change)
+                    result = try JSONDecoder().decode(Preview.self, from: response)
+                } catch { self.error = error.localizedDescription }
+            }
+        }.interactiveDismissDisabled(busy)
+    }
+
+    private func apply() {
+        guard let result else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let items = result.matches.filter { selected.contains($0.id) }.map(\.ref)
+                let response = try await session.write("api/rules/" + rule.id + "/apply", ["items": items])
+                let saved = try JSONDecoder().decode(Outcome.self, from: response)
+                session.lastHistoryEdit = saved.undoId
+                session.organizationRevision += 1
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}

@@ -24,7 +24,11 @@ import {
   scanFinance,
   financeIcons,
 } from "../apps/finance/src/server/merchant-icons";
-import { scanBudget } from "../apps/budget/src/server/merchant-icons";
+import {
+  budgetIcons,
+  hasBudgetDomain,
+  scanBudget,
+} from "../apps/budget/src/server/merchant-icons";
 import type { AppEnv } from "../apps/finance/src/server/auth";
 import type { Env } from "../apps/budget/src/server/access";
 
@@ -176,6 +180,21 @@ it("resumes history, captures edits behind the cursor and deduplicates across bo
     "hidden",
     JSON.stringify({ payee: "Hidden Cafe", type: "expense" }),
   );
+  b.raw
+    .prepare(
+      "INSERT OR REPLACE INTO budget_settings(singleton,revision,body) VALUES(1,1,?)",
+    )
+    .run(JSON.stringify({ ignoredPayees: ["Private Market"] }));
+  for (const record of [
+    { payee: "Private Market" },
+    { payee: "My Bakery", payeeEdited: true },
+    { payee: "Personal Bakery", ruleFields: { payee: true } },
+  ])
+    save.run(
+      "transactions",
+      record.payee,
+      JSON.stringify({ type: "expense", ...record }),
+    );
   await scanBudget(budget, budget.DB!, "local");
   b.raw.exec(
     "INSERT INTO budget_jobs(id,kind,actor,payload) VALUES('test','sync','test','{}')",
@@ -208,6 +227,50 @@ it("resumes history, captures edits behind the cursor and deduplicates across bo
     "",
   );
   f.raw.close();
+  b.raw.close();
+});
+it("keeps Budget domains and aliases local and checks the active household before serving", async () => {
+  const b = sqlite("apps/budget/migrations");
+  const budget = { ...env, DB: b, JOBS: { send } } as unknown as Env;
+  b.raw.exec(
+    "INSERT INTO budget_identity(singleton,household) VALUES(1,'local')",
+  );
+  const save = b.raw.prepare(
+    "INSERT INTO budget_records(collection,record_id,body) VALUES(?,?,?)",
+  );
+  save.run(
+    "payees",
+    "one",
+    JSON.stringify({
+      id: "one",
+      name,
+      domain,
+      aliases: ["Unlisted Cafe"],
+      aliasModes: { "Unlisted Cafe": "contains" },
+    }),
+  );
+  save.run(
+    "transactions",
+    "old",
+    JSON.stringify({ payee: "POS Unlisted Cafe", type: "expense" }),
+  );
+  await scanBudget(budget, budget.DB!, "local");
+  network.mockImplementationOnce(missing).mockImplementationOnce(logo);
+  await work(env);
+  expect(
+    db.raw.prepare("SELECT name FROM merchants WHERE state='search'").all(),
+  ).toEqual([]);
+  const [id, alias] = await budgetIcons(budget, budget.DB!, [
+    name,
+    "POS Unlisted Cafe",
+  ]);
+  expect(id).toBeTruthy();
+  expect(alias).toBe(id);
+  const read = () =>
+    serve(env, id!, false, (d) => hasBudgetDomain(budget.DB!, d));
+  expect((await read()).status).toBe(200);
+  b.raw.exec("UPDATE budget_generation SET active_ledger='replacement'");
+  expect((await read()).status).toBe(404);
   b.raw.close();
 });
 it("keeps a saved Finance domain override private and authorizes the asset locally", async () => {

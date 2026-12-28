@@ -35,5 +35,6 @@ nav:
       - Preview and download: invoicer/preview-download.md
       - Use MCP: invoicer/mcp.md
   - SimpleFIN setup: simplefin.md
+  - Payees, aliases and rules: payees-and-rules.md
   - Connect an AI assistant: mcp.md
   - Troubleshooting: troubleshooting.md

@@ -38,7 +38,8 @@ import {
   readText,
   errorMessage,
 } from "./util";
-import {readPayees, savePayee, undoCorrection} from "./payees";
+import { undoHistory } from "./payee-history";
+import {readPayees, payeeNames, previewPayee, savePayee, undoCorrection} from "./payees";
 
 import { checkSyncHistory } from "./sync-history";
 import { readCalendar } from "./calendar";
@@ -217,7 +218,7 @@ app.post("/api/settings/reset", async (c) =>
 for (const table of ["accounts", "categories", "rules"] as const) {
   app.patch(`/api/${table}/:id`, async (c) => {
     const { field, previous, value } = z.object({
-      field: z.string(), previous: z.union([z.string(), z.number()]), value: z.union([z.string(), z.number(), z.boolean()]),
+      field: z.string(), previous: z.union([z.string(), z.number()]).nullable(), value: z.union([z.string(), z.number(), z.boolean()]).nullable(),
     }).parse(await readJSON(c.req.raw));
     return c.json(await c.get("ledger").editCatalogCell(table, c.req.param("id"), field, previous, value, c.req.header("Idempotency-Key")));
   });
@@ -268,25 +269,19 @@ app.get("/api/transactions/:id/attachments", async (c) => c.json(await listAttac
 app.post("/api/transactions/:id/attachments", async (c) => c.json(await uploadAttachment(c.env, c.req.param("id"), c.req.raw)));
 app.get("/api/transactions/:id/attachments/:attachmentId", async (c) => downloadAttachment(c.env, c.req.param("id"), c.req.param("attachmentId"), c.req.query("download") === "1"));
 app.delete("/api/transactions/:id/attachments/:attachmentId", async (c) => c.json(await removeAttachment(c.env, c.req.param("id"), c.req.param("attachmentId"))));
-app.get("/api/payee-names", async (c) =>
-  c.json(
-    (
-      await c.env.DB.prepare(
-        `
-  SELECT coalesce(nullif(trim(t.merchant),''),t.description) AS name, max(length(trim(t.merchant))>0) AS merchant, count(*) AS uses,max(t.posted) AS last
-  FROM transactions t INNER JOIN accounts a ON a.id=t.account_id
-  WHERE t.deleted=0 AND a.archived=0 AND t.type!='transfer'
-  GROUP BY coalesce(nullif(trim(t.merchant),''),t.description) COLLATE NOCASE ORDER BY last DESC`,
-      ).all()
-    ).results,
-  ),
-);
+app.get("/api/payee-names", async c => c.json(await payeeNames(c.env.DB)));
+app.post("/api/payees/preview", async c =>
+  c.json(await previewPayee(c.get("ledger"),await readJSON(c.req.raw,128000))));
+app.post("/api/payees/undo", async c => {
+  const {undoId} = z.object({undoId:z.string().uuid()}).parse(await readJSON(c.req.raw));
+  return c.json(await undoHistory(c.get("ledger"),undoId));
+});
 app.get("/api/payees", async (c) => c.json((await readPayees(c.env.DB)).rows));
 app.post("/api/payees", async (c) =>
   c.json(
     await savePayee(
       c.get("ledger"),
-      await readJSON(c.req.raw, 64000),
+      await readJSON(c.req.raw, 128000),
       c.req.header("Idempotency-Key"),
     ),
   ),
@@ -355,7 +350,7 @@ app.get("/api/transactions/:id", async (c) =>
 );
 app.put("/api/transactions/:id", async (c) => {
   const data = transactionOptions
-    .extend({ transaction: z.unknown(), revision: z.number().int() })
+    .extend({ transaction: z.unknown(), revision: z.number().int(), rememberPayee:z.unknown().optional() })
     .parse(await readJSON(c.req.raw));
   return c.json(
     await c.get("ledger").saveTransaction(data.transaction, {
@@ -363,13 +358,14 @@ app.put("/api/transactions/:id", async (c) => {
       revision: data.revision,
       match: data.match,
       taxPayment: data.taxPayment,
+      rememberPayee:data.rememberPayee,
       requestKey: c.req.header("Idempotency-Key"),
     }),
   );
 });
 app.patch("/api/transactions/:id", async (c) => {
-  const { edit, revision } = z
-    .object({ edit: transactionFieldSchema, revision: z.number().int() })
+  const { edit, revision, rememberPayee } = z
+    .object({ edit: transactionFieldSchema, revision: z.number().int(), rememberPayee: z.unknown().optional() })
     .parse(await readJSON(c.req.raw));
   return c.json(
     await c
@@ -379,6 +375,7 @@ app.patch("/api/transactions/:id", async (c) => {
         edit,
         revision,
         c.req.header("Idempotency-Key"),
+        rememberPayee,
       ),
   );
 });

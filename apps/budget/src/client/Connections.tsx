@@ -32,7 +32,7 @@ const permissions = [
   ["transactions:write", "transactions"],
   ["categories:write", "categories"],
   ["targets:write", "budget targets"],
-  ["rules:write", "rules"],
+  ["rules:write", "payees and rules"],
   ["schedules:write", "scheduled payments"],
 ] as const;
 

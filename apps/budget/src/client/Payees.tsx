@@ -1,3 +1,11 @@
+import { PayeeDirectory } from "../../../../packages/shared/PayeeDirectory";
+import {
+  HistoryChoices,
+  PayeeAliases,
+  linkNames,
+  withAliases,
+} from "../../../../packages/shared/PayeeAliases";
+import { aliasKey } from "../../../../packages/shared/payee-matching";
 import { Select } from "../../../../packages/shared/Select";
 import { TagPills } from "../../../../packages/shared/TagInput";
 import { useMemo, useState } from "react";
@@ -22,9 +30,10 @@ import type { Payee, Tag, Rule, Transaction } from "../model";
 import {
   orderedRules,
   parseTags,
-  cleanList,
+  previewPayee,
   previewRun,
   findPayee,
+  payeeDirectory,
 } from "../server/categorization";
 import {
   money,
@@ -52,19 +61,42 @@ import "./payee-dialog.css";
 
 function PayeeForm({
   item,
-  observed,
+  names = [],
   history,
 }: {
   item?: Payee;
-  observed?: string;
+  names?: string[];
   history: Transaction[];
 }) {
   const { data, save, close, edit, go } = useBudget();
-  const [p, set] = useState<Payee>(
-    item ?? { name: observed ?? "", aliases: [], id: crypto.randomUUID() },
+  const [initial] = useState<Payee>(
+    () =>
+      item ?? {
+        id: crypto.randomUUID(),
+        name: names[0]?.slice(0, 100) ?? "",
+        aliases: [],
+      },
   );
-  const [aliases, alias] = useState(p.aliases.join(", "));
+  const [p, set] = useState(initial);
+  const [aliases, alias] = useState(() => linkNames(initial, names));
   const [tags, tag] = useState(p.tags?.join(", ") ?? "");
+  const [ids, pick] = useState<string[]>([]);
+  const value = withAliases({ ...p, tags: parseTags(tags) }, aliases);
+  const past = useMemo(
+    () =>
+      previewPayee(data, withAliases(p, aliases)).map(({ before, after }) => ({
+        id: before.id,
+        date: before.date,
+        before: before.payee,
+        after: after.payee,
+        detail: money(
+          before.amount,
+          data.accounts.find((a) => a.id === before.accountId)?.currency ??
+            data.settings.currency,
+        ),
+      })),
+    [data, p, aliases],
+  );
   const [merge, target] = useState("");
   const [confirm, show] = useState(false);
   if (confirm)
@@ -83,25 +115,26 @@ function PayeeForm({
     );
   return (
     <Dialog
-      title={!edit ? p.name : item ? "Edit payee" : observed || "Add payee"}
-      action={edit ? "Save payee" : undefined}
-      close={close}
-      onSave={
+      title={
+        !edit
+          ? p.name
+          : names.length && item
+            ? "Link bank names"
+            : item
+              ? "Edit payee"
+              : names.length
+                ? "Set up payee"
+                : "Add payee"
+      }
+      action={
         edit
-          ? () =>
-              save({
-                kind: "payee",
-                value: {
-                  ...p,
-                  tags: parseTags(tags),
-                  aliases: cleanList([
-                    ...parseTags(aliases),
-                    ...(observed && observed !== p.name ? [observed] : []),
-                  ]),
-                },
-              })
+          ? ids.length
+            ? `Save and update ${ids.length}`
+            : "Save payee"
           : undefined
       }
+      close={close}
+      onSave={edit ? () => save({ kind: "payee", value, ids }) : undefined}
     >
       {edit ? (
         <fieldset className="stack">
@@ -113,7 +146,24 @@ function PayeeForm({
                 required
                 maxLength={100}
                 value={p.name}
-                onChange={(e) => set({ ...p, name: e.target.value })}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  if (
+                    aliasKey(p.name) === aliasKey(initial.name) &&
+                    initial.name &&
+                    aliasKey(name) !== aliasKey(initial.name) &&
+                    !aliases.some(
+                      (a) => aliasKey(a.text) === aliasKey(initial.name),
+                    )
+                  ) {
+                    alias([
+                      ...aliases,
+                      { text: initial.name, mode: item ? "exact" : "contains" },
+                    ]);
+                  }
+                  pick([]);
+                  set({ ...p, name });
+                }}
               />
             </label>
             <label>
@@ -130,19 +180,37 @@ function PayeeForm({
               />
             </label>
           </div>
+          <PayeeAliases
+            budget
+            name={p.name}
+            rows={aliases}
+            change={(a) => {
+              alias(a);
+              pick([]);
+            }}
+            others={data.payees?.filter((other) => other.id !== p.id)}
+          />
+          <HistoryChoices
+            rows={past}
+            selected={ids}
+            change={pick}
+            limit={5000}
+          />
           <details className="dialog-fold">
             <summary>
               <Tags aria-hidden="true" color="#8851dd" />
-              Aliases, tags, location &amp; logo
+              Tags, location &amp; icon
             </summary>
             <div className="stack">
               <div className="pair">
                 <label>
-                  Bank aliases
+                  Website for icon
                   <input
-                    placeholder="Comma separated"
-                    value={aliases}
-                    onChange={(e) => alias(e.target.value)}
+                    placeholder="example.com or URL"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={p.domain ?? ""}
+                    onChange={(e) => set({ ...p, domain: e.target.value })}
                   />
                 </label>
                 <TagField value={tags} onChange={tag} label="Default tags" />
@@ -187,7 +255,7 @@ function PayeeForm({
           </div>
           <div className="line">
             <span>Aliases</span>
-            {aliases || "None"}
+            {p.aliases.join(", ") || "None"}
           </div>
           {p.location && (
             <div className="line">
@@ -318,6 +386,10 @@ function RuleForm({ rule }: { rule?: Rule }) {
   );
   const [tags, tag] = useState(r.tags?.join(", ") ?? "");
   const [remove, del] = useState(false);
+  const [createPayee, create] = useState(false);
+  const [id] = useState(() => crypto.randomUUID());
+  const name = r.setPayee?.trim();
+  const canCreate = name && !findPayee(data.payees, name);
   const conditions = [
     r.merchant,
     r.noteMatch,
@@ -349,19 +421,34 @@ function RuleForm({ rule }: { rule?: Rule }) {
       action={rule ? "Save rule" : "Add rule"}
       close={close}
       onSave={() =>
-        save({
-          kind: "rule",
-          value: {
-            ...r,
-            minAmount: min ? amountFor(min, currency, true) : undefined,
-            maxAmount: max ? amountFor(max, currency, true) : undefined,
-            tags: parseTags(tags),
+        save([
+          ...(canCreate && createPayee
+            ? [
+                {
+                  kind: "payee" as const,
+                  value: { id, name, aliases: [] },
+                  ids: [],
+                },
+              ]
+            : []),
+          {
+            kind: "rule",
+            value: {
+              ...r,
+              minAmount: min ? amountFor(min, currency, true) : undefined,
+              maxAmount: max ? amountFor(max, currency, true) : undefined,
+              tags: parseTags(tags),
+            },
           },
-        })
+        ])
       }
     >
       <fieldset className="stack">
         <legend>Match all conditions</legend>
+        <small>
+          Payee uses the name after aliases. Match the original bank text under
+          More conditions.
+        </small>
         <div className="pair compact-fields">
           <label>
             Payee contains
@@ -524,6 +611,16 @@ function RuleForm({ rule }: { rule?: Rule }) {
             />
           </label>
         </div>
+        {canCreate && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={createPayee}
+              onChange={(e) => create(e.target.checked)}
+            />
+            Save “{name}” in Payees
+          </label>
+        )}
         <details className="dialog-fold">
           <summary>
             <WandSparkles aria-hidden="true" color="#8851dd" /> More actions
@@ -685,8 +782,8 @@ export function Payees({
           <Search aria-hidden />
           <input
             type="search"
-            aria-label={hint}
-            placeholder={tab === "payees" ? "Search payees and aliases" : hint}
+            aria-label={tab === "payees" ? "Search payees and aliases" : hint}
+            placeholder={tab === "payees" ? "Search payees" : hint}
             value={query}
             onChange={(e) => setSearch({ ...search, [tab]: e.target.value })}
           />
@@ -753,91 +850,71 @@ export function Payees({
   );
 }
 function PayeeList({ query }: { query: string }) {
-  const { data, today, open } = useBudget();
-  const history = useMemo(() => {
-    const map = new Map<string, Transaction[]>();
-    for (const p of data.payees ?? []) map.set(p.name, []);
-    for (const t of [...data.transactions].sort((a, b) =>
-      b.date.localeCompare(a.date),
-    )) {
-      if (t.type === "transfer") continue;
-      const name =
-        (t.payeeId && data.payees?.find((p) => p.id === t.payeeId)?.name) ||
-        findPayee(data.payees, t.payee)?.name ||
-        t.payee;
-      if (!map.has(name)) map.set(name, []);
-      map.get(name)!.push(t);
-    }
-    return [...map]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, rows]) => ({
-        name,
-        rows,
-        item: data.payees?.find((p) => p.name === name),
-      }));
-  }, [data]);
-  const visible = history.filter(({ name, item }) =>
-    includes(query, name, ...(item?.aliases ?? [])),
-  );
+  const { data, today, open, save, close, edit } = useBudget();
+  const directory = useMemo(() => payeeDirectory(data), [data]);
   return (
-    <div className="org-list">
-      <div className="org-payee org-labels">
-        <span>Payee</span>
-        <span>Transactions</span>
-        <span>Last used</span>
-        <span>Default category</span>
-        <span>Tags</span>
-      </div>
-      {visible.map(({ name, rows, item }) => {
-        const category = data.categories.find((c) => c.id === item?.categoryId);
-        return (
-          <button
-            className="org-payee"
-            key={name}
-            onClick={() =>
-              open(<PayeeForm item={item} observed={name} history={rows} />)
+    <PayeeDirectory
+      entries={[...directory.values()]}
+      query={query}
+      readOnly={!edit}
+      edit={(item, rows) =>
+        open(
+          <PayeeForm
+            item={item}
+            names={rows.filter((row) => !row.saved).map((row) => row.name)}
+            history={rows
+              .flatMap((e) => directory.get(e.key)!.history)
+              .sort((a, b) => b.date.localeCompare(a.date))}
+          />,
+        )
+      }
+      merge={(target, others) =>
+        open(
+          <Dialog
+            title="Merge payees"
+            danger
+            action="Merge payees"
+            close={close}
+            onSave={() =>
+              save(
+                others.map((p) => ({
+                  kind: "mergePayees",
+                  from: p.id,
+                  to: target.id,
+                })),
+              )
             }
           >
-            <span>
-              <PayeeIcon data={data} name={name} payeeId={item?.id} />
-              {name}
-            </span>
-            <span>
-              {rows.length}
-              <span className="org-mobile">
-                {" "}
-                {rows.length === 1 ? "transaction" : "transactions"}
-              </span>
-            </span>
-            <span>{rows.length ? calendarDate(rows[0].date, true) : "—"}</span>
-            <span>
-              {category ? (
-                <>
-                  <CategoryIcon
-                    category={category}
-                    categories={data.categories}
-                    day={today}
-                  />
-                  {category.name}
-                </>
-              ) : (
-                "—"
-              )}
-            </span>
-            <span>
-              {item?.tags?.length ? <TagPills value={item.tags} /> : "—"}
-            </span>
-          </button>
-        );
-      })}
-      {!visible.length && (
-        <p className="empty">
-          {query
-            ? "No matching payees."
-            : "When you add a transaction, its payee appears here."}
-        </p>
+            Combine {others.map((p) => p.name).join(", ")} and their aliases
+            into <strong>{target.name}</strong>? Linked transactions and rules
+            will use this payee. This merge cannot be undone.
+          </Dialog>,
+        )
+      }
+      ignore={(row) =>
+        save({ kind: "ignorePayees", names: [row.name], ignored: !row.ignored })
+      }
+      renderIcon={(e) => (
+        <PayeeIcon data={data} name={e.name} payeeId={e.saved?.id} />
       )}
-    </div>
+      renderCategory={(p) => {
+        const c = data.categories.find((c) => c.id === p.categoryId);
+        return c ? (
+          <>
+            <CategoryIcon
+              category={c}
+              categories={data.categories}
+              day={today}
+            />
+            {c.name}
+          </>
+        ) : (
+          "No default"
+        );
+      }}
+    >
+      <HistoryControls />
+    </PayeeDirectory>
   );
 }
 function RuleList({ query, status }: { query: string; status: string }) {

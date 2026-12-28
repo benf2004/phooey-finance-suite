@@ -2,6 +2,14 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { type AppEnv, type Principal, requireScope } from "./auth";
+import {
+  readPayees,
+  payeeNames,
+  changeSchema,
+  savePayee,
+  previewPayee,
+} from "./payees";
+import { undoHistory } from "./payee-history";
 import { Ledger } from "./ledger";
 import { checkTransfers } from "./transfer-scan";
 import {
@@ -50,7 +58,8 @@ export function handleMcp(
           try {
             requireScope(principal, scope);
             const value = await fn(args as z.output<z.ZodObject<S>>);
-            if (scope === "transactions:write") ctx.waitUntil(checkTransfers(env));
+            if (scope === "transactions:write")
+              ctx.waitUntil(checkTransfers(env));
             return {
               content: [{ type: "text" as const, text: JSON.stringify(value) }],
             };
@@ -99,8 +108,69 @@ export function handleMcp(
       () => ledger.categories(),
     );
     tool(
+      "list_payees",
+      "List saved, ignored or unrecognized payees. Aliases are bank names for a preferred payee. Unrecognized names are ordered by use count.",
+      z.object({
+        view: z.enum(["saved", "unrecognized", "ignored"]).default("saved"),
+        offset: z.number().int().nonnegative().default(0),
+        limit: z.number().int().min(1).max(200).default(100),
+      }),
+      "finance:read",
+      async ({ view, offset, limit }) => {
+        const rows =
+          view === "unrecognized"
+            ? (await payeeNames(ledger.db)).filter((n) => !n.payeeId)
+            : (await readPayees(ledger.db)).rows.filter(
+                (p) => !!p.ignored === (view === "ignored"),
+              );
+        return {
+          items: rows.slice(offset, offset + limit),
+          total: rows.length,
+        };
+      },
+    );
+    tool(
+      "preview_payee",
+      "Preview a payee or merge without saving. Use a UUID and revision 0 for new entries. Preserve existing aliases and aliasModes. For example use aliasModes {'ROBINHOOD CCB':'contains'} with aliases ['ROBINHOOD CCB'] to show Robinhood.",
+      changeSchema.omit({ items: true, correction: true }),
+      "finance:read",
+      (a) => previewPayee(ledger, a),
+    );
+    tool(
+      "save_payee",
+      "Create, edit, ignore or merge payees. Set value null to remove. Supply all fields and aliasModes for new aliases. Use merge for source payee IDs/revisions. Only selected preview items are renamed. Omit items for future only. Historical changes also require transactions:write.",
+      changeSchema
+        .omit({ correction: true })
+        .extend({ request_key: z.string().min(8).max(200) }),
+      "rules:write",
+      (a) => {
+        if (a.items?.length) requireScope(principal,"transactions:write");
+        return savePayee(ledger, { ...a, items: a.items ?? [] }, a.request_key);
+      },
+    );
+    tool(
+      "undo_payee_changes",
+      "Undo the selected transaction edits from save_payee or apply_rule. The payee directory and rule definitions stay saved.",
+      z.object({ undoId: z.string().uuid() }),
+      "rules:write",
+      (a) => {
+        requireScope(principal,"transactions:write");
+        return undoHistory(ledger, a.undoId);
+      },
+    );
+    tool(
+      "delete_rule",
+      "Delete an automatic rule by ID. Keep existing names, categories and tags.",
+      z.object({
+        id: z.string().min(1),
+        request_key: z.string().min(8).max(200),
+      }),
+      "rules:write",
+      (a) => ledger.deleteRule(a.id, a.request_key),
+    );
+    tool(
       "list_rules",
-      "List ordered categorization rules.",
+      "List ordered rules. The first enabled match wins, lowest priority number first.",
       z.object({}),
       "finance:read",
       () => ledger.rules(),
@@ -197,7 +267,7 @@ export function handleMcp(
     );
     tool(
       "save_rule",
-      "Create or update an automatic categorization rule. Does not change existing transactions.",
+      "Create or replace a rule for future transactions. Supply the existing ID and preserve all other fields when changing priority or enabled. Match payee after alias recognition, or match original description or merchant. Set a payee name, category or tags. Set create_payee to save a new payee in the directory.",
       z.object({
         id: z.string().optional(),
         rule: ruleSchema,

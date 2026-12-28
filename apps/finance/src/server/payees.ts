@@ -1,6 +1,20 @@
 import { z } from "zod";
-import { payeeSchema, matchKey, type Payee } from "../shared/payees";
-import { assert, id } from "./util";
+import {
+  payeeSchema,
+  matchKey,
+  displayPayee,
+  recognize,
+  type Payee,
+} from "../shared/payees";
+import { assert } from "./util";
+import { aliasMode } from "../../../../packages/shared/payee-matching";
+import { merchantDomain } from "../../../../packages/shared/merchant-domain";
+import {
+  applyChanges,
+  guard,
+  selection,
+  type Historical,
+} from "./payee-history";
 import type { Ledger } from "./ledger";
 
 export const catalogSchema = z.array(payeeSchema).superRefine((rows, ctx) => {
@@ -23,36 +37,94 @@ export const catalogSchema = z.array(payeeSchema).superRefine((rows, ctx) => {
 });
 export async function readPayees(db: D1Database) {
   const stored = await db
-    .prepare("SELECT value,revision FROM settings WHERE key='finance-payees'")
-    .first<{ value: string; revision: number }>();
+    .prepare(
+      "SELECT value,revision,EXISTS(SELECT 1 FROM settings WHERE key='finance-payees-legacy') AS frozen FROM settings WHERE key='finance-payees'",
+    )
+    .first<{ value: string; revision: number; frozen: number }>();
   return {
     revision: stored?.revision ?? 0,
+    frozen: !!stored?.frozen,
     rows: stored ? catalogSchema.parse(JSON.parse(stored.value)) : [],
   };
 }
-const changeSchema = z.object({
+export async function legacyPayees(db: D1Database) {
+  const prior = await db
+    .prepare(
+      "SELECT value FROM settings WHERE key IN ('finance-payees','finance-payees-legacy') ORDER BY key DESC LIMIT 1",
+    )
+    .first<{ value: string }>();
+  return prior ? catalogSchema.parse(JSON.parse(prior.value)) : [];
+}
+export async function payeeNames(db: D1Database) {
+  const { rows } = await readPayees(db);
+  const ignored = new Map(
+    rows.filter((p) => p.ignored).map((p) => [matchKey(p.name), p.id]),
+  );
+  const names = await db
+    .prepare(
+      `SELECT coalesce(nullif(trim(t.merchant),''),t.description) AS name, t.description, max(length(trim(t.merchant))>0) AS merchant, count(*) AS uses,max(t.posted) AS last
+  FROM transactions t INNER JOIN accounts a ON a.id=t.account_id
+  WHERE t.deleted=0 AND a.archived=0 AND t.type!='transfer'
+  GROUP BY coalesce(nullif(trim(t.merchant),''),t.description) COLLATE NOCASE, t.description COLLATE NOCASE ORDER BY last DESC`,
+    )
+    .all<{
+      name: string;
+      description: string;
+      merchant: number;
+      uses: number;
+      last: string;
+    }>();
+  // The same bank merchant can have several descriptors that match different aliases.
+  const grouped = new Map<
+    string,
+    {
+      name: string;
+      merchant: number;
+      uses: number;
+      last: string;
+      payeeId: string | null;
+    }
+  >();
+  for (const { description, ...entry } of names.results) {
+    const { name } = entry;
+    const payeeId =
+      recognize(rows, { merchant: name, description }).payee?.id ??
+      ignored.get(matchKey(name)) ??
+      null;
+    const key = JSON.stringify([name.toLowerCase(), payeeId]);
+    const found = grouped.get(key);
+    if (found) {
+      found.uses += entry.uses;
+      found.merchant = Math.max(found.merchant, entry.merchant);
+    } else grouped.set(key, { ...entry, payeeId });
+  }
+  return [...grouped.values()].sort(
+    (a, b) =>
+      b.uses - a.uses ||
+      b.last.localeCompare(a.last) ||
+      a.name.localeCompare(b.name),
+  );
+}
+export const changeSchema = z.object({
   id: z.string().uuid(),
   revision: z.number().int().nonnegative(),
-  value: payeeSchema.omit({ id: true, revision: true }).nullable(),
+  value: payeeSchema
+    .omit({ id: true, revision: true })
+    .extend({
+      domain: z.string().trim().max(2048),
+    })
+    .nullable(),
+  merge: selection.optional(),
+  items: selection.optional(),
   correction: z
     .object({ id: z.string(), revision: z.number().int().positive() })
     .optional(),
 });
 type Change = z.infer<typeof changeSchema>;
-function guard(db: D1Database, sql: string, ...args: (string | number)[]) {
-  const key = id();
-  return [
-    db
-      .prepare("INSERT INTO write_guards VALUES(?,COALESCE((" + sql + "),0))")
-      .bind(key, ...args),
-    db.prepare("DELETE FROM write_guards WHERE id=?").bind(key),
-  ];
-}
-// The workspace owns this catalog. Compare the snapshot inside the same batch
-// to keep two concurrent creators from claiming the same alias.
+
 async function prepareChange(ledger: Ledger, change: Change) {
   const db = ledger.db,
-    { rows, revision } = await readPayees(db);
+    { rows, revision, frozen } = await readPayees(db);
   const prior = rows.find((p) => p.id === change.id);
   assert(
     (prior?.revision ?? 0) === change.revision && (prior || change.value),
@@ -62,6 +134,49 @@ async function prepareChange(ledger: Ledger, change: Change) {
   const next = change.value
     ? { ...change.value, id: change.id, revision: change.revision + 1 }
     : null;
+  if (next?.domain && prior?.domain !== next.domain) {
+    next.domain = merchantDomain(next.domain);
+    assert(next.domain, 400, "Enter a public website address.");
+  }
+  if (next && prior) {
+    next.ignored ??= prior.ignored;
+    if (!next.aliasModes && prior.aliasModes)
+      next.aliasModes = Object.fromEntries(
+        Object.entries(prior.aliasModes).filter(([alias]) =>
+          next.aliases.includes(alias),
+        ),
+      );
+  }
+  const merged = new Set<string>();
+  const stmts: D1PreparedStatement[] = [];
+  for (const ref of change.merge ?? []) {
+    const source = rows.find((p) => p.id === ref.id);
+    assert(
+      source &&
+        source.revision === ref.revision &&
+        !merged.has(ref.id) &&
+        next &&
+        !next.ignored &&
+        next.id !== ref.id,
+      409,
+      "Check the payees to merge.",
+    );
+    merged.add(ref.id);
+    for (const alias of [source.name, ...source.aliases]) {
+      if (
+        [next.name, ...next.aliases].some(
+          (name) => matchKey(name) === matchKey(alias),
+        )
+      )
+        continue;
+      next.aliases.push(alias);
+      const mode = aliasMode(source, alias);
+      if (mode) next.aliasModes = { ...next.aliasModes, [alias]: mode };
+    }
+    stmts.push(
+      ledger.auditStatement("payee.merge", source.id, source, { id: next.id }),
+    );
+  }
   if (next?.category_id)
     assert(
       await db
@@ -71,7 +186,7 @@ async function prepareChange(ledger: Ledger, change: Change) {
       400,
       "Choose an income or expense category.",
     );
-  const catalog = rows.filter((p) => p.id !== change.id);
+  const catalog = rows.filter((p) => p.id !== change.id && !merged.has(p.id));
   if (next) catalog.push(next);
   const value = JSON.stringify(catalogSchema.parse(catalog));
   assert(
@@ -79,7 +194,7 @@ async function prepareChange(ledger: Ledger, change: Change) {
     400,
     "The payee directory is full.",
   );
-  const stmts = [
+  stmts.push(
     ...guard(
       db,
       "SELECT COALESCE((SELECT revision FROM settings WHERE key='finance-payees'),0)=? AND (?='' OR EXISTS(SELECT 1 FROM categories WHERE id=? AND type!='transfer'))",
@@ -87,28 +202,176 @@ async function prepareChange(ledger: Ledger, change: Change) {
       next?.category_id ?? "",
       next?.category_id ?? "",
     ),
+  );
+  // Freeze the old, dynamically resolved names once. This preserves historical
+  // labels without rewriting every transaction when choosing future-only.
+  if (
+    !frozen &&
+    (change.items || change.merge || next?.aliasModes || next?.ignored)
+  ) {
+    stmts.push(
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO settings(key,value) VALUES('finance-payees-legacy',?)",
+        )
+        .bind(
+          JSON.stringify(
+            rows.map((p) => ({
+              ...p,
+              tags: [],
+              category_id: null,
+              domain: "",
+            })),
+          ),
+        ),
+    );
+  }
+  if (next)
+    for (const source of rows.filter(
+      (p) => merged.has(p.id) || p.id === change.id,
+    )) {
+      if (source.name !== next.name)
+        stmts.push(
+          db
+            .prepare(
+              "UPDATE rules SET set_payee=? WHERE set_payee=? COLLATE NOCASE",
+            )
+            .bind(next.name, source.name),
+        );
+    }
+  stmts.push(
     db
       .prepare(
         "INSERT INTO settings(key,value) VALUES('finance-payees',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,revision=settings.revision+1",
       )
       .bind(value),
     ledger.auditStatement("payee.save", change.id, prior, next),
-  ];
-  return { prior, next, stmts };
+  );
+  return { prior, next, stmts, rows, catalog, merged };
 }
+type Candidate = Historical & {
+  merchant: string;
+  description: string;
+  posted: string;
+  amount: number;
+  currency: string;
+};
+async function evaluate(
+  ledger: Ledger,
+  prepared: Awaited<ReturnType<typeof prepareChange>>,
+  items?: Change["items"],
+) {
+  const { next, catalog, rows, merged } = prepared;
+  const matches: (Candidate & { before: string; after: string })[] = [];
+  const conflicts = new Set<string>();
+  if (next && !next.ignored) {
+    const legacy = await legacyPayees(ledger.db);
+    const query = ledger.db
+      .prepare(`SELECT t.id,t.revision,t.payee_label,t.merchant,t.description,t.posted,t.amount,a.currency
+      FROM transactions t JOIN accounts a ON t.account_id=a.id LEFT JOIN rules r ON r.id=t.rule_id
+      WHERE t.deleted=0 AND a.archived=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND t.payee_manual=0
+      AND (t.user_edited=0 OR t.merchant='') AND coalesce(r.set_payee,'')=''
+      ${items ? "AND t.id IN (SELECT json_extract(value,'$.id') FROM json_each(?))" : ""}
+      ORDER BY t.posted DESC,t.id`);
+    const candidates = await (
+      items ? query.bind(JSON.stringify(items)) : query
+    ).all<Candidate>();
+    for (const tx of candidates.results) {
+      const before = displayPayee(legacy, tx);
+      if (before === next.name) continue;
+      const prior = rows.find((p) => p.name === before);
+      const resolution = recognize(catalog, tx);
+      if (
+        resolution.ambiguous ||
+        (resolution.payee?.id === next.id &&
+          prior &&
+          prior.id !== next.id &&
+          !merged.has(prior.id))
+      ) {
+        if (conflicts.size < 20) conflicts.add(before);
+        continue;
+      }
+      if (
+        resolution.payee?.id === next.id ||
+        (prior &&
+          (merged.has(prior.id) ||
+            (prior.id === next.id && prepared.prior?.name !== next.name)))
+      )
+        matches.push({ ...tx, before, after: next.name });
+    }
+  }
+  return { matches, conflicts: [...conflicts] };
+}
+export async function previewPayee(ledger: Ledger, input: unknown) {
+  return evaluate(
+    ledger,
+    await prepareChange(ledger, changeSchema.parse(input)),
+  );
+}
+export async function preparePayeeEdit(ledger: Ledger, change: Change) {
+  const prepared = await prepareChange(ledger, change);
+  const { prior, next, stmts } = prepared;
+  let undoId: string | undefined;
+  if (change.items?.length) {
+    const { matches } = await evaluate(ledger, prepared, change.items);
+    assert(
+      matches.length === change.items.length &&
+        matches.every((tx) =>
+          change.items!.some(
+            (ref) => ref.id === tx.id && ref.revision === tx.revision,
+          ),
+        ),
+      409,
+      "Matches changed. Preview again before saving.",
+    );
+    const before = matches.map(({ id, revision, payee_label }) => ({
+      id,
+      revision,
+      payee_label,
+    }));
+    const batch = applyChanges(
+      ledger,
+      "payee.apply",
+      before,
+      before.map((tx) => ({ ...tx, payee_label: next!.name })),
+    );
+    stmts.push(...batch.statements);
+    undoId = batch.undoId;
+  }
+  return { prior, next, stmts, undoId };
+}
+
+export async function rememberRename(
+  ledger: Ledger,
+  key: string,
+  payee: string | undefined,
+  input: unknown,
+) {
+  const change = changeSchema.parse(input);
+  assert(
+    payee &&
+      change.value?.name === payee &&
+      !change.value.ignored &&
+      !change.correction,
+    400,
+    "Check the preferred payee.",
+  );
+  change.items = (change.items ?? []).filter((ref) => ref.id !== key);
+  return preparePayeeEdit(ledger, change);
+}
+
 export async function savePayee(
   ledger: Ledger,
   input: unknown,
   requestKey?: string,
 ) {
   const change = changeSchema.parse(input);
-  const req = await ledger.prepareRequest<{ payee: Payee | null }>(
-    "payee.save",
-    change,
-    requestKey,
-  );
+  const req = await ledger.prepareRequest<{
+    payee: Payee | null;
+    undoId?: string;
+  }>("payee.save", change, requestKey);
   if (req.prior) return req.prior;
-  const { prior, next, stmts } = await prepareChange(ledger, change);
+  const { prior, next, stmts, undoId } = await preparePayeeEdit(ledger, change);
   if (change.correction) {
     const tx = change.correction;
     assert(next?.category_id, 400, "Choose a default category.");
@@ -126,7 +389,7 @@ export async function savePayee(
       }),
     );
   }
-  const result = { payee: next };
+  const result = { payee: next, undoId };
   await ledger.db.batch([...stmts, ...req.statements(result)]);
   return result;
 }

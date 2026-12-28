@@ -33,6 +33,7 @@ export function transactionFromGrid(values: GridDraft, categories: Category[]) {
     type: category?.type ?? (amount >= 0 ? "income" : "expense"),
     tags: JSON.parse(values.tags || "[]"),
     merchant: values.merchant || "",
+    payee: values.payee?.trim() || undefined,
     notes: values.notes || "",
     reviewed: values.reviewed === "1",
   });
@@ -49,6 +50,7 @@ export function categoryFromGrid(values: GridDraft) {
 export function ruleFromGrid(values: GridDraft) {
   return ruleSchema.parse({
     ...values,
+    category_id: values.category_id || null,
     priority: /^\d+$/.test(values.priority.trim())
       ? Number(values.priority)
       : NaN,

@@ -2,11 +2,39 @@
 
 ## Finance
 
-Save a name, its bank aliases, a category and tags in Payees. Matching ignores case, common card processor prefixes and trailing store identifiers. A renamed payee keeps its previous name as an alias. Search matches the original description as well as the displayed name. The directory is stored in each workspace’s settings and is part of a portable backup.
+The Payees page groups names observed in the ledger. An unrecognized bank name is available for setup without creating a saved payee. Ignore removes it from the suggestions. Saved payees can supply a category, tags, website and bank aliases.
 
-For a new manual, imported or synced transaction, an explicit category wins. Finance checks the existing rules in priority order before filling a missing category from the payee. A saved default must match the transaction type. Omitting tags allows a payee default. A deliberately empty tags field stays empty. Transfers and splits keep their own assignments.
+| Bank text | Alias | Match | Displayed payee |
+| --- | --- | --- | --- |
+| ACH ROBINHOOD CCB 300 | ROBINHOOD CCB | Contains | Robinhood |
+| Ch JesusChrist #405 | Ch JesusChrist | Starts with | The Church of Jesus Christ of Latter-day Saints |
+| RIDGE COFFEE | Ridge Coffee | Exact match | Ridge Coffee Roasters |
 
-Correcting a transaction in the register offers to save the category as the payee’s default. This is optional. Undo also reverts a default saved in the same step, with revision checks for subsequent edits. Saving a default leaves historical transactions alone. An unreviewed pending hold with no category can be classified when the bank replaces its temporary description on settlement.
+Case and repeated spaces are ignored. A saved name or exact alias takes priority over a prefix, followed by a contains match. Longer aliases win within the same mode. Equal competing aliases leave the name unresolved. Older Finance aliases keep their cleaned-name matching, including processor and trailing location handling. Search includes both the bank text and displayed payee.
+
+For new manual, imported or synced entries, Finance recognizes the payee, runs the first matching enabled rule in ascending priority, and fills in missing fields from the resulting saved payee. Rules can test the recognized payee, bank merchant or statement description. They can set a payee, category, tags or a combination. Explicit values win, including an intentionally empty tags array. Default categories must match the transaction type. Transfers and splits keep their assignments. An unreviewed hold with no category can be classified when the bank replaces the temporary description on settlement.
+
+A one-time rename leaves the original bank fields intact. Remembering a name and saving the current edit are atomic. Saving aliases defaults to future transactions. Use the preview to choose up to 500 matching transactions per save. A payee rename changes only the label. Rule application can also change categories and add tags. The rule preview checks up to 5,000 eligible entries, newest first. Manual payee edits and linked transfers are excluded. Undo checks every selected transaction's revision. It restores the transaction changes and leaves the saved payee, merge or rule in place. Correcting a category and saving the default together still has its own combined undo.
+
+### Finance MCP
+
+- Use `list_payees` with `view` set to `saved`, `unrecognized` or `ignored`. Use `preview_payee` to check a draft. Both require `finance:read`.
+- Use `save_payee` with a new UUID and revision 0 or the existing ID and revision. Copy unchanged fields, including legacy aliases. Add the bank text to `aliases` and the matching mode to `aliasModes`, for example `{"ROBINHOOD CCB":"contains"}`. Other modes are `starts` and `exact`. Include source ID and revision pairs in `merge` to combine payees. The destination keeps its defaults.
+- Supply `items` containing only selected transaction ID and revision pairs from the preview to apply historical labels. Omitting this field saves for future transactions. `save_payee` requires `rules:write`. Changing past payee labels and using `undo_payee_changes` also require `transactions:write`.
+- Use `list_rules` and `preview_rule` with `finance:read`. Use `save_rule`, `apply_rule` and `delete_rule` with `rules:write`. For edits supply the full rule with its ID, including `enabled` as a boolean and `priority` as a number. Use `match_field` of `payee` to match after aliases. Set `set_payee` to a preferred name and optionally `create_payee` to save it in the directory. Reuse request keys only for retries of the same write.
+
+### Upgrading Finance
+
+Back up the ledger, verify a restore and finish imports before updating. Apply Finance migration `0016_payee_rules.sql` before publishing the new API, even with merchant icons disabled. This migration adds optional transaction labels and copies every rule, preserving IDs, priority, enabled state and creation times. The first selective edit saves a private snapshot of the old name mappings for unchanged historical rows. Version 1 backups remain readable. Updated backups include the snapshot, overrides and rule actions.
+
+For a self-hosted Finance or suite installation, run from the repository root with the installation's configured Wrangler file. The Finance ledger uses binding `DB`. Verify the account and database ID and rehearse with `--local` before an authorized remote update.
+
+```sh
+npx wrangler d1 migrations list DB --config "$CONFIG" --remote
+npx wrangler d1 migrations apply DB --config "$CONFIG" --remote
+```
+
+For managed workspaces, follow the [hosted upgrade steps](hosted-launch.md#finance-payees-and-rules). Verify rule counts and representative historical labels before enabling writes. Keep the matching database backup and previous Worker bundle together for recovery. The older Worker cannot interpret rename-only rules.
 
 ## Statement descriptions
 
@@ -20,7 +48,7 @@ Budget and Finance use the same directory within one installation. The initial m
 
 ### Discovery and privacy
 
-Account maintenance and app activity start a resumable scan of saved payees and historical transactions. A local change queue also captures new and edited transactions, including bank and CSV imports. Scans wait for imports, skip transfers and pending entries, and process up to 200 historical transactions and 100 queued changes at a time. Restores replace the scan state. The local ledger resolves aliases and suppresses private overrides before submitting candidates.
+Account maintenance and app activity start a resumable scan of saved payees and historical transactions. A local change queue also captures new and edited transactions, including bank and CSV imports. Scans wait for imports, skip transfers and pending entries, and process up to 200 historical transactions and 100 queued changes at a time. Restores replace the scan state. The local ledger resolves aliases and suppresses private overrides before submitting candidates. Finance skips manually edited rows, transactions linked to rules, ignored payees and ambiguous aliases. It never submits rule definitions or alias lists.
 
 An unknown name needs a business indicator such as “Coffee” or “Hardware” to qualify. The filter excludes transfer terms, contact details, sensitive terms and ambiguous names. It can miss businesses or accept an identifying name. The directory stores cleaned business names, domains, matching decisions and icon processing state. It has no customer, workspace or transaction identifier. A Finance domain override queues only the domain and stays separate from the shared name mapping. Shared entries can outlive the originating ledger. Review the deployment's disclosure before enabling historical processing.
 

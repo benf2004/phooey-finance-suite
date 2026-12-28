@@ -1,3 +1,4 @@
+import { merchantDomain } from "../../../../packages/shared/merchant-domain";
 import {
   transactionCategories,
   transactionPayment,
@@ -5,6 +6,7 @@ import {
 } from "../shared/transaction-tax";
 import {
   displayPayee,
+  recognize,
   defaults,
   matchKey,
   payeeSchema,
@@ -34,7 +36,11 @@ import {
 } from "../shared/tax";
 import { defaultTransactionAppearance } from "../shared/transaction-appearance";
 
-type RecordInput = TransactionInput & { id: string; revision: number };
+type RecordInput = TransactionInput & {
+  id: string;
+  revision: number;
+  payee_label?: string;
+};
 const accounts: Account[] = (
   [
     {
@@ -194,6 +200,7 @@ export function createPreviewApi(date: string) {
     const account = accounts.find((a) => a.id === row.account_id)!;
     return {
       ...row,
+      display_payee: displayPayee(payees, row),
       account_name: account.name,
       currency: account.currency,
       category_name: category(row.category_id)?.name ?? null,
@@ -392,6 +399,86 @@ export function createPreviewApi(date: string) {
 
   const rows = sampleRecords(date);
   const payees: Payee[] = [];
+  const undoBatches = new Map<string, RecordInput[]>();
+  // Keep the sample ledger isolated and use the production alias matcher.
+  function previewChange(
+    body: {
+      value: Payee;
+      id: string;
+      revision: number;
+      merge?: { id: string }[];
+      items?: { id: string; revision: number }[];
+    },
+    apply: boolean,
+  ) {
+    const sources = payees.filter((p) =>
+      body.merge?.some((m) => m.id === p.id),
+    );
+    const value = payeeSchema.parse({
+      ...body.value,
+      id: body.id,
+      revision: body.revision + 1,
+      domain: merchantDomain(body.value.domain),
+      aliases: [
+        ...body.value.aliases,
+        ...sources.flatMap((p) => [p.name, ...p.aliases]),
+      ],
+      aliasModes: Object.assign(
+        {},
+        ...sources.map((p) => ({ ...p.aliasModes, [p.name]: "exact" })),
+        body.value.aliasModes,
+      ),
+    });
+    const catalog = payees.filter(
+      (p) => p.id !== value.id && !sources.includes(p),
+    );
+    const keys = new Set([value.name, ...value.aliases].map(matchKey));
+    if (
+      catalog.some((p) =>
+        [p.name, ...p.aliases].some((n) => keys.has(matchKey(n))),
+      )
+    )
+      throw Error("A payee already uses this name or alias.");
+    const matches = rows.flatMap((r) => {
+      const before = displayPayee(payees, r);
+      if (
+        r.type === "transfer" ||
+        r.payee ||
+        before === value.name ||
+        value.ignored ||
+        recognize([...catalog, value], r).payee !== value
+      )
+        return [];
+      return [
+        {
+          ...r,
+          before,
+          after: value.name,
+          currency: accounts.find((a) => a.id === r.account_id)!.currency,
+        },
+      ];
+    });
+    const selected = matches.filter((m) =>
+      body.items?.some((ref) => ref.id === m.id && ref.revision === m.revision),
+    );
+    if ((body.items?.length ?? 0) !== selected.length)
+      throw Error("Check these matches again.");
+    const undoId = selected.length ? crypto.randomUUID() : undefined;
+    if (apply) {
+      const before: RecordInput[] = [];
+      for (const r of rows) {
+        r.payee_label ??= displayPayee(payees, r);
+        if (selected.some((m) => m.id === r.id)) {
+          before.push({ ...r });
+          r.payee_label = value.name;
+          r.revision++;
+        }
+      }
+      if (undoId) undoBatches.set(undoId, before);
+      payees.splice(0, payees.length, ...catalog, value);
+    }
+    return { matches, conflicts: [], payee: value, undoId };
+  }
   const corrections = new Map<
     string,
     { tx: RecordInput; prior?: Payee; changed?: Payee }
@@ -439,6 +526,13 @@ export function createPreviewApi(date: string) {
             .filter((t) => t.type !== "transfer")
             .map((t) => ({
               name: t.merchant || t.description,
+              payeeId:
+                recognize(payees, t).payee?.id ??
+                payees.find(
+                  (p) =>
+                    p.ignored &&
+                    matchKey(p.name) === matchKey(t.merchant || t.description),
+                )?.id,
               uses: 1,
               last: t.posted,
             }));
@@ -455,16 +549,20 @@ export function createPreviewApi(date: string) {
           const month = params.get("month")!;
           const start = month + "-01";
           return {
-            openings: accounts.map(a => ({
+            openings: accounts.map((a) => ({
               id: a.id,
               balance: rows.reduce((balance, t) => {
                 if (t.account_id !== a.id || t.pending) return balance;
-                if (t.posted >= start && t.posted <= date) return balance - t.amount;
-                if (t.posted < start && t.posted > date) return balance + t.amount;
+                if (t.posted >= start && t.posted <= date)
+                  return balance - t.amount;
+                if (t.posted < start && t.posted > date)
+                  return balance + t.amount;
                 return balance;
               }, a.balance),
             })),
-            items: rows.filter(t => t.posted.startsWith(month + "-")).map(transaction),
+            items: rows
+              .filter((t) => t.posted.startsWith(month + "-"))
+              .map(transaction),
           };
         }
         case "/transactions":
@@ -583,6 +681,26 @@ export function createPreviewApi(date: string) {
       categories[i] = { ...parsed, id: old.id };
       return categories[i];
     }
+    if (method === "POST" && route === "/payees/preview")
+      return previewChange(body, false);
+    if (method === "POST" && route === "/payees/undo") {
+      const before = undoBatches.get(body.undoId);
+      if (
+        !before ||
+        !before.every((b) =>
+          rows.some((r) => r.id === b.id && r.revision === b.revision + 1),
+        )
+      )
+        throw Error("Cannot undo this selection.");
+      for (const b of before)
+        Object.assign(
+          rows.find((r) => r.id === b.id)!,
+          b,
+          { revision: b.revision + 2 },
+        );
+      undoBatches.delete(body.undoId);
+      return { updated: before.length };
+    }
     if (method === "POST" && route === "/payees") {
       const prior = payees.find((p) => p.id === body.id);
       if ((prior?.revision ?? 0) !== body.revision)
@@ -591,20 +709,8 @@ export function createPreviewApi(date: string) {
         if (prior) payees.splice(payees.indexOf(prior), 1);
         return { payee: null };
       }
-      const value = payeeSchema.parse({
-        ...body.value,
-        id: body.id,
-        revision: body.revision + 1,
-      });
-      const keys = new Set([value.name, ...value.aliases].map(matchKey));
-      if (
-        payees.some(
-          (p) =>
-            p.id !== value.id &&
-            [p.name, ...p.aliases].some((s) => keys.has(matchKey(s))),
-        )
-      )
-        throw Error("A payee already uses this name or alias.");
+      if (!body.correction) return previewChange(body, true);
+      const value = previewChange(body, false).payee;
       if (body.correction) {
         const entry = corrections.get(body.correction.id);
         if (
@@ -722,9 +828,17 @@ export function createPreviewApi(date: string) {
         else recorded.push(payment);
         recorded.sort((a, b) => a.paid_on.localeCompare(b.paid_on));
       }
+      const undoId = body.rememberPayee
+        ? previewChange(body.rememberPayee, true).undoId
+        : undefined;
+      Object.assign(saved, {
+        payee: data.payee ?? row?.payee,
+        payee_label:
+          data.payee ?? row?.payee_label ?? displayPayee(payees, saved),
+      });
       if (row) rows[index] = saved;
       else rows.push(saved);
-      return { id: saved.id, revision: saved.revision };
+      return { id: saved.id, revision: saved.revision, undoId };
     }
     requestSignIn?.();
     throw Error("Sign in to use this feature.");

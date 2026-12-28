@@ -1,3 +1,6 @@
+import { RememberName } from "../../../../../packages/shared/PayeeAliases";
+import { useRememberName, announceUndo } from "../PayeeHistory";
+import { displayPayee as transactionPayee } from "../../shared/payees";
 import { useTransactionScroll } from "../../../../../packages/shared/transaction-scroll";
 import { useTransactionRows } from "../useTransactionRows";
 import { Select } from "../../../../../packages/shared/Select";
@@ -132,8 +135,8 @@ export function TransactionEditor({
   } = useWorkspace();
   const accounts = allAccounts.filter(canTransact);
   const [blank, setBlank] = useState(() =>
-    fresh(initialAccount ?? accounts[0]?.id ?? "", initialDate),
-  ),
+      fresh(initialAccount ?? accounts[0]?.id ?? "", initialDate),
+    ),
     [draft, setDraft] = useState<Partial<TransactionInput>>({}),
     [findAfterSave, setFindAfterSave] = useState(false),
     [candidate, setCandidate] = useState<TransferCandidate | null>(null),
@@ -182,6 +185,21 @@ export function TransactionEditor({
   // and category, while unsaved notes and tags should survive that refresh.
   const base = saved ?? blank;
   const data = { ...base, ...draft };
+  const [preferred, rename] = useState<string>();
+  const priorName = saved ? transactionPayee(payees, saved) : "";
+  const payee =
+    preferred?.trim() &&
+    preferred.trim() !== priorName &&
+    data.type !== "transfer"
+      ? preferred.trim()
+      : undefined;
+  const raw = saved?.merchant || saved?.description || "";
+  const { allowed, props, rememberPayee, review } = useRememberName(
+    raw,
+    payee ?? "",
+    !!payee && !!saved && !linked,
+    saved?.id,
+  );
   const original = saved?.linkedPayment;
   const taxSelected =
     !data.splits.length &&
@@ -312,15 +330,28 @@ export function TransactionEditor({
             original: original ?? null,
           }
         : undefined;
-    const json = JSON.stringify({ data, revision, match, taxPayment });
+    const json = JSON.stringify({
+      data,
+      payee,
+      rememberPayee,
+      revision,
+      match,
+      taxPayment,
+    });
 
     if (submission.current?.json !== json)
       submission.current = { json, key: crypto.randomUUID() };
     try {
-      const result = await post<{ id: string }>(
+      const result = await post<{ id: string; undoId?: string }>(
         transactionId ? "/transactions/" + transactionId : "/transactions",
         transactionId
-          ? { transaction: data, revision, match, taxPayment }
+          ? {
+              transaction: { ...data, payee },
+              rememberPayee,
+              revision,
+              match,
+              taxPayment,
+            }
           : {
               ...data,
               tags: tagsChanged ? data.tags : undefined,
@@ -331,13 +362,16 @@ export function TransactionEditor({
         submission.current!.key,
       );
       refresh();
-      notify(
-        taxPayment
-          ? "Tax payment saved"
-          : match
-            ? "Transfer linked"
-            : "Transaction saved",
-      );
+      if (result.undoId)
+        announceUndo(result.undoId, rememberPayee?.items.length ?? 0);
+      else
+        notify(
+          taxPayment
+            ? "Tax payment saved"
+            : match
+              ? "Transfer linked"
+              : "Transaction saved",
+        );
       if (canFindAfterSave && !allocation) {
         setDraft({});
         setCandidate(null);
@@ -507,11 +541,30 @@ export function TransactionEditor({
                 </Field>
                 <Field label="Payee">
                   <PayeePicker
-                    value={data.merchant}
-                    onChange={(value) => set("merchant", value)}
+                    value={
+                      saved && data.type !== "transfer"
+                        ? (preferred ?? priorName)
+                        : data.merchant
+                    }
+                    onChange={(value) => {
+                      if (saved && data.type !== "transfer") {
+                        rename(value);
+                        props.onChange(false);
+                        setDirty(true);
+                      } else set("merchant", value);
+                    }}
                   />
                 </Field>
               </div>
+              {allowed ? (
+                <RememberName {...props} />
+              ) : (
+                saved &&
+                raw !== priorName && (
+                  <small className="pa-note">Bank name · {raw}</small>
+                )
+              )}
+              {review}
               <div className="field-row">
                 <Field label="Account">
                   <AccountPicker
@@ -1088,7 +1141,9 @@ function TransactionLedger() {
           }
         : edit.field === "reviewed"
           ? { reviewed: Number(edit.value) }
-          : { [edit.field]: edit.value };
+          : edit.field === "payee"
+            ? { display_payee: edit.value, payee_manual: 1 }
+            : { [edit.field]: edit.value };
     if (edit.field === "category_id") {
       setCorrection({
         original,
@@ -1284,7 +1339,8 @@ function TransactionLedger() {
                     navigate("/transactions?" + next, { replace: !!report });
                   }}
                 >
-                  <Link2 size={15} /> <span className="action-label">Transfer matches</span>
+                  <Link2 size={15} />{" "}
+                  <span className="action-label">Transfer matches</span>
                 </Button>
               )}
               <Button

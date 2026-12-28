@@ -8,7 +8,7 @@ from urllib.parse import urlsplit,unquote
 
 ROOT=Path(__file__).resolve().parents[1]; DOC=ROOT/'docs'; OUT=ROOT/'site'
 NAV=[
-('Start here',[('Home','index.md'),('SimpleFIN setup','simplefin.md'),('Connect an AI assistant','mcp.md'),('Troubleshooting','troubleshooting.md')]),
+('Start here',[('Home','index.md'),('SimpleFIN setup','simplefin.md'),('Payees, aliases and rules','payees-and-rules.md'),('Connect an AI assistant','mcp.md'),('Troubleshooting','troubleshooting.md')]),
 ('Budget',[('Getting started','budget/index.md'),('Create a budget','budget/create-a-budget.md'),('Savings envelopes','budget/savings-envelopes.md'),('Connect a bank','budget/bank-sync.md'),('Link transactions','budget/link-transactions.md'),('Import a CSV','budget/import-csv.md'),('Use MCP','budget/mcp.md')]),
 ('Finance',[('Getting started','finance/index.md'),('Connect a bank','finance/bank-sync.md'),('Link transactions','finance/link-transactions.md'),('Import a CSV','finance/import-csv.md'),('Use MCP','finance/mcp.md')]),
 ('Invoicer',[('Getting started','invoicer/index.md'),('Create an invoice','invoicer/create-invoice.md'),('Preview and download','invoicer/preview-download.md'),('Use MCP','invoicer/mcp.md')])]

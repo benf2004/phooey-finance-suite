@@ -28,6 +28,9 @@ struct TransactionEditor: View {
     @State private var refund = ""
     @State private var categories = [JSON]()
     @State private var addPayee = false
+    @State private var aliasMode: String? = "contains"
+    @State private var linked = Set<String>()
+    @State private var newPayeeID = newID()
     @State private var expanded = false
     @State private var showNote = false
     @State private var showTags = false
@@ -57,7 +60,7 @@ struct TransactionEditor: View {
     }
     private var fields: JSON {
         [draft, .string(amount), .string(received), .string(original), .string(tags), .string(template),
-         .string(refund), .array(parts), .array(payments), .bool(addPayee)]
+         .string(refund), .array(parts), .array(payments), .bool(addPayee), .array(linked.sorted().map(JSON.string))]
     }
     private var changedFields: Bool {
         entry != nil && (fields != initialFields || (kind != originalKind && !transfer))
@@ -158,6 +161,9 @@ struct TransactionEditor: View {
                 }
             } else if !draft.id.isEmpty {
                 basics
+                if addPayee && canAddPayee {
+                    BudgetPayeeHistory(value: remembered, except: entry?.id ?? "", selected: $linked)
+                }
                 if store.online && !matchingExisting && chosenLeg == nil && (payments.isEmpty || kind != "expense") { scheduled }
                 if !newTransfer && !matchingExisting {
                     if !transfer { allocationFields }
@@ -312,9 +318,17 @@ struct TransactionEditor: View {
                 if editingPayee { suggestions }
                 if canAddPayee {
                     Toggle(isOn: $addPayee) {
-                        Text("Save as New Payee")
-                        Text("Also links past purchases with this name.")
+                        Text(rememberAlias == nil ? "Save as New Payee" : "Remember This Payee")
+                        Text(rememberAlias == nil ? "Use this name for future transactions." : "Save the bank name as an alias.")
                     }.frame(minHeight: 44)
+                    if addPayee, let alias = rememberAlias {
+                        Picker("Match", selection: $aliasMode) {
+                            Text("Contains").tag(String?.some("contains"))
+                            Text("Starts with").tag(String?.some("starts"))
+                            Text("Exact match").tag(String?.some("exact"))
+                        }
+                        PayeeExample(original: alias.example, name: draft["payee"].string)
+                    }
                 }
             }
             LedgerChooser(
@@ -457,10 +471,29 @@ struct TransactionEditor: View {
         }
     }
 
-    private var canAddPayee: Bool {
+    private var savedPayee: JSON? {
         let name = draft["payee"].string.ledgerTrim
-        return store.online && !transfer && !name.isEmpty
-            && !store.data["payees"].array.contains { $0["name"].string.lowercased() == name.lowercased() }
+        return store.data["payees"].array.first { $0["name"].string.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    private var rememberAlias: PayeeAlias? {
+        guard let entry, entry["payee"].string != draft["payee"].string.ledgerTrim else { return nil }
+        let original = entry["rawPayee"].string.isEmpty ? entry["payee"].string : entry["rawPayee"].string
+        let alias = PayeeAlias(text: original, mode: aliasMode)
+        guard !alias.label.isEmpty, alias.key != PayeeAlias(text: draft["payee"].string).key,
+            savedPayee?.payeeAliases.contains(where: { $0.key == alias.key }) != true else { return nil }
+        return alias
+    }
+
+    private var remembered: JSON {
+        var payee = savedPayee ?? ["id": .string(newPayeeID), "name": draft["payee"], "aliases": []]
+        if let alias = rememberAlias { payee.setAliases(payee.payeeAliases + [alias]) }
+        return payee
+    }
+
+    private var canAddPayee: Bool {
+        store.online && !transfer && !draft["payee"].string.ledgerTrim.isEmpty &&
+            (savedPayee == nil || rememberAlias != nil)
     }
 
     private var payeeFields: some View {
@@ -486,6 +519,8 @@ struct TransactionEditor: View {
                 .onChange(of: draft["payee"].string) {
                     addPayee = false
                     showingAllPayees = false
+                    linked = []
+                    aliasMode = "contains"
                 }
             }
         }
@@ -505,7 +540,9 @@ struct TransactionEditor: View {
                 editingPayee = false
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: "arrow.up.left").accessibilityHidden(true)
+                    let saved = store.data["payees"].array.contains { $0["name"].string == name }
+                    Image(systemName: saved ? "bookmark.fill" : "arrow.up.left")
+                        .accessibilityLabel(saved ? "Saved payee" : "From transactions")
                     Text(verbatim: name)
                         .multilineTextAlignment(.leading)
                         .lineLimit(nil)
@@ -550,14 +587,20 @@ struct TransactionEditor: View {
     }
 
     private var payeeNames: [String] {
-        let names = store.data["payees"].array.map { $0["name"].string }
+        let saved = store.data["payees"].array
+        let names = saved.map { $0["name"].string }
         let recent = store.data["transactions"].array.suffix(100).reversed().compactMap {
             $0["type"].string == "transfer" ? nil : $0["payee"].string
         }
         var seen = Set<String>()
         let search = draft["payee"].string.ledgerTrim
+        let aliasNames = search.isEmpty ? Set<String>() : Set(saved.compactMap { payee -> String? in
+            payee["aliases"].array.contains { $0.string.localizedCaseInsensitiveContains(search) }
+                ? payee["name"].string : nil
+        })
         return (recent + names).filter { name in
-            !name.ledgerTrim.isEmpty && (search.isEmpty || name.localizedCaseInsensitiveContains(search))
+            !name.ledgerTrim.isEmpty &&
+                (search.isEmpty || name.localizedCaseInsensitiveContains(search) || aliasNames.contains(name))
                 && name != search && seen.insert(name.lowercased()).inserted
         }
     }
@@ -879,12 +922,8 @@ struct TransactionEditor: View {
                 })
         }
         var actions: [JSON] = categories.filter { used.contains($0.id) }.map { ["kind": "category", "value": $0] }
-        if addPayee && !transfer
-            && !store.data["payees"].array.contains(where: {
-                $0["name"].string.lowercased() == value["payee"].string.ledgerTrim.lowercased()
-            })
-        {
-            actions.append(["kind": "payee", "value": ["id": .string(newID()), "name": value["payee"], "aliases": []]])
+        if addPayee && canAddPayee {
+            actions.append(["kind": "payee", "value": remembered, "ids": .array(linked.map(JSON.string))])
         }
         if !template.ledgerTrim.isEmpty && refund.isEmpty && !transfer && (payments.isEmpty || kind != "expense") {
             actions.append([

@@ -38,12 +38,14 @@ Use this alternative when your MCP client accepts a Bearer token.
 | Edit transactions | Create or edit records, categorize, link transfers and move transactions to the trash. |
 | Edit categories | Edit, archive or restore categories. Replacing a category also requires permission to edit transactions and budget targets, plus any affected rules or scheduled payments. |
 | Edit budget targets | Change budget targets and related allocations supported by the MCP tool. |
-| Edit rules | Modify categorization rules. Applying a rule also requires transaction write access. |
+| Edit payees and rules | Save payees, aliases and rules. Merging payees or applying changes to transactions also requires transaction write access. |
 | Edit scheduled payments | Change scheduled-payment records. |
 
 Optional edits depend on your household role. Authorized changes can apply immediately, including bulk edits and moves to trash. Ask the assistant to preview changes before saving.
 
 ## Try these requests
+
+- “Show my ten most common unrecognized payees. Preview a Robinhood alias for ROBINHOOD CCB. Leave my transactions unchanged.”
 
 - “Using Budget, summarize last month's spending by category. Don't change anything.”
 - “Show transactions that look uncategorized this month.”
@@ -53,6 +55,12 @@ Optional edits depend on your household role. Authorized changes can apply immed
 For clients using tool names directly, start with `budget_accounts`, `budget_transactions`, `budget_budgets` or `budget_reports`. The write tool is `budget_change`; it supports previewing and requires the current revision and a unique request key.
 
 Use `budget_categories` to find category IDs. In `budget_change`, the `category` action edits or archives a category. Archiving keeps past transactions in place. The `removeCategory` action moves references to a replacement across all dates and archives the original category for historical plans. Existing connections need a new authorization with **Edit categories**.
+
+## Payees and rules
+
+Read [Payees, aliases and rules](../payees-and-rules.md) for examples. Keep the existing alias list and match types when editing a payee.
+
+Use `budget_payees`, `budget_unrecognized_payees` and `budget_rules` to browse. Check matches with `budget_preview_payee` or `budget_preview_rule` before sending actions to `budget_change`. A `payee` action with `ids: []` applies to future transactions. Include only reviewed IDs for history. Actions also support merging payees, ignoring names and pausing, reordering, applying or deleting rules.
 
 ## Disconnect
 

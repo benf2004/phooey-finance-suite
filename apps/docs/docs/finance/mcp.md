@@ -32,15 +32,17 @@ Choose OAuth in a compatible MCP client, or follow the [ChatGPT custom connectio
 
 | Scope | What it allows |
 | --- | --- |
-| `finance:read` | Read accounts, transactions, categories, rules and reports; export transactions. |
+| `finance:read` | Read accounts, transactions, categories, payees, rules and reports. Export transactions. |
 | `transactions:write` | Create, modify, categorize and link transactions. |
-| `rules:write` | Create and edit categories, delete unused categories, and save or apply categorization rules. |
+| `rules:write` | Manage payees, aliases, categories and rules. Grant transaction write access too for historical payee edits and undo. |
 | `tax:write` | Save tax profiles or record tax payments. |
 | `sync:write` | Request a bank sync. |
 
 The server does not initiate bank payments or file taxes. Ask the assistant to review proposed edits before granting write access or approving changes.
 
 ## Try these requests
+
+- “Show my ten most common unrecognized payees. Preview a Robinhood alias for ROBINHOOD CCB. Leave my transactions unchanged.”
 
 - “Search my Finance ledger for subscription expenses last month, without changing anything.”
 - “List uncategorized transactions and suggest categories. Wait before saving.”
@@ -49,6 +51,12 @@ The server does not initiate bank payments or file taxes. Ask the assistant to r
 For clients using tool names directly, start with `list_accounts`, `search_transactions`, `get_transaction` or `get_report`. Transaction edits require the current revision. Use a unique request key for supported writes and reuse it only when retrying the same operation.
 
 Use `list_categories` to read category IDs and settings. To edit, send the ID and complete category to `save_category`. To permanently delete an unused category, send its ID and a request key to `delete_category`. Finance blocks deletion while transactions, splits, rules, transfers or payee defaults still use the category.
+
+## Payees and rules
+
+Read [Payees, aliases and rules](../payees-and-rules.md) for examples. Keep the existing alias list and match types when editing a payee.
+
+Use `list_payees` with view `saved`, `unrecognized` or `ignored`. Use `preview_payee` before `save_payee`. Leave `items` empty for future transactions or supply selected IDs and revisions from the preview. For rules, use `list_rules`, `preview_rule`, `save_rule`, `apply_rule` and `delete_rule`. Change the priority or enabled flag to reorder or pause a rule. Use `undo_payee_changes` with the returned undo ID to restore a batch of past transactions.
 
 ## Disconnect
 

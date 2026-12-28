@@ -41,6 +41,9 @@ struct CashGroup: Decodable {
 }
 struct CashReport: Decodable { let groups: [String: CashGroup] }
 struct LedgerEntry: Decodable, Identifiable {
+  let revision: Int, display_payee: String?
+  var bankName: String { merchant.flatMap { $0.isEmpty ? nil : $0 } ?? description }
+  var label: String { display_payee.flatMap { $0.isEmpty ? nil : $0 } ?? bankName }
   let id: String, posted: String, description: String, currency: String, amount: Int
   let category_name: String?, account_name: String?, merchant: String?, type: String?
 }
@@ -208,6 +211,39 @@ struct RetryRow: View {
     }
   }
 }
+private struct EntryDetails: View {
+  @EnvironmentObject private var session: WorkspaceSession
+  @ViewState var entry: LedgerEntry
+  @ViewState private var editing: LedgerEntry?
+  @ViewState private var message: String?
+  var body: some View {
+    List {
+      if let message { RetryRow(message: message) { await reload() } }
+      if entry.type != "transfer" {
+        LabeledContent("Payee", value: entry.label)
+        Button("Rename Payee") { editing = entry }
+        if entry.bankName != entry.description { LabeledContent("Bank merchant", value: entry.bankName) }
+      }
+      LabeledContent("Bank description", value: entry.description)
+      LabeledContent("Amount", value: money(entry.amount, entry.currency))
+      LabeledContent("Currency", value: entry.currency)
+      LabeledContent("Date", value: entry.posted)
+      LabeledContent("Account", value: entry.account_name ?? "—")
+      LabeledContent("Category", value: entry.category_name ?? "Uncategorized")
+    }
+    .navigationTitle(entry.label).navigationBarTitleDisplayMode(.inline)
+    .sheet(item: $editing) { EntryPayeeEditor(entry: $0) }
+    .onChange(of: session.organizationRevision) { Task { await reload() } }
+    .refreshable { await reload() }
+  }
+  private func reload() async {
+    do {
+      entry = try await session.get("api/transactions/" + entry.id)
+      message = nil
+    } catch { message = error.localizedDescription }
+  }
+}
+
 struct TransactionsScreen: View {
   @EnvironmentObject private var session: WorkspaceSession
   var period: ReviewPeriod? = nil
@@ -223,17 +259,11 @@ struct TransactionsScreen: View {
     List {
       ForEach(rows) { entry in
         NavigationLink {
-          List {
-            LabeledContent("Amount", value: money(entry.amount, entry.currency))
-            LabeledContent("Currency", value: entry.currency)
-            LabeledContent("Date", value: entry.posted)
-            LabeledContent("Account", value: entry.account_name ?? "—")
-            LabeledContent("Category", value: entry.category_name ?? "Uncategorized")
-          }.navigationTitle(entry.description)
+          EntryDetails(entry: entry)
         } label: {
           HStack(spacing: 12) {
           if session.merchantIcons && entry.type != "transfer" && !session.iconScope.isEmpty {
-            let label = entry.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? entry.description
+            let label = entry.label
             MerchantIcon(label: label, scope: session.iconScope, size: 36) {
               struct Lookup: Decodable { let icons: [String?] }
               let data = try await session.data("api/merchant-icons", method: "POST",
@@ -244,7 +274,7 @@ struct TransactionsScreen: View {
             }
           }
           VStack(alignment: .leading, spacing: 6) {
-            Text(entry.description).font(.headline)
+            Text(entry.label).font(.headline)
             ViewThatFits(in: .horizontal) {
               HStack {
                 Text(entry.posted)
@@ -274,7 +304,7 @@ struct TransactionsScreen: View {
     }
     .navigationTitle("Transactions").searchable(text: $search, prompt: "Search transactions")
     .refreshable { await load(next: 1) }
-    .task(id: search) {
+    .task(id: [search, String(session.organizationRevision)]) {
       if !search.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
       if !Task.isCancelled { await load(next: 1) }
     }

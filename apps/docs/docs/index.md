@@ -11,6 +11,7 @@ Get set up, connect your accounts, and make the most of Phooey.
 ## Popular guides
 
 - [Connect your bank with SimpleFIN](simplefin.md)
+- [Recognize bank names with payee aliases](payees-and-rules.md)
 - [Create a budget](budget/create-a-budget.md)
 - [Link matching transfers](budget/link-transactions.md)
 - [Import business transactions from CSV](finance/import-csv.md)

@@ -1,5 +1,5 @@
 import { readPayees } from "./payees";
-import { defaults, merchantName } from "../shared/payees";
+import { defaults, merchantName, recognize } from "../shared/payees";
 import { z } from "zod";
 import { type AppEnv, encrypt, decrypt, rateLimit } from "./auth";
 import { assert, id, now, AppError } from "./util";
@@ -504,7 +504,7 @@ export async function syncWindow(
   data.accounts = data.accounts.filter((account) => selected.has(account.id));
   const ledger = new Ledger(env.DB, "sync");
   const rules = await ledger.rules();
-  const payees = (await readPayees(env.DB)).rows;
+  const {rows:payees,frozen}=await readPayees(env.DB);
   const categories = await ledger.categories();
   const records = data.accounts.flatMap((account) =>
     (account.transactions ?? []).map((tx) => ({ account, tx })),
@@ -588,13 +588,15 @@ export async function syncWindow(
       merchant: merchant || merchantName(description),
       posted,
     };
-    const rule = rules.find((r) => ruleMatches(r, raw));
+    const matched=recognize(payees,{merchant,description}).payee?.name;
+    const rule = rules.find((r) => ruleMatches(r, {...raw,payee:matched || merchantName(merchant||description)}));
+    const label=rule?.set_payee || matched || (frozen?"":null);
     const type =
       categories.find((c) => c.id === rule?.category_id)?.type ??
       (amount >= 0 ? "income" : "expense");
     const guessed = defaults(
       payees,
-      { ...raw, merchant, type, category_id: rule?.category_id },
+      { ...raw, merchant, type, category_id: rule?.category_id, payee_label:label },
       categories,
     );
     // A provisional descriptor can be replaced when the bank posts a charge.
@@ -606,8 +608,8 @@ export async function syncWindow(
       AND NOT EXISTS(SELECT 1 FROM splits WHERE transaction_id=transactions.id)`;
     statements.push(
       env.DB.prepare(
-        `INSERT INTO transactions(id,account_id,provider_id,posted,amount,description,merchant,type,category_id,pending,source,raw_json,rule_id,tags)
-         VALUES(?,?,?,?,?,?,?,?,?,?,'simplefin',?,?,?)
+        `INSERT INTO transactions(id,account_id,provider_id,posted,amount,description,merchant,type,category_id,pending,source,raw_json,rule_id,tags,payee_label)
+         VALUES(?,?,?,?,?,?,?,?,?,?,'simplefin',?,?,?,?)
          ON CONFLICT(account_id,provider_id) DO UPDATE SET
            raw_json=excluded.raw_json,
            pending=CASE WHEN transactions.transfer_id IS NULL THEN excluded.pending ELSE MIN(transactions.pending,excluded.pending) END,
@@ -618,6 +620,7 @@ export async function syncWindow(
            category_id=CASE WHEN ${settling} THEN excluded.category_id ELSE transactions.category_id END,
            type=CASE WHEN ${settling} THEN excluded.type ELSE transactions.type END,
            rule_id=CASE WHEN ${settling} THEN excluded.rule_id ELSE transactions.rule_id END,
+           payee_label=CASE WHEN ${settling} AND transactions.payee_manual=0 THEN excluded.payee_label ELSE transactions.payee_label END,
            tags=CASE WHEN ${settling} AND transactions.tags='["Business"]' THEN excluded.tags ELSE transactions.tags END,
            revision=transactions.revision+1`,
       ).bind(
@@ -633,7 +636,7 @@ export async function syncWindow(
         +(tx.pending ?? false),
         JSON.stringify(tx),
         rule?.id ?? null,
-        JSON.stringify(guessed.tags ?? ["Business"]),
+        JSON.stringify(rule?.tags?.length ? rule.tags : guessed.tags ?? ["Business"]),label,
       ),
     );
   }

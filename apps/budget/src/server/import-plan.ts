@@ -330,7 +330,7 @@ export function previewCSV(data: Data, input: unknown) {
           throw Error("Use a description up to 500 characters.");
         Object.assign(entry, statementPayee(data, entry.payee, description));
       }
-      annotate(data, entry);
+      annotate(data, entry, !own);
       if (!own) entry.note ??= entry.rawPayee;
       row.entry = entry;
       row.payee = entry.payee;

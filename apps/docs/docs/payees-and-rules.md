@@ -1,0 +1,40 @@
+# Payees, aliases and rules
+
+**A payee is the name you want to see. An alias is a name your bank uses for that payee.** One saved payee can have many aliases.
+
+| Bank text | Alias to enter | Match | Payee you see |
+| --- | --- | --- | --- |
+| ACH ROBINHOOD CCB #123 | ROBINHOOD CCB | Contains | Robinhood |
+| Ch JesusChrist 482 | Ch JesusChrist | Starts with | The Church of Jesus Christ of Latter-day Saints |
+| JUNIPER BOOKS | Juniper Books | Exact match | Juniper Books |
+
+## Save a bank name
+
+Open **Payees** in Finance or **Organize → Payees** in Budget. A transaction can have a payee name without a saved payee.
+
+1. Choose **Unrecognized**. Frequently used names appear first.
+2. Open a name and enter the name you prefer. To link several names to one payee, select them together and choose the destination.
+3. Check the example under **Bank aliases**. Keep just the part that identifies the business. For example, remove a changing reference number.
+4. Save for future transactions, or review past matches and select the ones to update. Renaming past transactions leaves their amounts, categories, notes and tags alone.
+
+To fix one purchase, edit its payee in **Transactions**. Leave **Remember this payee** off. Turn it on to recognize that bank name again when the option appears.
+
+**Saved** lists your payees and their defaults. **Ignore** hides a name from Unrecognized. You can restore it under **Ignored**. Merging saved payees combines their names and aliases. Check the destination carefully. Undoing a batch of transaction edits does not undo a merge.
+
+## Choose a match
+
+- **Contains** finds the phrase anywhere. Use it when the bank adds text at both ends. A short alias like **Gas** also matches **Gaslight**.
+- **Starts with** allows extra text after the phrase. It won’t match a bank prefix before it.
+- **Exact match** requires the full name.
+
+New aliases ignore capitalization and repeated spaces. Exact matches take priority over starts with, then contains. A longer alias wins within a match type. If a new match is still tied between two payees, use a more precise alias.
+
+Older aliases keep their original behavior until you change their match type. Budget’s **Bank prefix** checks for a word boundary. Finance’s **Cleaned name** compares names after removing common bank formatting.
+
+## When to use a rule
+
+Use an alias when a bank name always means the same payee. Use a rule when something else matters, such as **only transactions from Checking**. A rule can set a payee without changing the category.
+
+Phooey recognizes the payee first, then runs the first matching active rule in priority order. Match the payee to use the recognized name, or match the original bank text to distinguish two aliases. Payee defaults fill in missing details on new transactions. Review historical matches separately before applying a rule.
+
+For assistant tools and permissions, see [Budget MCP](budget/mcp.md) or [Finance MCP](finance/mcp.md).

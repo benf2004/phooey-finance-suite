@@ -5,8 +5,20 @@ import {
   transactionTaxSchema,
 } from "../shared/transaction-tax";
 import { currentAccount, type StoredAccount } from "./account-values";
-import { readPayees } from "./payees";
-import { defaults, matchKey, merchantName } from "../shared/payees";
+import { applyChanges, type Historical } from "./payee-history";
+import {
+  legacyPayees,
+  readPayees,
+  preparePayeeEdit,
+  rememberRename,
+} from "./payees";
+import {
+  defaults,
+  displayPayee,
+  recognize,
+  matchKey,
+  merchantName,
+} from "../shared/payees";
 import { contributionQuery } from "./report-entries";
 import { summarizeReport, type ReportEntry } from "../shared/report";
 import {
@@ -43,6 +55,7 @@ export function ruleMatches(
   tx: {
     description: string;
     merchant: string;
+    payee?: string;
     account_id: string;
     amount: number;
   },
@@ -54,9 +67,11 @@ export function ruleMatches(
       (rule.direction === "in" ? tx.amount > 0 : tx.amount < 0)) &&
     (rule.min_amount === null || tx.amount >= rule.min_amount) &&
     (rule.max_amount === null || tx.amount <= rule.max_amount) &&
-    tx[rule.match_field]
+    (tx[rule.match_field] ?? "")
+      .trim()
+      .replace(/\s+/g, " ")
       .toLocaleLowerCase()
-      .includes(rule.pattern.toLocaleLowerCase())
+      .includes(rule.pattern.trim().replace(/\s+/g, " ").toLocaleLowerCase())
   );
 }
 export class Ledger {
@@ -94,8 +109,11 @@ export class Ledger {
     return (
       await this.db
         .prepare("SELECT * FROM rules ORDER BY priority,created_at,id")
-        .all<Rule>()
-    ).results;
+        .all<Omit<Rule, "tags"> & { tags: string }>()
+    ).results.map((r) => ({
+      ...r,
+      tags: tagsSchema.parse(JSON.parse(r.tags)),
+    }));
   }
   auditStatement(
     action: string,
@@ -162,7 +180,7 @@ export class Ledger {
     table: "accounts" | "categories" | "rules",
     key: string,
     field: string,
-    previous: string | number,
+    previous: string | number | null,
     input: unknown,
     requestKey?: string,
   ) {
@@ -186,12 +204,13 @@ export class Ledger {
         priority: ruleSchema.shape.priority,
         enabled: ruleSchema.shape.enabled,
         category_id: ruleSchema.shape.category_id,
+        set_payee: ruleSchema.shape.set_payee,
       },
     } as const;
     const columns = allowed[table];
     assert(Object.hasOwn(columns, field), 400, "This column is read-only.");
     const schema = Object.getOwnPropertyDescriptor(columns, field)!.value;
-    const parsed = schema.parse(input) as string | number | boolean;
+    const parsed = schema.parse(input) as string | number | boolean | null;
     const value = typeof parsed === "boolean" ? Number(parsed) : parsed;
     const request = await this.prepareRequest<{ saved: boolean }>(
       "catalog.cell",
@@ -205,6 +224,18 @@ export class Ledger {
         400,
         "Use the account editor for dated values.",
       );
+    }
+    if (table === "rules") {
+      if (field === "set_payee") previous ??= "";
+      if (!value && (field === "category_id" || field === "set_payee")) {
+        const prior = (await this.rules()).find((r) => r.id === key);
+        assert(prior, 404, "Rule not found");
+        ruleSchema.parse({
+          ...prior,
+          enabled: !!prior.enabled,
+          [field]: value,
+        });
+      }
     }
     const manual = table === "accounts" && field === "balance";
     const conditions =
@@ -451,7 +482,7 @@ export class Ledger {
       words.every((word) => label.toLowerCase().includes(word));
     const replacements = new Map<string, string>();
     if (words.length || f.sort === "payee") {
-      const { rows } = await readPayees(this.db);
+      const rows = await legacyPayees(this.db);
       if (f.sort === "payee" || rows.some((p) => matches(p.name))) {
         const lookup = new Map<string, string>();
         for (const row of rows)
@@ -477,20 +508,24 @@ export class Ledger {
       const query = words
         .map((w) => '"' + w.replace(/"/g, '""') + '"*')
         .join(" AND ");
-      const source = `${alias}.rowid IN (SELECT rowid FROM transaction_search WHERE transaction_search MATCH ?)`;
+      const source = `(${alias}.rowid IN (SELECT rowid FROM transaction_search WHERE transaction_search MATCH ?) OR (${words.map(() => "instr(lower(" + alias + ".payee_label),?)>0").join(" AND ")}))`;
       if (replacements.size) {
         clauses.push(
-          `(${source} OR ${rawPayee} IN (SELECT value FROM json_each(?)))`,
+          `(${source} OR (${alias}.payee_label IS NULL AND ${rawPayee} IN (SELECT value FROM json_each(?))))`,
         );
         args.push(
           query,
+          ...words,
           JSON.stringify(
             [...replacements]
               .filter(([, label]) => matches(label))
               .map(([name]) => name),
           ),
         );
-      } else add(source, query);
+      } else {
+        clauses.push(source);
+        args.push(query, ...words);
+      }
     }
     if (f.currency)
       add(
@@ -569,7 +604,7 @@ export class Ledger {
       category: "c.name COLLATE NOCASE",
       amount: "t.amount",
       account: "a.name COLLATE NOCASE",
-      payee: payee + " COLLATE NOCASE",
+      payee: `CASE WHEN t.payee_label IS NULL THEN ${payee} ELSE COALESCE(NULLIF(t.payee_label,''),${rawPayee}) END COLLATE NOCASE`,
       notes: "COALESCE(NULLIF(t.notes,''),t.description) COLLATE NOCASE",
       tags: "t.tags COLLATE NOCASE",
     }[f.sort ?? "posted"];
@@ -580,8 +615,12 @@ export class Ledger {
       )
       .bind(...params, f.limit, (f.page - 1) * f.limit)
       .all<StoredTransaction>();
+    const original = await legacyPayees(this.db);
     return {
-      items: items.results.map(withTags),
+      items: items.results.map((tx) => ({
+        ...withTags(tx),
+        display_payee: displayPayee(original, tx),
+      })),
       total: count?.total ?? 0,
       ...(contribution
         ? { contributionTotal: count?.contributionTotal ?? 0 }
@@ -614,7 +653,12 @@ export class Ledger {
         .bind(key)
         .all()
     ).results;
-    return { ...withTags(tx), splits, history };
+    return {
+      ...withTags(tx),
+      display_payee: displayPayee(await legacyPayees(this.db), tx),
+      splits,
+      history,
+    };
   }
   linkedPayment(transactionId: string) {
     return this.db
@@ -630,6 +674,7 @@ export class Ledger {
       requestKey?: string;
       source?: string;
       importId?: string;
+      rememberPayee?: unknown;
       auto?: boolean;
       match?: { id: string; revision: number } | TransferAllocation;
       taxPayment?: ReturnType<typeof transactionTaxSchema.parse>;
@@ -666,6 +711,7 @@ export class Ledger {
         revision: options.revision ?? null,
         match: options.match,
         taxPayment: options.taxPayment,
+        rememberPayee: options.rememberPayee,
       }),
     );
     if (requestKey) {
@@ -757,21 +803,35 @@ export class Ledger {
         "Unlink the transfer before changing its amount, account, type, category, posting status, or splits.",
       );
     let rule: Rule | undefined;
-    if (
-      !existing &&
-      !data.category_id &&
-      !data.splits.length &&
-      data.type !== "transfer"
-    )
-      rule = (await this.rules()).find((r) => ruleMatches(r, data));
-    if (rule) {
-      data.category_id = rule.category_id;
-      data.type = categories.find((c) => c.id === rule.category_id)!.type;
+    let label = data.payee ?? existing?.payee_label ?? null;
+    let manual = data.payee ? 1 : (existing?.payee_manual ?? 0);
+    if (existing && !data.payee && data.merchant !== existing.merchant) {
+      label = data.merchant || merchantName(data.description);
+      manual = 1;
     }
     if (!existing && !data.splits.length && data.type !== "transfer") {
+      const { rows, frozen } = await readPayees(this.db);
+      const matched = data.payee ?? recognize(rows, data).payee?.name;
+      rule = (await this.rules()).find((r) =>
+        ruleMatches(r, {
+          ...data,
+          payee: matched || merchantName(data.merchant || data.description),
+        }),
+      );
+      // Explicit fields always win. A supplied category still permits a
+      // rename or tags, but a category-only rule has no work to do.
+      if (data.category_id && !rule?.set_payee && !rule?.tags?.length)
+        rule = undefined;
+      if (!data.category_id && rule?.category_id) {
+        data.category_id = rule.category_id;
+        data.type = categories.find((c) => c.id === data.category_id)!.type;
+      }
+      if (rule?.tags?.length && data.tags === undefined) data.tags = rule.tags;
+      label =
+        data.payee ?? (rule?.set_payee || matched || (frozen ? "" : null));
       Object.assign(
         data,
-        defaults((await readPayees(this.db)).rows, data, categories),
+        defaults(rows, { ...data, payee_label: label }, categories),
       );
     }
     data.tags ??= existing?.tags ?? ["Business"];
@@ -888,7 +948,7 @@ export class Ledger {
     statements.push(
       this.db
         .prepare(
-          "INSERT INTO transactions(id,account_id,posted,amount,description,merchant,category_id,type,notes,pending,reviewed,source,user_edited,rule_id,import_id,revision,tags) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET account_id=excluded.account_id,posted=excluded.posted,amount=excluded.amount,description=excluded.description,merchant=excluded.merchant,category_id=excluded.category_id,type=excluded.type,notes=excluded.notes,pending=excluded.pending,reviewed=excluded.reviewed,user_edited=1,rule_id=NULL,revision=excluded.revision,tags=excluded.tags",
+          "INSERT INTO transactions(id,account_id,posted,amount,description,merchant,category_id,type,notes,pending,reviewed,source,user_edited,rule_id,import_id,revision,tags,payee_label,payee_manual) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET account_id=excluded.account_id,posted=excluded.posted,amount=excluded.amount,description=excluded.description,merchant=excluded.merchant,category_id=excluded.category_id,type=excluded.type,notes=excluded.notes,pending=excluded.pending,reviewed=excluded.reviewed,user_edited=1,rule_id=NULL,revision=excluded.revision,tags=excluded.tags,payee_label=excluded.payee_label,payee_manual=excluded.payee_manual",
         )
         .bind(
           key,
@@ -908,6 +968,8 @@ export class Ledger {
           options.importId ?? null,
           revision,
           JSON.stringify(data.tags),
+          label,
+          manual,
         ),
     );
     if (!existing?.transfer_id) {
@@ -962,7 +1024,23 @@ export class Ledger {
       statements.push(...link.statements);
     }
     statements.push(...paymentWrites);
-    const result = { id: key, revision: revision + (options.match ? 1 : 0) };
+    let undoId: string | undefined;
+    if (options.rememberPayee !== undefined) {
+      assert(existing, 400, "Choose a transaction to rename.");
+      const edit = await rememberRename(
+        this,
+        key,
+        data.payee,
+        options.rememberPayee,
+      );
+      statements.push(...edit.stmts);
+      undoId = edit.undoId;
+    }
+    const result = {
+      id: key,
+      revision: revision + (options.match ? 1 : 0),
+      ...(undoId ? { undoId } : {}),
+    };
     if (requestKey)
       statements.push(
         this.db
@@ -1005,10 +1083,11 @@ export class Ledger {
     edit: TransactionFieldEdit,
     revision: number,
     requestKey?: string,
+    rememberPayee?: unknown,
   ) {
     const tx = await this.db
       .prepare(
-        `SELECT t.description,t.merchant,t.category_id,t.type,t.revision,t.transfer_id,t.tags,t.notes,t.reviewed,t.user_edited,t.rule_id,
+        `SELECT t.description,t.merchant,t.payee_label,t.category_id,t.type,t.revision,t.transfer_id,t.tags,t.notes,t.reviewed,t.user_edited,t.rule_id,
         EXISTS(SELECT 1 FROM splits WHERE transaction_id=t.id) AS has_splits
        FROM transactions t JOIN accounts a ON a.id=t.account_id
        WHERE t.id=? AND t.deleted=0 AND a.archived=0`,
@@ -1019,6 +1098,7 @@ export class Ledger {
           Transaction,
           | "description"
           | "merchant"
+          | "payee_label"
           | "category_id"
           | "type"
           | "revision"
@@ -1031,7 +1111,7 @@ export class Ledger {
     const readRequest = () =>
       this.prepareRequest<{ revision: number }>(
         "transaction.edit-field",
-        { key, edit, revision },
+        { key, edit, revision, rememberPayee },
         requestKey,
       );
     const request = await readRequest();
@@ -1043,7 +1123,19 @@ export class Ledger {
       "This transaction changed. Cancel and reopen the field to see its latest value.",
     );
     let update: D1PreparedStatement;
-    if (edit.field === "category_id") {
+    if (edit.field === "payee") {
+      update = this.db
+        .prepare(
+          "UPDATE transactions SET payee_label=?,payee_manual=1,user_edited=1,revision=revision+1 WHERE id=?",
+        )
+        .bind(edit.value, key);
+    } else if (edit.field === "merchant") {
+      update = this.db
+        .prepare(
+          "UPDATE transactions SET merchant=?,payee_label=?,payee_manual=1,user_edited=1,revision=revision+1 WHERE id=?",
+        )
+        .bind(edit.value, edit.value, key);
+    } else if (edit.field === "category_id") {
       assert(
         !tx.has_splits && !tx.transfer_id,
         409,
@@ -1075,7 +1167,19 @@ export class Ledger {
         .bind(value, key);
     }
     const guard = id();
-    const result = { revision: revision + 1 };
+    const rename =
+      rememberPayee === undefined
+        ? null
+        : await rememberRename(
+            this,
+            key,
+            edit.field === "payee" ? edit.value : undefined,
+            rememberPayee,
+          );
+    const result = {
+      revision: revision + 1,
+      ...(rename?.undoId ? { undoId: rename.undoId } : {}),
+    };
     try {
       await this.db.batch([
         this.db
@@ -1085,6 +1189,7 @@ export class Ledger {
           )
           .bind(guard, key, revision),
         update,
+        ...(rename?.stmts ?? []),
         this.auditStatement(
           "transaction.update",
           key,
@@ -1095,7 +1200,10 @@ export class Ledger {
                 user_edited: tx.user_edited,
                 rule_id: tx.rule_id,
               }
-            : { [edit.field]: tx[edit.field] },
+            : {
+                [edit.field]:
+                  tx[edit.field === "payee" ? "payee_label" : edit.field],
+              },
           edit.field === "category_id"
             ? {
                 field: edit.field,
@@ -1160,28 +1268,52 @@ export class Ledger {
       requestKey,
     );
     if (request.prior) return request.prior;
-    assert(
-      await this.db
-        .prepare("SELECT id FROM categories WHERE id=?")
-        .bind(data.category_id)
-        .first(),
-      400,
-      "Category not found",
-    );
-    const ruleId = key ?? id();
-    if (key)
+    if (data.category_id)
       assert(
         await this.db
-          .prepare("SELECT id FROM rules WHERE id=?")
-          .bind(key)
+          .prepare("SELECT id FROM categories WHERE id=?")
+          .bind(data.category_id)
           .first(),
-        404,
-        "Rule not found",
+        400,
+        "Category not found",
       );
+    const ruleId = key ?? id();
+    const prior = key
+      ? (await this.rules()).find((rule) => rule.id === key)
+      : undefined;
+    assert(!key || prior, 404, "Rule not found");
+    data.set_payee ??= prior?.set_payee;
+    data.tags ??= prior?.tags;
+    const payeeStatements: D1PreparedStatement[] = [];
+    if (data.create_payee) {
+      const name = data.set_payee;
+      assert(name, 400, "Enter a payee to save.");
+      const existing = (await readPayees(this.db)).rows.find(
+        (p) => !p.ignored && matchKey(p.name) === matchKey(name),
+      );
+      if (existing) data.set_payee = existing.name;
+      else {
+        const edit = await preparePayeeEdit(this, {
+          id: id(),
+          revision: 0,
+          items: [],
+          value: {
+            name,
+            aliases: [],
+            tags: [],
+            category_id: null,
+            domain: "",
+          },
+        });
+        payeeStatements.push(...edit.stmts);
+      }
+    }
+    delete data.create_payee;
     await this.db.batch([
+      ...payeeStatements,
       this.db
         .prepare(
-          "INSERT INTO rules(id,name,priority,enabled,pattern,match_field,account_id,min_amount,max_amount,direction,category_id) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,priority=excluded.priority,enabled=excluded.enabled,pattern=excluded.pattern,match_field=excluded.match_field,account_id=excluded.account_id,min_amount=excluded.min_amount,max_amount=excluded.max_amount,direction=excluded.direction,category_id=excluded.category_id",
+          "INSERT INTO rules(id,name,priority,enabled,pattern,match_field,account_id,min_amount,max_amount,direction,category_id,set_payee,tags) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,priority=excluded.priority,enabled=excluded.enabled,pattern=excluded.pattern,match_field=excluded.match_field,account_id=excluded.account_id,min_amount=excluded.min_amount,max_amount=excluded.max_amount,direction=excluded.direction,category_id=excluded.category_id,set_payee=excluded.set_payee,tags=excluded.tags",
         )
         .bind(
           ruleId,
@@ -1195,8 +1327,10 @@ export class Ledger {
           data.max_amount,
           data.direction,
           data.category_id,
+          data.set_payee ?? "",
+          JSON.stringify(data.tags ?? []),
         ),
-      this.auditStatement("rule.save", ruleId, null, data),
+      this.auditStatement("rule.save", ruleId, prior, data),
       ...request.statements({ id: ruleId, ...data }),
     ]);
     return { id: ruleId, ...data };
@@ -1230,7 +1364,7 @@ export class Ledger {
     const rows = (
       await this.db
         .prepare(
-          "SELECT t.id,t.description,t.merchant,t.account_id,t.amount,t.revision,a.currency FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE t.deleted=0 AND t.user_edited=0 AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id) ORDER BY t.posted DESC LIMIT 5000",
+          "SELECT t.id,t.description,t.merchant,t.payee_label,t.posted,t.account_id,t.amount,t.revision,a.currency FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE t.deleted=0 AND t.user_edited=0 AND t.payee_manual=0 AND a.archived=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM tax_payments p WHERE p.transaction_id=t.id) AND NOT EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id) ORDER BY t.posted DESC LIMIT 5000",
         )
         .all<{
           id: string;
@@ -1242,9 +1376,12 @@ export class Ledger {
           currency: string;
         }>()
     ).results;
-    const matches = rows.filter((t) =>
-      ruleMatches({ ...data, id: "preview", enabled: +data.enabled }, t),
-    );
+    const original = await legacyPayees(this.db);
+    const matches = rows
+      .map((t) => ({ ...t, payee: displayPayee(original, t) }))
+      .filter((t) =>
+        ruleMatches({ ...data, id: "preview", enabled: +data.enabled }, t),
+      );
     return {
       matches,
       total: matches.length,
@@ -1259,48 +1396,65 @@ export class Ledger {
     const category = (await this.categories()).find(
       (c) => c.id === rule.category_id,
     )!;
-    const rows = (
-      await this.db
-        .prepare(
-          "SELECT t.* FROM transactions t JOIN json_each(?) j ON t.id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision') WHERE t.deleted=0 AND t.user_edited=0 AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id)",
-        )
-        .bind(JSON.stringify(items))
-        .all<Transaction>()
-    ).results;
-    const matched = rows.filter((tx) => ruleMatches(rule, tx));
+    const selected = items.map(({ id, revision }) => ({ id, revision }));
+    const rows = await this.db
+      .prepare(
+        `SELECT t.id,t.description,t.merchant,t.account_id,t.amount,t.revision,t.payee_label,t.rule_id,t.category_id,t.type,t.tags
+       FROM transactions t JOIN accounts a ON a.id=t.account_id
+       JOIN json_each(?) j ON t.id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')
+       WHERE t.deleted=0 AND t.user_edited=0 AND t.payee_manual=0 AND a.archived=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM tax_payments p WHERE p.transaction_id=t.id) AND NOT EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id)`,
+      )
+      .bind(JSON.stringify(selected))
+      .all<
+        Historical & {
+          description: string;
+          merchant: string;
+          account_id: string;
+          amount: number;
+          tags: string;
+        }
+      >();
+    const original = await legacyPayees(this.db);
+    const matched = rows.results.filter((tx) =>
+      ruleMatches(rule, { ...tx, payee: displayPayee(original, tx) }),
+    );
     if (!matched.length) return { updated: 0 };
-    const guard = id();
-    const statements: D1PreparedStatement[] = [
-      this.db
-        .prepare(
-          "INSERT INTO write_guards VALUES(?,(SELECT COUNT(*) FROM transactions t JOIN json_each(?) j ON t.id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision') WHERE t.deleted=0 AND t.user_edited=0 AND t.transfer_id IS NULL)=?)",
-        )
-        .bind(
-          guard,
-          JSON.stringify(
-            matched.map((t) => ({ id: t.id, revision: t.revision })),
-          ),
-          matched.length,
-        ),
-    ];
-    for (const tx of matched) {
-      statements.push(
-        this.db
-          .prepare(
-            "UPDATE transactions SET category_id=?,type=?,rule_id=?,revision=revision+1 WHERE id=?",
+    assert(
+      matched.length === items.length,
+      409,
+      "Matches changed. Preview the rule again.",
+    );
+    const before = matched.map(
+      ({ id, revision, payee_label, category_id, type, rule_id, tags }) => ({
+        id,
+        revision,
+        payee_label,
+        category_id,
+        type,
+        rule_id,
+        tags,
+      }),
+    );
+    const after = before.map((tx) => ({
+      ...tx,
+      payee_label: rule.set_payee || tx.payee_label,
+      category_id: rule.category_id ?? tx.category_id,
+      type: category?.type ?? tx.type,
+      tags: rule.tags?.length
+        ? JSON.stringify(
+            tagsSchema.parse([...JSON.parse(tx.tags), ...rule.tags]),
           )
-          .bind(rule.category_id, category.type, rule.id, tx.id),
-        this.auditStatement("rule.apply", tx.id, tx, {
-          rule_id: key,
-          category_id: rule.category_id,
-        }),
-      );
-    }
-    statements.push(
-      this.db.prepare("DELETE FROM write_guards WHERE id=?").bind(guard),
+        : tx.tags,
+      rule_id: rule.id,
+    }));
+    const { statements, undoId } = applyChanges(
+      this,
+      "rule.apply",
+      before,
+      after,
     );
     await this.db.batch(statements);
-    return { updated: matched.length };
+    return { updated: matched.length, undoId };
   }
 
   async report(from: string, to: string) {

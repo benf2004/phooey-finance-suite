@@ -15,7 +15,14 @@ import type { Action, Category, Data, Transaction } from "../model";
 import { accessList, registry, getDatabase, type Env } from "./access";
 import { check, hash, HttpError } from "./helpers";
 import { storage } from "./storage";
-import { previewRun } from "./ledger";
+import { key, payeeSchema, ruleSchema } from "./ledger";
+import {
+  orderedRules,
+  previewPayee,
+  previewRun,
+  savedPayees,
+  unrecognizedPayees,
+} from "./categorization";
 import type { Grant } from "./grants";
 const writeScopes: Partial<Record<Action["kind"], string>> = {
   transaction: "transactions:write",
@@ -26,6 +33,13 @@ const writeScopes: Partial<Record<Action["kind"], string>> = {
   linkTransfer: "transactions:write",
   trashRows: "transactions:write",
   rule: "rules:write",
+  payee: "rules:write",
+  mergePayees: "rules:write",
+  ignorePayees: "rules:write",
+  moveRule: "rules:write",
+  delete: "rules:write",
+  undoRows: "transactions:write",
+  redoRows: "transactions:write",
   applyRule: "rules:write",
   target: "targets:write",
   override: "targets:write",
@@ -326,17 +340,21 @@ export async function mcp(req: Request, env: Env, prefix: string) {
   ] as const) {
     tool(
       "budget_" + kind,
-      kind === "categories"
-        ? "Read active and archived categories with IDs, parents, names and appearance. Filter by categoryId or search. Use budget_change to edit, archive or replace."
-        : kind === "named_budgets"
-          ? "Find named spending limits, member category IDs and period amounts in household currency minor units."
-          : kind === "envelopes"
-            ? "Read current funded envelope balances and upcoming contributions in household currency minor units."
-            : kind === "funding_reviews"
-              ? "Read pending funding decisions and suggested amounts in household currency minor units. No cash is assigned."
-              : "Search " +
-                kind +
-                " by date, currency or text. Amounts are in currency minor units. Use offset for more.",
+      kind === "payees"
+        ? "Search saved payees, their bank aliases, match modes, domains and defaults. For names from transactions use budget_unrecognized_payees."
+        : kind === "rules"
+          ? "Read rules in priority order, including paused ones. Aliases resolve first, then the first active matching rule applies. Use budget_preview_rule before applying to existing rows."
+          : kind === "categories"
+            ? "Read active and archived categories with IDs, parents, names and appearance. Filter by categoryId or search. Use budget_change to edit, archive or replace."
+            : kind === "named_budgets"
+              ? "Find named spending limits, member category IDs and period amounts in household currency minor units."
+              : kind === "envelopes"
+                ? "Read current funded envelope balances and upcoming contributions in household currency minor units."
+                : kind === "funding_reviews"
+                  ? "Read pending funding decisions and suggested amounts in household currency minor units. No cash is assigned."
+                  : "Search " +
+                    kind +
+                    " by date, currency or text. Amounts are in currency minor units. Use offset for more.",
       page,
       async (q, d) => {
         const currentFunding =
@@ -363,6 +381,12 @@ export async function mcp(req: Request, env: Env, prefix: string) {
         let items: unknown[] = [];
         let meta: Record<string, unknown> = {};
         switch (kind) {
+          case "payees":
+            items = savedPayees(d);
+            break;
+          case "rules":
+            items = orderedRules(d);
+            break;
           case "transactions":
             return store.searchTransactions(q);
           case "categories":
@@ -507,17 +531,82 @@ export async function mcp(req: Request, env: Env, prefix: string) {
     );
   }
   tool(
-    "budget_preview_rule",
-    "Review matching rows without saving.",
+    "budget_unrecognized_payees",
+    "List unmatched transaction names, most used first. Pass ignored:true to see names hidden from review. Use budget_preview_payee to link names.",
     z.object({
-      ruleId: z.string(),
+      ignored: z.boolean().default(false),
+      search: z.string().max(500).optional(),
+      offset: z.number().int().nonnegative().default(0),
+      limit: z.number().int().min(1).max(100).default(50),
+    }),
+    async (q, d) => {
+      const names = unrecognizedPayees(d, q.ignored).filter(
+        (n) =>
+          !q.search || n.name.toLowerCase().includes(q.search.toLowerCase()),
+      );
+      return {
+        count: names.length,
+        items: names.slice(q.offset, q.offset + q.limit),
+      };
+    },
+  );
+  tool(
+    "budget_preview_payee",
+    "Preview a saved payee or proposed full value before updating transaction names. Aliases are names from bank statements. For Robinhood, use aliases ['ROBINHOOD CCB'] and aliasModes {'ROBINHOOD CCB':'contains'}. Leave legacy alias modes unset. Manual names and transfers are protected. Pass selected before.id values to budget_change.",
+    z.object({
+      value: z.object({
+        id: key.optional(),
+        name: z.string().min(1).max(100),
+        aliases: z.array(z.string().max(500)).max(100),
+        aliasModes: z
+          .record(z.string(), z.enum(["contains", "starts", "exact"]))
+          .optional(),
+        categoryId: key.optional(),
+        tags: z.array(z.string()).optional(),
+        location: z.string().optional(),
+        domain: z.string().optional(),
+        logo: z.string().optional(),
+      }),
       offset: z.number().int().nonnegative().default(0),
     }),
     async (q, d) => {
-      const rule = d.rules.find((r) => r.id === q.ruleId);
+      const value = payeeSchema.parse(q.value);
+      const matches = previewPayee(d, value);
+      // Validate the full proposal as well as the match list, without saving.
+      applyActions(
+        { ...d, payees: d.payees?.slice() },
+        { kind: "payee", value, ids: [] },
+        false,
+      );
+      return {
+        value,
+        count: matches.length,
+        items: matches.slice(q.offset, q.offset + 100),
+      };
+    },
+  );
+  tool(
+    "budget_preview_rule",
+    "Preview a saved ruleId or draft value without saving. A rule with merchant 'ROBINHOOD CCB', match '', categoryId '' and setPayee 'Robinhood' changes the payee only. Use match for recognized names, merchant for original bank text.",
+    z.object({
+      ruleId: key.optional(),
+      value: z.record(z.string(), z.unknown()).optional(),
+      offset: z.number().int().nonnegative().default(0),
+    }),
+    async (q, d) => {
+      const rule = q.value
+        ? ruleSchema.parse(q.value)
+        : d.rules.find((r) => r.id === q.ruleId);
+      if (q.value && rule)
+        applyActions(
+          { ...d, rules: d.rules.slice() },
+          { kind: "rule", value: rule },
+          false,
+        );
       check(rule, 404, "Rule unavailable.");
       const matches = previewRun(d, rule);
       return {
+        value: rule,
         count: matches.length,
         items: matches.slice(q.offset, q.offset + 100),
       };
@@ -525,7 +614,7 @@ export async function mcp(req: Request, env: Env, prefix: string) {
   );
   tool(
     "budget_change",
-    "Submit Budget actions: transaction, categorize, category, removeCategory, transfer, linkTransfer, trashRows, rule, applyRule, target, override or bill. Use budget_categories for IDs. To edit, send {kind:'category',value:{id,name}} with only changed fields (name, parentId, icon, color, defaultTags, position, archived). Use parentId:null to unnest or archived:true to remove while preserving history. {kind:'removeCategory',id,replace} reassigns references across all dates to the replacement ID and archives the old category. Include the latest revision and a unique requestKey. Set preview to true to review without saving. Authorized changes apply immediately.",
+    "Submit Budget actions: transaction, categorize, category, removeCategory, transfer, linkTransfer, trashRows, target, override or bill. Save full {kind:'payee',value,ids:[]} for future only or include selected transaction IDs from budget_preview_payee. Also {kind:'mergePayees',from,to} with two saved IDs or {kind:'ignorePayees',names,ignored}. Save full {kind:'rule',value} including paused:true to pause, move with {kind:'moveRule',id,direction:1} (down) or -1 (up), {kind:'applyRule',ruleId,ids}, {kind:'delete',entity:'rule',id}. Use {kind:'undoRows',id} with a returned edit ID to undo historical rows. Payees and rules require rules:write. History and merges additionally require transactions:write. Use budget_categories for IDs. To edit, send {kind:'category',value:{id,name}} with only changed fields (name, parentId, icon, color, defaultTags, position, archived). Use parentId:null to unnest or archived:true to remove while preserving history. {kind:'removeCategory',id,replace} reassigns references across all dates to the replacement ID and archives the old category. Include the latest revision and a unique requestKey. Set preview to true to review without saving. Authorized changes apply immediately.",
     // Reject stale approvalId submissions instead of silently applying them.
     z.strictObject({
       actions: z.array(z.record(z.string(), z.unknown())).min(1).max(100),
@@ -538,6 +627,15 @@ export async function mcp(req: Request, env: Env, prefix: string) {
       const required = actions.flatMap((a) => {
         const scope = writeScopes[a.kind];
         check(typeof scope === "string", 403, "Action not allowed.");
+        if (a.kind === "delete")
+          check(a.entity === "rule", 403, "Only rules can be deleted here.");
+        if (a.kind === "payee") {
+          // No legacy implicit history updates through MCP.
+          const ids = z.array(key).max(5000).default([]).parse(a.ids);
+          a.ids = ids;
+          if (ids.length) return [scope, "transactions:write"];
+        }
+        if (a.kind === "mergePayees") return [scope, "transactions:write"];
         // Replacement also rewrites ledger references and retires targets.
         if (a.kind === "removeCategory") {
           const scopes = [scope, "transactions:write", "targets:write"];
@@ -555,12 +653,12 @@ export async function mcp(req: Request, env: Env, prefix: string) {
       const fingerprint = await hash(
           JSON.stringify([q.revision, q.requestKey, actions]),
         ),
-        key = "mcp:" + grant.id + ":" + q.requestKey;
+        requestKey = "mcp:" + grant.id + ":" + q.requestKey;
       const prior = await db
         .prepare(
           "SELECT fingerprint,revision FROM budget_commits WHERE request_key=?",
         )
-        .bind(key)
+        .bind(requestKey)
         .first<{ revision: number; fingerprint: string }>();
       if (prior) {
         check(
@@ -573,6 +671,7 @@ export async function mcp(req: Request, env: Env, prefix: string) {
       check(d.revision === q.revision, 409, "Ledger changed. Preview again.");
       const categories = prepareCategories(d, actions);
       for (const action of actions) checkTargetWrite(d, action);
+      const priorEdits = new Set(d.edits?.map((e) => e.id));
       const before = totals(d);
       // Replacement edits splits and transfer origins in place.
       const beforeRows = q.preview
@@ -623,8 +722,16 @@ export async function mcp(req: Request, env: Env, prefix: string) {
         };
       }
       await authorize(required);
-      await store.save(d, [], "mcp", key, fingerprint);
-      return { applied: true, before, after, categoryChanges };
+      await store.save(d, [], "mcp", requestKey, fingerprint);
+      return {
+        applied: true,
+        before,
+        after,
+        categoryChanges,
+        edits: d.edits
+          ?.filter((e) => !priorEdits.has(e.id))
+          .map(({ id, name }) => ({ id, name })),
+      };
     },
     true,
   );
