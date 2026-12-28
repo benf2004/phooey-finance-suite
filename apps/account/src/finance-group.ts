@@ -1,5 +1,8 @@
 import { maintenance, workspaceFiles } from "../../../packages/shards/storage";
 import { probeBusiness, businessKey, businessStorage } from "./shard-business";
+import { dispatchHistory } from "../../../packages/merchant-icons/history";
+import { background } from "../../../packages/merchant-icons/scan";
+import { enabled } from "../../../packages/merchant-icons/catalog";
 import { recoverJobs } from "../../finance/src/server/index";
 import { bucketMarker } from "../../finance/src/server/file-identity";
 import { hash, now } from "../../finance/src/server/util";
@@ -314,6 +317,10 @@ export default {
     if (env.SHARDED === "true")
       await probeBusiness(env, "finance").catch(() =>
         console.error("finance.shard.probe.failed"),
+      );
+    if (env.SHARDED === "true" && env.SHARED_JOBS && enabled(env))
+      await background(() =>
+        dispatchHistory(env.MERCHANT_DB!, env.CONTROL, "finance", env.SHARED_JOBS!)
       );
     return runDue(env);
   },

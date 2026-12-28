@@ -15,6 +15,7 @@ export type Message =
   | { kind: "merchants"; householdId: string }
   | { householdId: string; jobId: string };
 export interface Env extends ShardBindings, MerchantBindings {
+  MERCHANT_COLLECTOR?: "budget";
   LOGO_DEV_PUBLISHABLE_KEY?: string;
   DB?: D1Database;
   CONTROL?: D1Database;

@@ -1,3 +1,4 @@
+import { dispatchHistory } from "../packages/merchant-icons/history";
 import { merchantUpgrade } from "../scripts/merchant-shard-upgrade.mts";
 import { template } from "../scripts/shard-schema.mts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -437,3 +438,32 @@ it.each(["finance", "budget"] as const)(
     ).toBe("id");
   },
 );
+
+it("dispatches a requested sweep only once, retrying a failed queue batch without triggering a bank sync", async () => {
+  const f = gatewayFixture();
+  const control = f.env.CONTROL;
+  f.db.raw.exec(`INSERT INTO budget_households(id,binding,state,owner)
+    VALUES('one','BUDGET_DB_one','active','owner'),('two','BUDGET_DB_two','ready',NULL);
+    INSERT OR REPLACE INTO product_routes(workspace,product,state,target,generation,resource,fingerprint)
+    VALUES('one','finance','shared','phooey-group-finance-shards',2,'test','test')`);
+  const sendBatch = vi.fn();
+  const queue = { sendBatch } as unknown as Queue;
+  await dispatchHistory(d1, control, "budget", queue);
+  expect(sendBatch).not.toHaveBeenCalled();
+  db.raw.exec(
+    "INSERT INTO merchant_meta VALUES('history:budget',0),('history:finance',0)",
+  );
+  sendBatch.mockRejectedValueOnce(Error("queue"));
+  await expect(dispatchHistory(d1, control, "budget", queue)).rejects.toThrow();
+  await dispatchHistory(d1, control, "budget", queue);
+  expect(sendBatch).toHaveBeenLastCalledWith([
+    { body: { kind: "merchants", householdId: "one" } },
+  ]);
+  await dispatchHistory(d1, control, "finance", queue);
+  expect(sendBatch).toHaveBeenLastCalledWith([
+    { body: { jobId: "merchant-discovery", workspace: "one", generation: 2 } },
+  ]);
+  await dispatchHistory(d1, control, "finance", queue);
+  expect(sendBatch).toHaveBeenCalledTimes(3);
+  f.db.raw.close();
+});

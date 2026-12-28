@@ -1,4 +1,4 @@
-// One independent catalog per installation. Only the portal runs the collector.
+// One independent catalog per installation. Only one Worker runs the collector.
 export function bindMerchants(config, databaseId, prefix, collector = false) {
   config.d1_databases.push({
     binding: "MERCHANT_DB",

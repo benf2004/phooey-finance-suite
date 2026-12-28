@@ -1,3 +1,4 @@
+import { dispatchHistory } from "../../../packages/merchant-icons/history";
 import { background } from "../../../packages/merchant-icons/scan";
 import {
   enabled,
@@ -638,9 +639,18 @@ export async function queue(batch: MessageBatch<Message>, env: Env) {
 }
 export default {
   fetch: (req, env, ctx) => handle(req, env, "", ctx),
-  scheduled: (event, env) =>
-    event.cron === "*/5 * * * *"
-      ? background(() => work(env))
-      : scheduled(env, event.scheduledTime),
+  async scheduled(event, env, execution) {
+    if (env.PHOOEY_MAINTENANCE === "true") return;
+    if (event.cron === "*/5 * * * *") return background(() => work(env));
+    if (env.CONTROL && enabled(env)) {
+      if (env.MERCHANT_COLLECTOR === "budget")
+        execution.waitUntil(background(() => work(env)));
+      if (env.SHARDED === "true")
+        execution.waitUntil(background(() =>
+          dispatchHistory(env.MERCHANT_DB!, env.CONTROL!, "budget", env.JOBS)
+        ));
+    }
+    await scheduled(env, event.scheduledTime);
+  },
   queue,
 } satisfies ExportedHandler<Env, Message>;

@@ -266,6 +266,10 @@ if (new Set(configs.map(([,c])=>c.name)).size!==configs.length) throw Error("Dup
 await configureProducts({m,configs,root,out});
 if (m.merchantDatabaseId) {
   checkId(m.merchantDatabaseId);
+  if (m.merchantCollector === "budget") {
+    if (!budget) throw Error("The selected merchant collector needs Budget.");
+    budget.vars.MERCHANT_COLLECTOR = "budget";
+  }
   for (const [name, config] of configs)
     if (
       config.main === base.main ||
@@ -276,7 +280,7 @@ if (m.merchantDatabaseId) {
         config,
         m.merchantDatabaseId,
         "phooey-hosted",
-        name === "portal",
+        name === "portal" && m.merchantCollector !== "budget",
       );
 }
 for (const [name, config] of configs)

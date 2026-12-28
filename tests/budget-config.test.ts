@@ -99,6 +99,10 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
       );
     }
     expect(JSON.stringify(file("west-invoicer"))).not.toContain("MERCHANT_DB");
+    Object.assign(manifest, {merchantCollector: "budget"});
+    generate();
+    expect(file("budget").vars.MERCHANT_COLLECTOR).toBe("budget");
+    expect(file("portal").triggers.crons).not.toContain("*/5 * * * *");
     const promo = manifest.budgetPromoOrigin;
     manifest.budgetPromoOrigin = manifest.budgetOrigin;
     expect(generate).toThrow();
