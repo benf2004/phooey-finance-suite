@@ -28,7 +28,7 @@ import {
   type HostedEnv,
   type Customer,
 } from "./control";
-import { budgetProvider } from "./budget-native";
+import { budgetProvider, finishBudgetSignup } from "./budget-native";
 import { reviewLink } from "./link-review";
 import { escape, page } from "./html";
 import { freshSession, socialLogins } from "./identities";
@@ -125,12 +125,14 @@ export async function securityRoute(req: Request, env: HostedEnv) {
     const result=await budgetProvider(env,req,connect[1]==="apple"?"apple":"google",start,true);
     return start?result:browserResult(result);
   }
+  if (path === "/budget/signup" && isPost && env.BUDGET_ORIGIN)
+    return browserResult(await finishBudgetSignup(env, req));
   const native = /^\/budget\/(apple|google)\/(options|finish)$/.exec(path);
   if (native && isPost && env.BUDGET_ORIGIN) {
     const provider = native[1] === "apple" ? "apple" : "google";
     const start = native[2] === "options";
     const result = await budgetProvider(env, req, provider, start);
-    return start ? result : browserResult(result);
+    return result.status === 303 ? browserResult(result) : result;
   }
   if (path === "/review") return reviewLink(req, env);
   if (path === "/cancel-link" && !isPost)

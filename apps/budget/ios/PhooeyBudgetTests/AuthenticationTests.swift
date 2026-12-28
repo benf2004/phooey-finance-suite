@@ -222,6 +222,28 @@ final class AuthenticationTests: XCTestCase {
             }
         }
 
+        @MainActor func testNewSocialAccountUsesVerifiedAddressAndOriginalBudgetProof() async throws {
+            for method in [BudgetProvider.apple, .google] {
+                let backend = AuthenticationFixture()
+                let client = HostedSignIn(http: backend.client)
+                if method == .google { client.prepareGoogle() }
+                let result = try await client.provider(method, signup: true) { _, _, _ in ["identityToken": "testToken"] }
+                guard case .next(.providerProfile) = result else { return XCTFail() }
+                XCTAssertEqual(client.providerEmail, "provider@example.test")
+                do {
+                    _ = try await client.submit(.providerProfile, address: "", name: "  ")
+                    XCTFail("Empty name accepted")
+                } catch is BudgetFailure {}
+                XCTAssertEqual(backend.requests.count, 2)
+                let completed = try await client.submit(.providerProfile, address: "ignored@example.test", name: " Rain ")
+                guard case .session(let credential) = completed else { return XCTFail() }
+                XCTAssertTrue(credential.canRenew)
+                XCTAssertEqual(backend.requests.suffix(4), [
+                    "/cloud/security/budget/signup", "/cloud/budget", "/auth/accept", "/auth/mobile/exchange",
+                ])
+            }
+        }
+
         @MainActor private func googleCredential(_ backend: AuthenticationFixture) async throws -> Credential {
             backend.requireCode = false
             let signIn = HostedSignIn(http: backend.client)
