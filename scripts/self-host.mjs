@@ -1,3 +1,4 @@
+import { bindMerchants } from "./merchant-bindings.mjs";
 // Fresh independent installations only. Never read the production launch manifest.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -46,6 +47,7 @@ export const settings = z
           s.length < 240,
       ),
     accountId: hex,
+    merchantDatabaseId: z.uuid().optional(),
     databases: z
       .object(Object.fromEntries(databaseNames.map((p) => [p, z.uuid()])))
       .strict()
@@ -340,6 +342,16 @@ export function configurations(site, state) {
     }
     configs[product] = config;
   }
+  if (site.merchantDatabaseId) {
+    assert(!Object.values(databases).includes(site.merchantDatabaseId));
+    for (const role of ["portal", "budget", "finance"])
+      bindMerchants(
+        configs[role],
+        site.merchantDatabaseId,
+        name("portal"),
+        role === "portal",
+      );
+  }
   return configs;
 }
 
@@ -502,6 +514,24 @@ function storage(site, state) {
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*' LIMIT 1",
     );
     assert(!tables.length, "Expected empty database for " + role);
+  }
+  if (site.merchantDatabaseId) {
+    assert(
+      dbs.some(
+        (d) =>
+          d.name === name("portal") + "-merchants" &&
+          d.uuid === site.merchantDatabaseId,
+      ),
+      "Check merchant database",
+    );
+    assert(
+      !query(
+        "portal",
+        "MERCHANT_DB",
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*' LIMIT 1",
+      ).length,
+      "Expected empty merchant database",
+    );
   }
   const kv = JSON.parse(wr("identity", ["kv", "namespace", "list"], true));
   assert(

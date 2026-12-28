@@ -34,6 +34,10 @@ export function configure(
       gateway.vars.BUDGET_ORIGIN,
   );
   const seen = new Set([control.database_id]);
+  const merchant = gateway.d1_databases.find(
+    (d: { binding: string }) => d.binding === "MERCHANT_DB",
+  );
+  if (merchant) seen.add(merchant.database_id);
   const names = new Set<string>();
   for (const item of inventory) {
     assert(
@@ -155,6 +159,16 @@ export function configure(
           database_name: item.name,
         })),
     ];
+    if (merchant && product !== "invoicer") {
+      config.d1_databases.push(merchant);
+      if (product === "finance")
+        config.r2_buckets.push(
+          gateway.r2_buckets.find(
+            (b: { binding: string }) => b.binding === "MERCHANT_ICONS",
+          ),
+        );
+      config.images = gateway.images;
+    }
     files[product] = config;
   }
   mkdirSync(out, { mode: 0o700 });

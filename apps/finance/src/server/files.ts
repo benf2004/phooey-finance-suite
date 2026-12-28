@@ -688,6 +688,8 @@ export async function restore(ledger: Ledger, input: unknown) {
         "INSERT INTO write_guards VALUES(?,(SELECT COUNT(*)=0 FROM transactions) AND (SELECT COUNT(*)=0 FROM connections) AND (SELECT COUNT(*)=0 FROM jobs WHERE status IN ('queued','running')))",
       )
       .bind(restoreGuard),
+    ledger.db.prepare("DELETE FROM merchant_dirty"),
+    ledger.db.prepare("DELETE FROM merchant_scan"),
     ledger.db.prepare(
       "UPDATE transfer_scan SET version=version+1,lease_until=0 WHERE id=1",
     ),

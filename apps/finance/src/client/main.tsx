@@ -324,6 +324,7 @@ function App() {
       displayName: string;
       transactionAppearance: TransactionAppearance;
       demo: boolean;
+      merchantIcons?: boolean;
       logoDevKey?: string;
       sourceUrl: string;
     } | null>(null),
@@ -588,6 +589,7 @@ function App() {
         navigate,
         notify: setToast,
         demo: session.demo,
+        merchantIcons: session.merchantIcons,
         logoDevKey: session.logoDevKey,
         sourceUrl: session.sourceUrl,
         username: session.username,

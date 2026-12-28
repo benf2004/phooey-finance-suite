@@ -1,22 +1,24 @@
+import type { MerchantBindings } from "../../../../packages/merchant-icons/catalog";
 import { timingSafeEqual } from "node:crypto";
 import { compare, hash as passwordHash } from "bcryptjs";
 import { assert, hash, now, randomToken, id } from "./util";
 import { scopeSchema, type Scope } from "../shared/models";
 import { passwordChangeSchema } from "../shared/password";
-export type AppEnv = Env & {
-  LOGO_DEV_PUBLISHABLE_KEY?: string;
-  hostedCustomer?: string;
-  hostedDisplayName?: string;
-  invoicerUrl?: string;
-  budgetUrl?: string;
-  accountUrl?: string;
-  mcpUrl?: string;
-  mcpRouting?: { db: D1Database; workspace: string; sharedClients: boolean };
-  ADMIN_KEY?: string;
-  ADMIN_USERNAME: string;
-  ADMIN_PASSWORD_HASH: string;
-  ENCRYPTION_KEY: string;
-};
+export type AppEnv = Env &
+  MerchantBindings & {
+    LOGO_DEV_PUBLISHABLE_KEY?: string;
+    hostedCustomer?: string;
+    hostedDisplayName?: string;
+    invoicerUrl?: string;
+    budgetUrl?: string;
+    accountUrl?: string;
+    mcpUrl?: string;
+    mcpRouting?: { db: D1Database; workspace: string; sharedClients: boolean };
+    ADMIN_KEY?: string;
+    ADMIN_USERNAME: string;
+    ADMIN_PASSWORD_HASH: string;
+    ENCRYPTION_KEY: string;
+  };
 export type Principal = {
   actor: string;
   scopes: Scope[];

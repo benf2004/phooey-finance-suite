@@ -2,6 +2,8 @@
 
 Prepared December 26, 2026 against main at `892c016`, including a review of pricing changes in `f8b22db`. The operator approved publication on December 26, 2026 UTC, the effective date used for both documents. Approval does not establish independent legal review. This record is excluded from the legal site.
 
+The operator separately approved the merchant disclosure on December 28, 2026 UTC. Only the privacy policy date changed.
+
 ## Quick reference
 
 AI Prompt Genius LLC, Utah, USA, supplied its legal name, age limit of 18, mailing address (788 N 700 E Apt 2, Provo, UT 84606, United States) and support@phooey.foo. No geographic restriction, exclusive forum or governing law was specified. The scope is the hosted suite and its apps, related public sites and support. Self-hosted operators control their own copies. Other projects linked from the homepage are outside the suite.

@@ -43,6 +43,7 @@ function navigation(active) {
 
 async function render(path, title, body, policy = false) {
   const slug = path.split("/")[0];
+  const effective = slug === "privacy" ? "28" : "26";
   const sections = [
     ...body.matchAll(/<section id="([^"]+)">\s*<h2>([^<]+)<\/h2>/g),
   ];
@@ -72,7 +73,7 @@ async function render(path, title, body, policy = false) {
     ${toc}
     <article>
       <h1>${title}</h1>
-      ${policy ? '<p class="effective">Effective <time datetime="2026-12-26">December 26, 2026</time> (UTC)</p>' : ""}
+      ${policy ? '<p class="effective">Effective <time datetime="2026-12-' + effective + '">December ' + effective + ', 2026</time> (UTC)</p>' : ""}
       ${body}
     </article>
   </main>

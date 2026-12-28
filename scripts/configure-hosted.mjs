@@ -1,3 +1,4 @@
+import { bindMerchants } from "./merchant-bindings.mjs";
 // Generate deployment configs only. This command never creates resources, uploads secrets, or deploys.
 import { configureProducts } from "./product-groups.mjs";
 import { logoKey } from "../packages/shared/logo-key.ts";
@@ -263,6 +264,25 @@ for (const slot of m.slots) {
 }
 if (new Set(configs.map(([,c])=>c.name)).size!==configs.length) throw Error("Duplicate service name");
 await configureProducts({m,configs,root,out});
+if (m.merchantDatabaseId) {
+  checkId(m.merchantDatabaseId);
+  if (m.merchantCollector === "budget") {
+    if (!budget) throw Error("The selected merchant collector needs Budget.");
+    budget.vars.MERCHANT_COLLECTOR = "budget";
+  }
+  for (const [name, config] of configs)
+    if (
+      config.main === base.main ||
+      config === budget ||
+      config.main === resolve(root, "apps/account/src/finance-group.ts")
+    )
+      bindMerchants(
+        config,
+        m.merchantDatabaseId,
+        "phooey-hosted",
+        name === "portal" && m.merchantCollector !== "budget",
+      );
+}
 for (const [name, config] of configs)
   await writeFile(
     resolve(out, name + ".json"),

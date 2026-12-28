@@ -4,7 +4,6 @@ import {
   type RangeDialogProps,
 } from "../../../../../packages/shared/ReportDatePicker";
 import { PayeeIcon, usePayeeName } from "../Payees";
-import { extractedMerchant } from "../../shared/payees";
 import { Select } from "../../../../../packages/shared/Select";
 import { isCash } from "../../../../../packages/shared/account-kinds";
 import { roundedTax, upcomingTaxes } from "../tax-schedule";
@@ -334,15 +333,7 @@ export default function Overview() {
                       key={t.id}
                       current={details.detail.transaction === t.id}
                       onOpen={() => details.openTransaction(t.id)}
-                      icon={
-                        <PayeeIcon
-                          name={name}
-                          search={
-                            !!t.merchant.trim() ||
-                            extractedMerchant(t.description)
-                          }
-                        />
-                      }
+                      icon={<PayeeIcon name={name} />}
                       name={name}
                       category={
                         t.split_count

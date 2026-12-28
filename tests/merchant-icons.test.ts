@@ -1,0 +1,469 @@
+import { dispatchHistory } from "../packages/merchant-icons/history";
+import { merchantUpgrade } from "../scripts/merchant-shard-upgrade.mts";
+import { template } from "../scripts/shard-schema.mts";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { app, gatewayFixture, sqlite } from "./fixtures/hosted";
+import { issueSession } from "../apps/account/src/control";
+import {
+  candidate,
+  initialize,
+  review,
+  submission,
+  work,
+  serve,
+  matches,
+  type MerchantBindings,
+} from "../packages/merchant-icons/catalog";
+import {
+  discover,
+  normalize,
+  favicon,
+  publicDomain,
+} from "../packages/merchant-icons/source";
+import {
+  scanFinance,
+  financeIcons,
+} from "../apps/finance/src/server/merchant-icons";
+import { scanBudget } from "../apps/budget/src/server/merchant-icons";
+import type { AppEnv } from "../apps/finance/src/server/auth";
+import type { Env } from "../apps/budget/src/server/access";
+
+const pixel = new Uint8Array(16 * 16 * 4);
+pixel.fill(255, 0, 256);
+const webp = new TextEncoder().encode("RIFF0000WEBP");
+function codec(size = 128, sample = pixel) {
+  return {
+    info: async () => ({ width: size, height: size }),
+    input: () => ({
+      transform: () => ({
+        output: async ({ format }: { format: string }) => ({
+          response: () => new Response(format === "rgba" ? sample : webp),
+        }),
+      }),
+    }),
+  } as unknown as ImagesBinding;
+}
+let db: ReturnType<typeof sqlite>, env: MerchantBindings, d1: D1Database;
+const network = vi.fn<(url: URL, init?: RequestInit) => Response>();
+const send = vi.fn();
+const name = "Brightwater Coffee",
+  domain = "brightwatercoffee.com";
+const result = () => Response.json({ data: [{ name, domain }] });
+const logo = () =>
+  new Response(webp, { headers: { "Content-Type": "image/png" } });
+const missing = () => new Response(null, { status: 404 });
+beforeEach(async () => {
+  db = sqlite("packages/merchant-icons");
+  d1 = db as unknown as D1Database;
+  env = {
+    MERCHANT_DB: d1,
+    MERCHANT_ICONS: {
+      put: vi.fn(),
+      get: async () => ({
+        size: webp.length,
+        body: webp,
+        arrayBuffer: () => webp.buffer,
+      }),
+      delete: vi.fn(),
+    } as unknown as R2Bucket,
+    IMAGES: codec(),
+  };
+  vi.stubGlobal("fetch", network.mockReset());
+  send.mockReset();
+  await initialize(d1);
+  expect(
+    db.raw.prepare("SELECT count(*) n FROM merchant_images").get()?.n,
+  ).toBe(308);
+  db.raw.exec("UPDATE merchant_images SET due=NULL");
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  db.raw.close();
+});
+
+it("filters personal, sensitive and ambiguous descriptions before submission", () => {
+  for (const raw of [
+    "Jane Smith",
+    "TRANSFER Jane’s Cafe",
+    "Venmo Jo Market",
+    "Health Clinic LLC",
+    "Brave Therapy Inc",
+    "First Bank LLC",
+    "Dana @ Cafe",
+    "First 1234 Market",
+    "Dr Smith LLC",
+    "123-456-7890",
+    "shelter donations inc",
+    "Farm Medical Supply",
+    "ACME",
+    "Starbucks",
+  ])
+    expect(candidate(raw), raw).toBeNull();
+  expect(candidate("SQ *BRIGHTWATER COFFEE #1234")).toBe("BRIGHTWATER COFFEE");
+});
+it("resumes history, captures edits behind the cursor and deduplicates across both products", async () => {
+  const f = sqlite("apps/finance/migrations"),
+    b = sqlite("apps/budget/migrations");
+  const finance = { ...env, DB: f, JOBS: { send } } as unknown as AppEnv;
+  const budget = { ...env, DB: b, JOBS: { send } } as unknown as Env;
+  f.raw.exec(
+    "INSERT INTO accounts(id,name,currency) VALUES('bank','Current','USD')",
+  );
+  const entry = f.raw.prepare(
+    "INSERT INTO transactions(id,account_id,posted,amount,type,description) VALUES(?,'bank','2020-01-01',-1500,?,?)",
+  );
+  for (let i = 0; i < 201; i++)
+    entry.run(
+      String(i).padStart(4, "0"),
+      "expense",
+      i === 200 ? "Rare Bakery" : i === 0 ? name : "Jane Smith",
+    );
+  entry.run("skip", "transfer", "Private Market");
+  f.raw.exec(
+    "INSERT INTO jobs(id,kind,status) VALUES('test','import','running')",
+  );
+  await scanFinance(finance);
+  expect(send).not.toHaveBeenCalled();
+  expect(f.raw.prepare("SELECT * FROM merchant_scan").get()).toBeUndefined();
+  f.raw.exec("DELETE FROM jobs");
+  await scanFinance(finance);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(f.raw.prepare("SELECT cursor FROM merchant_scan").get()?.cursor).toBe(
+    "0199",
+  );
+  f.raw.exec(
+    "UPDATE transactions SET description='Hidden Valley Grocers' WHERE id='0001'",
+  );
+  await scanFinance(finance);
+  expect(
+    f.raw.prepare("SELECT cursor FROM merchant_scan").get()?.cursor,
+  ).toBeNull();
+  expect(f.raw.prepare("SELECT * FROM merchant_dirty").get()).toBeUndefined();
+  b.raw.exec(
+    "INSERT INTO budget_identity(singleton,household) VALUES(1,'local')",
+  );
+  const save = b.raw.prepare(
+    "INSERT INTO budget_records(collection,record_id,body) VALUES(?,?,?)",
+  );
+  save.run(
+    "transactions",
+    "old",
+    JSON.stringify({ payee: "SQ *Brightwater Coffee #1000", type: "expense" }),
+  );
+  save.run(
+    "transactions",
+    "skip",
+    JSON.stringify({ payee: "Ignore Bakery", type: "transfer" }),
+  );
+  save.run(
+    "payees",
+    "one",
+    JSON.stringify({ id: "one", name: "Another Market", aliases: [] }),
+  );
+  save.run(
+    "payees",
+    "two",
+    JSON.stringify({
+      id: "two",
+      name: "Custom Cafe",
+      aliases: ["Hidden Cafe"],
+      logo: "https://example.org/private",
+    }),
+  );
+  save.run(
+    "transactions",
+    "hidden",
+    JSON.stringify({ payee: "Hidden Cafe", type: "expense" }),
+  );
+  await scanBudget(budget, budget.DB!, "local");
+  b.raw.exec(
+    "INSERT INTO budget_jobs(id,kind,actor,payload) VALUES('test','sync','test','{}')",
+  );
+  save.run(
+    "transactions",
+    "future",
+    JSON.stringify({ payee: "Future Bistro", type: "expense" }),
+  );
+  await scanBudget(budget, budget.DB!, "local");
+  expect(b.raw.prepare("SELECT entry FROM merchant_dirty").get()?.entry).toBe(
+    "future",
+  );
+  b.raw.exec("DELETE FROM budget_jobs");
+  await scanBudget(budget, budget.DB!, "local");
+  const labels = db.raw
+    .prepare("SELECT name FROM merchants WHERE state='search' ORDER BY name")
+    .all()
+    .map((r) => r.name);
+  expect(labels).toEqual([
+    "Another Market",
+    name,
+    "Future Bistro",
+    "Hidden Valley Grocers",
+    "Rare Bakery",
+  ]);
+  expect(network).not.toHaveBeenCalled();
+  b.raw.exec("UPDATE budget_generation SET active_ledger='replacement'");
+  expect(b.raw.prepare("SELECT cursor FROM merchant_scan").get()?.cursor).toBe(
+    "",
+  );
+  f.raw.close();
+  b.raw.close();
+});
+it("keeps a saved Finance domain override private and authorizes the asset locally", async () => {
+  const f = sqlite("apps/finance/migrations");
+  const finance = { ...env, DB: f, JOBS: { send } } as unknown as AppEnv;
+  f.raw
+    .prepare("INSERT INTO settings(key,value) VALUES('finance-payees',?)")
+    .run(
+      JSON.stringify([
+        {
+          name,
+          domain,
+          revision: 1,
+          id: crypto.randomUUID(),
+          category_id: null,
+          tags: [],
+          aliases: ["Unlisted Store"],
+        },
+      ]),
+    );
+  await scanFinance(finance);
+  network.mockImplementationOnce(missing).mockImplementationOnce(logo);
+  await work(env);
+  expect(
+    db.raw.prepare("SELECT * FROM merchants WHERE name=?").get(name),
+  ).toBeUndefined();
+  const [id] = await financeIcons(finance, ["Unlisted Store"]);
+  expect(id).toBeTruthy();
+  expect((await serve(env, id!)).status).toBe(404);
+  expect((await serve(env, id!, false, async (d) => d === domain)).status).toBe(
+    200,
+  );
+  expect(
+    network.mock.calls.map(([url]) => new URL(String(url)).hostname),
+  ).toEqual([domain, domain]);
+  f.raw.close();
+});
+it("publishes a single exact match, caches the favicon and serves the same ID to both clients", async () => {
+  env.LOGO_DEV_SECRET_KEY = "synthetic";
+  await submission(d1, [name, name]).run();
+  network
+    .mockImplementationOnce(result)
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(logo);
+  await work(env);
+  await work(env);
+  const [id, dup] = await matches(d1, [name, "SQ *BRIGHTWATER COFFEE #300"]);
+  expect(id).toBeTruthy();
+  expect(dup).toBe(id);
+  expect(network).toHaveBeenCalledTimes(3);
+  expect(network.mock.calls[1][1]?.headers).toBeUndefined();
+  expect(env.MERCHANT_ICONS!.put).toHaveBeenCalledTimes(1);
+  expect((await serve(env, id!)).headers.get("content-type")).toBe(
+    "image/webp",
+  );
+  expect((await serve(env, id!, true)).status).toBe(200);
+  expect(await review(d1, "brightwatercoffee", 2, "refresh", domain)).toBe(
+    true,
+  );
+  network.mockImplementation(missing);
+  await work(env);
+  expect(await matches(d1, [name])).toEqual([id]);
+});
+it("uses the authenticated download API only after favicon discovery fails", async () => {
+  env.LOGO_DEV_SECRET_KEY = "synthetic";
+  await submission(d1, [name]).run();
+  network
+    .mockImplementationOnce(result)
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(() =>
+      Response.json({ data: { url: "https://downloads.example.org/tmp" } }),
+    )
+    .mockImplementationOnce(logo);
+  await work(env);
+  expect(String(network.mock.calls[4][0])).toContain(
+    "https://api.logo.dev/v2/brands/logo?domain=" + domain,
+  );
+  expect(network.mock.calls[4][1]?.headers).toEqual({
+    Authorization: "Bearer synthetic",
+  });
+  expect(network.mock.calls[5][1]?.headers).toBeUndefined();
+  expect(
+    db.raw
+      .prepare("SELECT source FROM merchant_images WHERE domain=?")
+      .get(domain)?.source,
+  ).toBe("Logo.dev");
+});
+it.each([202, 402, 429])(
+  "defers Logo.dev on %i and continues free favicon work",
+  async (status) => {
+    env.LOGO_DEV_SECRET_KEY = "synthetic";
+    await submission(d1, [name]).run();
+    db.raw.exec(
+      "UPDATE merchant_images SET due=0 WHERE domain=(SELECT domain FROM merchant_images LIMIT 1)",
+    );
+    network
+      .mockImplementationOnce(() =>
+        Response.json(
+          { metadata: { pending: { retry_after_seconds: 600 } } },
+          { status, headers: status === 429 ? { "Retry-After": "600" } : {} },
+        ),
+      )
+      .mockImplementationOnce(missing)
+      .mockImplementationOnce(logo);
+    await work(env);
+    const row = db.raw
+      .prepare("SELECT state,due-unixepoch() delay FROM merchants WHERE name=?")
+      .get(name);
+    expect(row?.state).toBe("search");
+    expect(Number(row?.delay)).toBeGreaterThan(590);
+    expect(env.MERCHANT_ICONS!.put).toHaveBeenCalledTimes(1);
+    expect(
+      !!db.raw.prepare("SELECT 1 FROM merchant_meta WHERE k='resume'").get(),
+    ).toBe(status !== 202);
+  },
+);
+it("keeps ambiguous matches unpublished and rejects unsafe destinations and blank or undersized icons", async () => {
+  network.mockImplementationOnce(() =>
+    Response.json({
+      data: [
+        { name, domain },
+        { name, domain: "alternate.com" },
+      ],
+    }),
+  );
+  expect(await discover(name, "secret")).toEqual({
+    match: null,
+    choices: [domain, "alternate.com"],
+  });
+  for (const host of [
+    "127.0.0.1",
+    "[::1]",
+    "localhost",
+    "host.local",
+    "evil.test",
+    "localhost.localdomain",
+    "127.0.0.1.nip.io",
+    "example.com/path",
+  ])
+    expect(publicDomain(host)).toBe(false);
+  network.mockImplementation(() => Response.redirect("https://127.0.0.1/x"));
+  expect(await favicon(domain, codec())).toBeNull();
+  expect(
+    network.mock.calls.some(([url]) => String(url).includes("127.0.0.1")),
+  ).toBe(false);
+  expect(await normalize(webp, codec(16))).toBeNull();
+  expect(await normalize(webp, codec(96, new Uint8Array(1024)))).toBeNull();
+});
+it("restricts search, approval and rejection to admins and preserves decisions across later scans", async () => {
+  const f = gatewayFixture();
+  Object.assign(f.env, env);
+  f.db.raw.exec(
+    "INSERT INTO customers(id,subject,email) VALUES('admin','admin','admin@example.test'); INSERT INTO account_admins VALUES('admin')",
+  );
+  const Cookie = (await issueSession(f.env, "admin", app)).split(";")[0];
+  const owner = (await issueSession(f.env, "owner", app)).split(";")[0];
+  const url = app + "/admin?merchants&review&q=brightwater";
+  await submission(d1, [name]).run();
+  await work(env);
+  expect((await f.request(url, { headers: { Cookie: owner } })).status).toBe(
+    403,
+  );
+  const page = await (await f.request(url, { headers: { Cookie } })).text();
+  expect(page).toContain(name);
+  expect(page).toContain("Needs review");
+  const post = (Origin: string, action: string, revision: string) =>
+    f.request(url, {
+      method: "POST",
+      headers: { Cookie, Origin },
+      body: new URLSearchParams({
+        id: "brightwatercoffee",
+        action,
+        revision,
+        domain,
+      }),
+    });
+  expect(
+    (await post("https://another.example.org", "approve", "2")).status,
+  ).toBe(403);
+  expect((await post(app, "approve", "2")).headers.get("Location")).toContain(
+    "saved=1",
+  );
+  expect((await post(app, "reject", "2")).status).toBe(409);
+  expect((await post(app, "reject", "3")).status).toBeLessThan(400);
+  await submission(d1, [name]).run();
+  expect(
+    db.raw.prepare("SELECT state FROM merchants WHERE name=?").get(name)?.state,
+  ).toBe("rejected");
+  f.db.raw.close();
+});
+
+it.each(["finance", "budget"] as const)(
+  "upgrades existing %s cells without touching other namespaces",
+  (product) => {
+    const cell = "a".repeat(16),
+      ns = "px_" + cell + "_";
+    for (const sql of template(product).namespace(cell))
+      if (
+        !sql.startsWith("CREATE TABLE " + ns + "merchant_") &&
+        !sql.startsWith("CREATE TRIGGER " + ns + "merchant_")
+      )
+        db.raw.exec(sql);
+    const delta = merchantUpgrade(product, [cell]);
+    db.raw.exec(delta);
+    db.raw.exec(delta);
+    db.raw.exec("INSERT INTO " + ns + "merchant_scan VALUES(1,NULL,1)");
+    if (product === "budget")
+      db.raw.exec(
+        "INSERT INTO " +
+          ns +
+          "budget_records(collection,record_id,body) VALUES('transactions','id','{}')",
+      );
+    else {
+      db.raw.exec(
+        "INSERT INTO " +
+          ns +
+          "accounts(id,name,currency) VALUES('acct','Checking','USD')",
+      );
+      db.raw.exec(
+        "INSERT INTO " +
+          ns +
+          "transactions(id,account_id,posted,amount,description,type) VALUES('id','acct','2020-01-01',-1,'Jane','expense')",
+      );
+    }
+    expect(
+      db.raw.prepare("SELECT entry FROM " + ns + "merchant_dirty").get()?.entry,
+    ).toBe("id");
+  },
+);
+
+it("dispatches a requested sweep only once, retrying a failed queue batch without triggering a bank sync", async () => {
+  const f = gatewayFixture();
+  const control = f.env.CONTROL;
+  f.db.raw.exec(`INSERT INTO budget_households(id,binding,state,owner)
+    VALUES('one','BUDGET_DB_one','active','owner'),('two','BUDGET_DB_two','ready',NULL);
+    INSERT OR REPLACE INTO product_routes(workspace,product,state,target,generation,resource,fingerprint)
+    VALUES('one','finance','shared','phooey-group-finance-shards',2,'test','test')`);
+  const sendBatch = vi.fn();
+  const queue = { sendBatch } as unknown as Queue;
+  await dispatchHistory(d1, control, "budget", queue);
+  expect(sendBatch).not.toHaveBeenCalled();
+  db.raw.exec(
+    "INSERT INTO merchant_meta VALUES('history:budget',0),('history:finance',0)",
+  );
+  sendBatch.mockRejectedValueOnce(Error("queue"));
+  await expect(dispatchHistory(d1, control, "budget", queue)).rejects.toThrow();
+  await dispatchHistory(d1, control, "budget", queue);
+  expect(sendBatch).toHaveBeenLastCalledWith([
+    { body: { kind: "merchants", householdId: "one" } },
+  ]);
+  await dispatchHistory(d1, control, "finance", queue);
+  expect(sendBatch).toHaveBeenLastCalledWith([
+    { body: { jobId: "merchant-discovery", workspace: "one", generation: 2 } },
+  ]);
+  await dispatchHistory(d1, control, "finance", queue);
+  expect(sendBatch).toHaveBeenCalledTimes(3);
+  f.db.raw.close();
+});

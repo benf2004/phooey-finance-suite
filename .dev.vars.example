@@ -3,5 +3,7 @@ ENCRYPTION_KEY="replace-with-base64-encoded-32-random-bytes"
 # npm run setup:local generates both values. ADMIN_KEY is the only sign-in credential.
 # ENCRYPTION_KEY encrypts bank connection data; it is not another login.
 
-# Optional Logo.dev CDN publishable key (pk_ only)
+# Optional server-side Search and fallback downloads. Favicons work without it.
+LOGO_DEV_SECRET_KEY=
+# Legacy CDN-only deployments without merchant storage (pk_ only)
 LOGO_DEV_PUBLISHABLE_KEY=

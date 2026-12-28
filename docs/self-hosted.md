@@ -57,6 +57,7 @@ Keep secrets out of Git, build settings and `wrangler.jsonc`. Losing an encrypti
 | Finance | `phooey-finance` (`DB`) | `phooey-finance-files` | `phooey-finance-jobs` |
 | Invoicer | `invoicer` (`INVOICER_DB`) | — | — |
 | Budget | `phooey-budget` (`BUDGET_DB`) | `phooey-budget-files` | `phooey-budget-jobs` |
+| Merchant icons | `phooey-suite-merchants` (`MERCHANT_DB`) | `phooey-suite-merchant-icons` | — |
 
 ### 4. Check all three apps
 
@@ -64,7 +65,7 @@ Keep secrets out of Git, build settings and `wrangler.jsonc`. Losing an encrypti
 2. **Invoicer** — Open it from Finance or add `/invoicer/` to the address. It shares your Finance session. Save a draft and preview the PDF.
 3. **Budget** — Open `/budget/`, select **Sign in** and enter the same owner key in **Access key**. Set your time zone and currency. Add a test account and check that it stays saved after you sign out and back in.
 
-Finance and Invoicer sign out together. Budget has a separate session. On a shared device, sign out of both sessions. Your three databases stay separate. Saving an invoice won't create a Finance transaction.
+Finance and Invoicer sign out together. Budget has a separate session. On a shared device, sign out of both sessions. Your three ledger databases stay separate. Budget and Finance share a [merchant icon directory](payees.md#merchant-icons) on your own installation. Saving an invoice won't create a Finance transaction.
 
 To invite someone into Budget, open **Settings → Household & sharing** and choose **Viewer** or **Editor**. Send their one-time link privately. It expires after 24 hours. Have them save their personal key. They can see the household's full history, with no access to your business apps.
 
@@ -74,7 +75,7 @@ To invite someone into Budget, open **Settings → Household & sharing** and cho
 - **Budget** — As Owner, open **Settings → Data → JSON backup → Download backup**.
 - **Invoicer** — [Export the Invoicer D1 database](https://developers.cloudflare.com/d1/best-practices/import-export-data/) separately. It holds customers, invoices and numbering.
 
-Store exports securely outside the project. For full recovery, back up all three databases, both private buckets, the release revision, the Worker configuration and the original secrets. Keep secrets separate from data. See [Finance recovery](operations.md) and [Budget recovery and file retention](budget-files.md#backups-and-recovery). Keep both buckets private and preserve unfinished imports.
+Store exports securely outside the project. For full recovery, back up all four databases, all three private buckets, the release revision, the Worker configuration and the original secrets. Keep secrets separate from data. See [Finance recovery](operations.md) and [Budget recovery and file retention](budget-files.md#backups-and-recovery). Keep all buckets private and preserve unfinished imports.
 
 ## Deploy the suite with Wrangler
 
@@ -106,13 +107,15 @@ Check that `phooey-suite` and the names below are unused. Save each D1 `database
 npx wrangler d1 create phooey-finance --no-update-config
 npx wrangler d1 create invoicer --no-update-config
 npx wrangler d1 create phooey-budget --no-update-config
+npx wrangler d1 create phooey-suite-merchants --no-update-config
+npx wrangler r2 bucket create phooey-suite-merchant-icons --no-update-config
 npx wrangler r2 bucket create phooey-finance-files --no-update-config
 npx wrangler r2 bucket create phooey-budget-files --no-update-config
 npx wrangler queues create phooey-finance-jobs
 npx wrangler queues create phooey-budget-jobs
 ```
 
-In [wrangler.suite.jsonc](../wrangler.suite.jsonc), replace the three `database_id` placeholders. Match `DB` to Finance, `INVOICER_DB` to Invoicer and `BUDGET_DB` to Budget. Keep the binding names. If you chose different resource names, update them throughout the file, including both queue entries and `BUDGET_QUEUE`.
+In [wrangler.suite.jsonc](../wrangler.suite.jsonc), replace the four `database_id` placeholders. Use the merchant database for `MERCHANT_DB`. Match `DB` to Finance, `INVOICER_DB` to Invoicer and `BUDGET_DB` to Budget. Keep the binding names. If you chose different resource names, update them throughout the file, including both queue entries and `BUDGET_QUEUE`.
 
 ### Check the build and publish
 
@@ -124,7 +127,7 @@ npm run build:suite
 npx wrangler deploy --dry-run --config wrangler.suite.jsonc
 ```
 
-Check for three databases, two buckets and two queues. Run each [secret command](https://developers.cloudflare.com/workers/configuration/secrets/) separately and paste the matching value at the prompt. Saving a secret changes the live Worker. Confirm creation only for the intended new site.
+Check for four databases, three buckets and two queues. Run each [secret command](https://developers.cloudflare.com/workers/configuration/secrets/) separately and paste the matching value at the prompt. Saving a secret changes the live Worker. Confirm creation only for the intended new site.
 
 ```sh
 npx wrangler secret put ADMIN_KEY --config wrangler.suite.jsonc
@@ -139,8 +142,10 @@ Verify each database before confirming migrations. Open the printed HTTPS addres
 
 [Back up first](#5-back-up-your-data). Keep the Worker name, routes, database IDs, buckets, queues and all secrets. Rolling back code won't undo migrations.
 
+When upgrading from a version without [merchant icons](payees.md#merchant-icons), create only the merchant D1 database and private R2 bucket listed above. Fill in the new database ID and keep the Images binding and five-minute trigger to start independent favicon discovery. If using the deployment button, update the source pin to a published release containing the matching Worker code.
+
 - **Button** — In your template repository, compare the new release's `wrangler.suite.jsonc` with `wrangler.jsonc`. Preserve your bindings and the template's `source/` paths. Change `revision` in `build.sh` to the full public commit ID. Pushing to the connected production branch can trigger a live deployment.
-- **Wrangler** — Carry over your configuration, reinstall dependencies, repeat the source link and dry run, then use `npm run deploy:suite`. Skip resource and secret creation.
+- **Wrangler** — Carry over your configuration, reinstall dependencies, repeat the source link and dry run, then use `npm run deploy:suite`. Reuse all existing resources and secrets.
 - **Finance and Invoicer only** — Follow the [suite upgrade](budget.md#upgrade-a-self-hosted-suite) before adding Budget. Both bundles default to the same Worker name.
 - **Individual accounts** — Use the [Account maintenance instructions](self-hosted-account.md#updates-and-recovery). Never apply the one-key migrations to a shard.
 
