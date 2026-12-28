@@ -57,6 +57,22 @@ describe('Finance account service', () => {
     expect(db.prepare('SELECT email FROM "user" WHERE socialAccountId=?').all('link-id')).toEqual([{ email }])
   })
 
+  it.each(['Apple', 'Google'])('creates one verified %s profile only on explicit signup', async provider => {
+    const signup = { action: 'provider-signup', provider: provider.toLowerCase(), subject: 'new-user', email }
+    const login = { action: 'provider-login', provider: signup.provider, subject: signup.subject }
+    expect((await post(login)).status).toBe(409)
+    expect((await post({ ...signup, email: 'invalid' })).status).toBe(409)
+    expect(db.prepare('SELECT * FROM "user"').all()).toEqual([])
+    for (const input of [signup, signup, login]) {
+      expect(await (await post(input)).json()).toEqual({ subject: signup.subject })
+    }
+    expect((await post({ ...signup, email: 'another@example.test' })).status).toBe(409)
+    expect(db.prepare('SELECT email,emailVerified,password,socialAccountType,socialAccountId FROM "user"').all())
+      .toEqual([{ email, emailVerified: 1, password: null, socialAccountType: provider, socialAccountId: signup.subject }])
+    db.exec('UPDATE "user" SET isActive=0')
+    expect((await post(signup)).status).toBe(409)
+  })
+
   it('notifies the owner after a social method changes without emailing credentials', async () => {
     expect((await post({ action: 'notify', email, provider: 'google', change: 'linked' })).ok).toBe(true)
     const message = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))

@@ -13,8 +13,6 @@
   <a href="https://getinvoicer.phooey.foo/"><img src="docs/readme/invoicer.png" width="232" alt="phooey! invoicer — Bill clients and track payments"></a>
 </p>
 
-<p align="center">Much of the design you see in phooey! comes from <a href="https://github.com/letehaha/moneymatter"><strong>MoneyMatter</strong></a>.</p>
-
 <p align="center">
   <a href="https://docs.phooey.foo/">Help center</a> ·
   <a href="#self-hosting">Self-hosting</a> ·
@@ -152,4 +150,4 @@ MoneyMatter also shaped our icon picker and provided the starting point for our 
 
 ### Logo.dev
 
-[Logo.dev](https://www.logo.dev/) supplies the optional business logos shown in Budget and Finance.
+Budget and Finance use [merchant website icons](docs/payees.md#merchant-icons) first. [Logo.dev](https://www.logo.dev/) optionally finds websites and supplies fallback logos.

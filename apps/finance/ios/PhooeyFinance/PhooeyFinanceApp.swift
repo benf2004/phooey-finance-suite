@@ -32,6 +32,11 @@ final class WorkspaceSession: NSObject, ObservableObject,
   ASWebAuthenticationPresentationContextProviding
 {
   @Published var origin: URL?
+  @Published var merchantIcons = false
+  var iconScope: String {
+    guard let origin, let cookie = HTTPCookieStorage.shared.cookies(for: origin)?.first(where: { $0.name == "__Host-phooey_dashboard" }) else { return "" }
+    return base64URL(Data(SHA256.hash(data: Data((origin.absoluteString + cookie.value).utf8))))
+  }
   @Published var expired = false
   @Published var busy = false
   @Published var message: String?
@@ -180,9 +185,10 @@ final class WorkspaceSession: NSObject, ObservableObject,
     try JSONDecoder().decode(T.self, from: await data(path, query: query))
   }
   func refreshAccountURL() async {
-    struct Information: Decodable { let accountUrl: URL? }
-    if let url = try? await get("api/session") as Information, let account = url.accountUrl, account.scheme == "https" {
-      accountURL = account
+    struct Information: Decodable { let accountUrl: URL?; let merchantIcons: Bool? }
+    if let url = try? await get("api/session") as Information {
+      merchantIcons = url.merchantIcons == true
+      if let account = url.accountUrl, account.scheme == "https" { accountURL = account }
     }
   }
   func signOut() async {
@@ -199,6 +205,7 @@ final class WorkspaceSession: NSObject, ObservableObject,
       }
     }
     UserDefaults.standard.removeObject(forKey: "workspace")
+    merchantIcons = false
     origin = nil
     expired = false
     message = nil

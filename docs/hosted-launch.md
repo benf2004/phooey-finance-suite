@@ -152,3 +152,18 @@ The standalone connector at /business/tiller-connect/ is distributed with the pu
 ## Dashboard preview
 
 The hosted dashboard opens on Overview. Visitors can explore sample transactions, accounts, and categories at /dashboard-preview. Choose a total in Overview to inspect the contributing transactions. The public invoice editor runs on the Invoicer marketing origin at /demo/. Older /#editor links open the same demo. Both previews use sample data. For optional brand search setup, see [Payees and logos](payees.md).
+
+## Merchant icons
+
+Apply the Budget and Finance ledger migrations before deploying the new Workers, including installations that leave discovery off. For existing shards, generate the SQL locally for each shard separately with Node 24. Use the verified cell IDs for that shard, including unused cells.
+
+```sh
+node scripts/merchant-shard-upgrade.mts finance CELL_ID_1 CELL_ID_2
+node scripts/merchant-shard-upgrade.mts budget CELL_ID_1 CELL_ID_2
+```
+
+Review and apply only the matching product and shard SQL during an authorized upgrade. Rehearse against a backup. The script prints idempotent SQL and never contacts Cloudflare. New shards already contain the tables and triggers.
+
+For [merchant discovery](payees.md#merchant-icons), provision a separate `phooey-hosted-merchants` D1 database and a private `phooey-hosted-merchant-icons` R2 bucket. Add `merchantDatabaseId` to the verified local resources manifest. Regenerate with `npm run hosted:configure -- .private/launch/resources.json .private/launch` and regenerate any shard configs. Check that only the portal, Finance and Budget have the merchant bindings. By default the portal runs the five-minute collector. When the existing key lives on Budget, set `merchantCollector` to `budget` in the private release manifest. This runs the collector on Budget’s existing minute schedule and leaves the portal schedule unchanged. Supply `LOGO_DEV_SECRET_KEY` on the collector for automatic search and fallback downloads. Confirm provider limits and privacy disclosures before enabling live processing. Activation will scan historical records. Do not run the launch preparation flow on an existing installation.
+
+For an authorized immediate historical sweep on shared storage, after the new schedules initialize the catalog, insert `('history:budget',0)` and `('history:finance',0)` into `merchant_meta(k,v)` on MERCHANT_DB. These are dispatch offsets. A value of -1 indicates that the queue accepted all pages. Verify scan completion separately on assigned cells by checking for a null cursor in each local merchant_scan and an empty merchant_dirty. The sweep uses normal product queues, access checks and import guards. It never requests bank sync.

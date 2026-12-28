@@ -116,8 +116,13 @@
                     guard cookie == base, body == [:] else { throw URLError(.badURL) }
                     return try response(["challenge": "testChallenge"], set: ceremony)
                 }
-                guard path.hasSuffix("/finish"), cookie == base + "; " + ceremony,
-                    body == (route.hasPrefix("budget/") ? ["identityToken": "testToken"] : ["id": "testID"])
+                guard path.hasSuffix("/finish"), cookie == base + "; " + ceremony else { throw URLError(.badURL) }
+                if route.hasPrefix("budget/"), body == ["identityToken": "testToken", "signup": true] {
+                    return try response(
+                        ["next": "/cloud/security/budget/signup", "email": "provider@example.test"],
+                        set: "__Host-phooey_ceremony=" + ticket)
+                }
+                guard body == (route.hasPrefix("budget/") ? ["identityToken": "testToken"] : ["id": "testID"])
                 else { throw URLError(.badURL) }
                 if requireCode && route != "second" {
                     return try response(["next": "/cloud/security/verify"], set: "__Host-phooey_pending=" + ticket)
@@ -125,6 +130,11 @@
                 return try response(["next": .string(portal + "/cloud/budget")], set: portalCookie)
             }
             switch (origin, path) {
+            case (portal, "/cloud/security/budget/signup"):
+                guard cookie == "__Host-phooey_budget_nonce=" + nonce + "; __Host-phooey_ceremony=" + ticket,
+                    body == ["displayName": "Rain"]
+                else { return try response(status: 403) }
+                return try response(["next": .string(portal + "/cloud/budget")], set: portalCookie)
             case (budget, "/auth/mobile/start"):
                 mobileState = param("state")
                 challenge = param("challenge")

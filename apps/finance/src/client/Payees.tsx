@@ -1,3 +1,4 @@
+import { useMerchantIcon } from "../../../../packages/shared/useMerchantIcon";
 import { BusinessAvatar } from "../../../../packages/shared/BusinessAvatar";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -15,7 +16,6 @@ import {
   type Payee,
   displayPayee,
   merchantName,
-  extractedMerchant,
   payeeFor,
   matchKey,
 } from "../shared/payees";
@@ -45,19 +45,26 @@ export function usePayeeName() {
   const { payees = [] } = useWorkspace();
   return useCallback((tx: Source) => displayPayee(payees, tx), [payees]);
 }
-export function PayeeIcon({
-  name,
-  search = false,
-}: {
-  name: string;
-  search?: boolean;
-}) {
-  const { payees = [], demo, logoDevKey } = useWorkspace();
+export function PayeeIcon({ name }: { name: string }) {
+  const {
+    payees = [],
+    demo,
+    logoDevKey,
+    merchantIcons,
+    version,
+  } = useWorkspace();
   const payee = payeeFor(payees, { merchant: name, description: "" });
   const value = payee?.name || name;
+  const cached = useMerchantIcon(
+    !demo && merchantIcons ? "/api" : undefined,
+    value,
+    version,
+  );
   const logo = demo
     ? sampleBrand(value)
-    : brandUrl(logoDevKey, value, payee?.domain, !!payee || search);
+    : merchantIcons
+      ? cached
+      : brandUrl(logoDevKey, value, payee?.domain, false);
   return <BusinessAvatar name={value} logo={logo} />;
 }
 export function PayeePicker({
@@ -288,7 +295,13 @@ type Candidate = {
   last: string;
 };
 export default function Payees() {
-  const { categories, payees = [], version, logoDevKey } = useWorkspace();
+  const {
+    categories,
+    payees = [],
+    version,
+    logoDevKey,
+    merchantIcons,
+  } = useWorkspace();
   const { data, error, loading } = useAsync(
     () => api<Candidate[]>("/payee-names"),
     [version],
@@ -300,7 +313,7 @@ export default function Payees() {
   const entries = useMemo(() => {
     const groups = new Map<
       string,
-      { row: Payee; uses: number; last: string; search?: boolean }
+      { row: Payee; uses: number; last: string }
     >();
     for (const row of payees)
       groups.set(matchKey(row.name), { row, uses: 0, last: "" });
@@ -314,7 +327,6 @@ export default function Payees() {
         uses: 0,
         last: "",
       };
-      group.search ||= !!c.merchant || extractedMerchant(c.name);
       group.uses += c.uses;
       if (group.last < c.last) group.last = c.last;
       groups.set(k, group);
@@ -380,7 +392,7 @@ export default function Payees() {
           <span>Transactions</span>
           <span />
         </div>
-        {filtered.slice(0, limit).map(({ row, uses, search }) => {
+        {filtered.slice(0, limit).map(({ row, uses }) => {
           const c = categories.find((c) => c.id === row.category_id);
           return (
             <button
@@ -390,7 +402,7 @@ export default function Payees() {
               onClick={() => setEditing(row)}
             >
               <span className="pf-name">
-                <PayeeIcon name={row.name} search={search} />
+                <PayeeIcon name={row.name} />
                 <span>
                   <strong>{row.name}</strong>
                   {row.aliases.length > 0 && (
@@ -439,10 +451,16 @@ export default function Payees() {
           Show more payees
         </Button>
       )}
-      {logoDevKey && (
+      {merchantIcons && (
+        <p className="pf-note">
+          A saved domain overrides automatic matching. Icons come from business
+          websites and, when configured, Logo.dev.
+        </p>
+      )}
+      {logoDevKey && !merchantIcons && (
         <p className="pf-note">
           <Globe size={15} aria-hidden="true" />
-          Logos load from Logo.dev using a domain or payee name.
+          Logos load from Logo.dev using a business domain.
         </p>
       )}
       {editing && (

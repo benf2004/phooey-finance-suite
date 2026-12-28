@@ -250,9 +250,12 @@ private struct PayeeLibrary: View {
                         selected = item
                     } label: {
                         HStack(spacing: 12) {
-                            LedgerSymbol(
-                                icon: "storefront", color: .indigo,
-                                initials: String(item["name"].string.prefix(1)).uppercased())
+                            if (store.session["merchantIcons"].bool || !store.online) && item["logo"].string.isEmpty {
+                                BudgetMerchantIcon(name: item["name"].string, size: 36)
+                            } else {
+                                LedgerSymbol(icon: "storefront", color: .indigo,
+                                    initials: String(item["name"].string.prefix(1)).uppercased())
+                            }
                             VStack(alignment: .leading) {
                                 Text(item["name"].string)
                                 if !item["aliases"].array.isEmpty {

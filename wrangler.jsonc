@@ -19,12 +19,15 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "apps/finance/migrations",
     },
+    { "binding": "MERCHANT_DB", "database_name": "phooey-finance-merchants", "database_id": "00000000-0000-0000-0000-000000000003" }
   ],
+  "images": { "binding": "IMAGES" },
   "r2_buckets": [
     {
       "binding": "FILES",
       "bucket_name": "phooey-finance-files",
     },
+    { "binding": "MERCHANT_ICONS", "bucket_name": "phooey-finance-merchant-icons" }
   ],
   "queues": {
     "producers": [
@@ -42,7 +45,7 @@
     ],
   },
   "triggers": {
-    "crons": ["17 6,18 * * *"],
+    "crons": ["*/5 * * * *", "17 6,18 * * *"],
   },
   "vars": {
     "APP_NAME": "phooey! finance",

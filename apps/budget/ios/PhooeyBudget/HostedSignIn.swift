@@ -6,7 +6,8 @@ import Foundation
 @MainActor
 final class HostedSignIn {
     enum Step {
-        case signIn, signUp, verifySignup, create, recover, verifyReset, reset, verifyEmail, authenticator
+        case signIn, signUp, verifySignup, create, providerProfile, recover, verifyReset, reset, verifyEmail, authenticator
+        var needsName: Bool { self == .create || self == .providerProfile }
         var needsEmail: Bool { self == .signIn || self == .signUp || self == .recover }
         var needsCode: Bool { [.verifySignup, .verifyReset, .verifyEmail, .authenticator].contains(self) }
         var needsPassword: Bool { self == .signIn || self == .create || self == .reset }
@@ -32,6 +33,7 @@ final class HostedSignIn {
     private var nonce = ""
     private var parameters: [String: String] = [:]
     private var email = ""
+    private(set) var providerEmail: String?
     private var verification = ""
     private var state: String { parameters["state"] ?? "" }
     private var loginCookie: String { "__Host-phooey_login=" + state }
@@ -76,10 +78,22 @@ final class HostedSignIn {
             verification = reply["ticket"].string
             guard !verification.isEmpty else { throw interrupted }
             return .next(.create)
-        case .create:
+        case .create, .providerProfile:
             let display = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard (1...80).contains(display.utf16.count) else {
-                throw BudgetFailure("Enter a name of up to 80 characters.")
+            guard (1...80).contains(display.utf16.count),
+                display.range(of: #"[\p{Cc}\p{Zl}\p{Zp}]"#, options: .regularExpression) == nil
+            else { throw BudgetFailure("Enter a name of up to 80 characters on one line.") }
+            if step == .providerProfile {
+                guard providerEmail != nil, !verification.isEmpty else { throw interrupted }
+                let reply = try await http.request(
+                    portal + "/cloud/security/budget/signup", method: "POST",
+                    body: try JSONEncoder().encode(["displayName": display]),
+                    cookie: nonceCookie + "; __Host-phooey_ceremony=" + verification)
+                guard reply.status == 200 else {
+                    if reply.status == 400 { throw BudgetFailure("Sign-up expired. Go back and start again.") }
+                    throw providerError(reply)
+                }
+                return try await primaryResult(reply, next: reply.json["next"].string)
             }
             let reply = try await signup(
                 ["ticket": verification, "password": password, "displayName": display],
@@ -254,9 +268,17 @@ final class HostedSignIn {
         return try await startProvider(method)
     }
 
-    func provider(_ method: BudgetProvider, authorize: Authorize) async throws -> Result {
+    func provider(_ method: BudgetProvider, signup: Bool = false, authorize: Authorize) async throws -> Result {
+        guard !signup || method != .passkey else { throw interrupted }
         if method == .passkey { try await begin() }
-        let reply = try await credential(method, second: false, authorize: authorize)
+        let reply = try await credential(method, second: false, signup: signup, authorize: authorize)
+        if signup, reply.json["next"] == "/cloud/security/budget/signup" {
+            let address = reply.json["email"].string
+            guard !address.isEmpty else { throw interrupted }
+            verification = try reply.cookie("__Host-phooey_ceremony").value
+            providerEmail = address
+            return .next(.providerProfile)
+        }
         return try await primaryResult(reply, next: reply.json["next"].string)
     }
 
@@ -267,7 +289,9 @@ final class HostedSignIn {
         return try await handoff(reply)
     }
 
-    private func credential(_ method: BudgetProvider, second: Bool, authorize: Authorize) async throws -> BudgetHTTP.Reply {
+    private func credential(
+        _ method: BudgetProvider, second: Bool, signup: Bool = false, authorize: Authorize
+    ) async throws -> BudgetHTTP.Reply {
         let path = method == .passkey ? (second ? "second" : "login") : "budget/" + method.rawValue
         let url = portal + "/cloud/security/" + path
         let options: BudgetHTTP.Reply
@@ -295,7 +319,8 @@ final class HostedSignIn {
         guard options.status == 200 else { throw providerError(options) }
         let ceremony = try options.cookie("__Host-phooey_ceremony").value
         try Task.checkCancellation()
-        let assertion = try await authorize(method, options.json, second)
+        var assertion = try await authorize(method, options.json, second)
+        if signup { assertion["signup"] = true }
         try Task.checkCancellation()
         let reply = try await http.request(
             url + "/finish", method: "POST", body: try assertion.encoded(),

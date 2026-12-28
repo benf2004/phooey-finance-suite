@@ -153,7 +153,8 @@ try {
     suite.assets.directory = join(root, "../..", suite.assets.directory);
     for (const db of suite.d1_databases) {
       db.database_id = randomUUID();
-      db.migrations_dir = join(root, "../..", db.migrations_dir);
+      if (db.binding !== "MERCHANT_DB")
+        db.migrations_dir = join(root, "../..", db.migrations_dir);
     }
     for (const q of suite.queues.consumers) q.max_batch_timeout = 1;
     await writeFile(config, JSON.stringify(suite));
@@ -275,7 +276,23 @@ try {
   assert.equal((await api(report, guest)).value.remaining, 15750);
   await api(base + "/actions", guest, purchase, 403);
   await api(base + "/export", guest, undefined, 403);
-  const viewer = (await api("/session", guest)).value.userId;
+  const session = (await api("/session", guest)).value;
+  const viewer = session.userId;
+  assert.equal(session.merchantIcons, bundled);
+  assert.deepEqual(
+    (
+      await api(base + "/merchant-icons", guest, {
+        names: ["Jane Smith", "Starbucks"],
+      })
+    ).value.icons,
+    [null, null],
+  );
+  await api(
+    "/households/another/merchant-icons",
+    guest,
+    { names: ["Starbucks"] },
+    404,
+  );
   await api(
     base + "/members/" + viewer,
     owner,

@@ -1,3 +1,5 @@
+import { work } from "../../../packages/merchant-icons/catalog";
+import { background } from "../../../packages/merchant-icons/scan";
 import { subscriptionPilot } from "./subscription-rollout";
 import { headroom } from "./shards";
 import { maintenance } from "../../../packages/shards/storage";
@@ -829,6 +831,7 @@ export default {
   async scheduled(event: ScheduledController, env: HostedEnv) {
     if(env.PHOOEY_MAINTENANCE==="true")return;
     if (!env.WORKSPACE_ID) {
+      if (event.cron === "*/5 * * * *") return background(() => work(env, "hosted"));
       await retryClosures(env);
       await refreshHeldCheckouts(env);
       await refreshApple(env);

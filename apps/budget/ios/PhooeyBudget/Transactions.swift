@@ -1,5 +1,23 @@
 import SwiftUI
 
+struct BudgetMerchantIcon: View {
+    @Environment(BudgetStore.self) private var store
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        MerchantIcon(label: name, scope: store.scope, size: size) {
+            guard store.online, store.session["merchantIcons"].bool else { throw URLError(.notConnectedToInternet) }
+            let reply = try await store.request("/merchant-icons", method: "POST", body: ["names": [.string(name)]])
+            return reply["icons"].array.first?.string
+        } fetch: { id in
+            let reply = try await store.request("/merchant-icons/" + id + "?json=1")
+            guard let data = Data(base64Encoded: reply["data"].string) else { throw URLError(.cannotDecodeContentData) }
+            return data
+        }
+    }
+}
+
 private struct TransactionSymbol: View {
     @Environment(BudgetStore.self) private var store
     let entry: JSON
@@ -9,7 +27,15 @@ private struct TransactionSymbol: View {
         let transfer = entry.ledgerType == "transfer"
         let split = !entry["splits"].array.isEmpty
         let category = store.category(entry["categoryId"].string)
-        if !transfer && !split && !category.isNull {
+        let label = entry["payee"].string.ledgerTrim
+        let saved = store.data["payees"].array.first {
+            $0.id == entry["payeeId"].string || $0["name"].string.caseInsensitiveCompare(label) == .orderedSame
+                || $0["aliases"].array.contains { $0.string.caseInsensitiveCompare(label) == .orderedSame }
+        }
+        if !transfer && !label.isEmpty && (store.session["merchantIcons"].bool || !store.online)
+            && (saved?["logo"].string ?? "").isEmpty {
+            BudgetMerchantIcon(name: saved?["name"].string ?? label, size: size)
+        } else if !transfer && !split && !category.isNull {
             CategoryIcon(category: category, size: size, date: entry["date"].string)
         } else {
             let tint = transfer ? Color.budgetInk : Color.budgetMuted

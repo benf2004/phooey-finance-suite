@@ -33,6 +33,8 @@ Cloudflare runs Budget even when your computer is off. Each binding below is the
 | --- | --- | --- | --- |
 | Worker | `phooey-budget` | — | Serves the website and runs scheduled tasks |
 | D1 database | `phooey-budget` | `DB` | Stores household records and membership |
+| D1 database | `phooey-budget-merchants` | `MERCHANT_DB` | Independent [merchant directory](payees.md#merchant-icons) |
+| Private R2 bucket | `phooey-budget-merchant-icons` | `MERCHANT_ICONS` | Cached square icons |
 | Private R2 bucket | `phooey-budget-files` | `FILES` | Holds files and recovery copies |
 | Queue | `phooey-budget-jobs` | `JOBS` | Processes background jobs such as imports |
 
@@ -85,15 +87,17 @@ Check that the [default names](#where-your-data-lives) are unused in that accoun
 
 ```sh
 npx wrangler d1 create phooey-budget --no-update-config
+npx wrangler d1 create phooey-budget-merchants --no-update-config
+npx wrangler r2 bucket create phooey-budget-merchant-icons --no-update-config
 npx wrangler r2 bucket create phooey-budget-files --no-update-config
 npx wrangler queues create phooey-budget-jobs
 ```
 
-Copy the `database_id` from the first command. Run `npx wrangler d1 list` to find it again.
+Copy both D1 IDs and keep their database names. Run `npx wrangler d1 list` to find it again.
 
 ### 3. Connect the database and check the build
 
-Open [apps/budget/wrangler.jsonc](../apps/budget/wrangler.jsonc). Replace `00000000-0000-0000-0000-000000000002` with your D1 ID, keeping the quotes. If you renamed resources, update `name`, `database_name`, `bucket_name` and both `queue` entries as needed. Keep the binding names unchanged.
+Open [apps/budget/wrangler.jsonc](../apps/budget/wrangler.jsonc). Replace `00000000-0000-0000-0000-000000000002` with your Budget D1 ID and the placeholder ending in `003` with the merchant D1 ID, keeping the quotes. If you renamed resources, update `name`, `database_name`, `bucket_name` and both `queue` entries as needed. Keep the binding names unchanged.
 
 For an unchanged public release, run these lines in the same terminal. If you changed the code, use [your published revision](budget.md#promo-and-release-source) for the source link.
 
@@ -131,4 +135,4 @@ To share the household, open **Settings → Household & sharing**, choose **View
 
 ## Existing installations
 
-[Back up first](#back-up-your-data) and review the [Budget upgrade checks](../apps/budget/docs/planning-upgrade.md). Carry over your Worker name, routes, D1 ID, bucket, queue and secrets. Verify the account and database, repeat the [source link and dry run](#3-connect-the-database-and-check-the-build), then [publish](#5-publish-budget). Check balances and household access.
+Create the two merchant resources above for [automatic icons](payees.md#merchant-icons) before the first upgrade. [Back up first](#back-up-your-data) and review the [Budget upgrade checks](../apps/budget/docs/planning-upgrade.md). Carry over your Worker name, routes, D1 ID, bucket, queue and secrets. Verify the account and database, repeat the [source link and dry run](#3-connect-the-database-and-check-the-build), then [publish](#5-publish-budget). Check balances and household access.

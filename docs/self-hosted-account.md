@@ -37,6 +37,8 @@ npx wrangler d1 create my-phooey-invoicer --no-update-config
 npx wrangler kv namespace create my-phooey-identity --no-update-config
 ```
 
+For [merchant icons](payees.md#merchant-icons), also create an empty `my-phooey-portal-merchants` D1 database and a private `my-phooey-portal-merchant-icons` bucket. Put that database ID in a top-level `merchantDatabaseId` field in `site.json`. No Logo.dev secret is required.
+
 Copy each D1 `database_id` to its matching field under `databases` in `site.json`. For example, `my-phooey-finance` goes in `finance`. Copy the [KV namespace](https://developers.cloudflare.com/kv/get-started/) ID into `kv`. The identity database and KV namespace have different IDs.
 
 | Store | Contents |

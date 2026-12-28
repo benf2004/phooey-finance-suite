@@ -18,6 +18,7 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
   }));
   const manifest = {
     logoDevPublishableKey: "pk_test",
+    merchantDatabaseId: undefined as string | undefined,
     appOrigin: "https://app.example.test",
     portalOrigin: "https://site.example.test",
     budgetOrigin: "https://budget.example.test",
@@ -81,6 +82,27 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
         ?.state,
     ).toBe("retired");
     raw.close();
+    manifest.merchantDatabaseId = slots[1].databaseId;
+    expect(generate).toThrow();
+    manifest.merchantDatabaseId = randomUUID();
+    generate();
+    for (const worker of ["portal", "budget", "west", "east-a"]) {
+      const config = file(worker);
+      expect(config.d1_databases.at(-1)).toMatchObject({
+        binding: "MERCHANT_DB",
+        database_id: manifest.merchantDatabaseId,
+      });
+      expect(config.r2_buckets.at(-1).binding).toBe("MERCHANT_ICONS");
+      expect(config.images.binding).toBe("IMAGES");
+      expect(config.triggers.crons.includes("*/5 * * * *")).toBe(
+        worker === "portal",
+      );
+    }
+    expect(JSON.stringify(file("west-invoicer"))).not.toContain("MERCHANT_DB");
+    Object.assign(manifest, {merchantCollector: "budget"});
+    generate();
+    expect(file("budget").vars.MERCHANT_COLLECTOR).toBe("budget");
+    expect(file("portal").triggers.crons).not.toContain("*/5 * * * *");
     const promo = manifest.budgetPromoOrigin;
     manifest.budgetPromoOrigin = manifest.budgetOrigin;
     expect(generate).toThrow();

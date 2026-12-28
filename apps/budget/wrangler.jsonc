@@ -22,13 +22,16 @@
       "database_name": "phooey-budget",
       "database_id": "00000000-0000-0000-0000-000000000002",
       "migrations_dir": "migrations"
-    }
+    },
+    { "binding": "MERCHANT_DB", "database_name": "phooey-budget-merchants", "database_id": "00000000-0000-0000-0000-000000000003" }
   ],
+  "images": { "binding": "IMAGES" },
   "r2_buckets": [
     {
       "binding": "FILES",
       "bucket_name": "phooey-budget-files"
-    }
+    },
+    { "binding": "MERCHANT_ICONS", "bucket_name": "phooey-budget-merchant-icons" }
   ],
   "queues": {
     "producers": [
@@ -46,7 +49,7 @@
     ]
   },
   "triggers": {
-    "crons": [
+    "crons": ["*/5 * * * *",
       "37 * * * *"
     ]
   },

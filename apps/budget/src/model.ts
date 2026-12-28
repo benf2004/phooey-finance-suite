@@ -295,6 +295,7 @@ export type Action =
 export type Member = { id: string; name: string; role: Role };
 export type Household = { id: string; name: string; role: Role };
 export type Session = {
+  merchantIcons?: boolean;
   logoDevKey?: string;
   userId: string;
   name: string;

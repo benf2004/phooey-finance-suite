@@ -1,3 +1,4 @@
+import { useMerchantIcon } from "../../../../packages/shared/useMerchantIcon";
 import { accountColor } from "../../../../packages/shared/ledger-colors";
 import { Context } from "./workspace";
 import { brandUrl, sampleBrand } from "../../../../packages/shared/brands";
@@ -40,6 +41,16 @@ export function PayeeIcon({
   const manual = payee?.logo;
   // An explicit logo takes priority. A remote editor link is never requested
   // directly by the register, including if the automatic provider is offline.
+  const directory = workspace?.session?.merchantIcons;
+  const cached = useMerchantIcon(
+    directory && !workspace.demo && lookup && !manual && workspace.household
+      ? import.meta.env.BASE_URL +
+          "api/households/" +
+          encodeURIComponent(workspace.household.id)
+      : undefined,
+    label,
+    workspace?.data?.revision,
+  );
   const logo = manual
     ? typeof location !== "undefined" &&
       manual.startsWith(location.origin + "/")
@@ -48,7 +59,9 @@ export function PayeeIcon({
     : workspace?.demo
       ? sampleBrand(label)
       : lookup && workspace?.household
-        ? brandUrl(workspace.session?.logoDevKey, label)
+        ? directory
+          ? cached
+          : brandUrl(workspace.session?.logoDevKey, label, undefined, false)
         : undefined;
   const localLogo = logo && logo !== failed;
   return (
