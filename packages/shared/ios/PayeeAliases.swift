@@ -73,7 +73,9 @@ struct AliasEditor: View {
                         .focused($focus, equals: alias.id)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().frame(minHeight: 44)
                     if !alias.label.isEmpty && !payee.isEmpty && alias.label != payee {
-                        PayeeExample(original: alias.label, name: payee)
+                        Label(payee, systemImage: "arrow.turn.down.right")
+                            .font(.subheadline.weight(.medium))
+                            .accessibilityLabel("Appears as \(payee)")
                     }
                     if alias.mode != "exact", alias.mode != nil, !alias.key.isEmpty, alias.key.count < 4 {
                         Label("Short aliases can match unrelated payees.", systemImage: "exclamationmark.triangle")
