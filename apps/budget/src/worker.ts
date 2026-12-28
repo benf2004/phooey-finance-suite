@@ -1,3 +1,4 @@
+import { refreshIcons, savedIconStatus } from "../../../packages/merchant-icons/refresh";
 import { dispatchHistory } from "../../../packages/merchant-icons/history";
 import { background } from "../../../packages/merchant-icons/scan";
 import {
@@ -240,6 +241,15 @@ async function route(
       .parse(await body(req, 65536));
     return Response.json({ icons: await budgetIcons(env, ctx.db, names) });
   }
+  if (method === "POST" && rest === "/merchant-icons/status") {
+    const { domain, retry } = z
+      .object({ domain: z.string().max(253), retry: z.boolean().default(false) })
+      .parse(await body(req, 2048));
+    check(!retry || h.role !== "viewer", 403, "Viewers have read-only access.");
+    return Response.json(await savedIconStatus(env, domain, retry, (site) =>
+      hasBudgetDomain(ctx.db, site),
+    ));
+  }
   if (read && rest.startsWith("/merchant-icons/"))
     return serve(
       env,
@@ -378,7 +388,17 @@ async function route(
       key,
       fingerprint,
     );
-    if (enabled(env)) execution?.waitUntil(scanBudget(env, ctx.db, h.id));
+    if (enabled(env)) {
+      const edited = new Set(actions.flatMap((a) =>
+        a.kind === "payee" && a.value.domain ? [a.value.id] : [],
+      ));
+      const domains = (data.payees ?? []).flatMap((p) =>
+        edited.has(p.id) && p.domain ? [p.domain] : [],
+      );
+      if (domains.length)
+        execution?.waitUntil(background(() => refreshIcons(env, domains)));
+      execution?.waitUntil(scanBudget(env, ctx.db, h.id));
+    }
     if (h.label !== data.settings.name)
       await registry(env)
         .prepare(

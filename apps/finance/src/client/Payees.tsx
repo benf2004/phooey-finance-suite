@@ -1,3 +1,4 @@
+import { PayeeIconEditor } from "../../../../packages/shared/PayeeIconEditor";
 import { formatMoney } from "../shared/money";
 import {
   PayeeActivity,
@@ -47,7 +48,7 @@ export function PayeeIcon({ name }: { name: string }) {
   const payee = payeeFor(payees, { merchant: name, description: "" });
   const value = payee?.name || name;
   const cached = useMerchantIcon(
-    !demo && merchantIcons ? "/api" : undefined,
+    !demo && merchantIcons && !payee?.customIcon ? "/api" : undefined,
     value,
     version,
   );
@@ -56,7 +57,7 @@ export function PayeeIcon({ name }: { name: string }) {
     : merchantIcons
       ? cached
       : brandUrl(logoDevKey, value, payee?.domain, false);
-  return <BusinessAvatar name={value} logo={logo} />;
+  return <BusinessAvatar name={value} logo={payee?.customIcon || logo} />;
 }
 export function PayeePicker({
   value,
@@ -136,7 +137,16 @@ function PayeeDetails({
   choose: (p?: Payee) => void;
   selectionFor: ReturnType<typeof useHistorySelection>;
 }) {
-  const { categories, refresh, notify, payees = [] } = useWorkspace();
+  const {
+    categories,
+    refresh,
+    notify,
+    payees = [],
+    demo,
+    merchantIcons,
+  } = useWorkspace();
+  const [customIcon, setIcon] = useState(item.customIcon);
+  const [iconBusy, setIconBusy] = useState(false);
   const [name, setName] = useState(item.name),
     [aliases, setAliases] = useState(() => linkNames(item, names)),
     [domain, setDomain] = useState(item.domain),
@@ -154,6 +164,7 @@ function PayeeDetails({
       category_id: category || null,
       tags,
       domain: domain.trim(),
+      customIcon,
     },
     aliases,
   );
@@ -169,7 +180,7 @@ function PayeeDetails({
     name.trim() ? change : undefined,
   );
   async function save(remove = false) {
-    if (busy || (!remove && blocked)) return;
+    if (busy || iconBusy || (!remove && blocked)) return;
     setBusy(true);
     setError("");
     try {
@@ -277,6 +288,17 @@ function PayeeDetails({
             placeholder="example.com or paste a URL"
           />
         </Field>
+        <PayeeIconEditor
+          base={merchantIcons && !demo ? "/api" : undefined}
+          name={name}
+          savedName={item.revision ? item.name : undefined}
+          domain={domain}
+          saved={item.domain}
+          icon={customIcon}
+          change={setIcon}
+          busy={iconBusy}
+          setBusy={setIconBusy}
+        />
         <div className="pf-caption">
           <Tag size={16} />
           Future transactions
@@ -349,7 +371,7 @@ function PayeeDetails({
                 Remove
               </Button>
             )}
-            <Button busy={busy} disabled={blocked}>
+            <Button busy={busy} disabled={blocked || iconBusy}>
               <Check size={16} />
               {merging
                 ? "Merge payees"

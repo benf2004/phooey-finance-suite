@@ -1,3 +1,4 @@
+import { PayeeIconEditor } from "../../../../packages/shared/PayeeIconEditor";
 import { PayeeActivity } from "../../../../packages/shared/PayeeActivity";
 import { PayeeDirectory } from "../../../../packages/shared/PayeeDirectory";
 import {
@@ -91,7 +92,8 @@ function PayeeDetails({
   choose: (p?: Payee) => void;
   selectionFor: ReturnType<typeof useHistorySelection>;
 }) {
-  const { data, save, close, edit, go } = useBudget();
+  const { data, save, close, edit, go, session, demo, household } = useBudget();
+  const [iconBusy, setIconBusy] = useState(false);
   const [initial] = useState<Payee>(
     () =>
       item ?? {
@@ -162,6 +164,7 @@ function PayeeDetails({
           : undefined
       }
       close={close}
+      saveDisabled={iconBusy}
       onSave={edit ? () => save({ kind: "payee", value, ids }) : undefined}
     >
       {edit ? (
@@ -261,6 +264,23 @@ function PayeeDetails({
                   />
                 </label>
               </div>
+              <PayeeIconEditor
+                base={
+                  session.merchantIcons && !demo
+                    ? import.meta.env.BASE_URL +
+                      "api/households/" +
+                      encodeURIComponent(household.id)
+                    : undefined
+                }
+                name={p.name}
+                savedName={item?.name}
+                domain={p.domain ?? ""}
+                saved={initial.domain}
+                icon={p.customIcon}
+                change={(customIcon) => set((old) => ({ ...old, customIcon }))}
+                busy={iconBusy}
+                setBusy={setIconBusy}
+              />
             </div>
           </details>
         </fieldset>

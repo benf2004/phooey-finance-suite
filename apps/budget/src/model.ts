@@ -136,6 +136,7 @@ export type Payee = {
   aliases: string[];
   aliasModes?: Record<string, AliasMode>;
   domain?: string;
+  customIcon?: string;
   categoryId?: string;
   tags?: string[];
   location?: string;

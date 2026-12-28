@@ -1,0 +1,49 @@
+.payee-image-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.payee-image-control .pf-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  --suite-surface: var(--paper, var(--surface));
+  --suite-ink: var(--ink);
+}
+.payee-image-control > div {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+.payee-image-control button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 34px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+.payee-image-control button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.payee-image-control button:hover:enabled {
+  background: var(--tint, var(--green-soft));
+}
+.payee-image-control input[hidden] {
+  display: none;
+}
+.payee-image-control small {
+  width: 100%;
+  color: var(--red, var(--ink));
+  font-size: inherit;
+}

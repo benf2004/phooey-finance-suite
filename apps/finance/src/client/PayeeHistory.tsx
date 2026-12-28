@@ -46,7 +46,7 @@ export function usePastNames(
     change &&
     JSON.stringify({
       ...change,
-      value: { ...change.value, category_id: null, tags: [], domain: "" },
+      value: { ...change.value, category_id: null, tags: [], domain: "", customIcon: undefined },
     });
   const [state, set] = useState<{
     key: string;

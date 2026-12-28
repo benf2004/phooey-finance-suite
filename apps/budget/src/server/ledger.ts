@@ -1,3 +1,4 @@
+import { validCustomIcon } from "../../../../packages/shared/custom-icon";
 import {
   accountKinds,
   vehicleSchema,
@@ -87,6 +88,7 @@ export const payeeSchema = z.object({
   aliasModes: z
     .record(z.string().min(1).max(500), z.enum(["contains", "starts", "exact"]))
     .optional(),
+  customIcon: z.string().refine(validCustomIcon, "Choose a 64px PNG icon.").optional(),
   domain: z
     .string()
     .trim()
@@ -850,6 +852,7 @@ function extendedAction(data: Data, a: Action): boolean {
             .map((n) => [n, modes[n]]),
         );
       p.domain ??= old?.domain;
+      p.customIcon ??= old?.customIcon;
       const names = new Set([p.name, ...p.aliases].map(aliasKey));
       const conflict = list.find(
         (item) =>

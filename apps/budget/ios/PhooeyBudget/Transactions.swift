@@ -1,19 +1,56 @@
 import SwiftUI
+import ImageIO
 
 struct BudgetMerchantIcon: View {
     @Environment(BudgetStore.self) private var store
     let name: String
     let size: CGFloat
 
+    var automaticOnly = false
+    static func cacheScope(_ scope: String, domain: String) -> String {
+        // Keep existing automatic icons offline, even across the upgrade.
+        domain.isEmpty ? scope : scope + "\u{0}website:" + domain
+    }
+
+    private static let prefix = "data:image/png;base64,"
+    static func decode(_ value: String) -> UIImage? {
+        guard value.hasPrefix(prefix), value.utf8.count <= 24576,
+              let bytes = Data(base64Encoded: String(value.dropFirst(prefix.count))) else { return nil }
+        return UIImage(data: bytes)
+    }
+    static func thumbnail(_ bytes: Data) -> String? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 64]
+        guard !bytes.isEmpty, let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format).pngData { _ in
+            let w = CGFloat(cg.width), h = CGFloat(cg.height)
+            UIImage(cgImage: cg).draw(in: CGRect(x: (64-w)/2, y: (64-h)/2, width: w, height: h))
+        }
+        let value = prefix + png.base64EncodedString()
+        return value.utf8.count <= 24576 ? value : nil
+    }
     var body: some View {
-        MerchantIcon(label: name, scope: store.scope, size: size) {
-            guard store.online, store.session["merchantIcons"].bool else { throw URLError(.notConnectedToInternet) }
-            let reply = try await store.request("/merchant-icons", method: "POST", body: ["names": [.string(name)]])
-            return reply["icons"].array.first?.string
-        } fetch: { id in
-            let reply = try await store.request("/merchant-icons/" + id + "?json=1")
-            guard let data = Data(base64Encoded: reply["data"].string) else { throw URLError(.cannotDecodeContentData) }
-            return data
+        let payee = store.data["payees"].array.first { $0["name"].string == name }
+        let domain = payee?["domain"].string ?? ""
+        if !automaticOnly, let image = Self.decode(payee?["customIcon"].string ?? "") {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.24)).accessibilityHidden(true)
+        } else {
+            let scope = Self.cacheScope(store.scope, domain: domain)
+            MerchantIcon(label: name, scope: scope, size: size) {
+                guard store.online, store.session["merchantIcons"].bool else { throw URLError(.notConnectedToInternet) }
+                let reply = try await store.request("/merchant-icons", method: "POST", body: ["names": [.string(name)]])
+                return reply["icons"].array.first?.string
+            } fetch: { id in
+                let reply = try await store.request("/merchant-icons/" + id + "?json=1")
+                guard let data = Data(base64Encoded: reply["data"].string) else { throw URLError(.cannotDecodeContentData) }
+                return data
+            }
+            .id(store.refreshedMerchantIcons[MerchantCache.key(scope: scope, label: name)])
         }
     }
 }
@@ -32,7 +69,7 @@ private struct TransactionSymbol: View {
             $0.id == entry["payeeId"].string || $0["name"].string.caseInsensitiveCompare(label) == .orderedSame
                 || $0["aliases"].array.contains { $0.string.caseInsensitiveCompare(label) == .orderedSame }
         }
-        if !transfer && !label.isEmpty && (store.session["merchantIcons"].bool || !store.online) {
+        if !transfer && !label.isEmpty && (store.session["merchantIcons"].bool || !store.online || saved?["customIcon"].string.isEmpty == false) {
             BudgetMerchantIcon(name: saved?["name"].string ?? label, size: size)
         } else if !transfer && !split && !category.isNull {
             CategoryIcon(category: category, size: size, date: entry["date"].string)

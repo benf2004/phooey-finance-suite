@@ -1,4 +1,4 @@
-import { publicDomain } from "../merchant-icons/source";
+import { publicDomain } from "../merchant-icons/domain";
 
 // Keep subdomains such as an individual merchant's hosted storefront.
 // Paths, tracking parameters and fragments never enter the directory.

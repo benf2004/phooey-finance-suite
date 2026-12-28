@@ -3,6 +3,7 @@ import {
   serve,
   work,
 } from "../../../../packages/merchant-icons/catalog";
+import { refreshIcons, savedIconStatus } from "../../../../packages/merchant-icons/refresh";
 import { background } from "../../../../packages/merchant-icons/scan";
 import { scanFinance, merchantJob, financeIcons } from "./merchant-icons";
 import { transactionTaxSchema } from "../shared/transaction-tax";
@@ -159,6 +160,15 @@ app.post("/api/merchant-icons", async (c) => {
     .parse(await readJSON(c.req.raw, 65536));
   return c.json({ icons: await financeIcons(c.env, names) });
 });
+app.post("/api/merchant-icons/status", async (c) => {
+  const { domain, retry } = z
+    .object({ domain: z.string().max(253), retry: z.boolean().default(false) })
+    .parse(await readJSON(c.req.raw, 2048));
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await savedIconStatus(c.env, domain, retry, async (site) =>
+    (await readPayees(c.env.DB)).rows.some((p) => !p.ignored && p.domain === site),
+  ));
+});
 app.get("/api/merchant-icons/:id", (c) =>
   serve(c.env, c.req.param("id"), false, async (domain) =>
     (await readPayees(c.env.DB)).rows.some((p) => p.domain === domain),
@@ -284,15 +294,17 @@ app.post("/api/payees/undo", async c => {
   return c.json(await undoHistory(c.get("ledger"),undoId));
 });
 app.get("/api/payees", async (c) => c.json((await readPayees(c.env.DB)).rows));
-app.post("/api/payees", async (c) =>
-  c.json(
-    await savePayee(
-      c.get("ledger"),
-      await readJSON(c.req.raw, 128000),
-      c.req.header("Idempotency-Key"),
-    ),
-  ),
-);
+app.post("/api/payees", async (c) => {
+  const result = await savePayee(
+    c.get("ledger"),
+    await readJSON(c.req.raw, 128000),
+    c.req.header("Idempotency-Key"),
+  );
+  const domain = result.payee?.domain;
+  if (domain && !result.payee?.ignored && enabled(c.env))
+    c.executionCtx.waitUntil(background(() => refreshIcons(c.env, [domain])));
+  return c.json(result);
+});
 app.post("/api/undo-category", async (c) =>
   c.json(
     await undoCorrection(

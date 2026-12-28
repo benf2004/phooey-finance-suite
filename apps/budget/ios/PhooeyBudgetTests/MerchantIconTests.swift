@@ -5,6 +5,31 @@ import XCTest
 
 final class MerchantIconTests: XCTestCase {
     @MainActor
+    func testChangedWebsiteInvalidatesOnlyTheSavedDomainCache() {
+        let scope = BudgetMerchantIcon.cacheScope("home", domain: "")
+        XCTAssertEqual(scope, "home")
+        let domain = BudgetMerchantIcon.cacheScope("home", domain: "example.com")
+        XCTAssertNotEqual(domain, scope)
+        XCTAssertNotEqual(domain, BudgetMerchantIcon.cacheScope("home", domain: "example.org"))
+        XCTAssertNotEqual(domain, BudgetMerchantIcon.cacheScope("other", domain: "example.com"))
+    }
+
+    @MainActor
+    func testCustomIconUsesSmallSquarePNG() throws {
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 100)).pngData { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 180, height: 100))
+        }
+        let value = try XCTUnwrap(BudgetMerchantIcon.thumbnail(data))
+        XCTAssertTrue(value.hasPrefix("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABA"))
+        XCTAssertLessThanOrEqual(value.utf8.count, 24576)
+        let result = try XCTUnwrap(BudgetMerchantIcon.decode(value))
+        XCTAssertEqual(result.size, CGSize(width: 64, height: 64))
+        XCTAssertNil(BudgetMerchantIcon.decode("https://example.org/logo.png"))
+        XCTAssertNil(BudgetMerchantIcon.thumbnail(Data()))
+    }
+
+    @MainActor
     func testOfflineIconSurvivesRestartAndStaysInItsWorkspace() async throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

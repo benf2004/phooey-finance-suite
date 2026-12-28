@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct OrganizeScreen: View {
     @Environment(BudgetStore.self) private var store
@@ -239,9 +240,9 @@ private struct PayeeLibrary: View {
         PayeeDirectory(records: records, editable: store.online && store.canEdit, showsTransactions: true) {
             NavigationLink("Edit History", destination: EditHistory())
         } icon: { row in
-            if row.transferOnly {
+            if row.transferOnly && !row.saved {
                 LedgerSymbol(icon: "arrow.left.arrow.right", color: .budgetInk)
-            } else if store.session["merchantIcons"].bool || !store.online {
+            } else if row.saved || store.session["merchantIcons"].bool || !store.online {
                 BudgetMerchantIcon(name: row.name, size: 36)
             } else {
                 LedgerSymbol(icon: "storefront", color: .indigo, initials: String(row.name.prefix(1)).uppercased())
@@ -420,6 +421,7 @@ private struct PayeeEditor: View {
     @Environment(\.dismiss) private var dismiss
     let initial: JSON
     @State private var item: JSON
+    @State private var preparingIcon = false
     @State private var aliases: [PayeeAlias]
     @State private var tags: String
     @State private var destination = ""
@@ -479,7 +481,7 @@ private struct PayeeEditor: View {
     var body: some View {
         LedgerForm(
             title: existing ? "Payee" : "Set Up Payee",
-            disabled: item["name"].string.ledgerTrim.isEmpty || aliases.hasDuplicate || conflict != nil || !preview.ready(previewQuery),
+            disabled: preparingIcon || item["name"].string.ledgerTrim.isEmpty || aliases.hasDuplicate || conflict != nil || !preview.ready(previewQuery),
             draft: value,
             action: {
                 guard preview.ready(previewQuery) else { throw BudgetFailure("Wait for the preview to finish.") }
@@ -508,6 +510,11 @@ private struct PayeeEditor: View {
                     LedgerField("Tags", $tags, hint: "Separate with commas")
                     LedgerField("Location", $item.ledgerString("location"))
                     LedgerField("Website", $item.ledgerString("domain"), hint: "example.com or paste a URL", keyboard: .URL)
+                    BudgetIconEditor(name: store.data["payees"].array.first(where: { $0.id == item.id })?["name"].string ?? "",
+                        website: item["domain"].string,
+                        saved: store.data["payees"].array.first(where: { $0.id == item.id })?["domain"].string ?? "",
+                        custom: Binding(get: { item["customIcon"].string }, set: { item["customIcon"] = .string($0) }),
+                        loading: $preparingIcon).id(item.id)
                 }
             }.disabled(!store.online || !store.canEdit)
 
@@ -942,5 +949,111 @@ private struct RulePreview: View {
                 error = nil
             } catch { self.error = error.localizedDescription }
         }
+    }
+}
+
+private struct BudgetIconEditor: View {
+    @Environment(BudgetStore.self) private var store
+    let name: String
+    let website: String
+    let saved: String
+    @Binding var custom: String
+    @Binding var loading: Bool
+    @State private var photo: PhotosPickerItem?
+    @State private var error: String?
+    @State private var state = ""
+    @State private var image: UIImage?
+    @State private var retry = 0
+    @State private var handled = 0
+
+    private var site: String {
+        guard store.session["merchantIcons"].bool, !saved.isEmpty,
+              website.ledgerTrim.lowercased() == saved.lowercased(), custom.isEmpty else { return "" }
+        return saved
+    }
+    private var message: String {
+        if loading { return "Preparing image…" }
+        if !custom.isEmpty { return "Custom icon" }
+        if website.ledgerTrim.isEmpty || !store.session["merchantIcons"].bool { return "Payee icon" }
+        if site.isEmpty { return "Save to look up this website" }
+        switch state {
+        case "ready": return "Website icon"
+        case "pending": return "Looking for an icon…"
+        case "missing": return image == nil ? "No icon found" : "Kept previous icon"
+        case "": return "Checking icon…"
+        default: return "Couldn’t find an icon"
+        }
+    }
+
+    var body: some View {
+        HStack {
+            if let icon = BudgetMerchantIcon.decode(custom) ?? (site.isEmpty ? nil : image) {
+                Image(uiImage: icon).resizable().scaledToFit().frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else if website.ledgerTrim.isEmpty && saved.isEmpty && !name.isEmpty {
+                BudgetMerchantIcon(name: name, size: 36, automaticOnly: true)
+            } else {
+                Image(systemName: "storefront").foregroundStyle(.secondary)
+            }
+            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Spacer()
+            if !site.isEmpty {
+                Button("Retry") { retry += 1 }.buttonStyle(.borderless)
+                    .disabled(state == "pending" || state.isEmpty)
+            }
+        }
+        .task(id: [site, store.scope, String(store.online), String(retry)]) {
+            let scope = BudgetMerchantIcon.cacheScope(store.scope, domain: site)
+            let cacheKey = MerchantCache.key(scope: scope, label: name)
+            let force = retry != handled
+            handled = retry
+            guard !site.isEmpty, store.online else { image = nil; state = ""; return }
+            do {
+                for pass in 0...25 {
+                    let reply = try await store.request("/merchant-icons/status", method: "POST",
+                        body: ["domain": .string(site), "retry": .bool(force && pass == 0)])
+                    try Task.checkCancellation()
+                    state = reply["state"].string
+                    let id = reply["asset"].string
+                    if UUID(uuidString: id) != nil && (image == nil || state != "pending") {
+                        let file = try await store.request("/merchant-icons/" + id + "?json=1")
+                        try Task.checkCancellation()
+                        guard let bytes = Data(base64Encoded: file["data"].string),
+                              bytes.count < 65536, let icon = UIImage(data: bytes) else {
+                            throw URLError(.cannotDecodeContentData)
+                        }
+                        image = icon
+                        await MerchantCache.shared.save(.init(asset: id, bytes: bytes, checked: .now), key: cacheKey)
+                        try Task.checkCancellation()
+                        if store.refreshedMerchantIcons[cacheKey] != id {
+                            store.refreshedMerchantIcons[cacheKey] = id
+                        }
+                    }
+                    if state != "pending" { return }
+                    try await Task.sleep(for: .seconds(5))
+                }
+                state = "timeout"
+            } catch { if !Task.isCancelled { state = "failed" } }
+        }
+        PhotosPicker(selection: $photo, matching: .images) {
+            Label(custom.isEmpty ? "Upload Icon" : "Replace Icon", systemImage: "photo")
+        }.disabled(loading)
+        .task(id: photo) {
+            guard let photo else { return }
+            loading = true
+            defer { loading = false; self.photo = nil }
+            do {
+                guard let data = try await photo.loadTransferable(type: Data.self),
+                      let thumbnail = BudgetMerchantIcon.thumbnail(data) else { throw URLError(.cannotDecodeContentData) }
+                try Task.checkCancellation()
+                custom = thumbnail
+                error = nil
+            } catch { if !Task.isCancelled { self.error = "Couldn’t read that photo. Choose another image." } }
+        }
+        if !custom.isEmpty {
+            Button("Remove Custom Icon", role: .destructive) { custom = ""; error = nil }
+                .disabled(loading)
+        }
+        if let error { Text(error).font(.footnote).foregroundStyle(.red) }
     }
 }

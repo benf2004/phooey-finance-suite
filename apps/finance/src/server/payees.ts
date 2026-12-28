@@ -215,6 +215,7 @@ async function prepareChange(ledger: Ledger, change: Change) {
   }
   if (next && prior) {
     next.ignored ??= prior.ignored;
+    next.customIcon ??= prior.customIcon;
     if (!next.aliasModes && prior.aliasModes)
       next.aliasModes = Object.fromEntries(
         Object.entries(prior.aliasModes).filter(([alias]) =>

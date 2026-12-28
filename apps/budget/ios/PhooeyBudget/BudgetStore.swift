@@ -12,6 +12,8 @@ import Observation
         didSet { if online != oldValue && !data.isNull { updateWidgets() } }
     }
     private(set) var busy = false
+    // Let visible rows reload a newly collected image from their scoped cache.
+    var refreshedMerchantIcons: [String: String] = [:]
     private(set) var entries: [QueuedEntry] = []
     private(set) var updated = Date.distantPast {
         didSet { if !data.isNull { updateWidgets() } }

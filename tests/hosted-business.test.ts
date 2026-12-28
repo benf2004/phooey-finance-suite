@@ -1,3 +1,4 @@
+import { workerModules } from "./worker-modules.mts";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   Miniflare,
@@ -34,8 +35,7 @@ function config(slot?: string): V4WorkerOptions {
   return {
     name: slot ?? "portal",
     routes: [(slot === "a" ? first : slot === "b" ? second : portal) + "/*"],
-    modules: true,
-    scriptPath: "dist/hosted/worker.js",
+    modules: workerModules(),
     compatibilityFlags: ["nodejs_compat"],
     compatibilityDate: "2026-11-17",
     d1Databases: { DB: "ledger-" + slot, CONTROL: "shared" },

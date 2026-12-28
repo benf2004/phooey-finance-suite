@@ -12,6 +12,7 @@ const key = randomBytes(32).toString("hex");
 const worker = await build({
   entryPoints: ["src/worker.ts"],
   bundle: true,
+  loader: { ".wasm": "binary" },
   write: false,
   platform: "browser",
   format: "esm",

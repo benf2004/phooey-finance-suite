@@ -1,3 +1,4 @@
+import { workerModules } from "./worker-modules.mts";
 // Run after npm run build. Exercise the packaged gateway in workerd, including
 // Request construction, provider verification and the private Melody binding.
 // All identities, signing keys and D1 data are disposable. No external network.
@@ -23,8 +24,7 @@ const notifications = [];
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     cf: false,
-    modules: true,
-    scriptPath: "dist/hosted/worker.js",
+    modules: workerModules(),
     compatibilityDate: config.compatibility_date,
     compatibilityFlags: config.compatibility_flags,
     d1Databases: { CONTROL: "control" },

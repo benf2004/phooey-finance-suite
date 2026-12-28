@@ -1,3 +1,4 @@
+import { workerModules } from "./worker-modules.mts";
 // Run after building the Finance client and hosted Worker. All accounts,
 // sessions and fixtures are disposable; Miniflare has no outbound network.
 import { chromium, expect } from "@playwright/test";
@@ -46,8 +47,7 @@ const mf = new Miniflare(
     workers: [
       {
         name: "portal",
-        modules: true,
-        scriptPath: "dist/hosted/worker.js",
+        modules: workerModules(),
         compatibilityDate: "2026-11-12",
         compatibilityFlags: ["nodejs_compat"],
         d1Databases: { CONTROL: "control" },

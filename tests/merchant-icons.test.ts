@@ -431,18 +431,21 @@ it("uses the authenticated download API only after favicon discovery fails", asy
     .mockImplementationOnce(missing)
     .mockImplementationOnce(missing)
     .mockImplementationOnce(missing)
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(missing)
     .mockImplementationOnce(() =>
       Response.json({ data: { url: "https://downloads.example.org/tmp" } }),
     )
     .mockImplementationOnce(logo);
   await work(env);
-  expect(String(network.mock.calls[4][0])).toContain(
+  expect(String(network.mock.calls[7][0])).toContain(
     "https://api.logo.dev/v2/brands/logo?domain=" + domain,
   );
-  expect(network.mock.calls[4][1]?.headers).toEqual({
+  expect(network.mock.calls[7][1]?.headers).toEqual({
     Authorization: "Bearer synthetic",
   });
-  expect(network.mock.calls[5][1]?.headers).toBeUndefined();
+  expect(network.mock.calls[8][1]?.headers).toBeUndefined();
   expect(
     db.raw
       .prepare("SELECT source FROM merchant_images WHERE domain=?")
@@ -507,7 +510,9 @@ it("keeps ambiguous matches unpublished and rejects unsafe destinations and blan
   expect(
     network.mock.calls.some(([url]) => String(url).includes("127.0.0.1")),
   ).toBe(false);
-  expect(await normalize(webp, codec(16))).toBeNull();
+  expect(await normalize(webp, codec(15))).toBeNull();
+  for (const size of [16, 32])
+    expect(await normalize(webp, codec(size))).toEqual(webp);
   expect(await normalize(webp, codec(96, new Uint8Array(1024)))).toBeNull();
 });
 it("restricts search, approval and rejection to admins and preserves decisions across later scans", async () => {
@@ -832,4 +837,63 @@ it("round trips only unresolved names, previews safely, and skips stale or forge
   );
   expect(network).not.toHaveBeenCalled();
   f.db.raw.close();
+});
+
+it("retries a failed saved domain without leaking images, evicting the last icon or interrupting a lease", async () => {
+  const { refreshIcons, savedIconStatus } =
+    await import("../packages/merchant-icons/refresh");
+  const own = async (d: string) => d === domain;
+  db.raw
+    .prepare(
+      "INSERT INTO merchant_images(domain,due,reason) VALUES(?,NULL,'No result')",
+    )
+    .run(domain);
+  const status = (retry = false) => savedIconStatus(env, domain, retry, own);
+  expect((await status()).state).toBe("missing");
+  expect(
+    (await savedIconStatus(env, domain, true, async () => false)).state,
+  ).toBe("unavailable");
+  expect((await status()).state).toBe("missing");
+  expect((await status(true)).state).toBe("pending");
+  network.mockImplementationOnce(missing).mockImplementationOnce(logo);
+  await work(env);
+  const ready = await status();
+  expect(ready).toMatchObject({ state: "ready", source: "Favicon" });
+  expect(ready.asset).toBeTruthy();
+  await refreshIcons(env, [domain, domain, "invalid", "127.0.0.1"]);
+  expect(await status()).toMatchObject({
+    state: "pending",
+    asset: ready.asset,
+  });
+  db.raw
+    .prepare(
+      "UPDATE merchant_images SET lease='job',due=unixepoch()+120 WHERE domain=?",
+    )
+    .run(domain);
+  await status(true);
+  expect(
+    db.raw
+      .prepare("SELECT lease FROM merchant_images WHERE domain=?")
+      .get(domain)?.lease,
+  ).toBe("job");
+  expect(
+    db.raw
+      .prepare("SELECT count(*) n FROM merchant_images WHERE custom=1")
+      .get()?.n,
+  ).toBe(1);
+});
+
+it("falls back to www only after the bare host misses", async () => {
+  network.mockImplementation((url) =>
+    url.hostname === "www." + domain && url.pathname === "/favicon.ico"
+      ? logo()
+      : missing(),
+  );
+  expect(await favicon(domain, codec(32))).toEqual(webp);
+  expect(network.mock.calls.map(([url]) => url.hostname)).toEqual([
+    domain,
+    domain,
+    domain,
+    ...Array(3).fill("www." + domain),
+  ]);
 });

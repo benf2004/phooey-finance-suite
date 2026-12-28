@@ -1,3 +1,4 @@
+import { validCustomIcon } from "../../../../packages/shared/custom-icon";
 import {
   cardLabel,
   extractedMerchant,
@@ -22,6 +23,7 @@ export const payeeSchema = z.object({
   ignored: z.boolean().optional(),
   tags: tagsSchema,
   category_id: z.string().min(1).max(100).nullable(),
+  customIcon: z.string().refine(validCustomIcon, "Choose a 64px PNG icon.").optional(),
   domain: z.union([
     z.literal(""),
     z.string().toLowerCase().max(253).regex(domainPattern),

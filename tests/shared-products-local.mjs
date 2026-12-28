@@ -1,3 +1,4 @@
+import { workerModules } from "./worker-modules.mts";
 // Only generated test manifests, local bindings and dry runs. Never read launch files.
 import {configure} from "../scripts/configure-shards.mts";
 import {products,token} from "../scripts/shard-provision.mts";
@@ -80,11 +81,7 @@ function bundle(file, product) {
   return {
     name: c.name,
     modulesRoot: out,
-    scriptPath: join(
-      out,
-      readdirSync(out).find((n) => n.endsWith(".js")),
-    ),
-    modules: true,
+    modules: workerModules(out),
     compatibilityDate: c.compatibility_date,
     compatibilityFlags: c.compatibility_flags,
     bindings: {

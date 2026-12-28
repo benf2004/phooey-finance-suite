@@ -1,3 +1,4 @@
+import { workerModules } from "./worker-modules.mts";
 // Run after npm run build and npm --prefix apps/budget run build:hosted.
 // Only the identity provider is mocked. Use real browser redirects, host-only
 // cookies, a one-use PKCE exchange, both Workers and disposable D1 databases.
@@ -100,6 +101,7 @@ const origins = { BUDGET_ORIGIN: budget, BUDGET_PROMO_ORIGIN: promo };
 const worker = await build({
   entryPoints: ["apps/budget/src/worker.ts"],
   bundle: true,
+  loader: { ".wasm": "binary" },
   write: false,
   platform: "browser",
   format: "esm",
@@ -124,7 +126,7 @@ const mf = new Miniflare(
       {
         ...common,
         name: "portal",
-        scriptPath: "dist/hosted/worker.js",
+        modules: workerModules(),
         bindings: {
           ...origins,
           APP_ORIGIN: finance,

@@ -14,6 +14,12 @@ In **Payees**, choose **All** and search for the name you see in Transactions or
 
 Transfers count too. Each side keeps its own name, so a transfer can appear under two different payees. A payee alias or a rule that only renames the payee can update a transfer without changing its amount, category or link. Review past matches before saving. Names you edited by hand stay as you entered them.
 
+## Change a payee icon
+
+Edit a payee and paste its website. On Budget web, expand **Tags, location & website** first. Save the payee to start a fresh lookup. You can reopen the editor to see progress or choose **Retry**. The last working icon stays visible while the new one loads.
+
+To use your own image, choose **Upload icon** and save. A small square copy stays with this payee in your household or workspace. Remove it to use website icons again.
+
 ## Save a bank name
 
 Open **Payees** in Finance or **Organize → Payees** in Budget. A transaction can have a payee name without a saved payee.

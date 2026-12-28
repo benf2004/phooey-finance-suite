@@ -40,7 +40,11 @@ export function PayeeIcon({
   const workspace = useContext(Context);
   const directory = workspace?.session?.merchantIcons;
   const cached = useMerchantIcon(
-    directory && !workspace.demo && lookup && workspace.household
+    directory &&
+      !payee?.customIcon &&
+      !workspace.demo &&
+      lookup &&
+      workspace.household
       ? import.meta.env.BASE_URL +
           "api/households/" +
           encodeURIComponent(workspace.household.id)
@@ -48,13 +52,15 @@ export function PayeeIcon({
     label,
     workspace?.data?.revision,
   );
-  const logo = workspace?.demo
-    ? sampleBrand(label)
-    : lookup && workspace?.household
-      ? directory
-        ? cached
-        : brandUrl(workspace.session?.logoDevKey, label, payee?.domain, false)
-      : undefined;
+  const logo =
+    payee?.customIcon ||
+    (workspace?.demo
+      ? sampleBrand(label)
+      : lookup && workspace?.household
+        ? directory
+          ? cached
+          : brandUrl(workspace.session?.logoDevKey, label, payee?.domain, false)
+        : undefined);
   const localLogo = logo && logo !== failed;
   return (
     <IconBadge color={avatarColor(label)}>

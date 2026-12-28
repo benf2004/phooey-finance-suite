@@ -1,3 +1,4 @@
+import { workerModules } from "./worker-modules.mts";
 // Run after building Finance and the hosted Worker. Set HOSTED_TRANSFER_SCREENSHOTS=1
 // to capture the four transaction detail states for each viewport.
 import { chromium, expect } from "@playwright/test";
@@ -15,8 +16,7 @@ const { port } = listener.address();
 await new Promise((done) => listener.close(done));
 const origin = `https://${host}:${port}`;
 const worker = {
-  modules: true,
-  scriptPath: "dist/hosted/worker.js",
+  modules: workerModules(),
   compatibilityDate: "2026-11-12",
   compatibilityFlags: ["nodejs_compat"],
   outboundService: () =>

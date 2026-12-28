@@ -66,9 +66,11 @@ export function useMerchantIcon(
       remove = subscribe();
     }
     window.addEventListener("focus", update);
+    window.addEventListener("merchant-icons-changed", update);
     return () => {
       remove();
       window.removeEventListener("focus", update);
+      window.removeEventListener("merchant-icons-changed", update);
     };
   }, [base, name, revision]);
   return result && result.name === name && result.base === base

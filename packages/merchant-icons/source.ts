@@ -1,16 +1,9 @@
+import { iconBitmap } from "./ico";
 import { thumbnail } from "./thumbnail";
 // No session headers, cookies or referrers enter discovery. Ordinary Workers
 // fetch uses the public Internet, never a private-network or service binding.
-export function publicDomain(value: string) {
-  return (
-    typeof value === "string" &&
-    value.length <= 253 &&
-    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value) &&
-    !/(?:^|\.)(?:localhost|internal|local|invalid|test|example|arpa|onion|home|lan|localdomain|localhost\.direct|localtest\.me|lvh\.me|nip\.io|sslip\.io)$/.test(
-      value,
-    )
-  );
-}
+import { publicDomain } from "./domain";
+export { publicDomain };
 function safe(url: URL) {
   if (
     url.protocol !== "https:" ||
@@ -168,7 +161,7 @@ export async function normalize(bytes: Uint8Array, images: ImagesBinding) {
   if (
     !("width" in info) ||
     info.width !== info.height ||
-    info.width < 64 ||
+    info.width < 16 ||
     info.width > 2048
   )
     return null;
@@ -212,6 +205,8 @@ function embeddedPng(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 22 || view.getUint32(0) !== 256) return bytes;
   let best = 0,
+    bitmapSize = 0,
+    bitmap: Uint8Array | undefined,
     result = bytes;
   for (let j = 0; j < Math.min(view.getUint16(4, true), 64); j++) {
     const offset = 6 + j * 16;
@@ -219,6 +214,16 @@ function embeddedPng(bytes: Uint8Array) {
     const width = bytes[offset] || 256;
     const start = view.getUint32(offset + 12, true),
       size = view.getUint32(offset + 8, true);
+    if (
+      width > bitmapSize &&
+      width === (bytes[offset + 1] || 256) &&
+      size >= 40 &&
+      start + size <= bytes.length &&
+      view.getUint32(start, true) === 40
+    ) {
+      bitmapSize = width;
+      bitmap = bytes.subarray(start, start + size);
+    }
     if (
       width > best &&
       width === (bytes[offset + 1] || 256) &&
@@ -230,10 +235,28 @@ function embeddedPng(bytes: Uint8Array) {
       result = bytes.subarray(start, start + size);
     }
   }
+  if (!best && bitmap) return iconBitmap(bitmap, bitmapSize) ?? result;
   return result;
 }
 export async function favicon(domain: string, images: ImagesBinding) {
   if (!publicDomain(domain)) return null;
+  const bare = domain.replace(/^www\./, "");
+  // Try the supplied host first. Only probe its counterpart after a miss.
+  const alternate = domain === bare ? "www." + bare : bare;
+  const visited = new Set<string>();
+  for (const host of [domain, alternate]) {
+    if (!publicDomain(host)) continue;
+    const icon = await fromHost(host, images, visited).catch(() => null);
+    if (icon) return icon;
+  }
+  return null;
+}
+
+async function fromHost(
+  domain: string,
+  images: ImagesBinding,
+  visited: Set<string>,
+) {
   const root = safe(new URL("https://" + domain + "/"));
   const choices = new Map<string, number>();
   function add(href: unknown, base: URL, rank: number) {
@@ -299,11 +322,28 @@ export async function favicon(domain: string, images: ImagesBinding) {
       }
   }
   for (const [href] of [...choices].sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+    if (visited.has(href)) continue;
+    visited.add(href);
     try {
       const file = await read(new URL(href), 512000);
       if (
-        !/^image\/(png|jpeg|webp|gif|x-icon|vnd.microsoft.icon)$/i.test(
+        file.type.toLowerCase() === "image/svg+xml" ||
+        (/\.svg$/i.test(file.url.pathname) &&
+          /^(?:application\/octet-stream|text\/plain)$/.test(file.type))
+      ) {
+        const { rasterize } = await import("./svg");
+        const png = await rasterize(file.bytes);
+        const icon = png && (await normalize(png, images));
+        if (icon) return icon;
+        continue;
+      }
+      if (
+        !/^image\/(png|jpeg|webp|gif|ico|x-icon|vnd.microsoft\.icon)$/i.test(
           file.type,
+        ) &&
+        !(
+          file.type === "application/octet-stream" &&
+          /\.ico$/i.test(file.url.pathname)
         )
       )
         continue;
