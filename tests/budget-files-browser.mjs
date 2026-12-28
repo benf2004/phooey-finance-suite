@@ -15,7 +15,7 @@ try {
     if (url.origin !== "https://budget.test") return route.abort();
     return route.fulfill({
       path:
-        "budget/dist" + (url.pathname === "/" ? "/index.html" : url.pathname),
+        "apps/budget/dist" + (url.pathname === "/" ? "/index.html" : url.pathname),
     });
   });
   page.setDefaultTimeout(5000);
@@ -84,7 +84,7 @@ try {
     fresh.data.transactions.find((t) => t.accountId === code)?.amount;
   assert.equal(find("JPY"), -1100);
   assert.equal(find("BHD"), -5977);
-  const xlsx = await download("Excel");
+  const xlsx = await download("Export Excel");
   await button("Import file").click();
   await button("Try a sample file").click();
   await page.getByLabel("Statement", { exact: true }).setInputFiles(xlsx);
