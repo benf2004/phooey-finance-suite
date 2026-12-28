@@ -39,3 +39,9 @@ The workbook uses system surfaces, SF Pro text styles, aligned financial numeral
 The iOS deployment target is 17.0. The app uses SwiftUI, Swift Charts and PDFKit. System-browser authentication preserves the existing single-use mobile code and workspace session. The native register currently supports browsing and searching. Transaction creation and advanced invoice branding settings are available in the web workspace.
 
 Machine-local signing may be set in Signing.local.xcconfig beside the project (ignored by Git); choose the correct Apple team and verify App Group/device provisioning in Xcode before a physical build.
+
+## Email sign-in boundary
+
+The native Email button opens Phooey Account in ASWebAuthenticationSession. The mobile start route selects email at `/cloud/start?next=/cloud/account&mobileMethod=email`. After sign-in, Account verifies Finance access and the assigned workspace before issuing the single-use mobile grant.
+
+Budget’s native form selects password or registration before email verification. The Account proxy in `apps/account/src/signup.ts` accepts that `continue` step only for `/cloud/budget` with a live Budget start nonce. Even a valid Budget nonce cannot authorize this step for `/cloud/account`. A native equivalent requires a Finance-scoped start proof and a supported handoff from the completed native session to the workspace grant. Never reuse Budget cookies or infer Finance access from a Budget session.

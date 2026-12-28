@@ -86,7 +86,7 @@ const send = { action: "send" };
 
 it("only routes email before verification during a live native Budget login", async () => {
   const fields = { action: "continue", email: "  New@EXAMPLE.test ", financeExisting: true };
-  for (const next of ["/invoicer/", "/cloud/budget"]) {
+  for (const next of ["/invoicer/", "/cloud/account", "/cloud/budget"]) {
     const f = await signupProxy("/cloud/start?next=" + next);
     f.env.BUDGET_ORIGIN = "https://budget.phooey.foo";
     const audience = "budget-native-start:" + f.env.BUDGET_ORIGIN;
