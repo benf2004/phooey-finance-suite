@@ -644,7 +644,7 @@ export default {
     if (event.cron === "*/5 * * * *") return background(() => work(env));
     if (env.CONTROL && enabled(env)) {
       if (env.MERCHANT_COLLECTOR === "budget")
-        execution.waitUntil(background(() => work(env)));
+        execution.waitUntil(background(() => work(env, "hosted")));
       if (env.SHARDED === "true")
         execution.waitUntil(background(() =>
           dispatchHistory(env.MERCHANT_DB!, env.CONTROL!, "budget", env.JOBS)

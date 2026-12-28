@@ -44,7 +44,8 @@ function codec(size = 128, sample = pixel) {
   } as unknown as ImagesBinding;
 }
 let db: ReturnType<typeof sqlite>, env: MerchantBindings, d1: D1Database;
-const network = vi.fn<(url: URL, init?: RequestInit) => Response>();
+const network =
+  vi.fn<(url: URL, init?: RequestInit) => Response | Promise<Response>>();
 const send = vi.fn();
 const name = "Brightwater Coffee",
   domain = "brightwatercoffee.com";
@@ -471,5 +472,212 @@ it("dispatches a requested sweep only once, retrying a failed queue batch withou
   ]);
   await dispatchHistory(d1, control, "finance", queue);
   expect(sendBatch).toHaveBeenCalledTimes(3);
+  f.db.raw.close();
+});
+
+it("drains 20 hosted domains with bounded concurrency and preserves the rest", async () => {
+  db.raw.exec("UPDATE merchant_images SET due=0");
+  let outstanding = 0,
+    peak = 0;
+  network.mockImplementation((url) => {
+    if (url.pathname === "/") return missing();
+    peak = Math.max(peak, ++outstanding);
+    return new Promise<Response>((resolve) =>
+      setTimeout(() => {
+        outstanding--;
+        resolve(logo());
+      }, 2),
+    );
+  });
+  await work(env, "hosted");
+  expect(peak).toBe(3);
+  expect(env.MERCHANT_ICONS!.put).toHaveBeenCalledTimes(20);
+  expect(
+    db.raw
+      .prepare(
+        "SELECT count(*) n FROM merchant_images WHERE due=0 AND lease=''",
+      )
+      .get()?.n,
+  ).toBe(288);
+});
+
+it("stops hosted lookups on a provider pause while collecting favicons", async () => {
+  env.LOGO_DEV_SECRET_KEY = "synthetic";
+  await submission(d1, [name, "Another Market", "Earth Cafe"]).run();
+  db.raw.exec(
+    "UPDATE merchant_images SET due=0 WHERE domain IN (SELECT domain FROM merchant_images LIMIT 6)",
+  );
+  let searches = 0;
+  network.mockImplementation((url) => {
+    if (url.hostname === "api.logo.dev") {
+      searches++;
+      return searches === 1
+        ? result()
+        : new Response(null, {
+            status: 429,
+            headers: { "retry-after": "800" },
+          });
+    }
+    return url.pathname === "/" ? missing() : logo();
+  });
+  await work(env, "hosted");
+  expect(searches).toBe(2);
+  expect(env.MERCHANT_ICONS!.put).toHaveBeenCalledTimes(7);
+  expect(
+    db.raw
+      .prepare("SELECT count(*) n FROM merchants WHERE state='search'")
+      .get()?.n,
+  ).toBe(2);
+});
+
+it("normalizes full URLs in the admin form without losing storefront subdomains", async () => {
+  const { merchantDomain } =
+    await import("../apps/account/src/merchant-domain");
+  for (const bad of [
+    "javascript:alert(1)",
+    "user@example.com",
+    "https://user:pass@example.com/",
+    "http://127.0.0.1",
+    "http://router.local/x",
+    "https://foo.com:8080",
+    "https://evil.test",
+    "ftp://domain.com/",
+    "=bad.org",
+  ]) {
+    expect(merchantDomain(bad), bad).toBe("");
+  }
+  expect(merchantDomain("HTTP://WWW.Store.Example.CO.UK/a?key=private#x")).toBe(
+    "store.example.co.uk",
+  );
+  expect(merchantDomain("www.example.com/path")).toBe("example.com");
+  const f = gatewayFixture();
+  Object.assign(f.env, env);
+  f.db.raw.exec(
+    "INSERT INTO customers(id,subject,email) VALUES('admin','admin','admin@example.test'); INSERT INTO account_admins VALUES('admin')",
+  );
+  const Cookie = (await issueSession(f.env, "admin", app)).split(";")[0];
+  await submission(d1, [name]).run();
+  const res = await f.request(app + "/admin?merchants", {
+    method: "POST",
+    headers: { Cookie, Origin: app },
+    body: new URLSearchParams({
+      action: "approve",
+      id: "brightwatercoffee",
+      revision: "1",
+      domain: "https://www.brightwatercoffee.com/shop?ref=test#menu",
+    }),
+  });
+  expect(res.status).toBe(303);
+  expect(
+    db.raw
+      .prepare("SELECT domain FROM merchants WHERE id='brightwatercoffee'")
+      .get()?.domain,
+  ).toBe(domain);
+  f.db.raw.close();
+});
+
+it("round trips only unresolved names, previews safely, and skips stale or forged approvals", async () => {
+  const f = gatewayFixture();
+  Object.assign(f.env, env);
+  f.db.raw.exec(
+    "INSERT INTO customers(id,subject,email) VALUES('admin','admin','admin@example.test'); INSERT INTO account_admins VALUES('admin')",
+  );
+  const Cookie = (await issueSession(f.env, "admin", app)).split(";")[0];
+  const owner = (await issueSession(f.env, "owner", app)).split(";")[0];
+  const url = app + "/admin?merchants&bulk";
+  const download = url + "&download=0";
+  const post = (
+    body: FormData | URLSearchParams,
+    apply = false,
+    origin = app,
+  ) =>
+    f.request(url + (apply ? "&apply" : ""), {
+      method: "POST",
+      body,
+      headers: { Cookie, Origin: origin },
+    });
+  const upload = (csv: string) => {
+    const form = new FormData();
+    form.set("file", new Blob([csv], { type: "text/csv" }), "filled.csv");
+    return post(form);
+  };
+  await submission(d1, [
+    name,
+    "Forest Cafe",
+    "Hidden Hardware",
+    "Blank Coffee",
+    "Twice Books",
+    "New Market",
+    "Old Bakery",
+  ]).run();
+  await work(env);
+  await review(d1, "hiddenhardware", 2, "reject", "");
+  await review(d1, "oldbakery", 2, "approve", "already.org");
+  db.raw.exec(
+    "UPDATE merchants SET state='search',lease='inflight' WHERE id='forestcafe'",
+  );
+  expect(
+    (await f.request(download, { headers: { Cookie: owner } })).status,
+  ).toBe(403);
+  const exported = await f.request(download, { headers: { Cookie } });
+  expect(exported.headers.get("Content-Type")).toContain("text/csv");
+  expect(exported.headers.get("Cache-Control")).toContain("no-store");
+  const csv = await exported.text();
+  expect(csv).toContain('"merchant","domain"');
+  expect(csv).toContain('"Forest Cafe",""');
+  expect(csv).not.toMatch(
+    /Hidden Hardware|Old Bakery|already.org|owner|admin@|inflight|brightwatercoffee/,
+  );
+  expect((await upload("bad,fields\n1,2")).status).toBe(400);
+  expect((await upload('merchant,domain\n"oops')).status).toBe(400);
+  const response = await upload(
+    '\uFEFFmerchant,domain\r\n"Brightwater Coffee","https://www.brightwatercoffee.com/p?a=1,2#x"\nForest Cafe,forest.org\nOld Bakery,bad.org\nHidden Hardware,bad.org\nBlank Coffee,\nTwice Books,one.org\nTwice Books,two.org\nNew Market,127.0.0.1\nUnknown,unknown.org',
+  );
+  const html = await response.text();
+  expect(response.status, html).toBe(200);
+  expect(html).toContain("2 ready · 1 blank · 6 skipped");
+  expect(html).toContain("brightwatercoffee.com");
+  expect(html).not.toContain("?a=1");
+  expect(
+    db.raw
+      .prepare("SELECT domain FROM merchants WHERE id='brightwatercoffee'")
+      .get()?.domain,
+  ).toBeNull();
+  const selected = new URLSearchParams();
+  for (const [, raw] of html.matchAll(/name="match" value="([^"]+)"/g))
+    selected.append("match", raw.replaceAll("&quot;", '"'));
+  expect(selected.getAll("match")).toHaveLength(2);
+  expect((await post(selected, true, "https://other.example.org")).status).toBe(
+    403,
+  );
+  const forged = new URLSearchParams({
+    match: JSON.stringify(["forestcafe", 2, "localhost"]),
+  });
+  expect((await post(forged, true)).status).toBe(400);
+  await review(d1, "forestcafe", 2, "reject", "");
+  const applied = await post(selected, true);
+  expect(applied.headers.get("Location"), await applied.text()).toContain(
+    "updated=1&skipped=1",
+  );
+  expect(
+    db.raw
+      .prepare(
+        "SELECT domain,state FROM merchants WHERE id='brightwatercoffee'",
+      )
+      .get(),
+  ).toEqual({ domain, state: "verified" });
+  expect(
+    db.raw.prepare("SELECT due FROM merchant_images WHERE domain=?").get(domain)
+      ?.due,
+  ).toBe(0);
+  expect(
+    db.raw
+      .prepare("SELECT domain FROM merchant_images WHERE domain='forest.org'")
+      .get(),
+  ).toBeUndefined();
+  expect((await post(selected, true)).headers.get("Location")).toContain(
+    "updated=0&skipped=2",
+  );
+  expect(network).not.toHaveBeenCalled();
   f.db.raw.close();
 });

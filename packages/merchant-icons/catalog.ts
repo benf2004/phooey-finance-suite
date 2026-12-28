@@ -171,7 +171,9 @@ async function defer(db: D1Database, err: unknown) {
         : 3600);
   if ([401, 402, 403, 429].includes(status))
     await db
-      .prepare("INSERT OR REPLACE INTO merchant_meta VALUES('resume',?)")
+      .prepare(
+        "INSERT INTO merchant_meta VALUES('resume',?) ON CONFLICT(k) DO UPDATE SET v=max(v,excluded.v)",
+      )
       .bind(due)
       .run();
   return {
@@ -236,8 +238,7 @@ async function search(db: D1Database, secret: string) {
 async function collect(
   db: D1Database,
   env: MerchantBindings,
-  secret?: string,
-  resume = 0,
+  pause: () => Promise<number>,
 ) {
   const lease = crypto.randomUUID();
   const row = await db
@@ -246,13 +247,16 @@ async function collect(
     )
     .bind(lease)
     .first<Asset>();
-  if (!row) return;
+  if (!row) return false;
   let source = "Favicon",
     asset = null,
     reason = "",
     due: number | null = null;
   try {
     let bytes = await favicon(row.domain, env.IMAGES!);
+    // Another download may have hit a provider limit while we fetched the favicon.
+    const resume = !bytes && env.LOGO_DEV_SECRET_KEY ? await pause() : 0;
+    const secret = resume ? undefined : env.LOGO_DEV_SECRET_KEY;
     if (!bytes && secret) {
       bytes = await download(row.domain, secret, env.IMAGES!);
       source = "Logo.dev";
@@ -284,9 +288,15 @@ async function collect(
     const old = saved.meta.changes ? row.asset : asset;
     if (old) await env.MERCHANT_ICONS!.delete("icons/" + old);
   }
+  return true;
 }
-export async function work(env: MerchantBindings) {
+export async function work(
+  env: MerchantBindings,
+  mode: "single" | "hosted" = "single",
+) {
   if (!enabled(env)) return;
+  const hosted = mode === "hosted";
+  const started = clock();
   const db = env.MERCHANT_DB!;
   await initialize(db);
   const pause = async () =>
@@ -305,10 +315,25 @@ export async function work(env: MerchantBindings) {
         "UPDATE merchants SET state='search',reason='',revision=revision+1 WHERE state='review' AND reason='Search disabled'",
       )
       .run();
-    await search(db, env.LOGO_DEV_SECRET_KEY);
+    // Serialize provider searches so a rate limit stops the next lookup.
+    for (let i = 0; i < (hosted ? 8 : 1); i++) {
+      if (i && (clock() - started >= 10 || (await pause()))) break;
+      if (!(await search(db, env.LOGO_DEV_SECRET_KEY))) break;
+    }
   }
-  const resume = await pause();
-  await collect(db, env, resume ? undefined : env.LOGO_DEV_SECRET_KEY, resume);
+  // Keep standalone installations within the original per-run request budget.
+  // Each lane claims one domain at a time via the atomic lease in collect().
+  let remaining = hosted ? 20 : 1;
+  async function drain() {
+    while (remaining > 0 && clock() - started < 40) {
+      remaining--;
+      if (!(await collect(db, env, pause))) {
+        remaining = 0;
+        return;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: hosted ? 3 : 1 }, drain));
 }
 export async function matches(db: D1Database, names: string[]) {
   const ids = names.map((n) => {
