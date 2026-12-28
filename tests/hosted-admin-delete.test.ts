@@ -179,10 +179,6 @@ it("revokes only the target sessions and credentials, preserves workspaces and l
 it("rechecks the target's workspace, billing, separate login and admin status after review", async () => {
   for (const [sql, blocker] of [
     [
-      "INSERT INTO workspaces VALUES('two','https://two.example.test','target')",
-      "Assigned workspace",
-    ],
-    [
       "UPDATE customers SET stripe_customer='cus_synthetic' WHERE id='target'",
       "Billing or gift history",
     ],
@@ -214,7 +210,7 @@ it("rechecks the target's workspace, billing, separate login and admin status af
   }
 });
 
-it("rejects a review ticket replay from another admin session, and SQL blocks closure of admins or assigned targets", async () => {
+it("rejects a review ticket replay from another admin session, and SQL blocks closure of admins or skipping workspace erasure", async () => {
   const f = await setup();
   const t = await f.ticket();
   const other = (await issueSession(f.env, "owner", account)).split(";")[0];
@@ -231,7 +227,7 @@ it("rejects a review ticket replay from another admin session, and SQL blocks cl
     f.raw.exec(
       "INSERT INTO suite_closures(customer,stage,admin_actor) VALUES('target','identity','owner')",
     ),
-  ).toThrow("unassigned account");
+  ).toThrow("reviewed assignment");
 });
 
 it("preserves another account's shared-address waitlist entry", async () => {
@@ -253,4 +249,119 @@ it("preserves another account's shared-address waitlist entry", async () => {
   expect(f.raw.prepare("SELECT email FROM waitlist").get()).toMatchObject({
     email: targetEmail,
   });
+});
+
+it("binds the exact assignment, household and guest memberships to the review", async () => {
+  const f = await setup();
+  let t = await f.ticket();
+  f.raw.exec(
+    "INSERT INTO workspaces VALUES('two','https://two.example.test','target')",
+  );
+  expect((await f.post(t)).status).toBe(409);
+  const confirmation = "DELETE WORKSPACE";
+  for (const change of [
+    "UPDATE customers SET budget_trial_until=unixepoch()+3600 WHERE id='target'",
+    "UPDATE workspaces SET owner=NULL WHERE id='two'; INSERT INTO workspaces VALUES('three','https://three.example.test','target')",
+    "INSERT INTO budget_households(id,owner,binding,state) VALUES('three','target','BUDGET_DB_three','active')",
+    "INSERT INTO budget_households(id,owner,binding,state) VALUES('one','owner','BUDGET_DB_one','active'); INSERT INTO budget_members VALUES('one','target','Guest','editor',NULL)",
+    "INSERT INTO budget_members VALUES('three','owner','Other','viewer',NULL)",
+  ]) {
+    const html = await (await f.review()).text();
+    expect(html).toContain(confirmation);
+    t = html.match(/name="ticket" value="([^"]+)"/)![1];
+    f.raw.exec(change);
+    expect((await f.post(t, { confirmation })).status).toBe(409);
+  }
+  expect((await f.review()).status).toBe(409);
+  expect(() =>
+    f.raw.exec(
+      "INSERT INTO suite_closures(customer,stage,workspace,household,admin_actor) VALUES('target','workspace','three','three','owner')",
+    ),
+  ).toThrow("reviewed assignment");
+  expect(f.raw.prepare("SELECT * FROM suite_closures").all()).toHaveLength(0);
+  expect(f.identity).not.toHaveBeenCalled();
+});
+
+it.each([
+  "INSERT INTO budget_invites VALUES('pending','two','guest@example.test','editor',unixepoch()+900)",
+  "INSERT INTO budget_grants(id,household,person,client,label,scopes,expires) VALUES('g','two','guest','test','test','[]',unixepoch()+900)",
+  "UPDATE budget_households SET owner='owner' WHERE id='two'",
+  "UPDATE customers SET subscription='sub' WHERE id='target'",
+  "UPDATE product_routes SET state='draining' WHERE workspace='two'",
+])(
+  "protects unsafe assignments at confirmation and review: %s",
+  async (change) => {
+    const f = await setup();
+    f.raw.exec(
+      "INSERT INTO workspaces VALUES('two','https://two.example.test','target'); INSERT INTO budget_households(id,owner,binding,state) VALUES('two','target','BUDGET_DB_two','active')",
+    );
+    const t = (await (await f.review()).text()).match(
+      /name="ticket" value="([^"]+)"/,
+    )![1];
+    f.raw.exec(change);
+    expect((await f.post(t, { confirmation: "DELETE WORKSPACE" })).status).toBe(
+      409,
+    );
+    expect((await f.review()).status).toBe(409);
+    expect(f.raw.prepare("SELECT * FROM suite_closures").all()).toHaveLength(0);
+  },
+);
+
+it("removes a guest without erasing the host's household or another member's grants", async () => {
+  const f = await setup();
+  f.raw
+    .exec(`INSERT INTO budget_households(id,owner,binding,state) VALUES('one','owner','BUDGET_DB_one','active');
+ INSERT INTO budget_members VALUES('one','target','Guest','viewer',NULL),('one','friend','Friend','viewer',NULL);
+ INSERT INTO budget_grants(id,household,person,client,label,scopes,expires) VALUES('a','one','target','test','test','[]',0),('b','one','friend','test','test','[]',0)`);
+  const html = await (await f.review()).text();
+  expect(html).toContain("Other owners keep their data");
+  expect(html).not.toContain("Erase workspace");
+  expect(
+    (await f.post(html.match(/name="ticket" value="([^"]+)"/)![1])).status,
+  ).toBe(303);
+  await Promise.all(f.pending);
+  expect(
+    f.raw.prepare("SELECT owner,state FROM budget_households").get(),
+  ).toMatchObject({ owner: "owner", state: "active" });
+  expect(f.raw.prepare("SELECT person FROM budget_members").all()).toEqual([
+    { person: "friend" },
+  ]);
+  expect(f.raw.prepare("SELECT person FROM budget_grants").all()).toEqual([
+    { person: "friend" },
+  ]);
+  expect(f.raw.prepare("SELECT stage FROM suite_closures").get()?.stage).toBe(
+    "complete",
+  );
+});
+
+it("retires a complimentary workspace without a Budget household, with no fallback to identity-only deletion", async () => {
+  const f = await setup();
+  f.raw.exec(`INSERT INTO workspaces VALUES('two','@two',NULL);
+ INSERT INTO free_accounts(customer,granted_by,plan) VALUES('target','owner','finance')`);
+  const service = vi.fn(
+    async (_req: Request) => new Response(null, { status: 204 }),
+  );
+  f.env.WORKSPACE_SERVICE_two = { fetch: service } as unknown as Fetcher;
+  const html = await (await f.review()).text();
+  expect(html).toContain("DELETE WORKSPACE");
+  expect(html).not.toContain("Budget household");
+  const ticket = html.match(/name="ticket" value="([^"]+)"/)![1];
+  expect(
+    (await f.post(ticket, { confirmation: "DELETE WORKSPACE" })).status,
+  ).toBe(303);
+  await Promise.all(f.pending);
+  expect(service).toHaveBeenCalledOnce();
+  const request = service.mock.calls[0][0];
+  expect(request.url).toBe("https://closure-internal.invalid/workspace/two");
+  expect(request.headers.get("X-Closure-Owner")).toBe("target");
+  expect(
+    f.raw.prepare("SELECT stage,admin_actor FROM suite_closures").get(),
+  ).toMatchObject({ stage: "complete", admin_actor: "owner" });
+  expect(
+    f.raw.prepare("SELECT customer FROM free_accounts").all(),
+  ).toHaveLength(0);
+  expect(
+    f.raw.prepare("SELECT id FROM available_workspaces").all(),
+  ).toHaveLength(0);
+  expect(f.identity).toHaveBeenCalledOnce();
 });

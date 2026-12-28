@@ -1,3 +1,4 @@
+import { accountList, appChoices } from "./admin-ui";
 import { claimShards, isSharded } from "./shards";
 import { AppError, assert, hash, id, now } from "../../finance/src/server/util";
 import {
@@ -47,7 +48,6 @@ const titles = {
   trial: "Manual trial",
   free: "Complimentary access",
 };
-const editUrl = (target: string) => "/admin?plan=" + encodeURIComponent(target);
 
 function manualPlan(c: Terms): Plan | null {
   const time = now();
@@ -163,7 +163,12 @@ function snapshot(c: Account) {
   );
 }
 
-export async function planEditor(env: HostedEnv, target: string) {
+export async function planEditor(
+  env: HostedEnv,
+  target: string,
+  params = new URLSearchParams(),
+) {
+  const directory = escape(accountList(params));
   const c = await targetAccount(env, target);
   const version = await snapshot(c);
   const options: Plan[] = env.BUDGET_ORIGIN
@@ -172,16 +177,16 @@ export async function planEditor(env: HostedEnv, target: string) {
   const plans = currentPlans(c);
   const cancellation = plans.subscription
     ? `<section><h2>Cancel subscription</h2>
-    <form method="post" action="/admin" aria-label="Cancel subscription">
+    <form method="post" action="${directory}" aria-label="Cancel subscription">
       <input type="hidden" name="action" value="review-plan">
       <input type="hidden" name="target" value="${escape(c.id)}">
       <input type="hidden" name="version" value="${version}">
       <input type="hidden" name="kind" value="subscription">
       ${c.cancel_at ? `<p>Cancellation is scheduled for ${termDate(c.cancel_at)}. You can still end access now.</p>` : ""}
-      <label>End subscription access<select name="cancel" required>
-        ${c.cancel_at ? "" : `<option value="period_end">End of ${c.trial_ends_at > now() ? "trial" : "billing period"}</option>`}
-        <option value="immediate">Immediately</option>
-      </select></label>
+      <fieldset class="app-choices"><legend>End subscription access</legend>
+        ${c.cancel_at ? "" : `<label><input type="radio" name="cancel" value="period_end" checked>End of ${c.trial_ends_at > now() ? "trial" : "billing period"} · ${termDate(c.paid_until)}</label>`}
+        <label><input type="radio" name="cancel" value="immediate"${c.cancel_at ? " checked" : ""}>Immediately</label>
+      </fieldset>
       <p>This stops renewal in Stripe. You’ll review the timing before confirming.</p>
       <button class="button-secondary">Review cancellation</button>
     </form></section>`
@@ -191,15 +196,13 @@ export async function planEditor(env: HostedEnv, target: string) {
       const current = plans[kind];
       if (!current || (kind === "subscription" && c.cancel_at)) return "";
       return `<section><h2>${titles[kind]}</h2>
-      <form method="post" action="/admin" aria-label="${titles[kind]}">
+      <form method="post" action="${directory}" aria-label="${titles[kind]}">
         <input type="hidden" name="action" value="review-plan">
         <input type="hidden" name="target" value="${escape(c.id)}">
         <input type="hidden" name="version" value="${version}">
         <input type="hidden" name="kind" value="${kind}">
-        <label>Apps<select name="plan" required>
-        ${options.map((p) => `<option value="${p}"${p === current ? " selected" : ""}>${trialProducts[p]}${kind === "subscription" ? " · $" + annualPrices[p] + "/year" : ""}</option>`).join("")}
-        ${kind === "subscription" ? "" : `<option value="none">${kind === "trial" ? "End trial" : "Remove complimentary access"}</option>`}
-        </select></label>
+        ${appChoices(options, current, kind)}
+        ${kind === "free" ? "<p>Access has no expiry date. Removing it keeps stored data and separate trial terms. Stripe billing stays unchanged.</p>" : ""}
         ${
           kind === "trial"
             ? `<label>Days from today (optional)<input type="number" name="days" min="1" max="${maxTrialDays}" step="1" placeholder="Keep expiry"></label>
@@ -213,9 +216,11 @@ export async function planEditor(env: HostedEnv, target: string) {
     .join("");
   return page(
     "Manage plan",
-    `<div class="admin-plan"><p><strong>${escape(c.email)}</strong></p><p>${planSummary(c)}</p>
+    `<div class="admin-plan"><a href="${directory}">← Hosted accounts</a><p><strong>${escape(c.email)}</strong></p><p>${planSummary(c)}</p>
     ${c.gift_until > now() ? "<p>Gift terms are fixed. Billing changes are unavailable while a gift is active or scheduled.</p>" : ""}
-    ${forms}${cancellation}<a href="/admin">Back to hosted accounts</a></div>`,
+    ${forms}${cancellation}</div>`,
+    200,
+    "plan",
   );
 }
 
@@ -334,6 +339,11 @@ export async function reviewPlan(
     return values[0];
   };
   const c = await targetAccount(env, field("target"));
+  const params = new URL(req.url).searchParams;
+  const directory = escape(accountList(params));
+  const editUrl = escape(
+    accountList(params, "plan=" + encodeURIComponent(c.id)),
+  );
   const version = await snapshot(c);
   assert(version === field("version"), 409, changed);
   const kind = field("kind");
@@ -419,8 +429,10 @@ export async function reviewPlan(
           : `Subscription access continues until the end of the ${trial ? "trial" : "billing period"} on <strong>${termDate(c.paid_until)}</strong>.`
       }</p>
       <p>Stripe won’t renew this subscription. No automatic refund or credit will be issued. Separate grants and stored data stay in place.</p>
-      <form method="post" action="/admin"><input type="hidden" name="action" value="confirm-plan"><input type="hidden" name="ticket" value="${escape(ticket)}">
-      <button>${immediate ? "Cancel subscription now" : "Confirm cancellation at " + (trial ? "trial end" : "period end")}</button><a href="${editUrl(c.id)}">Go back</a></form></section></div>`,
+      <form method="post" action="${directory}"><input type="hidden" name="action" value="confirm-plan"><input type="hidden" name="ticket" value="${escape(ticket)}">
+      <button>${immediate ? "Cancel subscription now" : "Confirm cancellation at " + (trial ? "trial end" : "period end")}</button><a href="${editUrl}">Go back</a></form></section></div>`,
+      200,
+      "plan",
     );
   }
   const proposed =
@@ -441,8 +453,10 @@ export async function reviewPlan(
         : `<p>${kind === "trial" && next !== "none" ? trialSummary(ends).join(". ") + ". " : ""}Stripe billing stays unchanged.</p>`
     }
     <p>Access changes immediately. Other grants and stored data stay in place.</p>
-    <form method="post" action="/admin"><input type="hidden" name="action" value="confirm-plan"><input type="hidden" name="ticket" value="${escape(ticket)}">
-    <button>${billing ? "Confirm Stripe plan change" : "Confirm plan change"}</button><a href="${editUrl(c.id)}">Cancel</a></form></section></div>`,
+    <form method="post" action="${directory}"><input type="hidden" name="action" value="confirm-plan"><input type="hidden" name="ticket" value="${escape(ticket)}">
+    <button>${billing ? "Confirm Stripe plan change" : "Confirm plan change"}</button><a href="${editUrl}">Cancel</a></form></section></div>`,
+    200,
+    "plan",
   );
 }
 
@@ -484,8 +498,8 @@ export async function confirmPlan(
     assert(manualPlan(ends) === (next === "none" ? null : next), 409, changed);
 
   if (isSharded(env) && !cancel && next !== "none") {
-    const assigned=await claimShards(env,c.id,next,false);
-    assert(assigned.id===c.workspace,409,changed);
+    const assigned = await claimShards(env, c.id, next, false);
+    assert(assigned.id === c.workspace, 409, changed);
   }
   if (budget)
     assert(
@@ -625,5 +639,8 @@ export async function confirmPlan(
         .run();
     }
   }
-  return redirect("/admin?changed=" + changeId + "#directory");
+  return redirect(
+    accountList(new URL(req.url).searchParams, "changed=" + changeId) +
+      "#directory",
+  );
 }

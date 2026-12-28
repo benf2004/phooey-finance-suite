@@ -50,7 +50,9 @@ const mf = new Miniflare(
         modules: workerModules(),
         compatibilityDate: "2026-11-12",
         compatibilityFlags: ["nodejs_compat"],
-        d1Databases: { CONTROL: "control" },
+        d1Databases: { CONTROL: "control", MERCHANT_DB: "catalog" },
+        r2Buckets: ["MERCHANT_ICONS"],
+        images: { binding: "IMAGES" },
         outboundService: async (request) => {
           const url = new URL(request.url);
           if (
@@ -76,6 +78,7 @@ const mf = new Miniflare(
           assetConfig: { not_found_handling: "single-page-application" },
         },
         bindings: {
+          BUDGET_ORIGIN: "https://budget.example.test",
           STRIPE_PRICE: "bundle",
           STRIPE_FINANCE_PRICE: "finance",
           STRIPE_SECRET: "synthetic",
@@ -144,6 +147,44 @@ try {
     },
   ]);
   const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const capture = async (name) => {
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator("header")).toHaveCount(1);
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(page.viewportSize().width);
+    if (process.env.PREVIEW_DIR)
+      await page.screenshot({
+        path: process.env.PREVIEW_DIR + "/" + name + ".png",
+      });
+  };
+  const sizes = async (name) => {
+    for (const width of [1440, 1280, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+      await capture(name + "-" + width);
+      expect(
+        await page
+          .locator(".admin-nav a")
+          .evaluateAll(
+            (links) =>
+              links[0].getBoundingClientRect().right <=
+              links[1].getBoundingClientRect().left,
+          ),
+      ).toBe(true);
+      expect(
+        (await page.locator(".admin-search button").boundingBox()).height,
+      ).toBeLessThanOrEqual(44);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+  };
   await page.goto(origin + "/admin");
   await expect(
     page.getByRole("heading", { name: "Hosted accounts" }),
@@ -151,13 +192,19 @@ try {
   await expect(
     page.getByRole("link", { name: "Administrator protected" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Assigned workspace" }).click();
+  await page
+    .getByRole("link", { name: "Delete account protected@example.test" })
+    .click();
   await expect(
-    page.getByText("An assigned workspace may contain financial records.", {
+    page.getByText("Erase workspace protected-slot", {
       exact: false,
     }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Back to hosted accounts" }).click();
+  await expect(
+    page.getByLabel("Type DELETE WORKSPACE to confirm"),
+  ).toBeVisible();
+  await capture("delete-review");
+  await page.getByRole("link", { name: "Cancel" }).click();
   await page
     .getByRole("link", { name: "Delete account temporary@example.test" })
     .click();
@@ -204,9 +251,10 @@ try {
       .prepare("SELECT owner FROM workspaces WHERE id='protected-slot'")
       .first(),
   ).toMatchObject({ owner: "protected" });
+  await page.locator("#grant summary").click();
   const trial = page.getByRole("form", { name: "Grant a free trial" });
   await trial.getByLabel("Email address").fill("protected@example.test");
-  await trial.getByLabel("Apps").selectOption("finance");
+  await trial.getByLabel("Finance and Invoicer", { exact: true }).check();
   await trial.getByLabel("Trial days").fill("17");
   await trial.getByRole("button", { name: "Grant trial" }).click();
   await expect(page.getByRole("status")).toContainText(
@@ -216,14 +264,20 @@ try {
     page.getByRole("row", { name: /protected@example.test/ }),
   ).toContainText("Finance and Invoicer trial ends");
   await page.setViewportSize({ width: 375, height: 780 });
+  await page.locator("#grant summary").click();
   await expect(trial.getByLabel("Trial days")).toBeVisible();
+  await capture("grant");
+  await page.locator("#grant summary").click();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
   await page
     .getByRole("link", { name: "Manage plan for protected@example.test" })
     .click();
-  await expect(page.getByLabel("Apps")).toHaveValue("finance");
+  await expect(
+    page.getByLabel("Finance and Invoicer", { exact: true }),
+  ).toBeChecked();
+  await capture("plan");
   await page.getByLabel("Days from today").fill("5");
   await page.getByRole("button", { name: "Review change" }).click();
   await expect(
@@ -251,16 +305,17 @@ try {
     name: "Manage plan for protected@example.test",
   });
   await manage.click();
-  const timing = page.getByLabel("End subscription access");
+  const timing = page.getByLabel("End of billing period", { exact: false });
+  const immediate = page.getByLabel("Immediately", { exact: true });
   const review = page.getByRole("button", { name: "Review cancellation" });
-  await expect(timing).toHaveValue("period_end");
-  await timing.selectOption("immediate");
+  await expect(timing).toBeChecked();
+  await immediate.check();
   await review.click();
   await expect(
     page.getByRole("button", { name: "Cancel subscription now" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Go back" }).click();
-  await timing.selectOption("period_end");
+  await timing.check();
   await review.click();
   expect(writes).toEqual([]);
   await page
@@ -271,7 +326,7 @@ try {
   );
   expect(writes).toEqual(["cancel_at_period_end=true"]);
   await manage.click();
-  await expect(timing).toHaveValue("immediate");
+  await expect(immediate).toBeChecked();
   await review.click();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -284,8 +339,90 @@ try {
   await expect(
     page.getByRole("row", { name: /protected@example.test/ }),
   ).toContainText("Finance and Invoicer trial ends");
+  await db.batch([
+    db.prepare(`INSERT INTO customers(id,subject,email,budget_trial_until)
+       VALUES('abe','abe','abigail@example.test',unixepoch()+604800),('ben','ben','benjamin@example.test',0),
+       ('cam','cam','camille@example.test',0),('dan','dan','daniel@example.test',0),('eve','eve','eve@example.test',0)`),
+    db.prepare(
+      "INSERT INTO workspaces VALUES('green','@green','abe'),('fox','@fox','ben'),('ash','@ash','dan'),('lake','@lake','eve')",
+    ),
+    db.prepare(
+      "INSERT INTO free_accounts(customer,granted_by,plan) VALUES('ben','admin','finance'),('dan','admin','bundle'),('eve','admin','budget')",
+    ),
+    db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<63)
+     INSERT INTO customers(id,subject,email) SELECT 'user'||i,'user'||i,'user'||i||'@example.test' FROM n`),
+  ]);
+  await page.goto(origin + "/admin");
+  await sizes("accounts");
+  await page.getByRole("searchbox").fill("user");
+  await page.getByRole("button", { name: "Search" }).click();
+  const rows = page.locator("[data-directory] > *");
+  await expect(rows).toHaveCount(50);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(rows).toHaveCount(63);
+  await rows
+    .last()
+    .getByRole("link", { name: /Delete account/ })
+    .click();
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("user");
+  await expect(rows).toHaveCount(13);
+  await page.getByRole("link", { name: "Merchant icons" }).click();
+  const catalog = await mf.getD1Database("MERCHANT_DB");
+  await catalog
+    .prepare(
+      `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<54)
+    INSERT INTO merchants(id,name,state) SELECT 'maple'||i,'Maple Coffee '||i,'review' FROM n`,
+    )
+    .run();
+  await page.reload();
+  await sizes("icons");
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(rows).toHaveCount(50);
+  await rows
+    .nth(26)
+    .getByRole("button", { name: /Edit icon/ })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("searchbox").fill("maple");
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("link", { name: /Needs review/ }).click();
+  await expect(rows).toHaveCount(25);
+  const more = page.getByRole("link", { name: "Load more" });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveCount(50);
+  await expect(rows.nth(25).getByRole("textbox")).toBeFocused();
+  await page.route("**/admin?*page=3", (route) => route.abort(), { times: 1 });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.getByRole("link", { name: "Next page" }).click();
+  await expect(rows).toHaveCount(4);
+  await expect(page.getByRole("searchbox")).toHaveValue("maple");
+  await rows.first().getByRole("textbox").fill("maple.example.org");
+  await rows.first().getByRole("button", { name: "Approve" }).click();
+  await expect(page).toHaveURL(/review.*q=maple.*page=3.*saved=1#merchant-50/);
+  await expect(rows).toHaveCount(3);
+  await page.goto(origin + "/admin?q=camille");
+  await page
+    .getByRole("link", { name: "Grant access to camille@example.test" })
+    .click();
+  const free = page.getByRole("form", { name: "Complimentary access" });
+  await expect(free.getByLabel("Email address")).toHaveValue(
+    "camille@example.test",
+  );
+  await db.prepare("INSERT INTO workspaces VALUES('sun','@sun',NULL)").run();
+  await free.getByLabel("Finance and Invoicer", { exact: true }).check();
+  await free
+    .getByRole("button", { name: "Grant complimentary access" })
+    .click();
+  await expect(page.getByRole("searchbox")).toHaveValue("camille");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Finance and Invoicer · Complimentary");
+  expect(errors).toEqual([]);
   console.log(
-    "PASS: actual hosted admin directory, guarded review, native POST, completion, protected workspace, trial grant, plan edit and both cancellation choices",
+    "PASS: admin review, deletion, grants, plan edits, cancellation, filtered scrolling, keyboard loading and network fallback",
   );
   await context.close();
 } finally {
