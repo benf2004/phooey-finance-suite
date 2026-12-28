@@ -21,7 +21,7 @@ async function prepare(file: File, images: ImagesBinding) {
   const icon = raster && (await normalize(bytes, images).catch(() => null));
   if (!icon)
     throw new OverrideError(
-      "Choose a visible PNG, JPEG or WebP between 16 and 2048 pixels per side.",
+      "Try a clearer PNG, JPEG or WebP. A square image from 16 to 2048 pixels works best.",
     );
   return icon;
 }

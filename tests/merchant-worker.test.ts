@@ -61,7 +61,7 @@ it("collects a manifest icon with the local Worker, Images, D1 and R2, without a
   }
 });
 
-it.each(["svg", "ico", "wide", "tall"])(
+it.each(["svg", "ico", "wide", "tall", "wordmark"])(
   "rasterizes %s from www and stores only a square WebP",
   async (kind) => {
     const mf = new Miniflare(
@@ -108,7 +108,7 @@ it.each(["svg", "ico", "wide", "tall"])(
               return new Response(
                 kind === "svg"
                   ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="blue"/></svg>'
-                  : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${kind === "wide" ? "117 48" : "26 28"}"><rect width="100%" height="100%" fill="blue"/></svg>`,
+                  : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${kind === "wide" ? "117 48" : kind === "wordmark" ? "96 14" : "26 28"}"><rect width="100%" height="100%" fill="blue"/></svg>`,
                 { headers: { "content-type": "image/svg+xml" } },
               );
           }
@@ -140,7 +140,7 @@ it.each(["svg", "ico", "wide", "tall"])(
       const { width, height, format } = await image.metadata();
       expect(format).toBe("webp");
       expect(width).toBe(height);
-      if (kind === "wide" || kind === "tall") {
+      if (kind === "wide" || kind === "tall" || kind === "wordmark") {
         const pixels = await image.ensureAlpha().raw().toBuffer();
         const alpha = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
         expect(alpha(0, 0)).toBe(0);

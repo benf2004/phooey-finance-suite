@@ -201,7 +201,9 @@ export async function normalize(
   if (!info || !("width" in info)) return reject("unreadable image");
   const side = Math.max(info.width, info.height);
   const short = Math.min(info.width, info.height);
-  if (short < 16 || side > 2048 || side > 6 * short)
+  // Full-resolution wordmarks may have only 12–15 rows of content
+  // before padding. Keep a 16px floor for low-resolution icons.
+  if (short < (side >= 96 ? 12 : 16) || side > 2048 || side > 8 * short)
     return reject("unsupported dimensions " + info.width + "×" + info.height);
   const render = async (
     width: number,
