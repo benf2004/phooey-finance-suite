@@ -54,7 +54,8 @@ async function setup() {
 it.each(["finance", "budget"] as const)(
   "shares the %s trial across web and native without a Stripe checkout",
   async (plan) => {
-    const { current, web, mobile, db } = await setup();
+    const { current, web, mobile, db, env } = await setup();
+    env.STOREKIT_ENVIRONMENT = "Production";
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockRejectedValue(Error("unexpected provider call"));
@@ -127,6 +128,9 @@ it("checks Apple's status, preserves the trial and never transfers a restore", a
     STOREKIT_PRIVATE_KEY: await exportPKCS8(key.privateKey),
   });
   const productId = "foo.phooey.budget.annual";
+  await expect(preparePurchase(env, current(), "foo.phooey.bundle.annual"))
+    .rejects.toThrow("Only Budget");
+  expect(db.raw.prepare("SELECT count(*) n FROM apple_customers").get()?.n).toBe(0);
   const { token } = await preparePurchase(env, current(), productId);
   await expect(preparePurchase(env, current(), productId)).rejects.toThrow(
     "account changed",
@@ -416,7 +420,7 @@ it("retires an abandoned Stripe checkout before starting a Phooey trial", async 
   expect(current()).toMatchObject({ checkout_id: null, trial_plan: "budget" });
 });
 
-it("isolates the sandbox by authenticated customer and preserves ordinary Stripe trials", async () => {
+it("offers one Phooey trial outside the sandbox and keeps purchases restricted", async () => {
   const { env, request, cookie, mobile, current, web } = await setup();
   const view = async () =>
     (
@@ -437,29 +441,40 @@ it("isolates the sandbox by authenticated customer and preserves ordinary Stripe
   const status = await mobile("status");
   expect(status.status).toBe(200);
   expect(await status.json()).toMatchObject({
-    billingEnabled: false,
+    billingEnabled: true,
+    storeKitEnabled: false,
     canBuy: false,
-    eligible: false,
+    eligible: true,
     canExpand: false,
     provider: "",
   });
-  for (const action of ["start", "expand", "sync", "prepare", "cancel"]) {
+  for (const action of ["sync", "prepare", "cancel"]) {
     expect((await mobile(action)).status).toBe(403);
   }
-  expect((await web("/cloud/trial?plan=budget")).status).toBe(403);
   expect(current().trial_until).toBe(0);
   await expect(
     preparePurchase(env, current(), "foo.phooey.budget.annual"),
   ).rejects.toThrow("unavailable");
-  expect(await view()).toContain("/cloud/checkout?plan=budget");
-  env.STOREKIT_SANDBOX_CUSTOMERS = "owner";
+  expect(await view()).toContain("/cloud/trial?plan=budget");
+  env.STOREKIT_SANDBOX_CUSTOMERS = "first, owner";
   expect(await (await mobile("status")).json()).toMatchObject({
+    storeKitEnabled: true,
     canBuy: true,
     eligible: true,
   });
   expect(await view()).toContain("/cloud/trial?plan=budget");
   expect((await web("/cloud/checkout?plan=budget")).status).toBe(409);
   env.STOREKIT_SANDBOX_CUSTOMERS = "";
+  expect((await mobile("start")).status).toBe(200);
+  const deadline = current().trial_until!;
+  expect(deadline).toBeGreaterThanOrEqual(now() + 30 * 86400 - 2);
+  expect(await (await mobile("status")).json()).toMatchObject({
+    eligible: false, canExpand: true, canBuy: false, storeKitEnabled: false,
+  });
+  expect((await web("/cloud/trial?plan=bundle")).status).toBe(303);
+  expect((await mobile("expand")).status).toBe(200);
+  expect(current()).toMatchObject({ trial_plan: "bundle", trial_until: deadline });
+  expect((await mobile("prepare")).status).toBe(403);
   let form: URLSearchParams | undefined;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     switch (new URL(String(url)).pathname) {
@@ -484,8 +499,9 @@ it("isolates the sandbox by authenticated customer and preserves ordinary Stripe
     }
   });
   expect((await web("/cloud/checkout?plan=budget")).status).toBe(303);
-  expect(form?.get("subscription_data[trial_period_days]")).toBe("30");
-  expect(form?.get("payment_method_collection")).toBe("if_required");
+  expect(form?.get("subscription_data[trial_period_days]")).toBeNull();
+  expect(form?.get("payment_method_collection")).toBeNull();
+  expect(current().trial_until).toBe(deadline);
 });
 
 it("shows an existing plan outside the pilot without granting billing access", async () => {

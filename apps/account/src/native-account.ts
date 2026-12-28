@@ -27,7 +27,7 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
   const c = await load();
   assert(c, 401, "Sign in again to manage your plan.");
   // A device can read its own membership even outside the billing pilot.
-  const billingEnabled = subscriptionPilot(env, c.id);
+  const storeKitEnabled = subscriptionPilot(env, c.id);
   await rateLimit(db, "storekit:" + c.id, 90, 300);
   if (await budgetLoginFor(env, c.id, "personal")) {
     const request = z
@@ -41,7 +41,7 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     return accountJson({
       sponsored: true,
       billingEnabled: false,
-      canManageProfile: billingEnabled,
+      canManageProfile: storeKitEnabled,
     });
   }
   const input = z
@@ -59,12 +59,11 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     })
     .parse(await readJSON(req, 1024));
   assert(
-    input.action === "status" || billingEnabled,
+    input.action === "status" || input.action === "start" || input.action === "expand" || storeKitEnabled,
     403,
     "Use the Phooey account set up for App Store testing.",
   );
   if (
-    billingEnabled &&
     input.action === "status" &&
     c.checkout_id &&
     c.paid_until <= now()
@@ -92,8 +91,12 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     current.gift_until > now() ||
     current.complimentary
   );
+  const eligible = eligibleForTrial(current);
   return accountJson({
-    billingEnabled,
+    // Older builds use billingEnabled to render the entire offer, including
+    // the free trial. Only storeKitEnabled authorizes StoreKit operations.
+    billingEnabled: storeKitEnabled || eligible,
+    storeKitEnabled,
     provider: apple
       ? "Apple"
       : stripePaid
@@ -110,11 +113,10 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     renew: apple ? !!current.apple_renew : stripePaid && !current.cancel_at,
     trialUntil: trial ? current.trial_until : 0,
     trialPlan: trial ? current.trial_plan : null,
-    eligible: billingEnabled && eligibleForTrial(current),
-    canExpand:
-      billingEnabled && trial && !paid && current.trial_plan !== "bundle",
+    eligible,
+    canExpand: trial && !paid && current.trial_plan !== "bundle",
     canBuy:
-      billingEnabled &&
+      storeKitEnabled &&
       configured(env) &&
       !paid &&
       !included &&

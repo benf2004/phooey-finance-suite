@@ -7,9 +7,16 @@ import SwiftUI
 enum NativeAuthorization {
     private static let failed = BudgetFailure("Couldn’t finish sign-in. Try again or use another method.")
 
+    static func appleRequest(nonce: String) -> ASAuthorizationAppleIDRequest {
+        // Sign In may be the first Apple consent, before signup or linking.
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = [.email]
+        request.nonce = nonce
+        return request
+    }
+
     static func authorize(
-        _ method: BudgetProvider, _ options: JSON, _ second: Bool, controller: AuthorizationController,
-        signup: Bool = false
+        _ method: BudgetProvider, _ options: JSON, _ second: Bool, controller: AuthorizationController
     ) async throws -> JSON {
         if method == .passkey {
             return try await passkey(options, second: second, controller: controller)
@@ -19,9 +26,7 @@ enum NativeAuthorization {
         if method == .google {
             return ["identityToken": .string(try await google(options, nonce: nonce))]
         }
-        let request = ASAuthorizationAppleIDProvider().createRequest()
-        if signup || options["link"].bool { request.requestedScopes = [.email] }
-        request.nonce = nonce
+        let request = appleRequest(nonce: nonce)
         guard case .appleID(let credential) = try await controller.performRequest(request),
             let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) })
         else { throw failed }

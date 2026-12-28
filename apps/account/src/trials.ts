@@ -1,4 +1,3 @@
-import { subscriptionPilot } from "./subscription-rollout";
 import { assert, now } from "../../finance/src/server/util";
 import {
   budgetSlotReady,
@@ -55,7 +54,6 @@ export async function prepareAccess(
 }
 
 export async function startTrial(env: HostedEnv, c: Customer, plan: unknown) {
-  assert(subscriptionPilot(env, c.id), 403, "This trial is unavailable.");
   assert(isPlan(plan), 400, "Choose a plan.");
   const expand = (c.trial_until ?? 0) > now() && plan === "bundle";
   if (

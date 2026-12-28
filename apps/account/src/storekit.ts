@@ -28,12 +28,9 @@ export async function preparePurchase(
   c: Customer,
   product: unknown,
 ) {
-  const plan =
-    products[
-      z
-        .enum(["foo.phooey.budget.annual", "foo.phooey.bundle.annual"])
-        .parse(product)
-    ];
+  // Retain historical Bundle transactions for sync and restore only.
+  assert(product === "foo.phooey.budget.annual", 400, "Only Budget is available for purchase in this app.");
+  const plan = products[product];
   assert(
     configured(env) && subscriptionPilot(env, c.id),
     503,

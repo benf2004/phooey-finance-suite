@@ -5,8 +5,8 @@ import Observation
 /// purchase through the checkout sheet, the listener and a restore.
 @MainActor @Observable final class BudgetPurchases {
     static let budget = "foo.phooey.budget.annual"
-    static let bundle = "foo.phooey.bundle.annual"
-    static let ids = [budget, bundle]
+    // Older Bundle transactions must remain restorable after removal from sale.
+    private static let restorableIDs = [budget, "foo.phooey.bundle.annual"]
 
     private var checks: [UInt64: Task<Void, Error>] = [:]
     private(set) var issue: String?
@@ -20,7 +20,7 @@ import Observation
             issue = "Apple couldn’t verify this transaction on your device. Try Restore Purchases."
             throw error
         }
-        guard Self.ids.contains(transaction.productID), store.server.isHosted,
+        guard Self.restorableIDs.contains(transaction.productID), store.server.isHosted,
               store.authenticated, store.purchases === self else { throw CancellationError() }
         if let check = checks[transaction.id] { return try await check.value }
         let check = Task {
@@ -50,12 +50,12 @@ import Observation
     /// Never prompts for Apple credentials. Explicit Restore calls AppStore.sync first.
     func recover(_ store: BudgetStore) async throws -> Bool {
         for await item in StoreKit.Transaction.currentEntitlements
-            where Self.ids.contains(item.unsafePayloadValue.productID) {
+            where Self.restorableIDs.contains(item.unsafePayloadValue.productID) {
             try await submit(item, to: store)
             return true
         }
         for await item in StoreKit.Transaction.unfinished
-            where Self.ids.contains(item.unsafePayloadValue.productID) {
+            where Self.restorableIDs.contains(item.unsafePayloadValue.productID) {
             try await submit(item, to: store)
             return true
         }
@@ -67,11 +67,11 @@ import Observation
         guard store.server.isHosted, store.authenticated else { return }
         for await item in StoreKit.Transaction.unfinished {
             if Task.isCancelled { return }
-            if Self.ids.contains(item.unsafePayloadValue.productID) { try? await submit(item, to: store) }
+            if Self.restorableIDs.contains(item.unsafePayloadValue.productID) { try? await submit(item, to: store) }
         }
         for await item in StoreKit.Transaction.updates {
             if Task.isCancelled { return }
-            if Self.ids.contains(item.unsafePayloadValue.productID) { try? await submit(item, to: store) }
+            if Self.restorableIDs.contains(item.unsafePayloadValue.productID) { try? await submit(item, to: store) }
         }
     }
 }

@@ -1,4 +1,4 @@
-import { sandboxCustomer, subscriptionPilot } from "./subscription-rollout";
+import { sandboxCustomer } from "./subscription-rollout";
 import { canPlace } from "./shards";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
@@ -135,10 +135,8 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
           ? "Active through " +
             new Date(c.paid_until * 1000).toISOString().slice(0, 10)
           : "Annual subscription";
-  const pilot = subscriptionPilot(env, c.id);
   const sandbox = sandboxCustomer(env, c.id);
-  const trial = pilot ? eligibleForTrial(c) :
-    !c.subscription && !c.paid_until && !c.trial_ends_at && !c.budget_trial_until && !c.finance_trial_until;
+  const trial = eligibleForTrial(c);
   const switchable = canSwitchTrial(env, c);
   const paused='<p role="status">New signups for this plan are temporarily paused. Please try again later.</p>';
   const budgetRequest = selected === "budget";
@@ -163,8 +161,8 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
       ${c.is_admin && !links ? '<p class="form-error" role="status">All hosted workspaces are assigned. Add an empty workspace to open your dashboard.</p>' : ""}
       ${!active ? `
         ${plan === "budget" ? "<p>Enter transactions by hand, import CSV files or use your own separately billed SimpleFIN subscription.</p>" : ""}
-        ${trial && !sandbox ? `<p>Try it for ${trialDays} days without a card. ${pilot ? "Subscribe" : "Add a payment method"} to continue for $${price}/year plus applicable tax.</p>` : ""}
-        ${!available?paused:sandbox && !trial ? "" : form((pilot && trial?"/cloud/trial":"/cloud/checkout")+"?plan=" + plan, trial ? !pilot ? `Start my ${trialDays}-day free trial` : (plan==="budget"?"Create my household":plan==="finance"?"Create my workspace":"Start my Bundle trial")+` · ${trialDays}-day free trial` : "Continue to billing")}
+        ${trial && !sandbox ? `<p>Try it for ${trialDays} days without a card. Subscribe to continue for $${price}/year plus applicable tax.</p>` : ""}
+        ${!available?paused:sandbox && !trial ? "" : form((trial?"/cloud/trial":"/cloud/checkout")+"?plan=" + plan, trial ? (plan==="budget"?"Create my household":plan==="finance"?"Create my workspace":"Start my Bundle trial")+` · ${trialDays}-day free trial` : "Continue to billing")}
         ${budgetOrigin && plan === "finance" ? `<a href="/cloud/account?plan=bundle">Add Budget for $${extra}/year</a>` : ""}
         ${plan === "bundle" ? '<a href="/cloud/account?plan=finance">Remove Budget</a>' : ""}
         ${budgetOrigin && plan !== "budget" ? `<a href="/cloud/account?plan=budget">Budget only · $${annualPrices.budget}/year</a>` : ""}

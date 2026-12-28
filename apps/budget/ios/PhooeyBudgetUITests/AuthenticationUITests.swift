@@ -26,16 +26,29 @@
             app.launch()
             XCTAssertTrue(app.buttons["Try free for 30 days"].waitForExistence(timeout: 12))
             XCTAssertTrue(app.buttons["foo.phooey.budget.annual"].exists)
-            XCTAssertTrue(app.buttons["foo.phooey.bundle.annual"].exists)
+            XCTAssertFalse(app.buttons["foo.phooey.bundle.annual"].exists)
             XCTAssertTrue(app.buttons["Restore Purchases"].exists)
             let account = app.buttons["Account"]
             let invite = app.buttons["Use invite link"]
             XCTAssertTrue(account.exists)
             XCTAssertLessThan(account.frame.midX, app.frame.midX)
             XCTAssertLessThan(account.frame.maxY, app.buttons["Try free for 30 days"].frame.minY)
-            XCTAssertGreaterThan(invite.frame.minY, app.buttons["foo.phooey.bundle.annual"].frame.maxY)
+            XCTAssertGreaterThan(invite.frame.minY, app.buttons["foo.phooey.budget.annual"].frame.maxY)
             invite.tap()
             XCTAssertTrue(app.navigationBars["Join a Household"].waitForExistence(timeout: 4))
+        }
+
+        @MainActor func testFreeTrialWithoutStoreKitAccess() {
+            let app = XCUIApplication()
+            app.launchArguments = ["-plans", "-outsidePilot", "-trialEligible"]
+            app.launch()
+            XCTAssertTrue(app.buttons["Try free for 30 days"].waitForExistence(timeout: 12))
+            XCTAssertTrue(app.buttons["Use invite link"].exists)
+            XCTAssertFalse(app.staticTexts["No active subscription"].exists)
+            XCTAssertFalse(app.buttons["Switch Account"].exists)
+            XCTAssertFalse(app.buttons["Restore Purchases"].exists)
+            XCTAssertFalse(app.buttons["foo.phooey.budget.annual"].exists)
+            XCTAssertFalse(app.buttons["foo.phooey.bundle.annual"].exists)
         }
 
         @MainActor func testNonPilotOffersAccountSwitchAndInvitation() {

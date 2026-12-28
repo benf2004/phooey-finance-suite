@@ -255,6 +255,9 @@
                 guard cookie == expected, !expireAccess else { return try response(status: 401) }
                 if plans && path.hasSuffix("/api/native-subscription") {
                     if ProcessInfo.processInfo.arguments.contains("-outsidePilot") {
+                        if ProcessInfo.processInfo.arguments.contains("-trialEligible") {
+                            return try response(["billingEnabled": true, "storeKitEnabled": false, "eligible": true, "canBuy": false])
+                        }
                         return try response(["billingEnabled": false, "eligible": false, "canBuy": false])
                     }
                     return try response(["billingEnabled": true, "eligible": true, "canBuy": true])

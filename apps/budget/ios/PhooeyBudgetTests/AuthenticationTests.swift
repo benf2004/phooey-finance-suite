@@ -1,9 +1,16 @@
+import AuthenticationServices
 import Security
 import XCTest
 
 @testable import PhooeyBudget
 
 final class AuthenticationTests: XCTestCase {
+    @MainActor func testAppleRequestAlwaysAsksForEmailAndBindsTheChallenge() {
+        let request = NativeAuthorization.appleRequest(nonce: "sign-in-challenge")
+        XCTAssertEqual(request.requestedScopes, [.email])
+        XCTAssertEqual(request.nonce, "sign-in-challenge")
+    }
+
     #if targetEnvironment(simulator)
         @MainActor func testConfirmedEmailConflictOnSignupAndProfileCompletion() async throws {
             for method in [BudgetProvider.apple, .google] {

@@ -318,8 +318,7 @@ struct Welcome: View {
             }
             throw CancellationError()
         #else
-            return try await NativeAuthorization.authorize(
-                method, options, second, controller: controller, signup: stage == .signUp)
+            return try await NativeAuthorization.authorize(method, options, second, controller: controller)
         #endif
     }
 
