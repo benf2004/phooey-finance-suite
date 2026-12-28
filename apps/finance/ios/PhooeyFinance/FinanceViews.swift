@@ -386,6 +386,45 @@ private struct EntryDetails: View {
   }
 }
 
+private struct PostedRange: View {
+  let period: ReviewPeriod
+  let range: ClosedRange<String>?
+  let currency: String?
+  @Environment(\.dynamicTypeSize) private var size
+
+  private var dates: String {
+    guard let range else { return period.rawValue }
+    let input = DateFormatter()
+    input.locale = Locale(identifier: "en_US_POSIX")
+    input.calendar = Calendar(identifier: .gregorian)
+    input.timeZone = TimeZone(secondsFromGMT: 0)
+    input.dateFormat = "yyyy-MM-dd"
+    guard let start = input.date(from: range.lowerBound), let end = input.date(from: range.upperBound)
+    else { return range.lowerBound + " – " + range.upperBound }
+    let display = DateIntervalFormatter()
+    display.calendar = input.calendar
+    display.timeZone = input.timeZone
+    display.dateTemplate = "yMMMd"
+    return display.string(from: start, to: end)
+  }
+
+  var body: some View {
+    let layout = size.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+    layout {
+      Text("Posted").foregroundStyle(.secondary)
+      if !size.isAccessibilitySize { Spacer(minLength: 0) }
+      Text(dates).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+      if let currency {
+        Text(currency).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("finance.postedRange")
+  }
+}
+
 struct TransactionsScreen: View {
   @EnvironmentObject private var session: WorkspaceSession
   var period: ReviewPeriod? = nil
@@ -402,8 +441,7 @@ struct TransactionsScreen: View {
   var body: some View {
     List {
       if let period {
-        let dates = monthRange.map { $0.lowerBound + " – " + $0.upperBound } ?? period.rawValue
-        LabeledContent("Posted", value: [dates, currency].compactMap { $0 }.joined(separator: " · "))
+        PostedRange(period: period, range: monthRange, currency: currency)
       } else {
         Picker("Period", selection: $filter) {
           Text("All dates").tag(ReviewPeriod?.none)
@@ -452,6 +490,7 @@ struct TransactionsScreen: View {
         Button("Load more transactions") { Task { await load(next: page + 1) } }
       }
     }
+    .toolbar(period == nil ? .automatic : .hidden, for: .tabBar)
     .navigationTitle("Transactions").searchable(text: $search, prompt: "Search transactions")
     .refreshable { await load(next: 1) }
     .task(id: [search, filter?.rawValue ?? "", String(session.organizationRevision)]) {
