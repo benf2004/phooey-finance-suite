@@ -193,6 +193,48 @@ extension FlowTests {
         XCTAssertTrue(app.navigationBars["Category Order"].waitForExistence(timeout: 6))
     }
 
+    func testLeaveHouseholdCanBeCancelled() {
+        let app = open()
+        tap(app.buttons["Household"])
+        tap(app.buttons["Household Settings"])
+        tap(app.buttons["Members & Invitations"])
+        tap(app.buttons["Leave Household"])
+        let confirmation = app.alerts.buttons["Cancel"].firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.buttons["Leave Household"].firstMatch.exists)
+        capture("LeaveConfirmation")
+        tap(confirmation)
+        XCTAssertTrue(app.buttons["Leave Household"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.navigationBars["Members & Invitations"].exists)
+    }
+
+    func testStatementRequiresFileBeforePreview() {
+        let app = open("accounts")
+        let files = app.buttons["Import & Export"]
+        reveal(files, in: app)
+        tap(files)
+        tap(app.buttons["Import Statement"])
+        let preview = app.buttons["Preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertFalse(preview.isEnabled)
+        capture("StatementSetup")
+        tap(app.buttons["Cancel"])
+        XCTAssertTrue(app.navigationBars["Import & Export"].waitForExistence(timeout: 5))
+    }
+
+    func testRuleEditorFromAccounts() {
+        let app = open("accounts")
+        let organize = app.buttons["Organize"]
+        reveal(organize, in: app)
+        tap(organize)
+        tap(app.buttons["Rules"])
+        tap(app.buttons["Add Rule"])
+        XCTAssertTrue(app.navigationBars["Add Rule"].waitForExistence(timeout: 5))
+        capture("RuleSetup")
+        tap(app.buttons["Cancel"])
+        XCTAssertTrue(app.navigationBars["Rules"].waitForExistence(timeout: 5))
+    }
+
     func testTransferPayeeActivity() {
         let app = open("accounts")
         let organize = app.buttons["Organize"]

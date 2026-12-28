@@ -293,6 +293,12 @@
                 }
                 if path.hasSuffix("/api/session") { return try response(identity) }
                 if path.hasSuffix("/api/logout") { return try response(["ok": true]) }
+                if request.httpMethod == "GET", path.hasSuffix("/api/households/local/jobs"), param("kind") == "import" {
+                    return try response(["jobs": []])
+                }
+                if request.httpMethod == "GET", path.hasSuffix("/api/households/local/imports/history") {
+                    return try response([])
+                }
                 if path.hasSuffix("/api/households/local/data") {
                     if retryFirstLoad {
                         retryFirstLoad = false
