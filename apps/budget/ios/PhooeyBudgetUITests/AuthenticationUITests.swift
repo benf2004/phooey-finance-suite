@@ -2,11 +2,11 @@
     import XCTest
 
     final class AuthenticationUITests: XCTestCase {
-        @MainActor private func launch() -> XCUIApplication {
+        @MainActor private func launch(_ arguments: [String] = []) -> XCUIApplication {
             continueAfterFailure = false
             XCUIDevice.shared.orientation = .portrait
             let app = XCUIApplication()
-            app.launchArguments = ["-signedOut"]
+            app.launchArguments = ["-signedOut"] + arguments
             app.launch()
             XCTAssertTrue(app.textFields["signInEmail"].waitForExistence(timeout: 12))
             return app
@@ -20,12 +20,8 @@
         }
 
         @MainActor func testProviderButtonsKeepFormInPlaceUntilCancelled() {
-            continueAfterFailure = false
-            let app = XCUIApplication()
-            app.launchArguments = ["-signedOut", "-holdProvider"]
-            app.launch()
+            let app = launch(["-holdProvider"])
             let email = app.textFields["signInEmail"]
-            XCTAssertTrue(email.waitForExistence(timeout: 12))
             let controls = [app.buttons["signIn.apple"], app.buttons["signIn.google"], app.buttons["signIn.passkey"],
                             email, app.buttons["signInSubmit"], app.buttons["connectServer"]]
             let frames = controls.map { $0.frame }
@@ -41,6 +37,31 @@
                 XCTAssertEqual(controls.map { $0.frame }, frames)
                 XCTAssertTrue(app.buttons["signInSubmit"].isEnabled)
             }
+        }
+
+        @MainActor func testSignUpKeepsSocialLoginsAndEmail() {
+            let app = launch(["-holdProvider"])
+            app.buttons["Sign up"].tap()
+            let submit = app.buttons["signInSubmit"]
+            XCTAssertTrue(submit.wait(for: \.label, toEqual: "Send Code", timeout: 5))
+            XCTAssertFalse(app.buttons["signIn.passkey"].exists)
+            let email = app.textFields["signInEmail"]
+            email.tap()
+            email.typeText("rain@example.test")
+            for method in ["apple", "google"] {
+                let button = app.buttons["signIn." + method]
+                button.tap()
+                XCTAssertTrue(button.wait(for: \.label, toEqual: "Cancel sign-in", timeout: 5))
+                XCTAssertFalse(submit.isEnabled)
+                button.tap()
+                XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+                XCTAssertEqual(submit.label, "Send Code")
+                XCTAssertEqual(email.value as? String, "rain@example.test")
+            }
+            submit.tap()
+            XCTAssertTrue(app.textFields["verificationCode"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["signIn.apple"].exists)
+            XCTAssertFalse(app.buttons["signIn.google"].exists)
         }
 
         @MainActor func testWelcomeAndSignUp() {

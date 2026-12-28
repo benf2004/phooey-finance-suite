@@ -2,6 +2,14 @@ import AuthenticationServices
 import SwiftUI
 
 extension HostedSignIn.Step {
+    fileprivate var providers: [BudgetProvider] {
+        switch self {
+        case .signIn: BudgetProvider.allCases
+        case .signUp: [.apple, .google]
+        default: []
+        }
+    }
+
     fileprivate var heading: String {
         switch self {
         case .signIn: "Welcome back"
@@ -77,9 +85,9 @@ struct Welcome: View {
         ScrollView {
             VStack(spacing: compact ? 10 : 20) {
                 header
-                if stage == .signIn {
+                if !stage.providers.isEmpty {
                     VStack(spacing: compact ? 8 : 10) {
-                        ForEach(BudgetProvider.allCases, id: \.self) { method in
+                        ForEach(stage.providers, id: \.self) { method in
                             providerButton(method, compact: compact)
                         }
                     }
@@ -275,11 +283,11 @@ struct Welcome: View {
         stage = step
     }
 
-    private func cancel() {
+    private func cancel(returningTo step: HostedSignIn.Step = .signIn) {
         request?.cancel()
         request = nil
         activeProvider = nil
-        reset(to: .signIn)
+        reset(to: step)
     }
 
     private func authorize(_ method: BudgetProvider, _ options: JSON, _ second: Bool) async throws -> JSON {
@@ -519,7 +527,7 @@ extension Welcome {
         let shape = RoundedRectangle(cornerRadius: textSize.isAccessibilitySize ? 24 : 32, style: .continuous)
         let working = activeProvider == method
         return Button {
-            if working { cancel() } else { provider(method) }
+            if working { cancel(returningTo: stage) } else { provider(method) }
         } label: {
             HStack(spacing: 9) {
                 Group {
