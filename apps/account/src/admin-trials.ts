@@ -35,12 +35,11 @@ export function trialSummary(c: Terms) {
   return terms;
 }
 
-export async function grantTrial(
+async function prepareGrant(
   env: HostedEnv,
-  admin: Customer,
   email: string,
   plan: Plan,
-  days: number,
+  permanent: boolean,
 ) {
   const db = env.CONTROL;
   const budget = plan !== "finance";
@@ -63,26 +62,28 @@ export async function grantTrial(
     "Several accounts use this email. Use a unique account email.",
   );
   const target = results[0];
+  if (permanent && !target?.is_admin && target?.free_plan === plan) return null;
   assert(
     !target?.is_admin && !target?.free_plan,
     409,
-    "This account already has complimentary or administrator access.",
+    "This account already has complimentary or administrator access. Use Manage plan to change complimentary access.",
   );
   const customer = target?.id ?? id();
-  const slot = isSharded(env) ? await placementId(db,customer) :
-    target?.workspace ??
-    (await withReserveRefill(env, () =>
-      db
-        .prepare(
-          `SELECT COALESCE((SELECT workspace FROM checkout_holds WHERE customer=?),
+  const slot = isSharded(env)
+    ? await placementId(db, customer)
+    : (target?.workspace ??
+      (await withReserveRefill(env, () =>
+        db
+          .prepare(
+            `SELECT COALESCE((SELECT workspace FROM checkout_holds WHERE customer=?),
         (SELECT w.id FROM available_workspaces w WHERE ?=0 OR EXISTS(
          SELECT 1 FROM budget_households h WHERE h.id=w.id AND h.state='ready'
          AND h.owner IS NULL AND h.binding='BUDGET_DB_'||replace(w.id,'-','_'))
          ORDER BY w.id LIMIT 1)) AS id`,
-        )
-        .bind(customer, Number(budget))
-        .first<string>("id"),
-    ));
+          )
+          .bind(customer, Number(budget))
+          .first<string>("id"),
+      )));
   assert(
     slot,
     409,
@@ -92,7 +93,7 @@ export async function grantTrial(
     assert(
       await budgetSlotReady(env, slot, customer),
       409,
-      "Budget is unavailable for this workspace. No trial was granted.",
+      "Budget is unavailable for this workspace. No access was granted.",
     );
 
   // A new address uses the existing verified-signup claim. Recheck both the
@@ -106,7 +107,82 @@ export async function grantTrial(
         )
         .bind(customer, "free-invite:" + customer, email),
     );
-  if (isSharded(env)) statements.push(placement(db,customer,slot,plan,false));
+  if (isSharded(env))
+    statements.push(placement(db, customer, slot, plan, false));
+  return { customer, slot, statements };
+}
+
+export async function grantFreeAccount(
+  env: HostedEnv,
+  admin: Customer,
+  email: string,
+  plan: Plan,
+) {
+  const grant = await prepareGrant(env, email, plan, true);
+  if (!grant) return;
+  const { customer, slot, statements } = grant;
+  const db = env.CONTROL;
+  if (!isSharded(env))
+    statements.push(
+      db
+        .prepare(
+          "UPDATE workspaces SET owner=? WHERE id=? AND owner IS NULL AND NOT EXISTS(SELECT 1 FROM workspaces WHERE owner=?)",
+        )
+        .bind(customer, slot, customer),
+    );
+  // The required grantor is selected only if the exact probed slot, account
+  // and admin still agree. A failed check rolls back signup and allocation.
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO free_accounts(customer,plan,granted_by)
+    VALUES(?1,?2,(SELECT ?3 FROM hosted_accounts c
+      JOIN workspaces w ON w.owner=c.id JOIN routable_workspaces r ON r.workspace=w.id
+      WHERE c.id=?1 AND w.id=?4 AND c.email=?5 COLLATE NOCASE
+      AND (SELECT count(*) FROM customers WHERE email=?5 COLLATE NOCASE)=1
+      AND NOT EXISTS(SELECT 1 FROM login_identity_emails e JOIN login_identities i ON i.subject=e.subject
+         WHERE e.email=?5 AND i.customer<>c.id)
+      AND EXISTS(SELECT 1 FROM account_admins WHERE customer=?3)
+      AND EXISTS(SELECT 1 FROM admin_provider_access WHERE id=c.id AND NOT protected)
+      AND NOT c.is_admin AND c.free_plan IS NULL AND c.paid_until<=unixepoch()
+      AND c.subscription IS NULL AND c.checkout_id IS NULL AND c.checkout_attempt IS NULL
+      AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=c.id)
+      AND (?2='finance' OR EXISTS(SELECT 1 FROM budget_households h JOIN budget_entitlements e ON e.household=h.id
+        WHERE h.id=w.id AND h.binding='BUDGET_DB_'||replace(h.id,'-','_')
+        AND ((h.state='ready' AND h.owner IS NULL) OR (h.state='active' AND h.owner=e.storage_owner))))))`,
+      )
+      .bind(customer, plan, admin.id, slot, email),
+  );
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    if (
+      /constraint failed|Budget sign-in|Budget invitation|held for checkout|deletion in progress|closure in progress|Invalid shard claim/i.test(
+        String(error),
+      )
+    )
+      throw new AppError(
+        409,
+        "Check the email, workspace and billing status. Use Manage plan for existing access.",
+      );
+    capacityError(error);
+  }
+}
+
+export async function grantTrial(
+  env: HostedEnv,
+  admin: Customer,
+  email: string,
+  plan: Plan,
+  days: number,
+) {
+  const { customer, slot, statements } = (await prepareGrant(
+    env,
+    email,
+    plan,
+    false,
+  ))!;
+  const db = env.CONTROL;
   statements.push(
     db
       .prepare(

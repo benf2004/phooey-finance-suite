@@ -211,8 +211,12 @@ describe("Hosted suite account", () => {
     });
     vi.stubGlobal("fetch", stripe);
     env.SUITE_GIFT_CHECKOUT = "true";
-    expect(await (await request("/cloud/account")).text()).toContain("Give or redeem");
-    expect(await (await request("/cloud/gifts")).text()).toContain("/cloud/gifts/buy");
+    expect(await (await request("/cloud/account")).text()).toContain(
+      "Give or redeem",
+    );
+    expect(await (await request("/cloud/gifts")).text()).toContain(
+      "/cloud/gifts/buy",
+    );
     expect(
       (await request("/cloud/gifts/buy", {})).headers.get("location"),
     ).toBe("https://checkout.stripe.test/session");
@@ -395,4 +399,96 @@ describe("Hosted suite account", () => {
     ).toBe(200);
     expect(customer().paid_until).toBe(0);
   });
+});
+
+it("erases only the reviewed admin target, retries workspace cleanup and waits for Budget retirement", async () => {
+  const {
+    db,
+    env,
+    request,
+    slot,
+    files,
+    stage,
+    settle,
+    ledger,
+    invoice,
+    customer,
+  } = await fixture();
+  db.raw
+    .exec(`UPDATE customers SET paid_until=0,finance_trial_until=unixepoch()+3600 WHERE id='owner';
+    INSERT INTO customers(id,email,subject) VALUES('admin','admin@example.test','admin');
+    INSERT INTO account_admins VALUES('admin');
+    INSERT INTO budget_households(id,owner,binding,state) VALUES('one','owner','BUDGET_DB_one','active'),('two','admin','BUDGET_DB_two','active');
+    INSERT INTO budget_members VALUES('two','owner','Guest','editor',NULL),('two','friend','Friend','viewer',NULL);`);
+  ledger.raw.exec("INSERT INTO settings(key,value) VALUES('secret','gone')");
+  const cookie = (await issueSession(env, "admin", app)).split(";")[0];
+  const review = async () => {
+    const html = await (
+      await request("/admin?delete=owner", undefined, cookie)
+    ).text();
+    expect(html).toContain("Erase workspace one");
+    expect(html).toContain("Budget household");
+    expect(html).toContain("Other owners keep their data");
+    return html.match(/name="ticket" value="([^"]+)"/)![1];
+  };
+  const submit = async (confirmation: string) =>
+    request(
+      "/admin",
+      {
+        action: "delete",
+        target: "owner",
+        ticket: await review(),
+        confirmation,
+      },
+      cookie,
+    );
+  expect((await submit("DELETE ACCOUNT")).status).toBe(400);
+  expect(stage()).toBeUndefined();
+  slot.SUITE_FILES_BUCKET = "wrong";
+  expect((await submit("DELETE WORKSPACE")).status).toBe(303);
+  await settle();
+  expect(stage()).toBe("workspace");
+  expect(files.size).toBe(2);
+  expect(customer().finance_trial_until).toBe(0);
+  expect(db.raw.prepare("SELECT customer FROM sessions").all()).toEqual([
+    { customer: "admin" },
+  ]);
+  expect(db.raw.prepare("SELECT person FROM budget_members").all()).toEqual([
+    { person: "friend" },
+  ]);
+  expect(
+    db.raw.prepare("SELECT state FROM budget_households WHERE id='two'").get()
+      ?.state,
+  ).toBe("active");
+  expect(
+    db.raw.prepare("SELECT state FROM budget_households WHERE id='one'").get()
+      ?.state,
+  ).toBe("deleting");
+  expect(() =>
+    db.raw.exec(
+      "INSERT INTO budget_members VALUES('one','late','Late','viewer',NULL)",
+    ),
+  ).toThrow("deletion in progress");
+  slot.SUITE_FILES_BUCKET = "phooey-hosted-one-files";
+  await retryClosures(env);
+  expect(stage()).toBe("budget");
+  expect(invoice).toHaveBeenCalledOnce();
+  expect(files.size).toBe(0);
+  expect(ledger.raw.prepare("SELECT * FROM settings").all()).toHaveLength(0);
+  expect(customer().email).toBe("");
+  db.raw.exec(
+    "UPDATE budget_households SET state='retired',owner=NULL WHERE id='one'",
+  );
+  await retryClosures(env);
+  expect(stage()).toBe("complete");
+  expect(
+    db.raw.prepare("SELECT admin_actor FROM suite_closures").get()?.admin_actor,
+  ).toBe("admin");
+  expect(
+    db.raw
+      .prepare(
+        "SELECT DISTINCT state FROM product_routes WHERE workspace='one'",
+      )
+      .all(),
+  ).toEqual([{ state: "quarantined" }]);
 });

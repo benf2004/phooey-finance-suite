@@ -12,7 +12,8 @@ import {
   setOverride,
 } from "../../../packages/merchant-icons/override";
 import { AppError, assert } from "../../finance/src/server/util";
-import { page, escape } from "./html";
+import { escape } from "./html";
+import { directoryPage, pager, searchForm } from "./admin-ui";
 import { redirect, type HostedEnv } from "./control";
 
 type Row = Merchant & {
@@ -80,7 +81,9 @@ function iconEditor(row: Row, action: string, panel: string, image: string) {
   </div>`;
 }
 
-function entry(row: Row, action: string, waiting: boolean, index: number) {
+function entry(row: Row, pageUrl: string, waiting: boolean, index: number) {
+  // The POST redirect inherits the fragment, even without JavaScript.
+  const action = pageUrl + "#merchant-" + index;
   const name = escape(row.name);
   const suggestions = row.suggestions.split(", ").filter(Boolean);
   const domain = row.domain || suggestions[0] || "";
@@ -99,7 +102,7 @@ function entry(row: Row, action: string, waiting: boolean, index: number) {
   ]
     .filter(Boolean)
     .join(" · ");
-  return `<li><form method="post" action="${action}" aria-label="Review ${name}">
+  return `<li data-key="${escape(row.id)}" id="merchant-${index}"><form method="post" action="${action}" aria-label="Review ${name}">
  <div class="merchant-summary"><div class="merchant-mark" aria-hidden="true">${image}</div><div><strong>${name}</strong>
  ${details ? `<small>${escape(details)}</small>` : ""}</div></div>
  <input type="hidden" name="id" value="${escape(row.id)}"><input type="hidden" name="revision" value="${row.revision}">
@@ -145,13 +148,14 @@ export async function merchantAdmin(env: HostedEnv, req: Request) {
     1,
     Math.min(100000, parseInt(params.get("page") || "", 10) || 1),
   );
-  const target =
+  const link = (n: number) =>
     "/admin?merchants" +
     (waiting ? "&review" : "") +
     "&q=" +
     encodeURIComponent(query) +
     "&page=" +
-    current;
+    n;
+  const target = link(current);
   if (req.method === "POST") {
     const fields = await reviewFields(req);
     const id = String(fields.get("id") || "");
@@ -215,30 +219,33 @@ export async function merchantAdmin(env: HostedEnv, req: Request) {
     )
     .bind(Number(waiting), query, query, (current - 1) * 25)
     .all<Row>();
-  const link = (n: number) =>
-    `/admin?merchants${waiting ? "&amp;review" : ""}&amp;q=${encodeURIComponent(query)}&amp;page=${n}`;
   const notice =
     params.get("saved") === "icon"
       ? "Shared icon saved for Budget and Finance."
       : params.get("saved") === "removed"
         ? "Upload removed. Automatic icon discovery has resumed."
         : "Merchant updated. Icon changes run in the background.";
-  return page(
-    "Merchants",
-    `<div class="merchant-back"><a href="/admin?merchants&amp;bulk">Bulk CSV</a> <a href="/admin">Hosted accounts</a></div>
+  const filter = query ? "&amp;q=" + encodeURIComponent(query) : "";
+  return directoryPage(
+    "Merchant icons",
+    `<div class="merchant-back"><a class="button button-secondary" href="/admin?merchants&amp;bulk">Bulk CSV</a></div>
  <script defer src="/business/assets/merchant-paste.js"></script>
  <div class="admin-directory merchant-directory">
- <div class="merchant-tools"><div class="actions"><a href="/admin?merchants" ${!waiting ? 'aria-current="page"' : ""}>All merchants (${stats?.total})</a>
- <a href="/admin?merchants&amp;review" ${waiting ? 'aria-current="page"' : ""}>Needs review (${stats?.pending})</a><small>Searching (${stats?.searching})</small></div>
- <form action="/admin" method="get"><input type="hidden" name="merchants">${waiting ? '<input type="hidden" name="review">' : ""}<input type="search" name="q" aria-label="Search merchants or domains" placeholder="Name or domain" maxlength="100" value="${escape(query)}"><button>Search</button></form></div>
+ <p>Approve a website to share its icon across Budget and Finance. Reject hides the match and stops suggestions.</p>
  ${params.has("saved") ? `<p role="status" class="form-success">${notice}</p>` : ""}
  ${pause ? `<p role="status">Logo.dev requests are paused until ${new Date(pause * 1000).toUTCString()}. Website icons are still being checked.</p>` : ""}
- <p>Approve the official domain. Reject hides the match in Budget and Finance and stops future suggestions.</p>
- <ul>${results
+ <div class="list-sheet">
+ <div class="list-tools"><div class="filters"><a href="/admin?merchants${filter}" ${!waiting ? 'aria-current="page"' : ""}>All merchants <b>${stats?.total}</b></a>
+ <a href="/admin?merchants&amp;review${filter}" ${waiting ? 'aria-current="page"' : ""}>Needs review <b>${stats?.pending}</b></a><small>Searching · ${stats?.searching}</small></div>
+ ${searchForm(query, waiting ? "review" : "merchants")}</div>
+ <ul data-directory="icons">${results
    .slice(0, 25)
-   .map((row, index) => entry(row, escape(target), waiting, index))
+   .map((row, index) =>
+     entry(row, escape(target), waiting, (current - 1) * 25 + index),
+   )
    .join("")}</ul>
- ${results.length ? "" : "<p>No matching merchants.</p>"}
- <nav aria-label="Merchant pages">${current > 1 ? `<a href="${link(current - 1)}">Previous</a>` : ""}<span>Page ${current}</span>${results.length > 25 ? `<a href="${link(current + 1)}">Next</a>` : ""}</nav></div>`,
+ ${results.length ? "" : "<p class='empty'>No matching merchants.</p>"}
+ ${pager(current, results.length > 25, link, "Merchant")}</div></div>`,
+    "icons",
   );
 }

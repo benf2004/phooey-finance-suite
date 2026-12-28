@@ -263,3 +263,70 @@ it("refills for an admin trial without taking another customer's checkout hold",
     f.raw.prepare("SELECT workspace FROM checkout_holds").get()?.workspace,
   ).toBe("two");
 });
+
+it.each(["budget", "finance", "bundle"])(
+  "grants ongoing %s access without granting other products or changing Stripe",
+  async (plan) => {
+    const f = await setup();
+    const post = () =>
+      f.post(
+        new URLSearchParams({
+          action: "free",
+          plan,
+          email: "owner@example.test",
+        }),
+      );
+    expect((await post()).status).toBe(303);
+    expect(f.account()).toMatchObject({
+      free_plan: plan,
+      complimentary: Number(plan === "bundle"),
+      subscription: null,
+      paid_until: 0,
+    });
+    expect(await f.budget()).toHaveLength(plan === "finance" ? 0 : 1);
+    expect(
+      Number(f.account().finance_until) > 0 || !!f.account().complimentary,
+    ).toBe(plan !== "budget");
+    expect(
+      f.raw.prepare("SELECT granted_by FROM free_accounts").get()?.granted_by,
+    ).toBe("admin");
+    expect((await post()).status).toBe(303);
+    expect(
+      (
+        await f.post(
+          new URLSearchParams({
+            action: "free",
+            plan: plan === "finance" ? "budget" : "finance",
+            email: "owner@example.test",
+          }),
+        )
+      ).status,
+    ).toBe(409);
+  },
+);
+
+it("rolls back free grants for changed slots and billed accounts", async () => {
+  const f = await setup();
+  const post = (email: string, plan = "budget") =>
+    f.post(new URLSearchParams({ action: "free", plan, email }));
+  f.spare();
+  f.ready.mockImplementationOnce(async () => {
+    f.raw.exec(
+      "UPDATE product_routes SET state='draining' WHERE workspace='two'",
+    );
+    return new Response(null, { status: 204 });
+  });
+  expect((await post("new@example.test")).status).toBe(409);
+  expect(
+    f.raw.prepare("SELECT owner FROM workspaces WHERE id='two'").get()?.owner,
+  ).toBeNull();
+  expect(
+    f.raw
+      .prepare("SELECT id FROM customers WHERE email='new@example.test'")
+      .get(),
+  ).toBeUndefined();
+  f.raw.exec("UPDATE customers SET subscription='sub' WHERE id='owner'");
+  expect((await post("owner@example.test")).status).toBe(409);
+  expect((await post("owner@example.test", "unknown")).status).toBe(400);
+  expect(f.raw.prepare("SELECT * FROM free_accounts").all()).toHaveLength(0);
+});

@@ -1,0 +1,552 @@
+/* Account supplies the masthead, type, surfaces and light/dark tokens. */
+.admin-nav,
+.filters,
+.row-actions,
+.person,
+.list-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-nav,
+.filters {
+  gap: 4px;
+}
+.admin-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.admin-nav svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.admin-search :is(button, a) {
+  flex: none;
+  white-space: nowrap;
+}
+.admin-search input {
+  flex: 1;
+}
+
+.admin-nav a,
+.filters a,
+.admin-directory .list-pages a {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 580;
+  text-decoration: none;
+  background: transparent;
+  padding: 10px 14px;
+  border-radius: var(--control);
+}
+.admin-nav a:is([aria-current], :hover),
+.filters a:is([aria-current], :hover),
+.admin-directory .list-pages a:hover {
+  background: var(--tint);
+  color: var(--brand);
+}
+.account-page .account-main:has(.admin-directory) {
+  position: relative;
+  padding-block: 28px;
+}
+.account-page .account-main:has(> .merchant-directory) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.account-page .account-main:has(> .merchant-directory) > h1 {
+  font-size: clamp(24px, 3vw, 30px);
+}
+.admin-directory {
+  font-size: 14px;
+}
+.admin-directory .admin-stats {
+  display: flex;
+  margin: 0 0 20px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 18px 0;
+  border-radius: var(--panel);
+  gap: 0;
+}
+.admin-stats > div {
+  flex: 1;
+  min-width: 0;
+}
+.admin-directory .admin-stats > div {
+  padding-inline: clamp(12px, 2vw, 24px);
+}
+.admin-directory .admin-stats dt {
+  font-size: 13px;
+  font-weight: 500;
+}
+.admin-directory .admin-stats dd {
+  font-size: 27px;
+  font-weight: 650;
+}
+.admin-directory .admin-grant {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.admin-grant summary {
+  position: absolute;
+  top: 25px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--control);
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+  cursor: pointer;
+}
+.admin-grant summary::-webkit-details-marker {
+  display: none;
+}
+.admin-grant summary:before {
+  content: "+";
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+}
+.admin-grant[open] summary:before {
+  content: "−";
+}
+.grant-forms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.admin-grant .grant-forms form {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  padding: 20px;
+  margin: 0;
+}
+.grant-forms :is(h2, p),
+.list-tools h2 {
+  margin: 0;
+}
+.grant-forms button {
+  margin-top: auto;
+  align-self: start;
+}
+.admin-directory .grant-forms label {
+  flex: none;
+}
+.account-main fieldset.app-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.app-choices legend {
+  font-weight: 550;
+  padding: 0 0 6px;
+}
+.account-main .app-choices label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  max-width: none;
+  border-radius: var(--control);
+  border: 1px solid var(--line);
+  margin: 0;
+}
+.app-choices label:has(:checked) {
+  background: var(--tint);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.app-choices input[type="radio"] {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 0;
+  flex: none;
+}
+.plan-page .account-main {
+  max-width: 620px;
+}
+.admin-plan > a + p {
+  margin: 20px 0 4px;
+}
+.admin-plan .app-choices {
+  margin-bottom: 16px;
+}
+.admin-directory .list-sheet {
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  background: var(--paper);
+  margin: 0;
+}
+.list-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--panel) var(--panel) 0 0;
+}
+.admin-directory .list-tools form.admin-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex-wrap: nowrap;
+  flex: 1;
+  max-width: 380px;
+  min-width: 0;
+}
+.admin-directory .list-tools .admin-search input[type="search"] {
+  min-height: 38px;
+  font-size: 14px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-color: var(--line);
+  border-radius: var(--control);
+  background: var(--canvas);
+}
+.admin-directory .list-tools .admin-search button {
+  min-height: 38px;
+  padding: 8px 14px;
+  font-size: 14px;
+  width: auto;
+  border-radius: var(--control);
+}
+.admin-directory table {
+  min-width: 0;
+}
+.admin-directory :is(td, th) {
+  vertical-align: middle;
+  padding: 14px 16px;
+}
+.admin-directory thead th {
+  font-weight: 600;
+  padding-block: 10px;
+  background: color-mix(in srgb, var(--canvas) 65%, var(--paper));
+}
+.admin-directory thead th:nth-child(2) {
+  width: 31%;
+}
+.admin-directory thead th:nth-child(3) {
+  width: 16%;
+}
+.admin-directory small,
+.slot {
+  color: var(--muted);
+  font-size: 13px;
+}
+.slot {
+  font-variant-numeric: tabular-nums;
+}
+.person {
+  gap: 10px;
+  font-weight: 600;
+}
+.person > span,
+.account-page .merchant-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--brand);
+  font-weight: 650;
+  flex: none;
+}
+.person > span {
+  border-radius: 50%;
+}
+.person small {
+  font-weight: 450;
+  margin: 0;
+}
+.admin-directory .access-badge {
+  background: none;
+  border: 0;
+  font-weight: 600;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.access-badge:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.admin-directory .access-active {
+  color: light-dark(#13745f, #85dcc8);
+}
+.admin-directory .row-actions {
+  gap: 4px 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.row-actions a {
+  padding-block: 6px;
+  margin: 0;
+  text-underline-offset: 3px;
+  text-decoration: none;
+}
+.row-actions a:hover {
+  text-decoration: underline;
+}
+.admin-directory .list-pages {
+  padding: 6px 10px;
+  margin: 0;
+  gap: 6px;
+}
+.list-pages span {
+  padding: 8px;
+}
+.admin-directory .list-pages a[rel="next"] {
+  color: var(--brand);
+  background: var(--tint);
+}
+.admin-directory .list-pages a:last-child {
+  padding: 10px;
+}
+.admin-directory .empty {
+  padding: 32px;
+  text-align: center;
+  max-width: none;
+}
+.account-page .merchant-directory > p {
+  margin: 0 0 18px;
+  font-size: 14px;
+}
+.account-page .merchant-directory ul {
+  border-top: 0;
+}
+.filters b {
+  font-size: 12px;
+  margin-left: 3px;
+  font-weight: 550;
+}
+.filters small {
+  margin: 0 0 0 8px;
+}
+.account-page .merchant-directory li {
+  padding: 12px 16px;
+  scroll-margin-block-start: 145px;
+}
+.account-page .merchant-directory li:is(:hover, :focus-within, :target),
+.account-page .admin-directory tbody tr:hover {
+  background: var(--canvas);
+}
+.account-page .merchant-directory li > form {
+  gap: 8px;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+}
+.account-page .merchant-directory li input[type="text"] {
+  border-color: var(--line);
+  min-height: 36px;
+}
+.account-page .merchant-directory li button {
+  min-height: 36px;
+}
+.account-page .merchant-directory li > form button[value="approve"] {
+  background: var(--tint);
+  color: var(--brand);
+}
+.account-page .merchant-directory li > form button.secondary {
+  background: transparent;
+}
+.account-page .merchant-directory li > form button:hover {
+  border-color: currentColor;
+}
+.merchant-summary small {
+  padding-top: 3px;
+}
+.admin-directory :is(input, a, button) {
+  scroll-margin-top: 150px;
+}
+@media (max-width: 900px) {
+  .list-tools .filters {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+  .admin-directory .list-tools form.admin-search {
+    max-width: none;
+  }
+  .admin-directory thead th:nth-child(3) {
+    width: 15%;
+  }
+}
+@media (max-width: 740px) {
+  .account-page header .admin-nav {
+    order: 3;
+    flex-basis: 100%;
+    gap: 6px;
+  }
+  .admin-nav a {
+    flex: 1;
+    padding-inline: 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .account-page .account-main:has(.admin-directory) {
+    padding-block: 20px;
+  }
+  .admin-grant summary {
+    top: 16px;
+    font-size: 13px;
+    padding: 10px 12px;
+    gap: 4px;
+  }
+  .admin-directory .admin-stats {
+    padding: 12px 0;
+    flex-wrap: wrap;
+    row-gap: 14px;
+  }
+  .admin-directory
+    .admin-stats:has(> div:nth-child(5))
+    > div:nth-child(-n + 2) {
+    flex-basis: 50%;
+  }
+  .admin-directory .admin-stats > div {
+    padding-inline: 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .admin-directory .admin-stats dt {
+    font-size: 12px;
+  }
+  .admin-directory .admin-stats dd {
+    font-size: 22px;
+  }
+  .grant-forms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .list-tools {
+    padding: 12px;
+    gap: 8px;
+  }
+  .list-tools h2 {
+    flex-basis: 100%;
+  }
+  .admin-directory .list-tools .admin-search input[type="search"] {
+    font-size: 16px;
+  }
+  .admin-directory table,
+  .admin-directory tbody {
+    display: block;
+  }
+  .admin-directory thead {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .admin-directory tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    border-bottom: 1px solid var(--line);
+    padding: 16px;
+  }
+  .admin-directory tbody :is(td, th:first-child) {
+    display: block;
+    padding: 0;
+    width: 100%;
+    border: 0;
+  }
+  .admin-directory .slot:before {
+    content: "Workspace · ";
+  }
+  .admin-directory .row-actions {
+    font-size: 14px;
+    justify-content: space-between;
+  }
+  .admin-directory .row-actions a {
+    padding-block: 9px;
+  }
+  .filters a {
+    padding: 8px;
+    font-size: 13px;
+  }
+  .filters small {
+    display: none;
+  }
+  .account-page .merchant-directory li {
+    padding: 14px 12px;
+  }
+  .account-page .merchant-directory li > form {
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+    gap: 10px 6px;
+  }
+  .account-page .merchant-directory li :is(button, input[type="text"]) {
+    min-height: 40px;
+  }
+  .account-page .merchant-directory li > form button {
+    padding-inline: 6px;
+  }
+  .admin-directory .list-pages span {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 395px) {
+  .account-page .account-main:has(.admin-grant) > h1 {
+    font-size: 21px;
+  }
+  .admin-grant summary:before {
+    display: none;
+  }
+  .admin-grant summary {
+    top: 14px;
+    padding-inline: 9px;
+  }
+  .filters a {
+    padding: 7px 4px;
+  }
+  .admin-directory .admin-stats dt {
+    font-size: 11px;
+  }
+  .admin-directory .admin-stats > div {
+    padding-inline: 6px;
+  }
+  .admin-nav a {
+    gap: 4px;
+  }
+  .admin-nav svg {
+    width: 16px;
+    height: 16px;
+  }
+  .account-page .account-back {
+    font-size: 12px;
+  }
+}
+@media (max-height: 480px) {
+  .list-tools {
+    position: static;
+  }
+}

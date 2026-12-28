@@ -28,7 +28,7 @@ Managed sync is unavailable. Do not create a sync line item. The quote counts di
 
 Apply CONTROL migration `0022_admin_trials.sql` after 0021 before releasing the account gateway. Hosted Budget needs the private `/ready/*` route to run before the asset fallback. No changes to Stripe prices or subscriptions are needed.
 
-On `/admin`, use **Grant a free trial** with the primary account email. Choose Budget, Finance with Invoicer, or all three apps and enter 1–3,650 whole days. The clock starts immediately. For a new address, share the signup link shown after saving. The recipient must verify the same address. For a separate Budget login, grant access to the sponsor.
+On `/admin`, open **Grant access → Grant a free trial** with the primary account email. Choose Budget, Finance with Invoicer, or all three apps and enter 1–3,650 whole days. The clock starts immediately. For a new address, share the signup link shown after saving. The recipient must verify the same address. For a separate Budget login, grant access to the sponsor.
 
 A repeat grant keeps the later expiry for each selected product. It leaves other products and existing billing alone. A manual trial counts toward the one introductory trial per account. Expiration keeps the workspace assigned for future use. The directory and account settings show active trial deadlines in UTC.
 
@@ -44,6 +44,14 @@ Apply CONTROL migration `0024_admin_plans.sql` after 0023 before deploying the g
 Admin and the account page show the scheduled cutoff after reconciliation. A scheduled subscription can still be ended immediately. Stripe webhook reconciliation clears the schedule if renewal resumes or the subscription ends. Existing schedules created before migration appear after the next reconciliation.
 
 Plan changes are recorded in `admin_plan_changes`. If a Stripe update is unverified, check the subscription and webhook reconciliation before retrying. Never grant paid access by manually changing the local plan.
+
+## Hosted account administration
+
+The redesigned directory requires CONTROL migrations through `0029_admin_workspace_closure.sql` before the gateway update. The migration protects Apple billing associations and pending purchases from admin deletion and complimentary grants. **Grant access → Complimentary access** grants the selected apps indefinitely. It leaves existing manual trials intact and cannot replace a Stripe subscription. Use **Manage plan** to change or end an existing grant.
+
+**Delete** requires a fresh admin sign-in and a one-use review. Check the email, workspace and Budget ownership with the owner and confirm they have exported anything needed. An unassigned profile requires `DELETE ACCOUNT`. An assigned workspace requires `DELETE WORKSPACE` and permanently retires the slot. This erases its Finance and Invoicer records and the owner’s private Budget household, if present. Guest memberships and assistant grants are removed without erasing anyone else’s household. Resolve sharing and outstanding invitations with the owner first. Administrators, separate Budget identities, billing or gift history, and unresolved ownership stay protected. Admin deletion never calls Stripe.
+
+Access is revoked when the closure is queued. Monitor `suite_closures` for the approving `admin_actor`, stage and retry count. The existing workspace and Budget cleanup workers must finish before completion. An anonymized customer record and retired assignment remain for audit and isolation. Never reassign the slot.
 
 ## Updating production
 

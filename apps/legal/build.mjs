@@ -66,7 +66,10 @@ async function render(path, title, body, policy = false) {
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header>
-    <a class="brand" href="https://phooey.foo/"><img src="/phooey.svg" width="105" height="36" alt="Phooey home"></a>
+    <div class="brand" role="group" aria-label="phooey! legal">
+      <a href="https://phooey.foo/" aria-label="Phooey home"><picture><source media="(prefers-color-scheme: dark)" srcset="/phooey-dark.svg"><img src="/phooey.svg" width="86" height="30" alt="phooey!"></picture></a>
+      <a href="/">legal</a>
+    </div>
     <nav aria-label="Main">${navigation(slug)}</nav>
   </header>
   <main id="main" tabindex="-1"${toc ? ' class="document"' : ""}>
@@ -120,6 +123,7 @@ await render(
 );
 for (const asset of [
   "assets/phooey.svg",
+  "assets/phooey-dark.svg",
   "assets/icon.svg",
   "fonts/dm-sans-latin.woff2",
 ]) {
