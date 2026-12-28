@@ -24,7 +24,7 @@
             let app = XCUIApplication()
             app.launchArguments = ["-plans"]
             app.launch()
-            XCTAssertTrue(app.buttons["Try Budget free for 30 days"].waitForExistence(timeout: 12))
+            XCTAssertTrue(app.buttons["Try free for 30 days"].waitForExistence(timeout: 12))
             XCTAssertTrue(app.buttons["foo.phooey.budget.annual"].exists)
             XCTAssertTrue(app.buttons["foo.phooey.bundle.annual"].exists)
             XCTAssertTrue(app.buttons["Restore Purchases"].exists)

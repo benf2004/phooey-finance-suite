@@ -37,48 +37,36 @@ struct PhooeyAccount: View {
     }
     private var current: String { status["plan"].string.capitalized }
 
-    private var picker: Bool { status["canBuy"].bool || status["eligible"].bool }
     private var busy: Bool { working || store.purchases.checking }
     private var issue: String? { store.purchases.issue }
     private var landing: Bool { join != nil }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                if landing { header }
-                if status.isNull && busy {
-                    ProgressView("Checking your plan…").padding(.vertical, 48)
-                }
-                if let issue {
-                    notice(issue, title: "Check purchase") { retry() }
-                } else if let message {
-                    notice(message, title: "Refresh") { refresh() }
-                }
-                if !status.isNull {
-                    if status["sponsored"].bool {
-                        Text("Your sign-in uses a shared plan. The plan owner manages billing.").budgetSurface()
-                    } else {
-                        if picker && issue == nil && landing {
-                            VStack(spacing: 8) {
-                                BudgetWallet()
-                                Text("Budget together").foregroundStyle(Color.budgetInk).font(.system(.largeTitle, design: .rounded, weight: .bold))
-                                    .accessibilityAddTraits(.isHeader)
-                                Text("Plan spending, track bills and save for goals in one shared household.")
-                                    .font(.body).foregroundStyle(Color.budgetMuted).frame(maxWidth: 335)
-                            }.multilineTextAlignment(.center)
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(spacing: 20) {
+                    if landing {
+                        header
+                        Spacer(minLength: 0)
+                        HStack(spacing: 8) {
+                            Image("PhooeyMark").resizable().scaledToFit().frame(maxWidth: 144)
+                            Text("budget").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                                .foregroundStyle(.tint)
                         }
-                        access
-                        if issue == nil {
-                            if status["eligible"].bool { trialButton }
-                            if status["canBuy"].bool { offers }
-                        }
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .accessibilityElement(children: .ignore).accessibilityLabel("Phooey Budget")
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, 16)
                     }
+                    content
+                    if landing { Spacer(minLength: 0) }
+                    footer
                 }
-                footer
+                .padding(.vertical, landing ? 8 : 16)
+                .frame(maxWidth: 460, minHeight: landing ? viewport.size.height : nil)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 500).padding(.horizontal, 20).padding(.bottom, 20)
-            .padding(.top, landing ? 4 : 16)
-            .frame(maxWidth: .infinity)
         }
         .background(Color.budgetCanvas.ignoresSafeArea())
         .navigationTitle(landing ? "" : "Phooey Account")
@@ -127,10 +115,31 @@ struct PhooeyAccount: View {
         return intro + " Your trial ends " + date + ". Other trial products stay available until then."
     }
 
+    @ViewBuilder private var content: some View {
+        if status.isNull && busy {
+            ProgressView("Checking your plan…")
+        }
+        if let issue {
+            notice(issue, title: "Check purchase") { retry() }
+        } else if let message {
+            notice(message, title: "Refresh") { refresh() }
+        }
+        if status["sponsored"].bool {
+            Text("Your plan owner manages billing.").budgetSurface()
+        } else if !status.isNull {
+            access
+            if issue == nil {
+                if status["eligible"].bool { trialButton }
+                if status["canBuy"].bool { offers }
+            }
+        }
+    }
+
     private var header: some View {
-        HStack(spacing: 5) {
-            Image("PhooeyMark").resizable().scaledToFit().frame(width: 84).accessibilityLabel("Phooey")
-            Text("budget").font(.system(.headline, design: .rounded, weight: .bold)).foregroundStyle(.tint)
+        HStack {
+            if let join {
+                Button("Use invite link", action: join).frame(minHeight: 44)
+            }
             Spacer()
             if busy && !status.isNull { ProgressView().controlSize(.small) }
             Menu {
@@ -143,7 +152,7 @@ struct PhooeyAccount: View {
                 }
             } label: {
                 Image(systemName: "person.crop.circle").font(.title2).frame(width: 44, height: 44)
-                    .background(Color.budgetCard, in: Circle()).accessibilityLabel("Account")
+                    .accessibilityLabel("Account")
             }
         }
     }
@@ -170,13 +179,13 @@ struct PhooeyAccount: View {
                     await store.refresh()
                 }
             } label: {
-                Text("Try Budget free for 30 days").foregroundStyle(.white)
+                Text("Try free for 30 days").foregroundStyle(.white)
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 26)
             }
             .buttonStyle(.borderedProminent).controlSize(.large).tint(Color.budgetAction)
             .disabled(busy).accessibilityHint("Creates your household and starts your free trial")
-            Text("No card needed. No automatic charge.")
-                .font(.footnote).foregroundStyle(Color.budgetMuted)
+            Text("No card required. No auto-renewal.")
+                .font(.footnote).foregroundStyle(Color.budgetMuted).multilineTextAlignment(.center)
         }
     }
 
@@ -222,43 +231,41 @@ struct PhooeyAccount: View {
 
     private var offers: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                if !type.isAccessibilitySize { Rectangle().frame(height: 1).opacity(0.2) }
-                Text(status["eligible"].bool ? "Or subscribe today" : "Annual plans")
-                    .font(.subheadline.weight(.semibold)).layoutPriority(1).multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                if !type.isAccessibilitySize { Rectangle().frame(height: 1).opacity(0.2) }
-            }.foregroundStyle(Color.budgetMuted)
-            #if BUDGET_UI_TESTS
-                AnnualPlanButton(id: BudgetPurchases.budget, price: "$11.99") {}
-                AnnualPlanButton(id: BudgetPurchases.bundle, price: "$21.99") {}
-            #else
-                ForEach(products, id: \.id) { product in
-                    AnnualPlanButton(id: product.id, price: product.displayPrice) { selection = product }
-                }
-            #endif
-            Text("Apple charges you today. Plans renew yearly until canceled in App Store settings.")
+            VStack(spacing: 0) {
+                #if BUDGET_UI_TESTS
+                    AnnualPlanButton(id: BudgetPurchases.budget, price: "$11.99") {}
+                    Divider()
+                    AnnualPlanButton(id: BudgetPurchases.bundle, price: "$21.99") {}
+                #else
+                    ForEach(products, id: \.id) { product in
+                        if product.id != products.first?.id { Divider() }
+                        AnnualPlanButton(id: product.id, price: product.displayPrice) { selection = product }
+                    }
+                #endif
+            }
+            .padding(.horizontal, 18)
+            .background(Color.budgetCard, in: RoundedRectangle(cornerRadius: 16))
+            Text("Billed today. Renews yearly until canceled.")
                 .multilineTextAlignment(.center).font(.footnote).foregroundStyle(Color.budgetMuted)
         }
+        .padding(.top, 16)
         .disabled(busy)
     }
 
     private var footer: some View {
-        VStack(spacing: 0) {
-            let row = type.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 20))
+        VStack {
+            if !landing { profile.frame(minHeight: 44) }
+            let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 20))
             row {
-                if let join {
-                    Button("Use invite link", action: join).frame(minHeight: 44)
-                }
                 if !status["sponsored"].bool {
                     Button("Restore Purchases") { restore() }.frame(minHeight: 44).disabled(busy)
                 }
-            }.font(.subheadline.weight(.semibold))
-            if !landing { profile.frame(minHeight: 44) }
-            row {
-                Link("Terms of Use", destination: URL(string: "https://legal.phooey.foo/terms/")!)
-                Link("Privacy Policy", destination: URL(string: "https://legal.phooey.foo/privacy/")!)
-            }.font(.footnote).tint(Color.budgetMuted).frame(minHeight: 44)
+                Link("Terms", destination: URL(string: "https://legal.phooey.foo/terms/")!)
+                    .frame(minWidth: 44, minHeight: 44).accessibilityLabel("Terms of Use")
+                Link("Privacy", destination: URL(string: "https://legal.phooey.foo/privacy/")!)
+                    .frame(minWidth: 44, minHeight: 44).accessibilityLabel("Privacy Policy")
+            }
+            .font(.footnote).tint(Color.budgetMuted)
         }
     }
     @Environment(\.dynamicTypeSize) private var type
