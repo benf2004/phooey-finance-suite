@@ -519,7 +519,7 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
       : Math.min(customer.paid_until, ended));
   const cancelAt = (active || trialEnd) && sub.cancel_at_period_end ? until : 0;
   const update = env.CONTROL.prepare(
-    "UPDATE customers SET subscription=?,plan=?,paid_until=MAX(?,gift_until),trial_ends_at=?,cancel_at=?,billing_revision=billing_revision+1 WHERE id=? AND billing_revision=? RETURNING id",
+    "UPDATE customers SET subscription=?,plan=?,paid_until=MAX(?,gift_until),trial_ends_at=?,cancel_at=?,billing_revision=billing_revision+1 WHERE id=? AND billing_revision=? AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=customers.id) RETURNING id",
   )
     .bind(
       sub.id,
@@ -565,7 +565,7 @@ async function releaseExpiredCheckout(
     ).bind(session, customer),
     env.CONTROL.prepare(
       `UPDATE customers SET checkout_id=NULL,checkout_attempt=NULL
-      WHERE checkout_id=? AND stripe_customer=?`,
+      WHERE checkout_id=? AND stripe_customer=? AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=customers.id)`,
     ).bind(session, customer),
   ]);
 }
@@ -649,13 +649,34 @@ export async function closeBilling(env: HostedEnv, c: Customer) {
     const path = "checkout/sessions/" + encodeURIComponent(c.checkout_id);
     const checkout = await stripe(env, path);
     assert(
-      checkout.customer === c.stripe_customer,
+      c.stripe_customer &&
+        checkout.customer === c.stripe_customer &&
+        checkout.id === c.checkout_id &&
+        checkout.mode === "subscription",
       409,
       "Check the billing assignment.",
     );
-    if (checkout.status === "open")
-      await stripe(env, path + "/expire", {}, "close-" + c.checkout_id);
-    if (checkout.subscription) subscriptions.add(checkout.subscription);
+    if (checkout.status === "open") {
+      const expired = await stripe(
+        env,
+        path + "/expire",
+        {},
+        "close-" + c.checkout_id,
+      );
+      assert(
+        expired.id === checkout.id && expired.status === "expired",
+        502,
+        "Checkout expiration is pending.",
+      );
+    } else if (checkout.status === "complete") {
+      assert(
+        typeof checkout.subscription === "string" && checkout.subscription,
+        502,
+        "Subscription confirmation is pending.",
+      );
+      subscriptions.add(checkout.subscription);
+    } else
+      assert(checkout.status === "expired", 502, "Checkout status is pending.");
   }
   for (const subId of subscriptions) {
     const path = "subscriptions/" + encodeURIComponent(subId);
@@ -670,7 +691,9 @@ export async function closeBilling(env: HostedEnv, c: Customer) {
     if (!["canceled", "incomplete_expired"].includes(sub.status)) {
       const closed = await stripe(env, path, undefined, undefined, "DELETE");
       assert(
-        closed.status === "canceled" && closed.id === subId,
+        closed.status === "canceled" &&
+          closed.id === subId &&
+          closed.customer === c.stripe_customer,
         502,
         "Cancellation is pending.",
       );

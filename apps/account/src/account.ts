@@ -413,9 +413,9 @@ export async function accountPage(
             <a class="setting-row security-link" id="gifts" href="/cloud/gifts">
               <div><h3>Suite gifts</h3><div class="setting-value">${env.SUITE_GIFT_CHECKOUT === "true" ? "Give or redeem a year of access" : "Redeem a gift code"}</div></div><span aria-hidden="true">›</span>
             </a>
-            <a class="setting-row security-link" id="closure" href="/cloud/closure">
+            ${c.is_admin ? "" : `<a class="setting-row security-link" id="closure" href="/cloud/closure">
               <div><h3>Close account</h3><div class="setting-value">Review data, backups and subscription cancellation</div></div><span aria-hidden="true">›</span>
-            </a>
+            </a>`}
           </div>
         </section>
       </div>

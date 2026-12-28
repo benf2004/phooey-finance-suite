@@ -164,6 +164,7 @@ try {
     if (process.env.PREVIEW_DIR)
       await page.screenshot({
         path: process.env.PREVIEW_DIR + "/" + name + ".png",
+        fullPage: name.startsWith("delete-") || name.startsWith("deletion-"),
       });
   };
   const sizes = async (name) => {
@@ -192,6 +193,58 @@ try {
   await expect(
     page.getByRole("link", { name: "Administrator protected" }),
   ).toBeVisible();
+  // Seven synthetic rows mirror the mix of providers in the directory.
+  await db.batch([
+    db.prepare(`INSERT INTO customers(id,subject,email) VALUES
+      ('signup','signup','signup@example.test'), ('stripe','stripe','stripe@example.test'),
+      ('apple','apple','apple@example.test'), ('pending','pending','pending@example.test')`),
+    db.prepare(
+      "INSERT INTO workspaces VALUES('budget-home','@home','signup'),('apple-home','@apple','apple'),('stripe-home','@stripe','stripe')",
+    ),
+    db.prepare(
+      "UPDATE customers SET stripe_customer='cus_old',paid_until=1 WHERE id='signup'",
+    ),
+    db.prepare(
+      "INSERT INTO product_trials VALUES('signup','budget',unixepoch(),unixepoch()+604800)",
+    ),
+    db.prepare(
+      "UPDATE customers SET stripe_customer='cus_trial',subscription='sub_trial',trial_ends_at=unixepoch()+604800,paid_until=unixepoch()+604800 WHERE id='stripe'",
+    ),
+    db.prepare("INSERT INTO apple_customers VALUES('apple','old-token',0)"),
+    db.prepare("UPDATE customers SET pending_free=1 WHERE id='pending'"),
+  ]);
+  await page.reload();
+  await expect(
+    page.getByRole("link", { name: /^Delete account / }),
+  ).toHaveCount(6);
+  await expect(
+    page.getByRole("link", { name: "Delete account admin@example.test" }),
+  ).toHaveCount(0);
+  await sizes("deletion-accounts");
+  for (const id of ["signup", "stripe", "apple"]) {
+    await page
+      .getByRole("link", { name: "Delete account " + id + "@example.test" })
+      .click();
+    await expect(
+      page.getByLabel("Type DELETE WORKSPACE to confirm"),
+    ).toBeVisible();
+    if (id !== "signup") {
+      await expect(page.getByRole("checkbox")).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await capture("delete-" + id + "-390");
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await capture("delete-" + id + "-1280");
+      await page
+        .getByLabel("Type DELETE WORKSPACE to confirm")
+        .fill("DELETE WORKSPACE");
+      await page
+        .getByRole("button", { name: "Delete account permanently" })
+        .click();
+      await expect(page.getByRole("checkbox")).not.toBeChecked();
+    }
+    await page.getByRole("link", { name: "Cancel" }).click();
+  }
+  expect(writes).toEqual([]);
   await page
     .getByRole("link", { name: "Delete account protected@example.test" })
     .click();

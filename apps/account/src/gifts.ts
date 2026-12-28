@@ -106,7 +106,7 @@ async function buy(env: HostedEnv, c: Customer): Promise<Response> {
     "Could not open gift checkout.",
   );
   const saved = await env.CONTROL.prepare(
-    "UPDATE suite_gifts SET checkout=? WHERE id=? AND buyer=? AND state='pending' RETURNING id",
+    "UPDATE suite_gifts SET checkout=? WHERE id=? AND buyer=? AND state='pending' AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=buyer) RETURNING id",
   )
     .bind(session.id, gift.id, c.id)
     .first();
@@ -205,7 +205,7 @@ export async function giftPage(req: Request, env: HostedEnv, c: Customer) {
     if (url.pathname === "/cloud/gifts/issue") {
       const code = randomToken();
       const changed = await env.CONTROL.prepare(
-        "UPDATE suite_gifts SET digest=? WHERE id=? AND buyer=? AND state='paid' RETURNING id",
+        "UPDATE suite_gifts SET digest=? WHERE id=? AND buyer=? AND state='paid' AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=buyer) RETURNING id",
       )
         .bind(await hash(code), fields.get("gift") ?? "", c.id)
         .first();
@@ -297,4 +297,53 @@ export async function giftPage(req: Request, env: HostedEnv, c: Customer) {
     200,
     "security",
   );
+}
+
+// Only the buyer's still-pending, published checkout can be expired.
+// If payment raced expiration, retain the payment for receipt-based support.
+export async function closeGiftCheckout(env: HostedEnv, customer: string) {
+  const pending = await env.CONTROL.prepare(
+    "SELECT id,checkout FROM suite_gifts WHERE buyer=? AND state='pending'",
+  )
+    .bind(customer)
+    .first<Pick<Gift, "id" | "checkout">>();
+  if (!pending) return;
+  if (pending.checkout) {
+    const path = "checkout/sessions/" + encodeURIComponent(pending.checkout);
+    const session = await stripe(env, path);
+    assert(
+      session.id === pending.checkout &&
+        session.mode === "payment" &&
+        session.metadata?.suite_gift === pending.id,
+      409,
+      "Gift payment assignment changed.",
+    );
+    if (session.status === "complete") {
+      await reconcileGift(env, pending.checkout);
+      assert(
+        await env.CONTROL.prepare(
+          "SELECT 1 FROM suite_gifts WHERE id=? AND state<>'pending'",
+        )
+          .bind(pending.id)
+          .first(),
+        502,
+        "Gift payment is still pending.",
+      );
+      return;
+    }
+    const closed =
+      session.status === "open"
+        ? await stripe(env, path + "/expire", {}, "close-gift-" + pending.id)
+        : session;
+    assert(
+      closed.id === pending.checkout && closed.status === "expired",
+      502,
+      "Gift expiration is pending.",
+    );
+  }
+  await env.CONTROL.prepare(
+    "UPDATE suite_gifts SET state='expired' WHERE id=? AND buyer=? AND state='pending' AND checkout IS ?",
+  )
+    .bind(pending.id, customer, pending.checkout)
+    .run();
 }

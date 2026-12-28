@@ -2,6 +2,7 @@ import { bucketMarker, workspaceObject } from "../../finance/src/server/file-ide
 import { workspaceService } from "./product-routing";
 import { assert, hash, id, now, randomToken, readText } from "../../finance/src/server/util";
 import { rateLimit } from "../../finance/src/server/auth";
+import { closeGiftCheckout } from "./gifts";
 import { closeBilling } from "./billing";
 import {
   challenge,
@@ -21,6 +22,8 @@ import { invoiceEntry } from "./invoicer-domain";
 
 type Closure = {
   customer: string;
+  admin_actor: string | null;
+  admin_review: number;
   workspace: string | null;
   household: string | null;
   stage: "billing" | "workspace" | "identity" | "budget" | "complete";
@@ -82,6 +85,7 @@ export async function closurePage(
   ctx: ExecutionContext,
   native=false,personal=false,
 ) {
+  assert(!c.is_admin, 409, "Administrator accounts cannot be deleted.");
   assert(personal||!(await env.CONTROL.prepare("SELECT 1 FROM suite_budget_logins WHERE sponsor=? OR personal=?").bind(c.id,c.id).first()),409,
     "Separate sign-ins need a separate account-closure review. No account data was changed.");
   const session = await hash(readCookie(req, personal?"budget_portal":"session"));
@@ -422,7 +426,7 @@ async function removeLogins(env: HostedEnv, customer: string) {
     // reject writes and session replays from restored workspace databases.
     db
       .prepare(
-        "UPDATE customers SET subject='closed:'||id,email='',display_name='',business_name=NULL,backup_email=NULL,backup_phone=NULL,stripe_customer=NULL,subscription=NULL,checkout_id=NULL,checkout_attempt=NULL,pending_free=0,security_version=security_version+1 WHERE id=?",
+        "UPDATE customers SET subject='closed:'||id,email='',display_name='',business_name=NULL,backup_email=NULL,backup_phone=NULL,stripe_customer=NULL,subscription=NULL,checkout_id=NULL,checkout_attempt=NULL,checkout_plan=NULL,cancel_at=0,gift_from=0,pending_free=0,security_version=security_version+1 WHERE id=?",
       )
       .bind(customer),
   ]);
@@ -455,6 +459,7 @@ export async function processClosure(env: HostedEnv, customer: string) {
         .first<Customer>();
       assert(c, 503, "Billing assignment missing.");
       await closeBilling(env, c);
+      if (job.admin_actor) await closeGiftCheckout(env, customer);
       await advance("workspace");
     }
     if (job.stage === "workspace") {
@@ -484,6 +489,9 @@ export async function processClosure(env: HostedEnv, customer: string) {
       await advance("budget");
     }
     if (job.stage === "budget") {
+      if (job.admin_review && await db.prepare(
+        "SELECT 1 FROM budget_custody WHERE (source=?1 AND cleanup=1) OR retiring=?1",
+      ).bind(customer).first()) return;
       if (
         job.household &&
         !(await db

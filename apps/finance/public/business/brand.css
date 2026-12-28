@@ -1344,3 +1344,19 @@ body > footer a { display: inline-flex; align-items: center; min-height: 44px; }
 .signup-budget-email { display:none; padding-left:25px; }
 .signup-budget-option:has(input[type=checkbox]:checked) .signup-budget-email { display:grid; gap:5px; }
 .signup-budget-email small { color:#786d78; }
+.admin-delete-review .delete-ack {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.admin-delete-review .delete-ack input {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 2px 0 0;
+  accent-color: #a33236;
+}

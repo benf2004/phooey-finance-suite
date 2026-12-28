@@ -60,6 +60,8 @@ type DirectoryEntry = Pick<
   apple_until: number;
   pending_free: number;
   workspace: string | null;
+  stage: string | null;
+  attempts: number;
   blocker: DeletionBlocker | null;
 };
 type DeletionBlocker =
@@ -72,56 +74,40 @@ type DeletionBlocker =
   | "separate"
   | "billing"
   | "granted";
-const deletionReasons: Record<DeletionBlocker, string> = {
-  closing: "Account deletion pending",
-  administrator: "Administrator protected",
-  apple: "Apple billing",
-  shared: "Shared household",
-  workspace: "Workspace unavailable",
-  budget: "Budget access or household",
-  separate: "Separate Budget sign-in",
-  billing: "Billing or gift history",
-  granted: "Granted other accounts",
-};
-const deletionHelp: Record<DeletionBlocker, string> = {
-  apple:
-    "This account has an Apple purchase association. Have the owner manage the subscription with Apple before owner-led closure. Deletion does not cancel Apple billing.",
-  closing: "Deletion is already in progress.",
-  administrator: "Administrator accounts cannot be deleted here.",
-  shared:
-    "Other people have access or an invitation to this Budget household. Arrange a handoff with the owner and resolve memberships, grants and invitations before deletion. Shared records have been left intact.",
-  workspace:
-    "This workspace is being migrated or is unavailable. Check its routing before deletion.",
-  budget:
-    "Budget ownership does not match the assigned workspace or the household is unavailable. Verify the storage assignment before deletion.",
-  separate:
-    "Resolve the separate Budget sign-in or invitation with the account owner before deleting.",
-  billing:
-    "Review existing Stripe billing or gift obligations before arranging owner-led account closure.",
-  granted:
-    "This account granted other accounts access. Review those grants before deleting.",
-};
 const deleteConfirmation = "DELETE ACCOUNT";
-const deleteAudience = "admin-delete-account";
+const deleteAudience = "admin-delete-account-v2";
 
-async function deletionTarget(env: HostedEnv, target: string) {
-  return env.CONTROL.prepare(
-    `SELECT c.id,c.email,c.security_version,c.billing_revision,e.blocker,e.workspace,e.household,e.memberships,e.access_terms
-       FROM customers c JOIN admin_deletion_eligibility e ON e.id=c.id
-       WHERE c.id=?`,
-  )
-    .bind(target)
-    .first<{
-      id: string;
-      email: string;
-      security_version: number;
-      billing_revision: number;
-      workspace: string | null;
-      household: string | null;
-      memberships: string;
-      access_terms: string;
-      blocker: DeletionBlocker | null;
-    }>();
+type DeletionReview = {
+  ready: number;
+  id: string;
+  email: string;
+  security_version: number;
+  billing_revision: number;
+  blocker: DeletionBlocker | null;
+  workspace: string | null;
+  household: string | null;
+  members: number;
+  last_groups: number;
+  guests: number;
+  invites: number;
+  gifts: number;
+  unissued: number;
+  granted: number;
+  stripe_customer: string | null;
+  subscription: string | null;
+  checkout_id: string | null;
+  trial_ends_at: number;
+  paid_until: number;
+  gift_until: number;
+  pending_until: number | null;
+  renewing: number;
+  personal: string | null;
+  sponsor: string | null;
+  memberships: string;
+  terms: string;
+};
+function acknowledgement(name: string, text: string) {
+  return `<label class="delete-ack"><input required type="checkbox" value="yes" name="${name}"><span>${text}</span></label>`;
 }
 
 async function deleteReview(
@@ -130,20 +116,29 @@ async function deleteReview(
   admin: Customer,
   target: string,
 ) {
-  const row = await deletionTarget(env, target);
+  const row = await env.CONTROL.prepare(
+    "SELECT * FROM admin_deletion_review WHERE id=?",
+  )
+    .bind(target)
+    .first<DeletionReview>();
   assert(row, 404, "Account not found.");
   const directory = escape(accountList(new URL(req.url).searchParams));
   const back = `<p><a href="${directory}">Back to hosted accounts</a></p>`;
-  if (row.id === admin.id || row.blocker)
+  if (
+    row.id === admin.id ||
+    row.blocker === "administrator" ||
+    row.blocker === "closing"
+  ) {
+    const reason =
+      row.blocker === "closing"
+        ? "Deletion is already in progress."
+        : "Administrator accounts cannot be deleted.";
     return page(
       "Account protected",
-      `<p><strong>${escape(row.email)}</strong></p><p>${escape(
-        row.id === admin.id
-          ? "You cannot delete the account you are signed in with."
-          : deletionHelp[row.blocker!],
-      )}</p>${back}`,
+      `<p>${escape(row.email)}</p><p>${reason}</p>${back}`,
       409,
     );
+  }
   const session = await hash(readCookie(req, "session"));
   if (!(await freshSession(env, session)))
     return page(
@@ -154,6 +149,30 @@ async function deleteReview(
           : '<form method="post" action="/cloud/logout"><button>Sign out to sign in again</button></form>') +
         back,
     );
+  if (!row.ready)
+    return page(
+      "Verify storage before deleting",
+      `<p>This workspace is moving or its storage assignment could not be verified. Retry after routing or ownership is restored. No data was changed.</p>${back}`,
+      409,
+    );
+  const apple = row.pending_until !== null;
+  const stripe = !!(row.subscription || row.checkout_id);
+  const shared = row.members > 0;
+  const checks: Record<string, string> = {};
+  if (stripe)
+    checks.stripe =
+      "Cancel any linked Stripe subscription or trial immediately and expire open checkout links.";
+  if (apple)
+    checks.apple =
+      "I confirmed with the owner that Apple purchases are settled and any App Store renewal is off.";
+  if (row.unissued)
+    checks.gifts =
+      "I have arranged follow-up for any paid gift without a code using its payment receipt.";
+  if (row.last_groups)
+    checks.retire = `This is the last member of ${row.last_groups} member-managed Budget household(s). Erase those ledgers permanently.`;
+  if (shared)
+    checks.shared =
+      "Keep the shared Budget ledger for its existing members with their current roles.";
   const ticket = await challenge(
     env,
     deleteAudience,
@@ -167,31 +186,50 @@ async function deleteReview(
       workspace: row.workspace,
       household: row.household,
       memberships: row.memberships,
-      terms: row.access_terms,
+      terms: row.terms,
+      checks: Object.keys(checks),
     },
     600,
   );
-  const memberships = JSON.parse(row.memberships).length;
   const phrase = row.workspace ? "DELETE WORKSPACE" : deleteConfirmation;
+  const billing = [
+    stripe
+      ? `<p><strong>Stripe${row.trial_ends_at > now() ? " trial" : ""}</strong> · We’ll request immediate cancellation, even if it was scheduled for later. Charges can continue until Stripe confirms. Check pending billing retries in the directory. No automatic refund.</p>`
+      : "",
+    apple
+      ? `<p><strong>Apple billing is separate.</strong> ${row.pending_until! > now() ? "A purchase may still be pending. " : row.renewing ? "The last Apple update shows renewal enabled. " : ""}Deleting this account cannot stop Apple charges. Have the owner check <a href="https://apps.apple.com/account/subscriptions">App Store subscriptions</a> and cancel any renewal first. If a purchase is pending, wait for it to settle. Restoring purchases will not reopen this account.</p>`
+      : "",
+    row.gifts || row.gift_until
+      ? `<p>Gift access on this account ends. Other recipients keep their access and issued codes stay valid. ${row.unissued ? "Open gift checkouts will expire. Paid gifts without a code require manual follow-up using the payment receipt." : ""}</p>`
+      : "",
+    row.stripe_customer || apple || row.gifts
+      ? "<p>Payment history and the administrative audit record are retained.</p>"
+      : "",
+  ].join("");
   return page(
     "Delete account",
     `<p>Delete the hosted profile for <strong>${escape(row.email)}</strong>?</p>
-    <p>Access ends immediately. Sign-in methods, sessions, trials and complimentary access will be removed permanently.</p>
+    <p>Access ends immediately. Sign-in methods, sessions, assistant grants, trials and complimentary access will be removed permanently.</p>
     ${
       row.workspace
-        ? `<p><strong>Erase workspace ${escape(row.workspace)}</strong> and retire its storage. This deletes any Finance accounts, transactions, files, bank connections and Invoicer records, including invoices and API keys.</p>
-    ${row.household ? `<p>Budget household <strong>${escape(row.household)}</strong> and all its financial history will also be erased.</p>` : ""}
-    <p>Confirm the owner has saved any records they need. No billing changes will be made.</p>`
-        : !memberships
+        ? `<p><strong>Erase workspace ${escape(row.workspace)}</strong> and retire its storage. This deletes any Finance accounts, transactions, files, bank connections and Invoicer records, including invoices and API keys. Confirm the owner has saved their records.</p>`
+        : !row.household && !row.guests && !billing
           ? "<p>No financial workspace, Budget records or billing data will be changed.</p>"
           : ""
     }
-    ${memberships ? `<p>Remove this person’s membership in ${memberships} other Budget household${memberships === 1 ? "" : "s"}. Other owners keep their data.</p>` : ""}
-    <p>Any assistant grants for this account will be revoked. <strong>This cannot be undone.</strong></p>
+    ${row.household ? `<p>Budget household <strong>${escape(row.household)}</strong> · ${shared ? `The ledger stays in shared custody. ${row.members} other member(s) keep access through the existing term. Bank sync stops. Roles stay unchanged. Nobody inherits the owner’s credentials or business workspace. New invitations are disabled.` : "All its financial history will be erased."} ${row.invites ? "Pending invitations will be revoked." : ""}</p>` : ""}
+    ${row.guests ? `<p>Remove this person’s membership in ${row.guests} other Budget household${row.guests === 1 ? "" : "s"}. Other owners keep their data. A member-managed household retires when its last member leaves.</p>` : ""}
+    ${row.sponsor === row.id ? "<p>The separate Budget login keeps its own records and existing coverage. It will not receive business access.</p>" : row.personal === row.id ? "<p>Only the personal Budget sign-in is closing. The sponsor keeps the business workspace and its billing. The sponsor cannot inherit this ledger.</p>" : ""}
+    ${row.granted ? "<p>Access previously granted to other accounts will continue.</p>" : ""}
+    ${billing}
+    <p><strong>This cannot be undone.</strong></p>
     <form class="admin-delete-review" method="post" action="${directory}">
       <input type="hidden" name="action" value="delete">
       <input type="hidden" name="target" value="${escape(row.id)}">
       <input type="hidden" name="ticket" value="${escape(ticket)}">
+      ${Object.entries(checks)
+        .map(([name, text]) => acknowledgement(name, text))
+        .join("")}
       <label>Type ${phrase} to confirm<input name="confirmation" autocomplete="off" required maxlength="20"></label>
       <button class="admin-delete-button" type="submit">Delete account permanently</button>
       <a href="${directory}">Cancel</a>
@@ -230,15 +268,21 @@ async function deleteAccount(
     400,
     "Type the confirmation exactly and review the account again.",
   );
-  // The same statement checks the live admin session, review snapshot and
-  // current ownership/billing state. The DB trigger also rejects unsafe
-  // assignments and the closure trigger immediately revokes target access.
+  assert(
+    Array.isArray(ticket.checks) &&
+      ticket.checks.every((key: string) => fields.get(key) === "yes"),
+    400,
+    "Confirm every billing and household consequence before deleting.",
+  );
+  // One statement binds the live session, dependencies and ownership to
+  // the single-use review. The trigger stores receipts before revocation.
   const job = await env.CONTROL.prepare(
-    `INSERT INTO suite_closures(customer,stage,admin_actor,workspace,household)
-     SELECT c.id,CASE WHEN e.workspace IS NULL THEN 'identity' ELSE 'workspace' END,?,e.workspace,e.household FROM customers c
-     JOIN admin_deletion_eligibility e ON e.id=c.id
-     WHERE c.id=? AND e.blocker IS NULL AND c.email=? AND c.security_version=? AND c.billing_revision=?
-       AND e.workspace IS ? AND e.household IS ? AND e.memberships=? AND e.access_terms=?
+    `INSERT INTO suite_closures(customer,stage,admin_actor,workspace,household,personal_only,admin_review)
+     SELECT r.id,'billing',?,r.workspace,CASE WHEN r.members=0 THEN r.household END,r.personal IS r.id,1
+     FROM admin_deletion_review r
+     WHERE r.id=? AND r.ready=1 AND coalesce(r.blocker,'') NOT IN ('administrator','closing')
+       AND r.email=? AND r.security_version=? AND r.billing_revision=?
+       AND r.workspace IS ? AND r.household IS ? AND r.memberships=? AND r.terms=?
        AND EXISTS(SELECT 1 FROM sessions s JOIN account_admins a ON a.customer=s.customer
          WHERE s.digest=? AND s.customer=? AND s.audience=? AND s.expires>?)
      RETURNING customer`,
@@ -360,6 +404,9 @@ export async function adminRoute(
         );
         deletion.set(key, value);
       }
+      for (const key of ["stripe", "apple", "gifts", "shared", "retire"])
+        if (fields.getAll(key).length === 1 && fields.get(key) === "yes")
+          deletion.set(key, "yes");
       return deleteAccount(env, request, admin, deletion, ctx);
     }
     const trial = action === "trial";
@@ -452,8 +499,8 @@ export async function adminRoute(
     "/admin?page=" + n + (query ? "&q=" + encodeURIComponent(query) : "");
   const size = 50;
   const { results } = await env.CONTROL.prepare(
-    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.cancel_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,e.workspace,e.blocker,e.trial_plan,e.trial_until,e.apple_plan,e.apple_until
-    FROM hosted_accounts a JOIN admin_deletion_eligibility e ON e.id=a.id
+    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.cancel_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,e.workspace,e.blocker,e.trial_plan,e.trial_until,e.apple_plan,e.apple_until,sc.stage,sc.attempts
+    FROM hosted_accounts a JOIN admin_deletion_eligibility e ON e.id=a.id LEFT JOIN suite_closures sc ON sc.customer=a.id
     WHERE NOT EXISTS(SELECT 1 FROM suite_closures sc WHERE sc.customer=a.id AND sc.stage='complete')
     AND (?='' OR instr(lower(a.email),lower(?)) OR instr(lower(e.workspace),lower(?)))
     ORDER BY a.email COLLATE NOCASE,a.id LIMIT ? OFFSET ?`,
@@ -484,9 +531,11 @@ export async function adminRoute(
       <td><div class="row-actions">
       ${active ? `<a class="admin-plan-link" href="${manage}" aria-label="Manage plan for ${email}">Manage plan</a>` : canGrant ? `<a class="admin-plan-link" href="${escape(accountList(url.searchParams, "grant=" + target))}#grant" aria-label="Grant access to ${email}">Grant access</a>` : ""}
       ${
-        user.blocker
-          ? `<a class="admin-deletion-protected" href="${remove}" title="${escape(deletionHelp[user.blocker])}">${escape(deletionReasons[user.blocker])}</a>`
-          : `<a class="admin-delete-link" href="${remove}" aria-label="Delete account ${email}">Delete</a>`
+        user.is_admin || user.id === admin.id
+          ? `<a class="admin-deletion-protected" href="${remove}">Administrator protected</a>`
+          : user.blocker === "closing"
+            ? `<span class="admin-deletion-protected">Waiting for ${escape(user.stage ?? "cleanup")}${user.attempts > 0 ? ` · ${user.attempts} attempts` : ""}</span>`
+            : `<a class="admin-delete-link" href="${remove}" aria-label="Delete account ${email}">Delete</a>`
       }
       </div></td></tr>`;
     })
@@ -547,7 +596,7 @@ export async function adminRoute(
     ${url.searchParams.get("saved") === "1" ? `<p class="form-success" role="status">Complimentary access is ready. Share the <a href="${escape(portal(env))}/cloud/signup">signup link</a> with the account owner.</p>` : ""}
     <div id="directory">
     ${changed ? `<p class="form-success" role="status">${changed.cancellation === "immediate" ? "Subscription canceled" : changed.cancellation === "period_end" ? "Cancellation scheduled" : "Plan updated"} for ${escape(changed.email)}.</p>` : ""}
-    ${url.searchParams.get("deleted") === "1" ? '<p class="form-success" role="status">Account deletion started. Access is revoked immediately. Cleanup will retry until all affected data is removed.</p>' : ""}
+    ${url.searchParams.get("deleted") === "1" ? '<p class="form-success" role="status">Account deletion started. Access is revoked immediately. Check pending rows for cleanup or billing retries.</p>' : ""}
     <section class="list-sheet">
     <div class="list-tools"><h2>User directory</h2>${searchForm(query, "accounts")}</div>
     <table aria-label="Hosted user directory"><thead><tr><th scope="col">Email address</th><th scope="col">Plan and access</th><th scope="col">Workspace</th><th scope="col">Actions</th></tr></thead><tbody data-directory="accounts">${rows}</tbody></table>

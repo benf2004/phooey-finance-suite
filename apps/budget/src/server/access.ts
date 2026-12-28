@@ -409,24 +409,27 @@ export async function changeRole(
 ) {
   check(id !== h.owner, 400, "The Owner must keep access.");
   const db = registry(env);
+  // The original owner can lose authority between accessList and this
+  // write. Never let a stale request remove a retained household's members.
+  const ownership = " AND EXISTS(SELECT 1 FROM budget_households WHERE id=? AND owner=? AND state='active')";
   if (req.method === "DELETE" && hosted(env))
     await db
       .prepare(
-        "DELETE FROM budget_invites WHERE household=? AND recipient=(SELECT lower(email) FROM hosted_accounts WHERE id=?)",
+        "DELETE FROM budget_invites WHERE household=? AND recipient=(SELECT lower(email) FROM hosted_accounts WHERE id=?)" + ownership,
       )
-      .bind(h.id, id)
+      .bind(h.id, id, h.id, h.owner)
       .run();
   const result =
     req.method === "DELETE"
       ? await db
-          .prepare("DELETE FROM budget_members WHERE household=? AND person=?")
-          .bind(h.id, id)
+          .prepare("DELETE FROM budget_members WHERE household=? AND person=?" + ownership)
+          .bind(h.id, id, h.id, h.owner)
           .run()
       : await db
           .prepare(
-            "UPDATE budget_members SET role=? WHERE household=? AND person=?",
+            "UPDATE budget_members SET role=? WHERE household=? AND person=?" + ownership,
           )
-          .bind(role.parse((await body(req)).role), h.id, id)
+          .bind(role.parse((await body(req)).role), h.id, id, h.id, h.owner)
           .run();
   check(result.meta.changes, 404, "Member not found.");
   if (req.method === "DELETE")

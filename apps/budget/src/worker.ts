@@ -113,12 +113,13 @@ async function removeHousehold(env: Env, h: Access, retry = false) {
       "Unexpected database.",
     );
   } else await verify(db, h.id);
+  // A request authorized before a shared handoff cannot wipe the new roster.
+  // Once marked deleting, the scheduled retry can finish after interruption.
+  const claimed = await control.prepare(
+    "UPDATE budget_households SET state='deleting' WHERE id=? AND owner=? AND state=? RETURNING id",
+  ).bind(h.id, h.owner, retry ? "deleting" : "active").first();
+  check(claimed, 409, "Household ownership changed.");
   await control.batch([
-    control
-      .prepare(
-        "UPDATE budget_households SET state='deleting' WHERE id=? AND owner=?",
-      )
-      .bind(h.id, h.owner),
     control.prepare("DELETE FROM budget_grants WHERE household=?").bind(h.id),
     control
       .prepare("DELETE FROM budget_access_log WHERE household=?")
@@ -539,7 +540,7 @@ async function maintainHousehold(env: Env, id: string) {
     await dispatch(env, ctx, current).catch(() =>
       console.error("budget.notifications.failed"),
     );
-    await scheduleSync(ctx);
+    if (!h.owner.startsWith("custody:")) await scheduleSync(ctx);
     await fundScheduled(ctx, current);
     await updateRates(ctx, current, true).catch(() =>
       console.error("budget.rates.unavailable"),
@@ -553,6 +554,44 @@ AND max(updated,lease_until) < unixepoch()-3600 LIMIT 1`,
       .first();
     if (overdue) console.error("budget.sync.overdue");
     await scanBudget(env, ctx.db, id);
+  }
+}
+// Shared ledgers retain member data, never the departed owner's bank feed.
+// Acknowledge only after checking the bound database and removing credentials.
+async function detachSharedOwners(env: Env) {
+  const control = registry(env);
+  const jobs = await control
+    .prepare(
+      `SELECT h.id,h.binding,k.source FROM budget_custody k
+     JOIN budget_households h ON h.id=k.household AND h.owner=k.principal
+     WHERE k.shared=1 AND k.cleanup=1 AND h.state='active' LIMIT 5`,
+    )
+    .all<{ id: string; binding: string; source: string }>();
+  for (const job of jobs.results) {
+    try {
+      const db = await getDatabase(env, job);
+      await verify(db, job.id);
+      await db.batch([
+        db
+          .prepare("DELETE FROM budget_connection WHERE actor=?")
+          .bind(job.source),
+        db
+          .prepare(
+            `UPDATE budget_jobs SET status='cancelled',lease=NULL,lease_until=0,error=NULL
+          WHERE actor=? AND status IN ('running','queued','paused','failed')`,
+          )
+          .bind(job.source),
+      ]);
+      await forgetMember(db, job.source);
+      await control
+        .prepare(
+          "UPDATE budget_custody SET cleanup=0 WHERE household=? AND source=? AND shared=1",
+        )
+        .bind(job.id, job.source)
+        .run();
+    } catch {
+      console.error("budget.handoff.failed");
+    }
   }
 }
 export async function scheduled(env: Env, scheduledTime?: number) {
@@ -603,7 +642,7 @@ export async function scheduled(env: Env, scheduledTime?: number) {
       console.error("budget.cleanup.failed");
     }
   }
-  if (hosted(env)) return;
+  if (hosted(env)) return detachSharedOwners(env);
   // A standalone installation has just the local household.
   const due = await reg
     .prepare(
