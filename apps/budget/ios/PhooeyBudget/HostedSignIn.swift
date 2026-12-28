@@ -15,6 +15,7 @@ final class HostedSignIn {
     enum Result {
         case next(Step)
         case session(Credential)
+        case confirmedAccount(String)
         case returnToLogin(String)
     }
 
@@ -36,7 +37,8 @@ final class HostedSignIn {
     private var loginCookie: String { "__Host-phooey_login=" + state }
     private var nonceCookie: String { "__Host-phooey_budget_nonce=" + nonce }
 
-    init(http: BudgetHTTP) { self.http = http }
+    private let accountOnly: Bool
+    init(http: BudgetHTTP, accountOnly: Bool = false) { self.http = http; self.accountOnly = accountOnly }
 
     func submit(_ step: Step, address: String, password: String = "", code: String = "", name: String = "") async throws
         -> Result
@@ -330,6 +332,7 @@ final class HostedSignIn {
             (try? reply.cookie(name)).map { (name, $0.value) }
         }
         guard sessions.count == 1, let session = sessions.first else { throw interrupted }
+        if accountOnly { return .confirmedAccount(session.0 + "=" + session.1) }
         let grant = try await http.request(
             portal + "/cloud/budget",
             cookie: nonceCookie + "; " + session.0 + "=" + session.1)

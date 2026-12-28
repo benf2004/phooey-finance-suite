@@ -287,7 +287,7 @@ describe("Budget product boundaries", () => {
         headers: { Cookie: cookieHeader },
       })
     ).text();
-    expect(settings).toContain("/cloud/checkout?plan=budget");
+    expect(settings).toContain("/cloud/trial?plan=budget");
     expect(settings).toContain("$10/year");
     expect(settings).not.toContain("$19/year");
     env.MELODY = {} as Fetcher;

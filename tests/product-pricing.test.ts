@@ -174,8 +174,8 @@ describe("hosted plans", () => {
         throw Error(path);
       });
       const offer = await account("?plan=" + plan);
-      expect(offer).toContain("/cloud/checkout?plan=" + plan);
-      expect(offer).toContain("Start my 30-day free trial");
+      expect(offer).toContain("/cloud/trial?plan=" + plan);
+      expect(offer).toContain("30-day free trial");
       expect(offer).toContain("$" + amount / 100 + "/year");
       expect((await start("plan=" + plan)).status).toBe(303);
       expect(ready).toHaveBeenCalledTimes(budget ? 1 : 0);
@@ -183,9 +183,9 @@ describe("hosted plans", () => {
       expect(forms[0].get("line_items[0][price]")).toBe(price);
       expect(forms[0].get("line_items[0][quantity]")).toBe("1");
       expect(forms[0].has("line_items[1][price]")).toBe(false);
-      expect(forms[0].get("subscription_data[trial_period_days]")).toBe("30");
-      expect(forms[0].get("metadata[offer]")).toBe("finance-30-days-no-card");
-      expect(forms[0].get("payment_method_collection")).toBe("if_required");
+      expect(forms[0].get("subscription_data[trial_period_days]")).toBeNull();
+      expect(forms[0].get("metadata[offer]")).toBeNull();
+      expect(forms[0].get("payment_method_collection")).toBeNull();
       expect(owner().paid_until).toBe(0);
       await finish();
       expect(owner()).toMatchObject({

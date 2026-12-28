@@ -1,3 +1,4 @@
+import { sandboxCustomer, subscriptionPilot } from "./subscription-rollout";
 import {
   AppError,
   assert,
@@ -23,13 +24,11 @@ import { isSharded, resolvePlacement, capacityError } from "./shards";
 import { reconcileGift } from "./gifts";
 
 import { stripe } from "./stripe-call";
-export const eligibleForTrial = (c: Customer) =>
-  !c.subscription && !c.paid_until && !c.trial_ends_at &&
-  !c.budget_trial_until && !c.finance_trial_until;
-// Version both reusable sessions and Stripe retries when trial terms change.
-const checkoutOffer = (c: Customer) =>
-  eligibleForTrial(c) ? `finance-${trialDays}-days-no-card` : undefined;
-
+export { eligibleForTrial } from "./trials";
+const legacyOffer = (env: HostedEnv, c: Customer) =>
+  !subscriptionPilot(env, c.id) && !c.subscription && !c.paid_until &&
+  !c.trial_ends_at && !c.budget_trial_until && !c.finance_trial_until
+    ? `finance-${trialDays}-days-no-card` : undefined;
 export async function refreshCheckout(env: HostedEnv, c: Customer) {
   if (!c.checkout_id || !c.stripe_customer) return;
   const session = await stripe(
@@ -37,8 +36,15 @@ export async function refreshCheckout(env: HostedEnv, c: Customer) {
     "checkout/sessions/" + encodeURIComponent(c.checkout_id),
   );
   if (session.customer !== c.stripe_customer) return;
-  if (session.status === "complete" && session.subscription)
-    await reconcile(env, session.subscription);
+  if (session.status === "complete" && session.subscription) {
+    await reconcile(env, session.subscription, c.id);
+    if (!subscriptionPilot(env, c.id)) return;
+    // Only clear the exact checkout after its subscription was recorded.
+    // Otherwise a stale link can block switching after the paid term ends.
+    await env.CONTROL.prepare(
+      "UPDATE customers SET checkout_id=NULL,checkout_attempt=NULL,checkout_plan=NULL WHERE id=? AND checkout_id=? AND stripe_customer=? AND subscription=? AND paid_until<=unixepoch()",
+    ).bind(c.id,c.checkout_id,c.stripe_customer,session.subscription).run();
+  }
   if (session.status === "expired")
     await releaseExpiredCheckout(env, c.checkout_id, c.stripe_customer);
 }
@@ -303,7 +309,8 @@ export async function checkout(
     409,
     "Your account already has complimentary access.",
   );
-  assert(c.paid_until <= now(), 409, "Your subscription is already active.");
+  assert(!sandboxCustomer(env, c.id), 409, "Use the App Store sandbox for this test account.");
+  assert((c.apple_until??0)<=now() && c.paid_until <= now(), 409, "Your subscription is already active.");
   assert(isPlan(plan), 400, "Choose Budget, Finance or Finance with Budget.");
   if (c.subscription) {
     const previous = await stripe(
@@ -345,7 +352,7 @@ export async function checkout(
     if (prior.status === "open") {
       if (
         prior.metadata?.price === priceId &&
-        prior.metadata.offer === checkoutOffer(c)
+        (prior.metadata.offer ?? undefined) === legacyOffer(env, c)
       )
         return prior.url as string;
       // Replace links issued under a different price or trial offer.
@@ -392,6 +399,8 @@ export async function checkout(
   const attempt = await env.CONTROL.prepare(
     `UPDATE customers SET checkout_attempt=COALESCE(checkout_attempt,?),checkout_plan=?
      WHERE id=? AND paid_until<=? AND checkout_id IS NULL
+       AND NOT EXISTS(SELECT 1 FROM apple_terms WHERE customer=customers.id AND expires>unixepoch())
+       AND NOT EXISTS(SELECT 1 FROM apple_customers WHERE customer=customers.id AND pending_until>unixepoch())
        AND (checkout_attempt IS NULL OR checkout_plan IS NULL OR checkout_plan=?)
        AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=customers.id)
        AND NOT EXISTS(SELECT 1 FROM free_accounts WHERE customer=customers.id)
@@ -401,7 +410,7 @@ export async function checkout(
     .bind(id(), plan, c.id, now(), plan)
     .first<Customer>();
   assert(attempt, 409, "The subscription has changed. Refresh your account.");
-  const offer = checkoutOffer(attempt);
+  const offer = legacyOffer(env, attempt);
   const session = await stripe(
     env,
     "checkout/sessions",
@@ -430,8 +439,7 @@ export async function checkout(
       success_url: portal(env) + "/cloud/account?checkout=complete",
       cancel_url: portal(env) + "/cloud/account?plan=" + plan,
     },
-    (offer ? offer + "-" : "") +
-      "checkout-" +
+    (subscriptionPilot(env, c.id) ? "paid-checkout-" : (offer ? offer + "-" : "") + "checkout-") +
       attempt.checkout_attempt +
       "-" +
       priceId,

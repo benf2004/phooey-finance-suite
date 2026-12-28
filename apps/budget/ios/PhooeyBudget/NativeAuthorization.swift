@@ -19,6 +19,7 @@ enum NativeAuthorization {
             return ["identityToken": .string(try await google(options, nonce: nonce))]
         }
         let request = ASAuthorizationAppleIDProvider().createRequest()
+        if options["link"].bool {request.requestedScopes=[.email]}
         request.nonce = nonce
         guard case .appleID(let credential) = try await controller.performRequest(request),
             let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) })
@@ -54,6 +55,21 @@ enum NativeAuthorization {
             + String(repeating: "=", count: (4 - value.count % 4) % 4)
         guard let data = Data(base64Encoded: padded), !data.isEmpty else { throw failed }
         return data
+    }
+
+    static func register(_ options: JSON,controller:AuthorizationController) async throws -> JSON {
+        let rp=options["rp"]["id"].string
+        guard rp==URL(string:BudgetServer.hostedAccountOrigin)?.host else{throw failed}
+        let request=ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier:rp)
+            .createCredentialRegistrationRequest(challenge:try decode(options["challenge"].string), name:options["user"]["name"].string, userID:try decode(options["user"]["id"].string))
+        request.userVerificationPreference = .required
+        request.excludedCredentials=try options["excludeCredentials"].array.map { .init(credentialID:try decode($0["id"].string)) }
+        guard case .passkeyRegistration(let credential)=try await controller.performRequest(request),
+            let attestation=credential.rawAttestationObject else{throw failed}
+        let id=JSON.string(MobileAuthorization.urlSafe(credential.credentialID))
+        return ["id":id,"rawId":id,"type":"public-key","clientExtensionResults":[:],"response":[
+            "clientDataJSON":.string(MobileAuthorization.urlSafe(credential.rawClientDataJSON)),
+            "attestationObject":.string(MobileAuthorization.urlSafe(attestation))]]
     }
 
     private static func passkey(_ options: JSON, second: Bool, controller: AuthorizationController) async throws -> JSON {

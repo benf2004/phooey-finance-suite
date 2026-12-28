@@ -80,14 +80,15 @@ export async function closurePage(
   env: HostedEnv,
   c: Customer,
   ctx: ExecutionContext,
+  native=false,personal=false,
 ) {
-  assert(!(await env.CONTROL.prepare("SELECT 1 FROM suite_budget_logins WHERE sponsor=? OR personal=?").bind(c.id,c.id).first()),409,
+  assert(personal||!(await env.CONTROL.prepare("SELECT 1 FROM suite_budget_logins WHERE sponsor=? OR personal=?").bind(c.id,c.id).first()),409,
     "Separate sign-ins need a separate account-closure review. No account data was changed.");
-  const session = await hash(readCookie(req, "session"));
+  const session = await hash(readCookie(req, personal?"budget_portal":"session"));
   const fresh = await freshSession(env, session);
   if (!fresh) {
     assert(
-      req.method === "GET",
+      !native && req.method === "GET",
       403,
       "Sign in again before closing your account.",
     );
@@ -138,12 +139,13 @@ export async function closurePage(
     // The INSERT and its trigger revoke access together. Recheck owner, billing,
     // session freshness and security version before queuing irreversible work.
     const job = await env.CONTROL.prepare(
-      "INSERT INTO suite_closures(customer,receipt,workspace,household) SELECT c.id,?,?,? FROM customers c JOIN sessions s ON c.id=s.customer WHERE c.id=? AND c.security_version=? AND c.billing_revision=? AND s.digest=? AND s.expires>? AND (SELECT id FROM workspaces WHERE owner=c.id) IS ? AND (SELECT id FROM budget_households WHERE owner=c.id AND state IN ('active','deleting')) IS ? RETURNING customer",
+      "INSERT INTO suite_closures(customer,receipt,workspace,household,personal_only) SELECT c.id,?,?,?,? FROM customers c JOIN sessions s ON c.id=s.customer WHERE c.id=? AND c.security_version=? AND c.billing_revision=? AND s.digest=? AND s.expires>? AND (SELECT id FROM workspaces WHERE owner=c.id) IS ? AND (SELECT id FROM budget_households WHERE owner=c.id AND state IN ('active','deleting')) IS ? RETURNING customer",
     )
       .bind(
         await hash(receipt),
         slot?.id ?? null,
         home?.id ?? null,
+        Number(personal),
         c.id,
         c.security_version,
         c.billing_revision,
@@ -155,6 +157,7 @@ export async function closurePage(
       .first();
     assert(job, 409, "Your account changed. Review closure again.");
     ctx.waitUntil(processClosure(env, c.id));
+    if(native)return Response.json({closing:true},{headers:{"Cache-Control":"no-store"}});
     const res = redirect(
       statusPath,
       cookie(receiptCookie, receipt, 30 * 86400),
@@ -164,12 +167,8 @@ export async function closurePage(
     return res;
   }
   assert(req.method === "GET", 405, "Use GET or POST.");
-  const ticket = await challenge(
-    env,
-    "close-account",
-    { session, customer: c.id, digest },
-    600,
-  );
+  const ticket = await challenge(env,"close-account",{ session, customer:c.id,digest },600);
+  if(native)return Response.json({ticket,household:home?.label,people:people.length,others:others.length,apple:(c.apple_until??0)>now(),personal},{headers:{"Cache-Control":"no-store"}});
   const owned = slot
     ? "<li>Finance · your accounts, transactions, subscriptions to bank feeds, files, and assistant access.</li><li>Invoicer · any businesses, customers, invoices, API keys and branding stored in your workspace.</li>"
     : "";
@@ -212,7 +211,9 @@ export async function closurePage(
     "Close your account",
     "<p>This permanently closes " +
       escape(c.email) +
-      " across the hosted suite and cancels your subscription. You will be signed out immediately.</p>" +
+      ((c.apple_until ?? 0) > now()
+        ? " across the hosted suite. Apple billing continues. <a href='https://apps.apple.com/account/subscriptions'>Cancel your Apple subscription</a> before deleting your account. You will be signed out immediately.</p>"
+        : " across the hosted suite and cancels any Stripe subscription. You will be signed out immediately.</p>") +
       "<h2>What will be deleted</h2><ul>" +
       owned +
       shared +

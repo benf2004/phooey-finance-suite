@@ -47,6 +47,16 @@ describe('Finance account service', () => {
     }
   })
 
+  it.each(['apple', 'google'])('provisions a verified %s link only once', async provider => {
+    const login = { action: 'provider-login', provider, subject: 'link-id' }
+    expect((await post(login)).status).toBe(409)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await post({ ...login, action: 'provider-link', email })).status).toBe(200)
+    }
+    expect(await (await post(login)).json()).toEqual({ subject: 'link-id' })
+    expect(db.prepare('SELECT email FROM "user" WHERE socialAccountId=?').all('link-id')).toEqual([{ email }])
+  })
+
   it('notifies the owner after a social method changes without emailing credentials', async () => {
     expect((await post({ action: 'notify', email, provider: 'google', change: 'linked' })).ok).toBe(true)
     const message = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))

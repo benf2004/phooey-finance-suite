@@ -1,0 +1,479 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { generateKeyPair, exportPKCS8 } from "jose";
+import { fixture, app } from "./fixtures/hosted";
+import { issueSession, type Customer } from "../apps/account/src/control";
+import { preparePurchase, syncApple } from "../apps/account/src/storekit";
+import { startTrial } from "../apps/account/src/trials";
+import { hash, now } from "../apps/finance/src/server/util";
+
+afterEach(() => vi.restoreAllMocks());
+const budget = "https://budget.example.test";
+async function setup() {
+  const f = fixture();
+  const { db, env, request } = f;
+  env.BUDGET_ORIGIN = budget;
+  env.BUDGET = {
+    fetch: async () => new Response(null, { status: 204 }),
+  } as unknown as Fetcher;
+  db.raw.exec(
+    "UPDATE customers SET paid_until=0; INSERT INTO budget_households(id,binding,state) VALUES('one','BUDGET_DB_one','ready')",
+  );
+  const current = () =>
+    db.raw
+      .prepare("SELECT * FROM hosted_accounts WHERE id='owner'")
+      .get() as unknown as Customer;
+  const cookie = (await issueSession(env, "owner", app)).split(";")[0];
+  const web = (path: string) =>
+    request(app + path, {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: app },
+    });
+  const raw = "m".repeat(43);
+  db.raw
+    .prepare(
+      "INSERT INTO sessions(digest,customer,audience,expires) VALUES('budget-ios:example','owner',?,?)",
+    )
+    .run(budget, now() + 3600);
+  db.raw
+    .prepare(
+      "INSERT INTO budget_mobile_access VALUES('budget-ios:example',?,?)",
+    )
+    .run(await hash(raw), now() + 3600);
+  const mobile = (action: string) =>
+    request(budget + "/api/native-subscription", {
+      method: "POST",
+      headers: {
+        Cookie: "__Host-phooey_session=" + raw,
+        Origin: budget,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action }),
+    });
+  return { ...f, current, web, cookie, mobile };
+}
+it.each(["finance", "budget"] as const)(
+  "shares the %s trial across web and native without a Stripe checkout",
+  async (plan) => {
+    const { current, web, mobile, db } = await setup();
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(Error("unexpected provider call"));
+    expect((await mobile("status")).status).toBe(200);
+    expect(current().trial_until).toBe(0);
+    const start = now();
+    const result =
+      plan === "finance"
+        ? await web("/cloud/trial?plan=finance")
+        : await mobile("start");
+    expect(result.status).toBe(plan === "finance" ? 303 : 200);
+    const end = current().trial_until!;
+    expect(end).toBeGreaterThanOrEqual(start + 30 * 86400);
+    expect(current().budget_until).toBe(plan === "budget" ? end : 0);
+    expect(current().finance_until).toBe(plan === "finance" ? end : 0);
+    expect((await web("/cloud/trial?plan=bundle")).status).toBe(303);
+    expect((await mobile("expand")).status).toBe(200);
+    expect(current()).toMatchObject({
+      budget_until: end,
+      finance_until: end,
+      trial_until: end,
+      trial_plan: "bundle",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    db.raw
+      .prepare("UPDATE customers SET plan=?,paid_until=?,subscription='sub'")
+      .run(plan, end + 3000);
+    expect(current().budget_until).toBe(plan === "budget" ? end + 3000 : end);
+    expect(current().finance_until).toBe(plan === "finance" ? end + 3000 : end);
+    db.raw.exec(
+      "UPDATE product_trials SET started=1,deadline=2; UPDATE customers SET paid_until=0,subscription=NULL",
+    );
+    expect((await mobile("start")).status).toBe(409);
+  },
+);
+it("keeps a trial unused when capacity checks fail", async () => {
+  const { current, env } = await setup();
+  env.BUDGET = undefined;
+  await expect(startTrial(env, current(), "budget")).rejects.toThrow(
+    "temporarily unavailable",
+  );
+  expect(current().trial_until).toBe(0);
+});
+it("requires fresh portal sign-in for security settings", async () => {
+  const { request, cookie } = await setup();
+  const profile = (Cookie: string) =>
+    request(app + "/cloud/native/profile", {
+      method: "POST",
+      headers: { Origin: app, Cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "profile" }),
+    });
+  expect(
+    (await profile("__Host-phooey_session=" + "m".repeat(43))).status,
+  ).toBe(401);
+  const r = await profile(cookie);
+  expect(r.status).toBe(200);
+  expect(await r.json()).toMatchObject({
+    id: "owner",
+    email: "owner@example.test",
+  });
+});
+it("checks Apple's status, preserves the trial and never transfers a restore", async () => {
+  const { env, current, web, db, request } = await setup();
+  await startTrial(env, current(), "bundle");
+  const key = await generateKeyPair("ES256", { extractable: true });
+  Object.assign(env, {
+    STOREKIT_KEY_ID: "test",
+    STOREKIT_ISSUER: "fixture",
+    STOREKIT_ENVIRONMENT: "Sandbox",
+    STOREKIT_PRIVATE_KEY: await exportPKCS8(key.privateKey),
+  });
+  const productId = "foo.phooey.budget.annual";
+  const { token } = await preparePurchase(env, current(), productId);
+  await expect(preparePurchase(env, current(), productId)).rejects.toThrow(
+    "account changed",
+  );
+  const until = now() + 365 * 86400;
+  const common = { environment: "Sandbox", bundleId: "foo.phooey.budget" };
+  const tx = {
+    ...common,
+    originalTransactionId: "123",
+    appAccountToken: token,
+    productId,
+    expiresDate: until * 1000,
+    signedDate: Date.now(),
+    inAppOwnershipType: "PURCHASED",
+  };
+  let status = 1;
+  const compact = (o: object) =>
+    "e30." + Buffer.from(JSON.stringify(o)).toString("base64url") + ".mock";
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url, init) => {
+      expect(url).toBe(
+        "https://api.storekit-sandbox.apple.com/inApps/v1/subscriptions/123",
+      );
+      expect(init?.redirect).toBe("manual");
+      expect(new Headers(init?.headers).get("Authorization")).toMatch(
+        /^Bearer /,
+      );
+      return Response.json({
+        ...common,
+        data: [
+          {
+            lastTransactions: [
+              {
+                status,
+                originalTransactionId: "123",
+                signedTransactionInfo: compact(tx),
+                signedRenewalInfo: compact({
+                  originalTransactionId: "123",
+                  autoRenewStatus: 1,
+                  gracePeriodExpiresDate: (until + 3600) * 1000,
+                  signedDate: tx.signedDate,
+                }),
+              },
+            ],
+          },
+        ],
+      });
+    });
+  fetch.mockResolvedValueOnce(Response.redirect("https://example.invalid/"));
+  await expect(syncApple(env, "123", "owner")).rejects.toThrow(
+    "verify your purchase",
+  );
+  fetch.mockRejectedValueOnce(new TypeError("Network unavailable"));
+  await expect(syncApple(env, "123", "owner")).rejects.toThrow(
+    "verify your purchase",
+  );
+  expect(current().apple_until).toBe(0);
+  fetch.mockClear();
+  await expect(syncApple(env, "123", "another")).rejects.toThrow(
+    "original account",
+  );
+  expect(current().apple_until).toBe(0);
+  env.STOREKIT_ENVIRONMENT = "Production";
+  env.STOREKIT_SANDBOX_CUSTOMERS = "owner";
+  const notify = (signedPayload: string) =>
+    request(app + "/cloud/storekit/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ signedPayload }),
+    });
+  expect((await notify("invalid")).status).toBe(400);
+  expect(
+    (
+      await notify(
+        compact({
+          data: { signedTransactionInfo: compact({ ...tx, expiresDate: 0 }) },
+        }),
+      )
+    ).status,
+  ).toBe(204);
+  expect(current().apple_until).toBe(until);
+  await syncApple(env, "123", "owner");
+  expect(current()).toMatchObject({
+    apple_until: until,
+    budget_until: until,
+    finance_until: current().trial_until,
+  });
+  expect(db.raw.prepare("SELECT count(*) n FROM apple_terms").get()?.n).toBe(1);
+  expect((await web("/cloud/checkout?plan=bundle")).status).toBe(409);
+  tx.productId = "foo.phooey.bundle.annual";
+  tx.signedDate++;
+  await syncApple(env, "123");
+  expect(current().finance_until).toBe(until);
+  status = 4;
+  tx.signedDate++;
+  await syncApple(env, "123");
+  expect(current().apple_until).toBe(until + 3600);
+  status = 3;
+  tx.signedDate++;
+  await syncApple(env, "123");
+  expect(current().apple_until).toBe(0);
+  expect(current().finance_until).toBe(current().trial_until);
+  status = 1;
+  tx.signedDate++;
+  await syncApple(env, "123");
+  expect(current().apple_until).toBe(until);
+  env.STOREKIT_SANDBOX_CUSTOMERS = "";
+  await expect(syncApple(env, "123")).rejects.toThrow("environment changed");
+  env.STOREKIT_SANDBOX_CUSTOMERS = "owner";
+  status = 5;
+  tx.signedDate++;
+  await syncApple(env, "123");
+  expect(current().budget_until).toBe(current().trial_until);
+  expect(current().finance_until).toBe(current().trial_until);
+  expect(fetch).toHaveBeenCalledTimes(8);
+});
+
+it("checks the account and keeps Stripe access after turning off renewal", async () => {
+  const { db, env, current, cookie, request } = await setup();
+  const until = now() + 12345;
+  db.raw
+    .prepare(
+      "UPDATE customers SET subscription='sub',stripe_customer='cus',paid_until=?,plan='budget'",
+    )
+    .run(until);
+  Object.assign(env, {
+    STRIPE_SECRET: "test",
+    STRIPE_PRICE: "bundle",
+    STRIPE_BUDGET_PRICE: "home",
+  });
+  let cancelled = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    expect(new URL(String(input)).pathname).toBe("/v1/subscriptions/sub");
+    if (init?.method === "POST") {
+      expect(String(init.body)).toBe("cancel_at_period_end=true");
+      cancelled = true;
+    }
+    return Response.json({
+      id: "sub",
+      customer: "cus",
+      status: "active",
+      current_period_end: until,
+      cancel_at_period_end: cancelled,
+      latest_invoice: { status: "paid" },
+      items: {
+        data: [
+          {
+            quantity: 1,
+            price: {
+              id: "home",
+              active: true,
+              currency: "usd",
+              unit_amount: 1000,
+              recurring: { interval: "year", interval_count: 1 },
+            },
+          },
+        ],
+      },
+    });
+  });
+  const res = await request(app + "/cloud/native/profile", {
+    method: "POST",
+    headers: {
+      Origin: app,
+      Cookie: cookie,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "cancel-stripe" }),
+  });
+  expect(res.status).toBe(200);
+  expect(current()).toMatchObject({ cancel_at: until, budget_until: until });
+});
+it("does not consume a new trial over an existing Stripe trial or an open checkout", async () => {
+  const { db, current, mobile } = await setup();
+  db.raw.exec(
+    "UPDATE customers SET checkout_id='cs',checkout_attempt='attempt'",
+  );
+  expect((await mobile("start")).status).toBe(409);
+  db.raw.exec(
+    "UPDATE customers SET checkout_id=NULL,checkout_attempt=NULL,subscription='sub',trial_ends_at=unixepoch()+3600,paid_until=unixepoch()+3600",
+  );
+  expect((await mobile("start")).status).toBe(409);
+  expect(current().trial_until).toBe(0);
+});
+it("lets a fresh personal sign-in close only its own identity, retaining the sponsor", async () => {
+  const { db, env, request } = fixture();
+  db.raw
+    .prepare(
+      "INSERT INTO customers(id,email,subject) VALUES('sponsor','sponsor@example.test','first'),('personal','personal@example.test','second')",
+    )
+    .run();
+  db.raw
+    .prepare(
+      "INSERT INTO suite_budget_logins(sponsor,personal,budget_audience,portal_audience) VALUES('sponsor','personal',?,?)",
+    )
+    .run(budget, app + "#budget_portal");
+  const cookie = (
+    await issueSession(env, "personal", app, "budget_portal")
+  ).split(";")[0];
+  const headers = { Origin: app, Cookie: cookie };
+  const path = app + "/cloud/native/closure";
+  const review = await request(path, { headers });
+  expect(review.status).toBe(200);
+  const { ticket } = (await review.json()) as { ticket: string };
+  const result = await request(path, {
+    method: "POST",
+    headers,
+    body: new URLSearchParams({ ticket, confirmation: "CLOSE MY ACCOUNT" }),
+  });
+  expect(result.status).toBe(200);
+  expect(
+    db.raw
+      .prepare("SELECT customer,workspace,personal_only FROM suite_closures")
+      .all(),
+  ).toEqual([{ customer: "personal", workspace: null, personal_only: 1 }]);
+  expect(
+    db.raw.prepare("SELECT email FROM customers WHERE id='sponsor'").get()
+      ?.email,
+  ).toBe("sponsor@example.test");
+});
+
+it("clears a completed checkout after a canceled web subscription is confirmed", async () => {
+  const { db, env, current, mobile } = await setup();
+  db.raw.exec(
+    "UPDATE customers SET checkout_id='cs',checkout_attempt='attempt',stripe_customer='cus',subscription='sub'",
+  );
+  Object.assign(env, {
+    STRIPE_SECRET: "test",
+    STRIPE_PRICE: "bundle",
+    STRIPE_BUDGET_PRICE: "home",
+  });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (String(url).includes("/checkout/sessions/"))
+      return Response.json({
+        customer: "cus",
+        status: "complete",
+        subscription: "sub",
+      });
+    return Response.json({
+      id: "sub",
+      customer: "cus",
+      status: "canceled",
+      items: {
+        data: [
+          {
+            quantity: 1,
+            price: {
+              id: "home",
+              currency: "usd",
+              unit_amount: 1000,
+              active: true,
+              recurring: { interval: "year", interval_count: 1 },
+            },
+          },
+        ],
+      },
+    });
+  });
+  expect((await mobile("status")).status).toBe(200);
+  expect(current()).toMatchObject({
+    checkout_id: null,
+    checkout_attempt: null,
+    subscription: "sub",
+  });
+});
+it("retires an abandoned Stripe checkout before starting a Phooey trial", async () => {
+  const { db, env, current, mobile } = await setup();
+  db.raw.exec(
+    "UPDATE customers SET checkout_id='cs',checkout_attempt='attempt',stripe_customer='cus'",
+  );
+  Object.assign(env, { STRIPE_SECRET: "test", STRIPE_PRICE: "bundle" });
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url, init) => {
+      const closing = init?.method === "POST";
+      expect(new URL(String(url)).pathname).toBe(
+        "/v1/checkout/sessions/cs" + (closing ? "/expire" : ""),
+      );
+      return Response.json({
+        customer: "cus",
+        status: closing ? "expired" : "open",
+      });
+    });
+  expect((await mobile("start")).status).toBe(200);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(current()).toMatchObject({ checkout_id: null, trial_plan: "budget" });
+});
+
+it("isolates the sandbox by authenticated customer and preserves ordinary Stripe trials", async () => {
+  const { env, request, cookie, mobile, current, web } = await setup();
+  const view = async () =>
+    (
+      await request(app + "/cloud/account?plan=budget", {
+        headers: { Cookie: cookie },
+      })
+    ).text();
+  Object.assign(env, {
+    STOREKIT_ENVIRONMENT: "Production",
+    STOREKIT_SANDBOX_CUSTOMERS: "owner-other",
+    STOREKIT_PRIVATE_KEY: "unused",
+    STOREKIT_KEY_ID: "test",
+    STOREKIT_ISSUER: "test",
+    STRIPE_SECRET: "test",
+    STRIPE_PRICE: "suite",
+    STRIPE_BUDGET_PRICE: "budget",
+  });
+  expect((await mobile("status")).status).toBe(403);
+  expect((await mobile("start")).status).toBe(403);
+  expect((await web("/cloud/trial?plan=budget")).status).toBe(403);
+  expect(current().trial_until).toBe(0);
+  await expect(
+    preparePurchase(env, current(), "foo.phooey.budget.annual"),
+  ).rejects.toThrow("unavailable");
+  expect(await view()).toContain("/cloud/checkout?plan=budget");
+  env.STOREKIT_SANDBOX_CUSTOMERS = "owner";
+  expect(await (await mobile("status")).json()).toMatchObject({
+    canBuy: true,
+    eligible: true,
+  });
+  expect(await view()).toContain("/cloud/trial?plan=budget");
+  expect((await web("/cloud/checkout?plan=budget")).status).toBe(409);
+  env.STOREKIT_SANDBOX_CUSTOMERS = "";
+  let form: URLSearchParams | undefined;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    switch (new URL(String(url)).pathname) {
+      case "/v1/prices/budget":
+        return Response.json({
+          id: "budget",
+          active: true,
+          currency: "usd",
+          unit_amount: 1000,
+          recurring: { interval: "year", interval_count: 1 },
+        });
+      case "/v1/customers":
+        return Response.json({ id: "cus" });
+      case "/v1/checkout/sessions":
+        form = new URLSearchParams(String(init?.body));
+        return Response.json({
+          id: "cs",
+          url: "https://checkout.example.test",
+        });
+      default:
+        throw Error("Unexpected request");
+    }
+  });
+  expect((await web("/cloud/checkout?plan=budget")).status).toBe(303);
+  expect(form?.get("subscription_data[trial_period_days]")).toBe("30");
+  expect(form?.get("payment_method_collection")).toBe("if_required");
+});

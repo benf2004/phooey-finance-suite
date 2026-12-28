@@ -1,9 +1,12 @@
+import { subscriptionPilot } from "./subscription-rollout";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
 import { assert, hash, now, readJSON } from "../../finance/src/server/util";
 import {
   afterPrimary,
+  customer,
+  socialChangeResult,
   challenge,
   consume,
   cookie,
@@ -11,7 +14,12 @@ import {
   type HostedEnv,
 } from "./control";
 import { beginNativeBudget } from "./budget-domain";
-import { socialAccounts, type Provider } from "./identities";
+import {
+  linkIdentity,
+  freshSession,
+  socialAccounts,
+  type Provider,
+} from "./identities";
 
 const bundle = "foo.phooey.budget";
 export const budgetAssociation = {
@@ -29,6 +37,7 @@ export async function budgetProvider(
   req: Request,
   provider: Provider,
   start: boolean,
+  linking = false,
 ) {
   const { issuer, name } = socialAccounts[provider];
   const google = provider === "google";
@@ -47,15 +56,23 @@ export async function budgetProvider(
     40,
     900,
   );
-  const entry = readCookie(req, "budget_nonce");
-  const purpose = "budget-ios:" + provider;
+  const owner = linking ? await customer(env, req) : null;
+  const session = await hash(readCookie(req, "session"));
+  if (linking)
+    assert(
+      owner && subscriptionPilot(env, owner.id) && (await freshSession(env, session)),
+      403,
+      "Confirm your identity again.",
+    );
+  const entry = linking ? session : readCookie(req, "budget_nonce");
+  const purpose = (linking ? "budget-link:" : "budget-ios:") + provider;
   if (start) {
     // Accept a prior Budget start or create one with the app's PKCE challenge
     // here, avoiding two redirects before the system prompt.
     const nonce =
       entry || (await beginNativeBudget(req, env, await readJSON(req, 1024)));
     const budget = await hash(nonce);
-    if (entry) {
+    if (entry && !linking) {
       assert(
         await env.CONTROL.prepare(
           "SELECT 1 FROM challenges WHERE digest=? AND audience=? AND expires>?",
@@ -71,6 +88,7 @@ export async function budgetProvider(
     const response = Response.json(
       {
         nonce: await hash(secret),
+        ...(linking ? { link: true } : {}),
         ...(google
           ? { clientID: env.BUDGET_GOOGLE_IOS_CLIENT, serverClientID: audience }
           : {}),
@@ -120,6 +138,24 @@ export async function budgetProvider(
     "Sign in another way and connect " +
     name +
     " in your Phooey account settings.";
+  const subject = issuer + "|" + claims.sub;
+  if (linking) {
+    assert(
+      (claims.email_verified === true || claims.email_verified === "true") &&
+        z.email().safeParse(claims.email).success,
+      403,
+      "Share a verified email address to link this sign-in.",
+    );
+    assert(
+      !(await env.CONTROL.prepare(
+        "SELECT 1 FROM retired_budget_login_subjects WHERE subject=?",
+      )
+        .bind(subject)
+        .first()),
+      403,
+      "This sign-in is unavailable.",
+    );
+  }
   const response = await env.MELODY.fetch(
     new Request("https://finance-internal.invalid/account", {
       method: "POST",
@@ -128,7 +164,8 @@ export async function budgetProvider(
       redirect: "manual",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "provider-login",
+        action: linking ? "provider-link" : "provider-login",
+        ...(linking ? { email: claims.email } : {}),
         provider,
         subject: claims.sub,
       }),
@@ -143,6 +180,17 @@ export async function budgetProvider(
     503,
     "Account verification is unavailable. Try again later.",
   );
+  if (linking && owner) {
+    await linkIdentity(
+      env,
+      owner,
+      session,
+      subject,
+      String(claims.email),
+      provider,
+    );
+    return socialChangeResult(env, owner, provider, "linked");
+  }
   const account = await env.CONTROL.prepare(
     `SELECT c.id,c.security_version FROM login_identities i JOIN customers c ON c.id=i.customer
      WHERE i.subject=? AND c.pending_free=0
