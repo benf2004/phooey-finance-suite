@@ -2,6 +2,11 @@ import Charts
 import SwiftUI
 
 extension Color {
+  static let financePlum = Color(red: 75/255, green: 41/255, blue: 72/255)
+  static let financePeach = Color(red: 1, green: 194/255, blue: 171/255)
+  static let financeAction = Color(uiColor: UIColor { traits in
+    UIColor(traits.userInterfaceStyle == .dark ? Color.financePeach : Color.financePlum)
+  })
   static let ledgerGreen = Color(
     uiColor: UIColor { traits in
       traits.userInterfaceStyle == .dark
@@ -42,6 +47,12 @@ struct CashGroup: Decodable {
 struct CashReport: Decodable { let groups: [String: CashGroup] }
 struct LedgerEntry: Decodable, Identifiable {
   let revision: Int, display_payee: String?
+  var displayDate: String {
+    let parts = posted.split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 3, let date = Calendar(identifier: .gregorian).date(
+      from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return posted }
+    return date.formatted(.dateTime.month(.abbreviated).day().year())
+  }
   var bankName: String { merchant.flatMap { $0.isEmpty ? nil : $0 } ?? description }
   var label: String { display_payee.flatMap { $0.isEmpty ? nil : $0 } ?? bankName }
   let id: String, posted: String, description: String, currency: String, amount: Int
@@ -115,21 +126,17 @@ struct OverviewScreen: View {
         Section { RetryRow(message: message) { await load() } }
       } else if let report {
         if let group = report.groups[currency] {
-          CashSummary(group: group, currency: currency, rows: points(group, period: period))
-          Section {
-            NavigationLink("View transactions") {
-              TransactionsScreen(period: period, currency: currency)
-            }
-          }
+          CashSummary(group: group, currency: currency, rows: points(group, period: period), period: period)
         } else {
           ContentUnavailableView(
             "No cash flow this period", systemImage: "chart.xyaxis.line",
             description: Text("Choose another period to review your books."))
         }
       } else {
-        ProgressView("Loading cash flow")
+        ProgressView("Loading cash flow").frame(maxWidth: .infinity).padding(.vertical, 16)
       }
     }
+    .listSectionSpacing(16)
     .navigationTitle("Overview").refreshable { await load() }.task(id: period) { await load() }
   }
   private func load() async {
@@ -149,18 +156,68 @@ struct OverviewScreen: View {
     } catch { if !Task.isCancelled && requested == period { message = error.localizedDescription } }
   }
 }
+struct LedgerPair<Leading: View, Trailing: View>: View {
+  @Environment(\.dynamicTypeSize) private var size
+  @ViewBuilder var leading: () -> Leading
+  @ViewBuilder var trailing: () -> Trailing
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      if !size.isAccessibilitySize {
+        HStack(spacing: 12) {
+          leading().fixedSize(horizontal: true, vertical: false)
+          Spacer(minLength: 0)
+          trailing().fixedSize(horizontal: true, vertical: false)
+        }
+      }
+      VStack(alignment: .leading, spacing: 6) { leading(); trailing() }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
+  }
+}
+
 struct CashSummary: View {
   let group: CashGroup, currency: String, rows: [CashPoint]
+  var period: ReviewPeriod? = nil
+  @Environment(\.horizontalSizeClass) private var width
+  private func metric(_ title: String, _ amount: Int, _ icon: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 4) {
+        Image(systemName: icon).accessibilityHidden(true)
+        Text(title)
+      }.font(.subheadline.weight(.medium)).foregroundStyle(Color.financePeach)
+      Text(money(amount, currency)).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+    }
+  }
   @ViewState private var showFigures = false
   @Environment(\.dynamicTypeSize) private var size
   var body: some View {
     Section {
-      VStack(alignment: .leading, spacing: 8) {
-        Text("Net cash flow · " + currency).font(.subheadline).foregroundStyle(.secondary)
-        Text(money(group.net, currency)).font(.largeTitle.weight(.semibold)).monospacedDigit()
-      }.accessibilityElement(children: .combine)
-      LabeledContent("Income", value: money(group.income, currency))
-      LabeledContent("Expenses", value: money(group.expenses, currency))
+      VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(size.isAccessibilitySize ? "Net cash flow\n" + currency : "Net cash flow · " + currency)
+            .font(.headline).foregroundStyle(Color.financePeach)
+          Text(money(group.net, currency)).font(.largeTitle.bold()).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.5)
+        }.accessibilityElement(children: .combine)
+        Divider().overlay(Color.financePeach.opacity(0.45))
+        LedgerPair {
+          metric("Income", group.income, "arrow.down.left")
+        } trailing: {
+          metric("Expenses", group.expenses, "arrow.up.right")
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .foregroundStyle(.white).padding(.vertical, 8)
+      .listRowBackground(Color.financePlum)
+      if let period {
+        NavigationLink {
+          TransactionsScreen(period: period, currency: currency)
+        } label: {
+          Label("View Transactions", systemImage: "list.bullet.rectangle")
+            .foregroundStyle(Color.financeAction).font(.headline)
+        }
+      }
     }
     Section("Cash flow by month") {
       Picker("Chart display", selection: $showFigures) {
@@ -171,8 +228,11 @@ struct CashSummary: View {
         ForEach(rows) { row in
           VStack(alignment: .leading, spacing: 4) {
             Text(row.month).font(.headline)
-            Text("Income " + money(row.income, currency))
-            Text("Expenses " + money(row.expenses, currency))
+            LedgerPair {
+              Text("Income " + money(row.income, currency)).foregroundStyle(Color.ledgerGreen)
+            } trailing: {
+              Text("Expenses " + money(row.expenses, currency)).foregroundStyle(Color.ledgerRust)
+            }.monospacedDigit()
           }.accessibilityElement(children: .combine)
         }
       } else {
@@ -190,13 +250,14 @@ struct CashSummary: View {
             .init(lineWidth: 2, dash: [4, 3]))
         }
         .chartForegroundStyleScale(["Income": Color.ledgerGreen, "Expenses": Color.ledgerRust])
+        .chartLegend(position: .top, alignment: .leading)
         .chartXAxis {
           AxisMarks(
             values: rows.enumerated().compactMap {
               $0.offset % (rows.count > 6 ? 3 : 1) == 0 ? $0.element.month : nil
             })
         }
-        .frame(height: size.isAccessibilitySize ? 220 : 180)
+        .frame(height: width == .regular ? 300 : size.isAccessibilitySize ? 240 : 180)
         .accessibilityLabel("Monthly income and expenses in " + currency)
       }
     }
@@ -206,8 +267,9 @@ struct RetryRow: View {
   let message: String, retry: () async -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(message)
-      Button("Try again") { Task { await retry() } }
+      Label(message, systemImage: "exclamationmark.circle").font(.body)
+      Button("Try Again", systemImage: "arrow.clockwise") { Task { await retry() } }
+        .buttonStyle(.bordered).controlSize(.large)
     }
   }
 }
@@ -219,19 +281,30 @@ private struct EntryDetails: View {
   var body: some View {
     List {
       if let message { RetryRow(message: message) { await reload() } }
-      if entry.type != "transfer" {
-        LabeledContent("Payee", value: entry.label)
-        Button("Rename Payee") { editing = entry }
-        if entry.bankName != entry.description { LabeledContent("Bank merchant", value: entry.bankName) }
+      Section {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(entry.label).font(.headline)
+          Text(money(entry.amount, entry.currency)).font(.largeTitle.bold()).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .foregroundStyle(Color.financeAction)
+          Text(entry.displayDate + " · " + entry.currency).foregroundStyle(.secondary)
+        }.padding(.vertical, 8).accessibilityElement(children: .combine)
+        if entry.type != "transfer" {
+          Button("Rename Payee", systemImage: "pencil") { editing = entry }
+        }
       }
-      LabeledContent("Bank description", value: entry.description)
-      LabeledContent("Amount", value: money(entry.amount, entry.currency))
-      LabeledContent("Currency", value: entry.currency)
-      LabeledContent("Date", value: entry.posted)
-      LabeledContent("Account", value: entry.account_name ?? "—")
-      LabeledContent("Category", value: entry.category_name ?? "Uncategorized")
+      Section {
+        LabeledContent("Account", value: entry.account_name ?? "—")
+        LabeledContent("Category", value: entry.category_name ?? "Uncategorized")
+      }
+      Section("Bank record") {
+        if entry.type != "transfer" && entry.bankName != entry.description {
+          LabeledContent("Merchant", value: entry.bankName)
+        }
+        LabeledContent("Description", value: entry.description)
+      }
     }
-    .navigationTitle(entry.label).navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("Transaction").navigationBarTitleDisplayMode(.inline)
     .sheet(item: $editing) { EntryPayeeEditor(entry: $0) }
     .onChange(of: session.organizationRevision) { Task { await reload() } }
     .refreshable { await reload() }
@@ -248,6 +321,7 @@ struct TransactionsScreen: View {
   @EnvironmentObject private var session: WorkspaceSession
   var period: ReviewPeriod? = nil
   var currency: String? = nil
+  @ViewState private var filter: ReviewPeriod?
   @ViewState private var rows: [LedgerEntry] = []
   @ViewState private var search = ""
   @ViewState private var page = 0
@@ -257,6 +331,14 @@ struct TransactionsScreen: View {
   @ViewState private var requestID = UUID()
   var body: some View {
     List {
+      if let period {
+        LabeledContent("Posted", value: [period.rawValue, currency].compactMap { $0 }.joined(separator: " · "))
+      } else {
+        Picker("Period", selection: $filter) {
+          Text("All dates").tag(ReviewPeriod?.none)
+          ForEach(ReviewPeriod.allCases) { Text($0.rawValue).tag(Optional($0)) }
+        }
+      }
       ForEach(rows) { entry in
         NavigationLink {
           EntryDetails(entry: entry)
@@ -273,20 +355,17 @@ struct TransactionsScreen: View {
               try await session.data("api/merchant-icons/" + id)
             }
           }
-          VStack(alignment: .leading, spacing: 6) {
-            Text(entry.label).font(.headline)
-            ViewThatFits(in: .horizontal) {
-              HStack {
-                Text(entry.posted)
-                Spacer()
-                Text(money(entry.amount, entry.currency)).monospacedDigit()
-              }
-              VStack(alignment: .leading) {
-                Text(entry.posted)
-                Text(money(entry.amount, entry.currency))
-              }
-            }.font(.subheadline)
-          }.accessibilityElement(children: .combine)
+          LedgerPair {
+            VStack(alignment: .leading, spacing: 4) {
+              Text(entry.label).font(.headline)
+              Text([entry.displayDate, entry.category_name].compactMap { $0 }.joined(separator: " · "))
+                .font(.subheadline).foregroundStyle(.secondary)
+            }
+          } trailing: {
+            Text(money(entry.amount, entry.currency)).font(.body.weight(.semibold))
+              .monospacedDigit().foregroundStyle(entry.amount > 0 ? Color.ledgerGreen : .primary)
+          }
+          .padding(.vertical, 4)
           }
         }
       }
@@ -297,14 +376,14 @@ struct TransactionsScreen: View {
       } else if rows.isEmpty {
         ContentUnavailableView(
           "No transactions", systemImage: "list.bullet.rectangle",
-          description: Text("Transactions matching this view appear here."))
+          description: Text(search.isEmpty && filter == nil ? "No entries for this period." : "Try another date range or search."))
       } else if rows.count < total {
         Button("Load more transactions") { Task { await load(next: page + 1) } }
       }
     }
     .navigationTitle("Transactions").searchable(text: $search, prompt: "Search transactions")
     .refreshable { await load(next: 1) }
-    .task(id: [search, String(session.organizationRevision)]) {
+    .task(id: [search, filter?.rawValue ?? "", String(session.organizationRevision)]) {
       if !search.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
       if !Task.isCancelled { await load(next: 1) }
     }
@@ -323,7 +402,7 @@ struct TransactionsScreen: View {
       URLQueryItem(name: "limit", value: "50"), .init(name: "page", value: String(next)),
       .init(name: "q", value: search),
     ]
-    if let period {
+    if let period = period ?? filter {
       let range = period.bounds
       query += [
         .init(name: "from", value: dateKey(range.0)), .init(name: "to", value: dateKey(range.1)),

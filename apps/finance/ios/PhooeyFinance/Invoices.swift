@@ -73,6 +73,14 @@ private let emptyLine = InvoiceValue.object([
   "description": .text(""), "quantity": .text("1"), "rate": .text("0"),
 ])
 
+private struct InvoiceStatus: View {
+  let status: String
+  var body: some View {
+    Text(status.capitalized).font(.subheadline.weight(.medium))
+      .foregroundStyle(status == "paid" ? Color.ledgerGreen : status == "overdue" ? .ledgerRust : .financeAction)
+  }
+}
+
 struct InvoiceListScreen: View {
   @EnvironmentObject private var session: WorkspaceSession
   @ViewState private var invoices: [NativeInvoice] = []
@@ -96,15 +104,20 @@ struct InvoiceListScreen: View {
         Button {
           editor = EditorSelection(invoice: invoice, document: invoice.document)
         } label: {
-          VStack(alignment: .leading, spacing: 5) {
-            Text(invoice.customer).font(.headline).foregroundStyle(.primary)
-            Text([invoice.title, invoice.status.capitalized].joined(separator: " · ")).font(
-              .subheadline
-            ).foregroundStyle(.secondary)
-            Text(invoiceAmount(invoice.totals.balanceDue, invoice.currency) + " due").font(
-              .subheadline
-            ).monospacedDigit()
-          }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+          LedgerPair {
+            VStack(alignment: .leading, spacing: 4) {
+              Text(invoice.customer).font(.headline)
+              Text(invoice.title).font(.subheadline).foregroundStyle(.secondary)
+            }
+          } trailing: {
+            VStack(alignment: .trailing, spacing: 4) {
+              let settled = invoice.status == "paid" || invoice.status == "void"
+              Text(invoiceAmount(settled ? invoice.totals.total : invoice.totals.balanceDue, invoice.currency))
+                .font(.headline).monospacedDigit().accessibilityLabel(settled ? "Total" : "Balance due")
+                .accessibilityValue(invoiceAmount(settled ? invoice.totals.total : invoice.totals.balanceDue, invoice.currency))
+              InvoiceStatus(status: invoice.status)
+            }
+          }.padding(.vertical, 4).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityElement(children: .combine)
       }
       if let message {
@@ -352,12 +365,14 @@ private struct NativeInvoiceEditor: View {
   private func partySection(_ title: String, _ group: String) -> some View {
     Section(title) {
       namedField("Name", party(group, "name"))
-      DisclosureGroup("Contact details") {
-        namedField("Email", party(group, "email")).keyboardType(.emailAddress)
-          .textInputAutocapitalization(.never)
-        namedField("Address", party(group, "address"))
-        namedField("Phone", party(group, "phone")).keyboardType(.phonePad)
-        namedField("Tax ID", party(group, "taxId"))
+      if editable || ["email", "address", "phone", "taxId"].contains(where: { !party(group, $0).wrappedValue.isEmpty }) {
+        DisclosureGroup("Contact details") {
+          namedField("Email", party(group, "email")).keyboardType(.emailAddress)
+            .textInputAutocapitalization(.never)
+          namedField("Address", party(group, "address"))
+          namedField("Phone", party(group, "phone")).keyboardType(.phonePad)
+          namedField("Tax ID", party(group, "taxId"))
+        }
       }
     }
   }
@@ -399,11 +414,11 @@ private struct NativeInvoiceEditor: View {
         }
         Group {
           Section {
-            HStack {
+            LedgerPair {
               Text("Invoice").font(.largeTitle.weight(.semibold)).fontDesign(.serif)
-              Spacer()
-              Text((record?.status ?? "draft").capitalized).font(.subheadline).foregroundStyle(
-                .secondary)
+                .foregroundStyle(Color.financeAction)
+            } trailing: {
+              InvoiceStatus(status: record?.status ?? "draft")
             }
             namedField("Invoice number", field("invoiceNumber"))
             dateField("Invoice date", "date")
@@ -468,6 +483,7 @@ private struct NativeInvoiceEditor: View {
         }.disabled(working)
         if working { ProgressView("Working") }
       }
+      .scrollDismissesKeyboard(.interactively)
       .navigationTitle(record?.title ?? "New invoice").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {

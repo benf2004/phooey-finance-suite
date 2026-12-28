@@ -142,7 +142,7 @@ struct PayeesScreen: View {
                     NavigationLink {
                         RulesScreen(initial: catalog)
                     } label: {
-                        Label("Rules", systemImage: "wand.and.stars")
+                        Label("Rules", systemImage: "arrow.triangle.branch").font(.headline).foregroundStyle(Color.financeAction)
                     }.badge(catalog.rules.count)
                     if let undoId = session.lastHistoryEdit {
                         Button("Undo Last Transaction Changes", systemImage: "arrow.uturn.backward") {
@@ -155,7 +155,10 @@ struct PayeesScreen: View {
                     if let error { RetryRow(message: error) { await load() } }
                 } icon: { record in
                     Image(systemName: record.saved ? "bookmark.fill" : "building.columns")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.financeAction)
+                        .frame(width: 36, height: 36)
+                        .background(Color.financeAction.opacity(0.1), in: Circle())
+                        .accessibilityHidden(true)
                 } open: { rows in
                     request = PayeeRequest(selected: rows)
                 } ignore: { row in
@@ -363,7 +366,9 @@ private struct FinancePayeeEditor: View {
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ledgerRust)
+                }
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -468,12 +473,12 @@ private struct RulesScreen: View {
                             }
                         } label: {
                             Label("Options for \(rule.name)", systemImage: "ellipsis.circle")
-                                .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                                .labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                     }
                 }
                 if data.rules.isEmpty {
-                    ContentUnavailableView("No Rules", systemImage: "wand.and.stars",
+                    ContentUnavailableView("No Rules", systemImage: "arrow.triangle.branch",
                                            description: Text("Add a rule to rename, categorize or tag transactions."))
                 }
             } footer: {
@@ -580,7 +585,9 @@ private struct RuleEditor: View {
                     }.pickerStyle(.navigationLink)
                     NamedField("Add tags, separated by commas", text: $tags)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ledgerRust)
+                }
                 if !rule.id.isEmpty { Button("Delete Rule", role: .destructive) { deleting = true } }
             }
             .navigationTitle(rule.id.isEmpty ? "Add Rule" : "Rule").navigationBarTitleDisplayMode(.inline)
@@ -650,7 +657,9 @@ private struct RulePreview: View {
         NavigationStack {
             Form {
                 LabeledContent(rule.name, value: effect)
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ledgerRust)
+                }
                 if let result {
                     if result.limited == true { Text("Only the latest 5,000 eligible transactions were checked.") }
                     PayeeHistory(matches: result.matches.map { $0.item(effect: effect) },

@@ -1,4 +1,4 @@
-# phooey! finance for iPhone
+# phooey! finance for iPhone and iPad
 
 Open `PhooeyFinance.xcodeproj` in Xcode. Choose the **PhooeyFinance** scheme and an iPhone simulator.
 
@@ -11,13 +11,19 @@ Open either Swift file below, then choose **Editor → Canvas**. Click **Resume*
 | OverviewPreview | PhooeyFinance/FinanceViews.swift | Compare the income and expense lines, then select Figures to read each month. |
 | InvoiceEditorPreview | PhooeyFinance/Invoices.swift | Change the rate on the $800 invoice and watch the balance due update. |
 
-Run the scheme to use the actual app. Sign in through the system authorization sheet with a hosted Phooey account. Saving, issuing and exporting PDFs require a configured hosted workspace.
+Run the scheme to use the actual app. The SwiftUI welcome screen offers Apple, Google, email, passkey and account creation. The system authorization sheet handles credentials and workspace approval. The native app does not accept a Budget credential or a standalone server key. Saving, issuing and exporting PDFs require a configured hosted workspace.
+
+**Compatibility.** The Account gateway and Melody overlay in this branch use an optional method hint to focus the chosen provider. Until both ship, earlier hosts can show the standard sign-in chooser again. An existing browser session can go straight to workspace approval. Switch Account removes this device’s workspace cookie and starts the next sign-in in an ephemeral browser. Sign Out Everywhere remains a separate confirmed action.
+
+Each accepted grant can carry an opaque view scope derived from the verified account and workspace. The app preserves an open draft across reauthentication only when the in-memory scope and origin match. A changed or missing scope resets workspace views. Older hosts omit the scope, and reopening an app with a restored cookie starts with no in-memory scope. Save work before reauthentication when possible.
 
 ## Screen design
 
 **Overview.** The first screen answers how much the business retained in the selected period. Income uses a solid green line with circles. Expenses use a dashed rust line with diamonds. Each currency has its own totals and graph. The Figures control exposes exact amounts, and View transactions opens the register for the same period and currency. [Apple guidance on charting data](https://developer.apple.com/design/human-interface-guidelines/charting-data)
 
-**Transactions.** A searchable, paginated register opens each record’s account, posting date, category, currency and amount. Native navigation keeps the register available when the owner returns from a detail screen.
+**Workspace.** Tap the profile icon on Overview for account actions and read-only SimpleFIN status. Pull to refresh Bank Sync. Connection setup and sync management stay in the web workspace.
+
+**Transactions.** A searchable, paginated register opens each record’s account, posting date, category, currency and amount. The period filter shows posted activity. The Overview link preserves its period and currency. Native navigation keeps the register available when the owner returns from a detail screen.
 
 **Invoices.** A draft is a native form in document order. Business and client details come before line items, notes and the balance. Save draft and Close stay in the navigation bar. Preview PDF uses the workspace renderer to preserve the business’s fonts, logo, tax and currency settings. PDFKit displays the result, and Save PDF opens the system file exporter. Issuing requires a separate confirmation. Conflicting updates offer a reload of the saved version. [Apple guidance on entering data](https://developer.apple.com/design/human-interface-guidelines/entering-data)
 
