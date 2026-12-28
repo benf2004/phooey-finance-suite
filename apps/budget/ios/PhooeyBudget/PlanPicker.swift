@@ -5,11 +5,21 @@ struct AnnualPlanButton: View {
     let price: String
     let choose: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var type
     private var bundle: Bool { id == BudgetPurchases.bundle }
 
     var body: some View {
         Button(action: choose) {
             HStack(spacing: 12) {
+                if !type.isAccessibilitySize {
+                    Image(systemName: bundle ? "square.stack.3d.up.fill" : "wallet.bifold.fill")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(bundle ? Color.budgetPositive : Color.accentColor)
+                        .frame(width: 44, height: 44)
+                        .background((bundle ? Color.mint : Color.blue).opacity(0.13),
+                                    in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityHidden(true)
+                }
                 ViewThatFits(in: .horizontal) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline) {

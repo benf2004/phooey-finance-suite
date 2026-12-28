@@ -28,7 +28,13 @@
             XCTAssertTrue(app.buttons["foo.phooey.budget.annual"].exists)
             XCTAssertTrue(app.buttons["foo.phooey.bundle.annual"].exists)
             XCTAssertTrue(app.buttons["Restore Purchases"].exists)
-            app.buttons["Use invite link"].tap()
+            let account = app.buttons["Account"]
+            let invite = app.buttons["Use invite link"]
+            XCTAssertTrue(account.exists)
+            XCTAssertLessThan(account.frame.midX, app.frame.midX)
+            XCTAssertLessThan(account.frame.maxY, app.buttons["Try free for 30 days"].frame.minY)
+            XCTAssertGreaterThan(invite.frame.minY, app.buttons["foo.phooey.bundle.annual"].frame.maxY)
+            invite.tap()
             XCTAssertTrue(app.navigationBars["Join a Household"].waitForExistence(timeout: 4))
         }
 

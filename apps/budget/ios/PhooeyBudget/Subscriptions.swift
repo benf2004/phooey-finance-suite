@@ -46,8 +46,7 @@ struct PhooeyAccount: View {
             ScrollView {
                 VStack(spacing: 20) {
                     if landing {
-                        header
-                        Spacer(minLength: 0)
+                        Spacer(minLength: 44)
                         HStack(spacing: 8) {
                             Image("PhooeyMark").resizable().scaledToFit().frame(maxWidth: 144)
                             Text("budget").font(.system(.largeTitle, design: .rounded, weight: .bold))
@@ -59,13 +58,19 @@ struct PhooeyAccount: View {
                         .padding(.bottom, 16)
                     }
                     content
-                    if landing { Spacer(minLength: 0) }
+                    if let join {
+                        Button("Use invite link", action: join).frame(minHeight: 44)
+                        Spacer(minLength: 0)
+                    }
                     footer
                 }
                 .padding(.vertical, landing ? 8 : 16)
                 .frame(maxWidth: 460, minHeight: landing ? viewport.size.height : nil)
                 .padding(.horizontal, 24)
                 .frame(maxWidth: .infinity)
+                .overlay(alignment: .topLeading) {
+                    if landing { header.padding(.leading, 16).padding(.top, 8) }
+                }
             }
         }
         .background(Color.budgetCanvas.ignoresSafeArea())
@@ -137,11 +142,6 @@ struct PhooeyAccount: View {
 
     private var header: some View {
         HStack {
-            if let join {
-                Button("Use invite link", action: join).frame(minHeight: 44)
-            }
-            Spacer()
-            if busy && !status.isNull { ProgressView().controlSize(.small) }
             Menu {
                 profile
                 Button("Refresh", systemImage: "arrow.clockwise") {
@@ -154,6 +154,7 @@ struct PhooeyAccount: View {
                 Image(systemName: "person.crop.circle").font(.title2).frame(width: 44, height: 44)
                     .accessibilityLabel("Account")
             }
+            if busy && !status.isNull { ProgressView().controlSize(.small) }
         }
     }
 
