@@ -179,7 +179,7 @@ struct Welcome: View {
 
     @ViewBuilder private var fields: some View {
         if stage.needsCode {
-            VerificationCodeField(code: $code, focused: field == .code)
+            VerificationCodeField(code: $code, focused: field == .code) { submit(stage) }
                 .focused($field, equals: .code)
                 .onTapGesture { field = .code }
                 .onSubmit { submit(stage) }
@@ -486,7 +486,9 @@ private struct ServerSignIn: View {
 private struct VerificationCodeField: View {
     @Binding var code: String
     let focused: Bool
+    let onComplete: () -> Void
     @State private var selection: TextSelection?
+    @State private var lastAttempt: String?
     private let length = 6
 
     var body: some View {
@@ -522,7 +524,7 @@ private struct VerificationCodeField: View {
                     .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                         selectDigit(at: tap.location.x, width: geometry.size.width)
                     })
-                    .onChange(of: code, normalize)
+                    .onChange(of: code, handleCodeChange)
             }
         }
         .environment(\.layoutDirection, .leftToRight)
@@ -537,14 +539,24 @@ private struct VerificationCodeField: View {
             : TextSelection(range: start..<code.index(after: start))
     }
 
-    private func normalize(_ old: String, _ value: String) {
+    private func handleCodeChange(_ old: String, _ value: String) {
         let digits = value.filter { $0.isASCII && $0.isNumber }
         // A complete pasted code replaces a partially typed prefix.
         let replacesCode = digits.hasPrefix(old) && digits.count == old.count + length
         let cleaned = String(replacesCode ? digits.suffix(length) : digits.prefix(length))
-        guard cleaned != value else { return }
-        code = cleaned
-        selection = TextSelection(insertionPoint: cleaned.endIndex)
+        if cleaned != value {
+            code = cleaned
+            selection = TextSelection(insertionPoint: cleaned.endIndex)
+            return
+        }
+        // Only submit a new, complete code, including after paste normalization.
+        guard value.count == length else {
+            lastAttempt = nil
+            return
+        }
+        guard value != lastAttempt else { return }
+        lastAttempt = value
+        onComplete()
     }
 
     private var activeIndex: Int {

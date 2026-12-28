@@ -86,12 +86,11 @@
             capture(app, "Partial code")
             code.typeText(XCUIKeyboardKey.delete.rawValue)
             XCTAssertEqual(code.value as? String, "0")
-            code.typeText("193456")
+            code.typeText("19345")
+            XCTAssertTrue(app.staticTexts["Check the code or request a new one."].waitForExistence(timeout: 5))
             XCTAssertEqual(code.value as? String, "019345")
             code.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.5)).tap()
             code.typeText("2")
-            XCTAssertEqual(code.value as? String, "012345")
-            app.buttons["signInSubmit"].tap()
             XCTAssertTrue(app.textFields["signupName"].waitForExistence(timeout: 5))
         }
 
@@ -103,7 +102,7 @@
             code.typeText("9")
             code.press(forDuration: 1)
             app.menuItems["Paste"].tap()
-            XCTAssertEqual(code.value as? String, "012345")
+            XCTAssertTrue(app.textFields["signupName"].waitForExistence(timeout: 5))
         }
 
         @MainActor func testCreateAccountWithAppleAndGoogle() {
@@ -190,7 +189,6 @@
             capture(app, "Verification")
             challenge.tap()
             challenge.typeText("012345")
-            app.buttons["signInSubmit"].tap()
             XCTAssertTrue(app.buttons["Household"].firstMatch.waitForExistence(timeout: 10))
         }
 
