@@ -15,6 +15,14 @@ function safe(url: URL) {
     throw Error("Invalid public website");
   return url;
 }
+// Never store raw exceptions, API responses, URLs or credentials.
+type Report = (reason: string) => void;
+class ReadError extends Error {}
+function failure(error: unknown) {
+  if (error instanceof ReadError) return error.message;
+  if (error instanceof Error && error.name === "TimeoutError") return "timeout";
+  return "request failed";
+}
 type FileData = { url: URL; bytes: Uint8Array; type: string };
 async function read(
   url: URL,
@@ -64,7 +72,13 @@ async function read(
       Number(response.headers.get("content-length")) > limit
     ) {
       await response.body?.cancel();
-      throw Error("Unavailable");
+      throw new ReadError(
+        !response.ok
+          ? "HTTP " + response.status
+          : response.body
+            ? "too large"
+            : "empty response",
+      );
     }
     return {
       url,
@@ -72,7 +86,7 @@ async function read(
       type: response.headers.get("content-type")?.split(";")[0] || "",
     };
   }
-  throw Error("Redirect limit");
+  throw new ReadError("redirect limit");
 }
 async function bounded(response: Response, limit: number) {
   if (!response.body) return new Uint8Array();
@@ -84,7 +98,7 @@ async function bounded(response: Response, limit: number) {
     if (done) break;
     if (size + value.length > limit) {
       await reader.cancel();
-      throw Error("Too large");
+      throw new ReadError("too large");
     }
     buffer.set(value, size);
     size += value.length;
@@ -144,44 +158,75 @@ export async function download(
   domain: string,
   secret: string,
   images: ImagesBinding,
+  report?: Report,
 ) {
-  const data = await api(
-    "brands/logo?domain=" + encodeURIComponent(domain),
-    secret,
-  );
-  if (typeof data?.url !== "string") return null;
-  const url = new URL(data.url);
-  url.searchParams.set("format", "webp");
-  url.searchParams.set("size", "96");
-  return normalize((await read(url, 512000)).bytes, images);
+  let stage = "API";
+  try {
+    const data = await api(
+      "brands/logo?domain=" + encodeURIComponent(domain),
+      secret,
+    );
+    if (typeof data?.url !== "string" || !data.url) {
+      report?.("API returned no image URL");
+      return null;
+    }
+    stage = "download";
+    const url = new URL(data.url);
+    url.searchParams.set("format", "webp");
+    url.searchParams.set("size", "96");
+    const file = await read(url, 512000);
+    return await normalize(file.bytes, images, report);
+  } catch (error) {
+    report?.(
+      stage +
+        " " +
+        (error instanceof ProviderError
+          ? "HTTP " + error.status
+          : failure(error)),
+    );
+    throw error;
+  }
 }
-export async function normalize(bytes: Uint8Array, images: ImagesBinding) {
-  const input = () => new Response(bytes.slice()).body!;
-  const info = await images.info(input());
-  if (
-    !("width" in info) ||
-    info.width !== info.height ||
-    info.width < 16 ||
-    info.width > 2048
-  )
+export async function normalize(
+  bytes: Uint8Array,
+  images: ImagesBinding,
+  report?: Report,
+) {
+  const reject = (reason: string) => {
+    report?.(reason);
     return null;
+  };
+  const input = () => new Response(bytes.slice()).body!;
+  const info = await images.info(input()).catch(() => null);
+  if (!info || !("width" in info)) return reject("unreadable image");
+  const side = Math.max(info.width, info.height);
+  const short = Math.min(info.width, info.height);
+  if (short < 16 || side > 2048 || side > 6 * short)
+    return reject("unsupported dimensions " + info.width + "×" + info.height);
   const render = async (
     width: number,
     format: "rgba" | "image/png" | "image/webp",
   ) => {
     const output = await images
       .input(input())
-      .transform({ width, height: width, fit: "scale-down" })
+      .transform({
+        width,
+        height: width,
+        fit: "pad",
+        background: "rgba(0,0,0,0)",
+      })
       .output({ format, anim: false });
     return new Uint8Array(await output.response().arrayBuffer());
   };
   // Ignore hidden RGB in transparent pixels. A flat swatch is not a mark.
-  const sample = await render(16, "rgba").catch(async (err) => {
-    if (!String(err).includes("9520") && !String(err).includes("local mode"))
-      throw err;
-    return thumbnail(await render(16, "image/png"));
-  });
-  if (sample.length !== 1024) return null;
+  // Some Images runtimes reject raw output or return an encoded image.
+  // Sample a binding-generated PNG in either case, never remote PNG bytes.
+  let sample = await render(16, "rgba").catch(() => null);
+  if (sample?.length !== 1024)
+    sample = await render(16, "image/png")
+      .then(thumbnail)
+      .catch(() => null);
+  if (!sample) return reject("thumbnail failed");
   let visible = 0,
     min = 255,
     max = 0;
@@ -192,22 +237,26 @@ export async function normalize(bytes: Uint8Array, images: ImagesBinding) {
     min = Math.min(min, y);
     max = Math.max(max, y);
   }
-  if (visible < 8 || (visible >= 252 && max - min < 10)) return null;
-  const result = await render(Math.min(info.width, 96), "image/webp");
+  if (visible < 8 || (visible >= 252 && max - min < 10))
+    return reject("blank or flat image");
+  const result = await render(Math.min(side, 96), "image/webp").catch(
+    () => null,
+  );
+  if (!result) return reject("WebP conversion failed");
   const tag = new TextDecoder().decode(result.slice(0, 12));
   return tag.startsWith("RIFF") && tag.endsWith("WEBP") && result.length < 65536
     ? result
-    : null;
+    : reject("invalid WebP output");
 }
-// Modern ICO files often carry several PNG representations. Prefer the
-// largest square entry and still verify the real dimensions in Images.
-function embeddedPng(bytes: Uint8Array) {
+// Try the best three usable ICO frames. A corrupt large frame must not
+// prevent a smaller PNG or a lower-depth bitmap from being considered.
+function* frames(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 22 || view.getUint32(0) !== 256) return bytes;
-  let best = 0,
-    bitmapSize = 0,
-    bitmap: Uint8Array | undefined,
-    result = bytes;
+  if (bytes.length < 22 || view.getUint32(0) !== 256) {
+    yield bytes;
+    return;
+  }
+  const entries = [];
   for (let j = 0; j < Math.min(view.getUint16(4, true), 64); j++) {
     const offset = 6 + j * 16;
     if (offset + 16 > bytes.length) break;
@@ -215,30 +264,38 @@ function embeddedPng(bytes: Uint8Array) {
     const start = view.getUint32(offset + 12, true),
       size = view.getUint32(offset + 8, true);
     if (
-      width > bitmapSize &&
-      width === (bytes[offset + 1] || 256) &&
-      size >= 40 &&
-      start + size <= bytes.length &&
-      view.getUint32(start, true) === 40
-    ) {
-      bitmapSize = width;
-      bitmap = bytes.subarray(start, start + size);
-    }
-    if (
-      width > best &&
-      width === (bytes[offset + 1] || 256) &&
-      size >= 8 &&
-      start + size <= bytes.length &&
-      view.getUint32(start) === 0x89504e47
-    ) {
-      best = width;
-      result = bytes.subarray(start, start + size);
+      width < 16 ||
+      width !== (bytes[offset + 1] || 256) ||
+      size < 8 ||
+      start + size > bytes.length
+    )
+      continue;
+    const png = view.getUint32(start) === 0x89504e47;
+    if (!png && (size < 40 || view.getUint32(start, true) !== 40)) continue;
+    const depth = png ? 33 : view.getUint16(start + 14, true);
+    entries.push({
+      width,
+      depth,
+      png,
+      data: bytes.subarray(start, start + size),
+    });
+  }
+  let count = 0;
+  for (const entry of entries.sort(
+    (a, b) => b.width - a.width || b.depth - a.depth,
+  )) {
+    const frame = entry.png ? entry.data : iconBitmap(entry.data, entry.width);
+    if (frame) {
+      yield frame;
+      if (++count === 3) break;
     }
   }
-  if (!best && bitmap) return iconBitmap(bitmap, bitmapSize) ?? result;
-  return result;
 }
-export async function favicon(domain: string, images: ImagesBinding) {
+export async function favicon(
+  domain: string,
+  images: ImagesBinding,
+  report?: Report,
+) {
   if (!publicDomain(domain)) return null;
   const bare = domain.replace(/^www\./, "");
   // Try the supplied host first. Only probe its counterpart after a miss.
@@ -246,7 +303,10 @@ export async function favicon(domain: string, images: ImagesBinding) {
   const visited = new Set<string>();
   for (const host of [domain, alternate]) {
     if (!publicDomain(host)) continue;
-    const icon = await fromHost(host, images, visited).catch(() => null);
+    const icon = await fromHost(host, images, visited, report).catch(() => {
+      report?.("page parsing failed");
+      return null;
+    });
     if (icon) return icon;
   }
   return null;
@@ -256,6 +316,7 @@ async function fromHost(
   domain: string,
   images: ImagesBinding,
   visited: Set<string>,
+  report?: Report,
 ) {
   const root = safe(new URL("https://" + domain + "/"));
   const choices = new Map<string, number>();
@@ -282,7 +343,10 @@ async function fromHost(
   }
   add("/apple-touch-icon.png", root, 10);
   add("/favicon.ico", root, 1);
-  const page = await read(root, 1024000).catch(() => null);
+  const page = await read(root, 1024000).catch((error) => {
+    report?.("page " + failure(error));
+    return null;
+  });
   if (page) {
     let manifest = "";
     await new HTMLRewriter()
@@ -327,13 +391,25 @@ async function fromHost(
     try {
       const file = await read(new URL(href), 512000);
       if (
+        /default[-_]favicon|placeholder|\/favicon\.ico\.png$/i.test(
+          file.url.pathname,
+        )
+      ) {
+        report?.("placeholder image");
+        continue;
+      }
+      if (
         file.type.toLowerCase() === "image/svg+xml" ||
         (/\.svg$/i.test(file.url.pathname) &&
           /^(?:application\/octet-stream|text\/plain)$/.test(file.type))
       ) {
         const { rasterize } = await import("./svg");
-        const png = await rasterize(file.bytes);
-        const icon = png && (await normalize(png, images));
+        const png = await rasterize(file.bytes).catch(() => null);
+        if (!png) {
+          report?.("unsupported SVG");
+          continue;
+        }
+        const icon = await normalize(png, images, report);
         if (icon) return icon;
         continue;
       }
@@ -345,12 +421,19 @@ async function fromHost(
           file.type === "application/octet-stream" &&
           /\.ico$/i.test(file.url.pathname)
         )
-      )
+      ) {
+        report?.("non-image response");
         continue;
-      const icon = await normalize(embeddedPng(file.bytes), images);
-      if (icon) return icon;
-    } catch {
-      /* try the next candidate */
+      }
+      let decoded = false;
+      for (const frame of frames(file.bytes)) {
+        decoded = true;
+        const icon = await normalize(frame, images, report);
+        if (icon) return icon;
+      }
+      if (!decoded) report?.("unsupported ICO");
+    } catch (error) {
+      report?.("icon " + failure(error));
     }
   }
   return null;

@@ -1,3 +1,8 @@
+import {
+  savedIconStatus,
+  refreshIcons,
+} from "../packages/merchant-icons/refresh";
+import { setOverride } from "../packages/merchant-icons/override";
 import { dispatchHistory } from "../packages/merchant-icons/history";
 import { readFileSync } from "node:fs";
 import {
@@ -896,4 +901,69 @@ it("falls back to www only after the bare host misses", async () => {
     domain,
     ...Array(3).fill("www." + domain),
   ]);
+});
+
+it.each([404, 429, 200])(
+  "keeps safe website and provider details after Logo.dev %i",
+  async (status) => {
+    env.LOGO_DEV_SECRET_KEY = "synthetic";
+    await refreshIcons(env, [domain]);
+    network.mockImplementation((url) =>
+      url.hostname === "api.logo.dev"
+        ? Response.json(
+            { data: { invalid: "secret-provider-body" } },
+            { status },
+          )
+        : new Response(null, { status: 403 }),
+    );
+    await work(env);
+    const reason = String(
+      db.raw
+        .prepare("SELECT reason FROM merchant_images WHERE domain=?")
+        .get(domain)?.reason,
+    );
+    expect(reason).toContain("Website: page HTTP 403");
+    expect(reason).toContain(
+      status === 200
+        ? "Logo.dev API returned no image URL"
+        : "Logo.dev API HTTP " + status,
+    );
+    expect(reason).not.toMatch(/synthetic|secret-provider-body|https:/);
+    expect(
+      (await savedIconStatus(env, domain, false, async () => true)).state,
+    ).toBe(status === 429 ? "failed" : "missing");
+  },
+);
+
+it("protects an admin upload from a running collector, save and retry", async () => {
+  await submission(d1, [name]).run();
+  await review(d1, "brightwatercoffee", 1, "approve", domain);
+  network
+    .mockImplementationOnce(async () => {
+      const file = new File([webp], "mark.webp", { type: "image/webp" });
+      expect(await setOverride(env, "brightwatercoffee", 2, domain, file)).toBe(
+        true,
+      );
+      return missing();
+    })
+    .mockImplementation(logo);
+  await work(env);
+  const [asset] = await matches(d1, [name]);
+  expect(asset).toBeTruthy();
+  expect(env.MERCHANT_ICONS!.put).toHaveBeenCalledTimes(2);
+  expect(env.MERCHANT_ICONS!.delete).not.toHaveBeenCalledWith("icons/" + asset);
+  await review(d1, "brightwatercoffee", 3, "approve", domain);
+  expect(
+    await savedIconStatus(env, domain, true, async () => true),
+  ).toMatchObject({ state: "ready", asset, source: "Manual" });
+  await work(env);
+  expect(env.MERCHANT_ICONS!.put).toHaveBeenCalledTimes(2);
+  network.mockImplementationOnce(missing);
+  expect(await setOverride(env, "brightwatercoffee", 4, domain, null)).toBe(
+    true,
+  );
+  await work(env);
+  expect(
+    await savedIconStatus(env, domain, false, async () => true),
+  ).toMatchObject({ state: "ready", source: "Favicon" });
 });

@@ -644,7 +644,7 @@
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
-.account-page .merchant-directory li form {
+.account-page .merchant-directory li > form {
   display: grid;
   grid-template-columns: minmax(0, 43%) minmax(0, 1fr);
   grid-auto-flow: column;
@@ -698,21 +698,74 @@
   overflow: hidden;
   font-weight: 650;
 }
+.account-page .merchant-icon-editor {
+  box-sizing: border-box;
+  width: min(408px, 100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 20px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  border-radius: var(--panel);
+  box-shadow: 0 12px 44px rgb(12 20 36 / 22%);
+}
+.account-page .merchant-icon-editor::backdrop {
+  background: rgb(12 20 36 / 32%);
+}
+.account-page .merchant-icon-editor .merchant-summary button {
+  margin-left: auto;
+}
+.account-page .merchant-icon-editor h2 {
+  margin: 0 0 2px;
+}
+.account-page .merchant-icon-editor p {
+  margin: 12px 0;
+}
+.account-page .merchant-directory .merchant-icon-editor form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.account-page .merchant-icon-editor label {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.account-page .merchant-icon-editor input[type="file"] {
+  padding: 8px;
+}
+.account-page .merchant-icon-editor details[open] {
+  flex: 1 0 100%;
+}
+.account-page .merchant-icon-editor summary {
+  color: var(--error);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 8px;
+}
 @media (max-width: 740px) {
   .account-page .merchant-directory li {
     padding-block: 8px;
   }
-  .account-page .merchant-directory li form {
+  .account-page .merchant-directory li > form {
     grid-template-columns: minmax(0, 1fr) max-content max-content;
     grid-auto-flow: row;
   }
   .account-page .merchant-summary {
     grid-column: 1 / -1;
   }
-  .account-page form:has(button[value="refresh"]) .merchant-summary {
+  .account-page
+    .merchant-directory
+    li
+    > form:has([popovertarget])
+    .merchant-summary {
     grid-column: 1;
   }
-  .account-page .merchant-directory button[value="refresh"] {
+  .account-page .merchant-directory li > form [popovertarget] {
     grid-area: 1 / 2 / 2 / -1;
     justify-self: end;
   }

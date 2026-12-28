@@ -148,7 +148,7 @@ export async function review(
     jobs.unshift(
       db
         .prepare(
-          "INSERT INTO merchant_images(domain,due) SELECT ?,0 FROM merchants WHERE id=? AND revision=? AND (?!='refresh' OR (domain=? AND state IN ('verified','auto'))) ON CONFLICT(domain) DO UPDATE SET due=0,reason='',lease=''",
+          "INSERT INTO merchant_images(domain,due) SELECT ?,0 FROM merchants WHERE id=? AND revision=? AND (?!='refresh' OR (domain=? AND state IN ('verified','auto'))) ON CONFLICT(domain) DO UPDATE SET due=0,reason='',lease='' WHERE merchant_images.source IS NOT 'Manual'",
         )
         .bind(domain, id, revision, action, domain),
     );
@@ -243,7 +243,7 @@ async function collect(
   const lease = crypto.randomUUID();
   const row = await db
     .prepare(
-      "UPDATE merchant_images SET due=unixepoch()+120,lease=? WHERE domain=(SELECT domain FROM merchant_images WHERE due<=unixepoch() AND (custom=1 OR EXISTS(SELECT 1 FROM merchants m WHERE m.domain=merchant_images.domain AND state IN ('auto','verified'))) ORDER BY due,custom DESC LIMIT 1) RETURNING *",
+      "UPDATE merchant_images SET due=unixepoch()+120,lease=? WHERE domain=(SELECT domain FROM merchant_images WHERE source IS NOT 'Manual' AND due<=unixepoch() AND (custom=1 OR EXISTS(SELECT 1 FROM merchants m WHERE m.domain=merchant_images.domain AND state IN ('auto','verified'))) ORDER BY due,custom DESC LIMIT 1) RETURNING *",
     )
     .bind(lease)
     .first<Asset>();
@@ -252,13 +252,19 @@ async function collect(
     asset = null,
     reason = "",
     due: number | null = null;
+  const issues = new Set<string>();
+  let provider = "";
   try {
-    let bytes = await favicon(row.domain, env.IMAGES!);
+    let bytes = await favicon(row.domain, env.IMAGES!, (detail) =>
+      issues.add(detail),
+    );
     // Another download may have hit a provider limit while we fetched the favicon.
     const resume = !bytes && env.LOGO_DEV_SECRET_KEY ? await pause() : 0;
     const secret = resume ? undefined : env.LOGO_DEV_SECRET_KEY;
     if (!bytes && secret) {
-      bytes = await download(row.domain, secret, env.IMAGES!);
+      bytes = await download(row.domain, secret, env.IMAGES!, (detail) => {
+        provider = "Logo.dev " + detail;
+      });
       source = "Logo.dev";
     }
     if (bytes) {
@@ -277,6 +283,23 @@ async function collect(
   } catch (e) {
     asset = null;
     ({ reason, due } = await defer(db, e));
+  }
+  if (!asset) {
+    // Keep useful image rejections ahead of routine missing fallback paths.
+    const details = [...issues]
+      .sort(
+        (a, b) =>
+          Number(/HTTP 404|non-image/.test(a)) -
+          Number(/HTTP 404|non-image/.test(b)),
+      )
+      .slice(0, 3);
+    reason = [
+      reason,
+      details.length ? "Website: " + details.join(", ") : "",
+      provider,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
   const saved = await db
     .prepare(

@@ -125,7 +125,11 @@ export function PayeeIconEditor({
               : {
                   pending: "Looking for an icon…",
                   ready:
-                    status.source === "Logo.dev" ? "Logo.dev" : "Website icon",
+                    status.source === "Manual"
+                      ? "Shared icon"
+                      : status.source === "Logo.dev"
+                        ? "Logo.dev"
+                        : "Website icon",
                   missing: status.asset
                     ? "Kept previous icon"
                     : "No icon found",
@@ -165,7 +169,8 @@ export function PayeeIconEditor({
           </button>
         ) : (
           base &&
-          savedSite && (
+          savedSite &&
+          status?.source !== "Manual" && (
             <button
               type="button"
               disabled={busy || !status || status.state === "pending"}

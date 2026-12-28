@@ -20,7 +20,8 @@ export async function refreshIcons(env: MerchantBindings, domains: string[]) {
     .prepare(
       `INSERT INTO merchant_images(domain,due,custom)
      SELECT value,0,1 FROM json_each(?) WHERE true
-     ON CONFLICT(domain) DO UPDATE SET custom=1,due=0,reason='',lease=''
+     ON CONFLICT(domain) DO UPDATE SET custom=1,
+       due=CASE WHEN source='Manual' THEN NULL ELSE 0 END,reason='',lease=''
      WHERE merchant_images.lease='' OR merchant_images.due<=unixepoch()`,
     )
     .bind(JSON.stringify(sites))
@@ -64,7 +65,7 @@ export async function savedIconStatus(
     return {
       ...image,
       state: ["No suitable favicon", "No suitable icon", "No result"].includes(
-        row.reason,
+        row.reason.split(" · ")[0],
       )
         ? "missing"
         : "failed",

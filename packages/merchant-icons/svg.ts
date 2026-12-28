@@ -24,7 +24,9 @@ export async function rasterize(bytes: Uint8Array) {
   try {
     if (
       !tree.width ||
-      tree.width !== tree.height ||
+      !tree.height ||
+      Math.max(tree.width, tree.height) >
+        6 * Math.min(tree.width, tree.height) ||
       tree.imagesToResolve().length
     )
       return null;

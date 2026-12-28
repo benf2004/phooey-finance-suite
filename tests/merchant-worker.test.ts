@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import sharp from "sharp";
 import { expect, it } from "vitest";
 
 it("collects a manifest icon with the local Worker, Images, D1 and R2, without a provider", async () => {
@@ -60,8 +61,8 @@ it("collects a manifest icon with the local Worker, Images, D1 and R2, without a
   }
 });
 
-it.each(["svg", "ico"])(
-  "rasterizes a 16px %s from www and stores only a WebP",
+it.each(["svg", "ico", "wide", "tall"])(
+  "rasterizes %s from www and stores only a square WebP",
   async (kind) => {
     const mf = new Miniflare(
       convertV4MiniflareOptions({
@@ -100,12 +101,14 @@ it.each(["svg", "ico"])(
               headers: { "content-type": "image/x-icon" },
             });
           }
-          if (url.hostname.startsWith("www.") && kind === "svg") {
+          if (url.hostname.startsWith("www.") && kind !== "ico") {
             if (url.pathname === "/")
               return new Response('<link rel="icon" href="/logo.svg">');
             if (url.pathname === "/logo.svg")
               return new Response(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="blue"/></svg>',
+                kind === "svg"
+                  ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="blue"/></svg>'
+                  : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${kind === "wide" ? "117 48" : "26 28"}"><rect width="100%" height="100%" fill="blue"/></svg>`,
                 { headers: { "content-type": "image/svg+xml" } },
               );
           }
@@ -133,9 +136,17 @@ it.each(["svg", "ico"])(
         (await mf.getR2Bucket("MERCHANT_ICONS")) as unknown as R2Bucket
       ).get("icons/" + row?.asset);
       expect(object?.httpMetadata?.contentType).toBe("image/webp");
-      expect(
-        new TextDecoder().decode((await object!.arrayBuffer()).slice(8, 12)),
-      ).toBe("WEBP");
+      const image = sharp(await object!.arrayBuffer());
+      const { width, height, format } = await image.metadata();
+      expect(format).toBe("webp");
+      expect(width).toBe(height);
+      if (kind === "wide" || kind === "tall") {
+        const pixels = await image.ensureAlpha().raw().toBuffer();
+        const alpha = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
+        expect(alpha(0, 0)).toBe(0);
+        expect(alpha(width / 2, height / 2)).toBe(255);
+        expect(alpha(width - 1, height - 1)).toBe(0);
+      }
     } finally {
       await mf.dispose();
     }
