@@ -100,13 +100,18 @@ export default function FinanceMethods({ initialProps, signUp, ...auth }: Props)
   const showFinancePasskey = !signUp && !initialProps.allowPasskey &&
     auth.params.policy === Policy.SignInOrSignUp &&
     window.location.pathname === '/identity/v1/view/authorize'
+  const preferred = !signUp && /^mobile-(apple|google|passkey|email)\.[A-Za-z0-9_-]{43}$/.exec(auth.params.state)?.[1]
+  const [allMethods, setAllMethods] = useState(false)
+  const focused = !allMethods && (preferred === 'email' ||
+    (preferred === 'apple' && appleClientId) || (preferred === 'google' && googleClientId) ||
+    (preferred === 'passkey' && showFinancePasskey)) ? preferred : null
   if (!showFinancePasskey && !googleClientId && !appleClientId) return null
   return (
     <>
       <div className='finance-methods'>
-        <GoogleSignIn googleClientId={googleClientId} {...auth} />
-        <AppleSignIn appleClientId={appleClientId} {...auth} />
-        {showFinancePasskey && (
+        {(!focused || focused === 'google') && <GoogleSignIn googleClientId={googleClientId} {...auth} />}
+        {(!focused || focused === 'apple') && <AppleSignIn appleClientId={appleClientId} {...auth} />}
+        {(!focused || focused === 'passkey') && showFinancePasskey && (
           <>
             <button className='finance-passkey' type='button' data-action='login'>
               <svg aria-hidden='true' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>
@@ -118,7 +123,10 @@ export default function FinanceMethods({ initialProps, signUp, ...auth }: Props)
           </>
         )}
       </div>
-      <p className='finance-divider'>{emailDivider[auth.locale]}</p>
+      {focused && <button type='button' className='finance-passkey' onClick={() => setAllMethods(true)}>
+        {{ en: 'Other sign-in options', fr: 'Autres options de connexion', zh: '其他登录方式' }[auth.locale]}
+      </button>}
+      {focused !== 'email' && <p className='finance-divider'>{emailDivider[auth.locale]}</p>}
     </>
   )
 }

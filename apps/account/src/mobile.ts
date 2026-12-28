@@ -43,7 +43,13 @@ export async function beginMobile(env: HostedEnv, req: Request) {
     },
     600,
   );
-  return redirect("/cloud/account", cookie("mobile", pending, 600));
+  // Presentation only. Keep the same single-use proof, account confirmation and grant.
+  const method = query.get("method");
+  const target = method === "signup" ? "/cloud/signup?next=/cloud/account"
+    : method && ["apple", "google", "passkey", "email"].includes(method)
+      ? "/cloud/start?next=/cloud/account&mobileMethod=" + method
+      : "/cloud/account";
+  return redirect(target, cookie("mobile", pending, 600));
 }
 export async function authorizeMobile(
   env: HostedEnv,
@@ -90,7 +96,12 @@ export async function exchangeMobile(env: HostedEnv, req: Request) {
     60,
   );
   return Response.json(
-    { origin: data.origin, ticket },
+    {
+      origin: data.origin,
+      ticket,
+      // Stable view identity only. This is never accepted as a session or grant.
+      viewScope: await hash(JSON.stringify(["finance-ios", data.customer, data.workspace])),
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

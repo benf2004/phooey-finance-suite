@@ -172,6 +172,27 @@ describe("browser and API sign-out",()=>{
    expect((await f.request(account+"/cloud/account",{headers:{Cookie}})).status).toBe(303);
   }finally{f.db.raw.close();}
  });
+ it.each(["apple", "google", "passkey", "email", "signup", "unexpected"])(
+  "keeps the Finance mobile proof and account destination for %s", async method => {
+   const f = mock();
+   try {
+    const query = new URLSearchParams({ method, state: "s".repeat(43), challenge: "p".repeat(43) });
+    const start = await f.request(account + "/cloud/mobile/start?" + query);
+    const Cookie = session(start, "mobile");
+    expect(Cookie).toBeTruthy();
+    if (method === "unexpected") {
+     expect(next(start)).toBe(account + "/cloud/account");
+     return;
+    }
+    const redirect = await f.request(next(start), { headers: { Cookie } });
+    const auth = new URL(next(redirect));
+    expect(auth.pathname).toBe("/oauth2/v1/authorize");
+    expect(auth.searchParams.get("redirect_uri")).toBe(account + "/cloud/callback");
+    if (method === "signup") expect(auth.searchParams.get("step")).toBe("sign_up");
+    else expect(auth.searchParams.get("state")?.startsWith("mobile-" + method + ".")).toBe(true);
+    expect(session(redirect)).toBe("");
+   } finally { f.db.raw.close(); }
+  });
  it("revokes native Finance tokens and legacy workspace tickets already issued before logout",async()=>{
   const f=mock();try{
    const Cookie=(await issueSession(f.env,"owner",account)).split(";")[0];
@@ -181,7 +202,8 @@ describe("browser and API sign-out",()=>{
    const code=new URL(authorization.headers.get("location")!).searchParams.get("code")!;
    const exchange=await f.request(account+"/cloud/mobile/exchange",{method:"POST",headers:{Origin:account,"Content-Type":"application/json"},body:JSON.stringify({code,verifier})});
    expect(exchange.status).toBe(200);
-   const grant=await exchange.json() as {origin:string;ticket:string};
+   const grant=await exchange.json() as {origin:string;ticket:string;viewScope:string};
+   expect(grant.viewScope).toBe(await hash(JSON.stringify(["finance-ios","owner","one"])));
    const legacy=await f.request(account+"/cloud/authorize-workspace?slot=one&nonce="+"L".repeat(43),{headers:{Cookie}});
    expect(legacy.status).toBe(303);
    await f.request(account+"/cloud/logout",{method:"POST",headers:{Cookie,Origin:account}});

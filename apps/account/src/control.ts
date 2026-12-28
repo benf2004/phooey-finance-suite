@@ -443,6 +443,11 @@ export async function startIdentity(
   const signup = urlIn.pathname === "/cloud/signup";
   const ordinaryLogin = !linkCustomer && !budgetSetup && !budgetLoginExpected &&
     !budgetInvite && !budgetEmail;
+  // Like the link prefix, this hints at the initial view. It grants no permissions.
+  const method = urlIn.searchParams.get("mobileMethod");
+  const mobilePrefix = env.MELODY && ordinaryLogin && !signup && destination === "/cloud/account" &&
+    readCookie(request, "mobile") && method && ["apple", "google", "passkey", "email"].includes(method)
+    ? "mobile-" + method + "." : "";
   const profileTicket = env.MELODY && ordinaryLogin && (signup || !readCookie(request, "signup"))
     ? randomToken() : undefined;
   const state = await challenge(
@@ -465,7 +470,7 @@ export async function startIdentity(
       profileDigest: profileTicket ? await hash(profileTicket) : undefined,
     },
     600,
-    linkProvider ? "link-" + linkProvider + "." : "",
+    linkProvider ? "link-" + linkProvider + "." : mobilePrefix,
   );
   const url = env.MELODY
     ? new URL("/oauth2/v1/authorize", portal(env))
