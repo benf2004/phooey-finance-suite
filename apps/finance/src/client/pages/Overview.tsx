@@ -516,7 +516,7 @@ export default function Overview() {
           </div>
         </div>
       </div>
-      {details.panel({ period, customRange, currency, view, grouping })}
+      {details.modal({ period, customRange, currency, view, grouping })}
     </div>
   );
 }

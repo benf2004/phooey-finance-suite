@@ -202,6 +202,13 @@ body {
 }
 .app .modal {
   padding: 24px;
+  overscroll-behavior: contain;
+}
+.app .modal > header h2 {
+  overflow-wrap: anywhere;
+}
+.app .modal > header .icon-button {
+  flex-shrink: 0;
 }
 .app .modal::backdrop {
   background: rgb(31 18 30 / 38%);
@@ -275,7 +282,7 @@ body {
 }
 
 /* Navigation and workspace identity. */
-.app .sidebar {
+.app aside.sidebar {
   background: var(--surface);
   overflow-y: auto;
   padding: 18px 13px 14px;
@@ -485,8 +492,8 @@ body {
   .app .product-hub {
     justify-self: start;
   }
-  .app .sidebar {
-    width: min(86vw, 288px);
+  .sidebar .finance-search {
+    width: 100%;
   }
   .app .content {
     padding-bottom: calc(90px + env(safe-area-inset-bottom));
@@ -498,8 +505,8 @@ body {
     padding-top: 20px;
     padding-inline: 16px;
   }
-  .app .mobile-nav-backdrop {
-    background: rgb(35 20 32 / 32%);
+  html:has(.finance-app .sidebar:modal) {
+    overflow: hidden;
   }
   .app .finance-tabs {
     display: grid;
@@ -595,8 +602,6 @@ body {
   }
 }
 
-/* Selection and detail panels. The register can scroll horizontally without
-   moving the active record. On small screens the shared dialog takes over. */
 .finance-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -608,31 +613,7 @@ body {
   min-width: 0;
   container-type: inline-size;
 }
-@media (min-width: 801px) {
-  .finance-layout:has(> .finance-panel) {
-    grid-template-columns: minmax(0, 1fr) clamp(340px, 29vw, 410px);
-  }
-  .finance-layout dialog.finance-panel {
-    width: 100%;
-    max-height: calc(100dvh - 42px);
-  }
-}
-@media (min-width: 801px) and (max-width: 850px) {
-  .finance-layout dialog.finance-panel {
-    max-height: calc(100dvh - 164px);
-  }
-}
-@media (min-width: 851px) and (max-width: 1050px) {
-  .finance-layout:has(> .finance-panel) {
-    grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 12px;
-  }
-  .app:has(.finance-panel) .content {
-    padding-inline: 12px;
-  }
-}
-.finance-panel .detail-title,
-.finance-panel .report-total,
+.report-total,
 .detail-paging,
 .transaction-summary {
   display: flex;
@@ -640,42 +621,24 @@ body {
   align-items: center;
   gap: 8px;
 }
-.finance-panel .detail-title {
-  position: sticky;
-  top: -20px;
-  z-index: 3;
-  background: var(--surface);
-  margin: -12px 0 8px;
-  padding: 9px 0;
-}
-.finance-panel .detail-title h2 {
-  overflow-wrap: anywhere;
-}
-.finance-panel .detail-title .icon-button {
-  flex-shrink: 0;
-}
-.finance-panel .detail-title .text-link {
-  font-size: 14px;
-  padding-left: 0;
-}
-.finance-panel .finance-caption,
+.finance-caption,
 .report-total span,
 .transaction-summary small {
   color: var(--muted);
   font-size: 12px;
 }
-.finance-panel .report-total {
+.report-total {
   padding: 9px 0 16px;
   flex-wrap: wrap;
 }
-.finance-panel .report-total strong,
+.report-total strong,
 .transaction-summary span {
   font-size: 26px;
   letter-spacing: -0.04em;
   font-weight: 660;
   overflow-wrap: anywhere;
 }
-.finance-panel .contribution {
+.contribution {
   width: 100%;
   display: grid;
   align-items: center;
@@ -686,7 +649,7 @@ body {
   border-top: 1px solid var(--line);
   font-size: 13px;
 }
-.finance-panel .contribution:hover {
+.contribution:hover {
   background: var(--surface-soft);
 }
 .contribution span,
@@ -731,7 +694,6 @@ body {
 .app .modal.transaction-editor {
   --editor-pad: clamp(14px, 2.2vw, 24px);
   padding: 0 var(--editor-pad);
-  overscroll-behavior: contain;
 }
 .transaction-editor > header,
 .transaction-editor .form-footer {

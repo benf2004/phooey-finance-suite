@@ -8,7 +8,7 @@ import { financeCalendar, type CalendarData } from "../../shared/calendar";
 import { formatMoney, today } from "../../shared/money";
 import { api } from "../api";
 import { useWorkspace } from "../context";
-import { canLeaveTransaction } from "../FinancePanel";
+import { canLeaveTransaction } from "../transaction-guard";
 import { PayeeIcon, usePayeeName } from "../Payees";
 import { ErrorNotice, Loading, useAsync } from "../ui";
 import { TransactionEditor } from "./Transactions";

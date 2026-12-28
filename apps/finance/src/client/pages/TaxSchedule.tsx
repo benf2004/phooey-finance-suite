@@ -5,8 +5,8 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { FinancePanel, canLeaveTransaction } from "../FinancePanel";
-import { ErrorNotice, Loading, useAsync } from "../ui";
+import { canLeaveTransaction } from "../transaction-guard";
+import { ErrorNotice, Loading, Modal, useAsync } from "../ui";
 import { CategorySymbol } from "../CategorySymbol";
 import { TransactionEditor } from "./Transactions";
 import { useWorkspace } from "../context";
@@ -575,7 +575,7 @@ export function TaxBreakdown({
       />
     );
   return (
-    <FinancePanel
+    <Modal
       title={
         row
           ? "Q" +
@@ -692,6 +692,6 @@ export function TaxBreakdown({
           }}
         />
       )}
-    </FinancePanel>
+    </Modal>
   );
 }

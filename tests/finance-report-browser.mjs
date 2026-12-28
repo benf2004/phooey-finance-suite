@@ -63,6 +63,24 @@ try {
       )
       .toBe(true);
   };
+  const expectPopup = async (dialog) => {
+    await expect(dialog).toBeVisible();
+    await expect
+      .poll(() =>
+        dialog.evaluate((el) => {
+          const { left, top, right, bottom } = el.getBoundingClientRect();
+          return (
+            el.matches("dialog.modal:modal") &&
+            left > 0 &&
+            top > 0 &&
+            Math.abs(left + right - innerWidth) <= 1 &&
+            Math.abs(top + bottom - innerHeight) <= 1 &&
+            el.scrollWidth <= el.clientWidth + 1
+          );
+        }),
+      )
+      .toBe(true);
+  };
   // Opt in with PHOOEY_PROMO_SHOTS=1. Each screen loads from the
   // same public, in-memory demo as its link on the marketing page.
   if (process.env.PHOOEY_PROMO_SHOTS === "1") {
@@ -144,6 +162,7 @@ try {
       path: "apps/finance/public/business/assets/office-supplies.png",
     });
   }
+  await expectPopup(breakdown);
   await review("breakdown");
   await split.click();
   await expect(details.getByLabel("Split 1 amount")).toHaveValue("-30.00");
@@ -164,17 +183,53 @@ try {
   await expect(details).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   await details.getByRole("button", { name: /Back to breakdown/ }).click();
-  await expect(breakdown).toBeVisible();
+  await expectPopup(breakdown);
   await review("mobile-breakdown");
   await page.keyboard.press("Escape");
   await expect(breakdown).toHaveCount(0);
   await viewport(390);
   await review("mobile-overview");
+  const more = page.getByRole("button", { name: "More destinations" });
+  await more.click();
+  const navigation = page.getByRole("dialog", { name: "Workspace navigation" });
+  await expectPopup(navigation);
+  await review("mobile-menu");
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await navigation.getByRole("link", { name: "Payees" }).click();
+  await expect(navigation).toHaveCount(0);
+  const newPayee = page.getByRole("button", { name: "New payee" });
+  await newPayee.click();
+  const payee = page.getByRole("dialog", { name: "New payee" });
+  await expectPopup(payee);
+  await payee.getByLabel("Payee name").fill("Draft payee");
+  await review("mobile-payee");
   await viewport(1280);
+  await expectPopup(payee);
+  await expect(payee.getByLabel("Payee name")).toHaveValue("Draft payee");
+  await review("payee");
+  await page.mouse.click(5, 5);
+  await expect(newPayee).toBeFocused();
+  const payeeRow = page
+    .locator(".pf-table button")
+    .filter({ hasText: "Paper & Ink" });
+  await payeeRow.click();
+  const setup = page.getByRole("dialog", { name: "Set up payee" });
+  await expectPopup(setup);
+  await setup.getByRole("button", { name: "Default category" }).click();
+  await page.getByRole("option", { name: /Office supplies/ }).click();
+  await setup.getByRole("button", { name: "Save payee" }).click();
+  await expect(payeeRow).toContainText("Office supplies");
+  await payeeRow.click();
+  await expectPopup(page.getByRole("dialog", { name: "Edit payee" }));
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
   await chooseOption(page.getByLabel("Group cash flow by"), "Quarterly");
   await page.getByRole("button", { name: "Table", exact: true }).click();
   await page.locator(".flow-table button").first().click();
-  await expect(breakdown).toBeVisible();
+  await expectPopup(breakdown);
+  await breakdown.getByRole("button", { name: "Close dialog" }).click();
   await supplies.click();
   await breakdown.getByRole("button", { name: "Open ledger" }).click();
   await expect(page.locator(".transactions-table tbody tr")).toHaveCount(2);
@@ -350,15 +405,22 @@ try {
   await expect(cells("Income")).toHaveCount(0);
   await review("tax-summary");
   await quarters.last().click();
-  const taxPanel = page.locator(".tax-details");
-  await expect(taxPanel).toContainText("Prior unpaid");
-  await expect(taxPanel.getByText("Included transactions")).toBeVisible();
+  const taxModal = page.locator(".tax-details");
+  await expect(taxModal).toContainText("Prior unpaid");
+  await expect(taxModal.getByText("Included transactions")).toBeVisible();
 
-  await review("tax-table-panel");
+  await expectPopup(taxModal);
+  await review("tax-table-modal");
+  await viewport(768);
+  await expectPopup(taxModal);
+  const included = taxModal.getByText("Included transactions");
+  await included.scrollIntoViewIfNeeded();
+  await expect(included).toBeInViewport();
+  await viewport(1440);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /Total unpaid.*breakdown/ }).click();
-  await expect(taxPanel.getByText("Federal calculation")).toBeVisible();
-  await taxPanel.locator(".contribution").first().click();
+  await expect(taxModal.getByText("Federal calculation")).toBeVisible();
+  await taxModal.locator(".contribution").first().click();
   await page.getByRole("button", { name: "Back to breakdown" }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Tax year" }).click();
@@ -414,7 +476,7 @@ try {
   await expect(cells("State due date").first()).toHaveText("Apr 22");
   await quarters.nth(1).click();
   await expect(
-    taxPanel
+    taxModal
       .locator(".tax-line")
       .filter({ hasText: "Quarterly estimate" })
       .locator("b"),

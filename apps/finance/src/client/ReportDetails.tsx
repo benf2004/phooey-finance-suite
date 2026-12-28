@@ -3,8 +3,8 @@ import { ArrowRight, ChevronLeft, ChevronRight, Split } from "lucide-react";
 import { CategorySymbol } from "./CategorySymbol";
 import { api } from "./api";
 import { useWorkspace } from "./context";
-import { FinancePanel, canLeaveTransaction } from "./FinancePanel";
-import { Button, ErrorNotice, Loading, useAsync } from "./ui";
+import { canLeaveTransaction } from "./transaction-guard";
+import { Button, ErrorNotice, Loading, Modal, useAsync } from "./ui";
 import { TransactionEditor } from "./pages/Transactions";
 import {
   dateRangeLabel,
@@ -69,7 +69,7 @@ export function useReportDetails<T>(page: string, defaults: T) {
     setDetail({});
     return true;
   }
-  function panel(controls: T): ReactNode {
+  function modal(controls: T): ReactNode {
     const { transaction, selection, page: currentPage = 1 } = detail;
     if (transaction)
       return (
@@ -98,7 +98,7 @@ export function useReportDetails<T>(page: string, defaults: T) {
       history.replaceState({ ...history.state, returnToReport: page }, "");
     }
     return (
-      <BreakdownPanel
+      <BreakdownModal
         key={reportQuery(selection)}
         selection={selection}
         page={currentPage}
@@ -116,13 +116,13 @@ export function useReportDetails<T>(page: string, defaults: T) {
     detail,
     reset,
     clear: () => setDetail({}),
-    panel,
+    modal,
     select,
     openTransaction,
   };
 }
 
-function BreakdownPanel({
+function BreakdownModal({
   selection,
   page,
   onPage,
@@ -158,7 +158,7 @@ function BreakdownPanel({
     if (!loading && data && !data.items.length && page > 1) onPage(page - 1);
   }, [page, data, loading, onPage]);
   return (
-    <FinancePanel title={title} className="report-breakdown" onClose={close}>
+    <Modal title={title} className="report-breakdown" onClose={close}>
       <p className="finance-caption">
         {dateRange} · {currency}
         {selection.business && " · Business only"}
@@ -243,6 +243,6 @@ function BreakdownPanel({
           </>
         )
       )}
-    </FinancePanel>
+    </Modal>
   );
 }

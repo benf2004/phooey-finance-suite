@@ -22,8 +22,7 @@ import {
 import type { Transaction } from "../shared/models";
 import { api, post, useSubmit } from "./api";
 import { useWorkspace } from "./context";
-import { Button, ErrorNotice, Field, PageHeading, useAsync } from "./ui";
-import { FinancePanel } from "./FinancePanel";
+import { Button, ErrorNotice, Field, Modal, PageHeading, useAsync } from "./ui";
 import { FinancePicker } from "./FinancePicker";
 import { CategorySymbol } from "./CategorySymbol";
 import { brandUrl, sampleBrand } from "../../../../packages/shared/brands";
@@ -165,7 +164,7 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
     }
   }
   return (
-    <FinancePanel
+    <Modal
       title={
         item.revision ? "Edit payee" : item.name ? "Set up payee" : "New payee"
       }
@@ -285,7 +284,7 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
           </div>
         )}
       </form>
-    </FinancePanel>
+    </Modal>
   );
 }
 type Candidate = {

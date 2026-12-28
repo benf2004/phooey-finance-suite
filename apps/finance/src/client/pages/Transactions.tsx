@@ -14,7 +14,7 @@ import {
   recordFilterLabel,
 } from "../../../../../packages/shared/TransactionFilters";
 import { amountFilterText } from "../amount-filter";
-import { canLeaveTransaction, useTransactionGuard } from "../FinancePanel";
+import { canLeaveTransaction, useTransactionGuard } from "../transaction-guard";
 import { dateRangeLabel, flowNames, type Flow } from "../report-selection";
 import { privateLink, requestSignIn, workspaceLocation } from "../preview";
 import { ViewSwitch, useGridView } from "../LedgerGrid";

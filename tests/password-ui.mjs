@@ -179,7 +179,7 @@ try {
   await profileTab.click();
   await expect(page.getByLabel("Display name", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect.poll(() => page.locator("#app-sidebar").evaluate((element) => element.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
+  await expect(page.locator("#app-sidebar")).toBeHidden();
   await page.screenshot({ path: "/tmp/phooey-settings-mobile.png", animations: "disabled" });
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.locator("#main-content > footer")).toHaveCount(0);

@@ -4,7 +4,7 @@ import { requestSignIn } from "../preview";
 import { PaymentEditor } from "./TaxPaymentEditor";
 import type { Payment } from "../../shared/models";
 import { TaxSchedule, TaxBreakdown, type TaxDetail } from "./TaxSchedule";
-import { canLeaveTransaction } from "../FinancePanel";
+import { canLeaveTransaction } from "../transaction-guard";
 import { FinancePicker } from "../FinancePicker";
 import { Fragment, useEffect, useState } from "react";
 import {

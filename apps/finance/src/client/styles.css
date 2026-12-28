@@ -173,7 +173,7 @@ small {
   display: flex;
   min-height: 100vh;
 }
-.sidebar {
+aside.sidebar {
   width: 208px;
   flex-shrink: 0;
   background: var(--sidebar);
@@ -1339,7 +1339,7 @@ td small {
   }
 }
 @media (max-width: 1150px) {
-  .sidebar {
+  aside.sidebar {
     width: 208px;
     padding: 30px 16px;
   }
@@ -1400,18 +1400,6 @@ td small {
   }
 }
 @media (max-width: 850px) {
-  .sidebar-toggle {
-    display: none;
-  }
-  .sidebar {
-    transform: translateX(-100%);
-    width: 238px;
-    transition: transform 180ms;
-    box-shadow: var(--shadow);
-  }
-  .sidebar.open {
-    transform: none;
-  }
   .main {
     margin-left: 0;
   }

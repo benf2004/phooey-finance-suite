@@ -29,7 +29,6 @@ import {
   LogIn,
   LogOut,
   Menu,
-  X,
   User,
   Users,
   ShieldCheck,
@@ -41,7 +40,7 @@ import "../../../invoicer/src/suite/shell.css";
 import "./finance.css";
 import { ProductHub } from "../../../../packages/shared/ProductHub";
 import { watchSession } from "../../../../packages/shared/watch-session";
-import { canLeaveTransaction } from "./FinancePanel";
+import { canLeaveTransaction } from "./transaction-guard";
 import { api, post } from "./api";
 import {
   isPreview,
@@ -86,6 +85,30 @@ const nav = [
 const quickNav = ["/", "/accounts", "/transactions", "/payees"].map(
   (path) => nav.find((item) => item.path === path)!,
 );
+function WorkspaceNavigation({
+  compact,
+  open,
+  onClose,
+  children,
+}: {
+  compact: boolean;
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  if (compact)
+    return open ? (
+      <Modal title="Workspace navigation" className="sidebar" onClose={onClose}>
+        {children}
+      </Modal>
+    ) : null;
+  return (
+    <aside id="app-sidebar" className="sidebar" aria-label="Workspace navigation">
+      {children}
+    </aside>
+  );
+}
+
 function Wordmark({ onHome }: { onHome: () => void }) {
   return (
     <div className="wordmark">
@@ -307,8 +330,6 @@ function App() {
     window.addEventListener(signInEvent, open);
     return () => window.removeEventListener(signInEvent, open);
   }, []);
-  const sidebarRef = useRef<HTMLElement>(null);
-  const navigationOpener = useRef<HTMLButtonElement>(null);
   const [compactNavigation, setCompactNavigation] = useState(
     () => matchMedia("(max-width: 850px)").matches,
   );
@@ -361,41 +382,6 @@ function App() {
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-  useEffect(() => {
-    if (!mobile || !compactNavigation) return;
-    const sidebar = sidebarRef.current;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    sidebar?.querySelector<HTMLButtonElement>(".mobile-nav-close")?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setMobile(false);
-      }
-      if (event.key !== "Tab") return;
-      const controls = Array.from(
-        sidebar?.querySelectorAll<HTMLElement>(
-          "a[href], button:not([disabled])",
-        ) ?? [],
-      ).filter((element) => element.getClientRects().length > 0);
-      const first = controls[0],
-        last = controls.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKey);
-      navigationOpener.current?.focus({ preventScroll: true });
-    };
-  }, [mobile, compactNavigation]);
   const appearanceAutosave = useMemo(
     () =>
       createAppearanceAutosave(
@@ -611,51 +597,33 @@ function App() {
         <div
           className={`app finance-app ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
         >
-          {mobile && compactNavigation && (
-            <button
-              className="mobile-nav-backdrop"
-              aria-label="Close navigation"
-              tabIndex={-1}
-              onClick={() => setMobile(false)}
-            />
-          )}
-          <aside
-            ref={sidebarRef}
-            id="app-sidebar"
-            role={compactNavigation && mobile ? "dialog" : undefined}
-            aria-modal={compactNavigation && mobile ? true : undefined}
-            aria-label="Workspace navigation"
-            inert={compactNavigation && !mobile}
-            className={`sidebar ${mobile ? "open" : ""}`}
+          <WorkspaceNavigation
+            compact={compactNavigation}
+            open={mobile}
+            onClose={() => setMobile(false)}
           >
-            <div className="sidebar-header">
-              <Wordmark onHome={() => navigate("/")} />
-              <button
-                type="button"
-                className="icon-button sidebar-toggle"
-                aria-label={
-                  sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
-                }
-                title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                aria-controls="app-sidebar"
-                aria-expanded={!sidebarCollapsed}
-                onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-              >
-                {sidebarCollapsed ? (
-                  <PanelLeftOpen size={19} />
-                ) : (
-                  <PanelLeftClose size={19} />
-                )}
-              </button>
-              <button
-                type="button"
-                className="icon-button mobile-nav-close"
-                aria-label="Close navigation"
-                onClick={() => setMobile(false)}
-              >
-                <X size={20} />
-              </button>
-            </div>
+            {!compactNavigation && (
+              <div className="sidebar-header">
+                <Wordmark onHome={() => navigate("/")} />
+                <button
+                  type="button"
+                  className="icon-button sidebar-toggle"
+                  aria-label={
+                    sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+                  }
+                  title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  aria-controls="app-sidebar"
+                  aria-expanded={!sidebarCollapsed}
+                  onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+                >
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen size={19} />
+                  ) : (
+                    <PanelLeftClose size={19} />
+                  )}
+                </button>
+              </div>
+            )}
             <nav aria-label="Main navigation">
               {menu.map((n) => (
                 <a
@@ -759,20 +727,17 @@ function App() {
                 </span>
               </button>
             </div>
-          </aside>
-          <div className="main" inert={compactNavigation && mobile}>
+          </WorkspaceNavigation>
+          <div className="main">
             {compactNavigation && <header className="topbar">
               <Wordmark onHome={() => navigate("/")} />
               {sample}
               <button
                 className="icon-button mobile-toggle"
                 aria-label="Toggle navigation"
-                aria-controls="app-sidebar"
+                aria-haspopup="dialog"
                 aria-expanded={mobile}
-                onClick={(event) => {
-                  navigationOpener.current = event.currentTarget;
-                  setMobile(true);
-                }}
+                onClick={() => setMobile(true)}
               >
                 <Menu size={21} />
               </button>
@@ -813,12 +778,9 @@ function App() {
                 <button
                   type="button"
                   aria-label="More destinations"
+                  aria-haspopup="dialog"
                   aria-expanded={mobile}
-                  aria-controls="app-sidebar"
-                  onClick={(event) => {
-                    navigationOpener.current = event.currentTarget;
-                    setMobile(true);
-                  }}
+                  onClick={() => setMobile(true)}
                 >
                   <Ellipsis size={21} />
                   <span>More</span>

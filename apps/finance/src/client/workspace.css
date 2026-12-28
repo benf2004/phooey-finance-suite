@@ -338,33 +338,13 @@ textarea {
     min-height: 42px;
   }
 }
-.mobile-nav-close,
-.mobile-nav-backdrop {
-  display: none;
-}
 @media (max-width: 850px) {
-  .mobile-nav-close {
-    display: grid;
-    flex-shrink: 0;
-  }
-  .mobile-nav-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 19;
-    border: 0;
-    border-radius: 0;
-    background: #10291e66;
-  }
-  .app .sidebar .sidebar-header {
-    margin-bottom: 16px;
-  }
   .app .sidebar nav a,
-  .mobile-nav-close,
+  .sidebar.modal > header .icon-button,
   .mobile-toggle {
     min-height: 44px;
   }
-  .mobile-nav-close,
+  .sidebar.modal > header .icon-button,
   .mobile-toggle {
     min-width: 44px;
   }
