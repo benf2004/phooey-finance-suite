@@ -502,7 +502,7 @@ struct TransactionEditor: View {
     }
 
     private var canAddPayee: Bool {
-        store.online && !transfer && !draft["payee"].string.ledgerTrim.isEmpty &&
+        store.online && !newTransfer && !matchingExisting && !draft["payee"].string.ledgerTrim.isEmpty &&
             (savedPayee == nil || rememberAlias != nil)
     }
 
@@ -598,9 +598,7 @@ struct TransactionEditor: View {
     private var payeeNames: [String] {
         let saved = store.data["payees"].array
         let names = saved.map { $0["name"].string }
-        let recent = store.data["transactions"].array.suffix(100).reversed().compactMap {
-            $0["type"].string == "transfer" ? nil : $0["payee"].string
-        }
+        let recent = store.data["transactions"].array.suffix(100).reversed().map { $0["payee"].string }
         var seen = Set<String>()
         let search = draft["payee"].string.ledgerTrim
         let aliasNames = search.isEmpty ? Set<String>() : Set(saved.compactMap { payee -> String? in

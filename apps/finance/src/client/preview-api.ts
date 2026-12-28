@@ -6,6 +6,7 @@ import {
 } from "../shared/transaction-tax";
 import {
   displayPayee,
+  directoryName,
   recognize,
   defaults,
   matchKey,
@@ -442,7 +443,6 @@ export function createPreviewApi(date: string) {
     const matches = rows.flatMap((r) => {
       const before = displayPayee(payees, r);
       if (
-        r.type === "transfer" ||
         r.payee ||
         before === value.name ||
         value.ignored ||
@@ -453,6 +453,7 @@ export function createPreviewApi(date: string) {
         {
           ...r,
           before,
+          transfer: r.type === "transfer",
           after: value.name,
           currency: accounts.find((a) => a.id === r.account_id)!.currency,
         },
@@ -522,20 +523,41 @@ export function createPreviewApi(date: string) {
         case "/payees":
           return payees.slice();
         case "/payee-names":
-          return rows
-            .filter((t) => t.type !== "transfer")
-            .map((t) => ({
-              name: t.merchant || t.description,
-              payeeId:
-                recognize(payees, t).payee?.id ??
-                payees.find(
-                  (p) =>
-                    p.ignored &&
-                    matchKey(p.name) === matchKey(t.merchant || t.description),
-                )?.id,
-              uses: 1,
-              last: t.posted,
-            }));
+          return rows.map((t) => ({
+            ...directoryName(payees, t),
+            transferOnly: t.type === "transfer",
+            uses: 1,
+            last: t.posted,
+          }));
+        case "/payee-transactions": {
+          const offset = Number(params.get("offset") || 0);
+          const matches = rows
+            .filter((row) => {
+              const { name, payeeId } = directoryName(payees, row);
+              return (
+                (payeeId ?? "bank:" + name.trim().toLowerCase()) ===
+                params.get("key")
+              );
+            })
+            .sort((a, b) => b.posted.localeCompare(a.posted));
+          return {
+            total: matches.length,
+            items: matches.slice(offset, offset + 50).map((row) => {
+              const tx = transaction(row);
+              return {
+                id: tx.id,
+                date: tx.posted,
+                name: tx.display_payee,
+                original: tx.description || tx.merchant,
+                merchant: tx.merchant,
+                amount: tx.amount,
+                currency: tx.currency,
+                account: tx.account_name,
+                transfer: tx.type === "transfer",
+              };
+            }),
+          };
+        }
         case "/tokens":
 
         case "/rules":

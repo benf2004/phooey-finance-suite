@@ -57,6 +57,29 @@ export function displayPayee(rows: Payee[], tx: Purchase) {
     merchantName(tx.merchant.trim() || tx.description)
   );
 }
+// A directory groups by the current catalog even when a future-only alias
+// leaves the register showing its previous label. Keep both searchable.
+export function directoryName(rows: Payee[], tx: Purchase, legacy = rows) {
+  const shown = displayPayee(legacy, tx);
+  const name = tx.merchant.trim() || tx.description.trim() || shown;
+  const label = tx.display_payee || tx.payee_label;
+  const saved =
+    label &&
+    rows.find((p) => !p.ignored && matchKey(p.name) === matchKey(label));
+  const payeeId =
+    (saved || recognize(rows, tx).payee)?.id ??
+    rows.find((p) => p.ignored && matchKey(p.name) === matchKey(name))?.id ??
+    null;
+  const names = [
+    ...new Set(
+      [name, tx.description.trim(), tx.payee_label, shown].filter(
+        (value): value is string => !!value,
+      ),
+    ),
+  ];
+  return { name, payeeId, names };
+}
+
 export function defaults(
   rows: Payee[],
   tx: Purchase & {

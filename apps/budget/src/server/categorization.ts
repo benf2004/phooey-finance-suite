@@ -34,13 +34,55 @@ export function manuallyNamed(t: Transaction) {
   return (
     t.payeeEdited ??
     Boolean(
-      t.edited &&
+      // Linking sets edited even when the bank name hasn't been touched.
+      (t.transferOrigin ? t.transferOrigin.edited : t.edited) &&
       t.rawPayee &&
       t.rawPayee !== t.payee &&
       !t.payeeId &&
       !t.ruleFields?.payee,
     )
   );
+}
+
+// Present older, untouched imports without rewriting the saved ledger.
+export function registerPayee(_data: Data, t: Transaction) {
+  if (
+    t.edited ||
+    t.payeeId ||
+    t.rawPayee ||
+    t.ruleFields?.payee ||
+    t.type === "transfer" ||
+    !t.source ||
+    t.source === "manual"
+  )
+    return t;
+  const { payee, rawPayee } = statementPayee({}, t.payee);
+  return { payee, note: t.note ?? rawPayee };
+}
+
+// Direct transfer links cannot be restored when a leg becomes a reserved
+// reconciliation adjustment. Keep the synthetic adjustment itself intact too.
+export function canNameTransfer(t: Transaction, name: string) {
+  return (
+    (t.type !== "transfer" && !t.transferId) ||
+    (t.source && t.source !== "manual") ||
+    (t.payee !== "Balance adjustment" &&
+      t.rawPayee !== "Balance adjustment" &&
+      name !== "Balance adjustment")
+  );
+}
+
+// Keep old bank cleanup consistent with imports and the register. A cleaned
+// label must never turn an explicit exact alias into a looser match.
+function matchLabel(
+  payees: Payee[],
+  label: string,
+  bank: string | undefined,
+  display: string,
+) {
+  const match = resolvePayee(payees, label, "budget", bank);
+  if (match.payee || match.ambiguous || display === label) return match.payee;
+  return resolvePayee(payees, display, "budget", undefined, true).payee;
 }
 
 type DirectoryRecord = {
@@ -51,6 +93,7 @@ type DirectoryRecord = {
   uses: number;
   last: string;
   history: Transaction[];
+  names: string[];
 };
 
 // Group identical bank labels once, including when an alias only applies to
@@ -59,6 +102,7 @@ export function payeeDirectory(data: Data) {
   const entries = new Map<string, DirectoryRecord>();
   const skipped = new Set(data.settings.ignoredPayees?.map(aliasKey));
   const resolved = new Map<string, string>();
+  const variants = new Map<string, Set<string>>();
   for (const p of data.payees ?? [])
     entries.set(p.id, {
       key: p.id,
@@ -67,26 +111,45 @@ export function payeeDirectory(data: Data) {
       uses: 0,
       last: "",
       history: [],
+      names: [],
     });
   for (const t of data.transactions) {
-    if (t.type === "transfer" || t.transferId || !t.payee.trim()) continue;
-    let id =
-      t.payeeId && entries.has(t.payeeId) ? t.payeeId : resolved.get(t.payee);
+    const label = t.payee.trim() || t.rawPayee?.trim();
+    if (!label) continue;
+    const display = registerPayee(data, t).payee;
+    let id = t.payeeId && entries.get(t.payeeId)?.saved?.id;
     if (!id) {
-      const key = aliasKey(t.payee);
-      id = findPayee(data.payees, t.payee)?.id ?? "bank:" + key;
-      resolved.set(t.payee, id);
+      // A one-off rename keeps its own identity, but its bank text remains
+      // searchable. Distinct descriptions can match different saved aliases.
+      const bank =
+        manuallyNamed(t) || t.ruleFields?.payee ? undefined : t.rawPayee;
+      const cacheKey = JSON.stringify([label, bank, display]);
+      id = resolved.get(cacheKey);
+      if (!id) {
+        const saved = matchLabel(data.payees ?? [], label, bank, display);
+        id = saved?.id ?? "bank:" + aliasKey(label);
+        resolved.set(cacheKey, id);
+      }
       if (!entries.has(id))
         entries.set(id, {
           key: id,
-          name: t.payee.trim(),
+          name: label,
           uses: 0,
           last: "",
           history: [],
-          ignored: skipped.has(key),
+          names: [],
+          ignored: skipped.has(aliasKey(label)),
         });
     }
     const entry = entries.get(id)!;
+    const names = variants.get(id) ?? new Set<string>();
+    for (const name of [label, t.rawPayee?.trim(), display]) {
+      if (name && name !== entry.name && !names.has(name)) {
+        names.add(name);
+        entry.names.push(name);
+      }
+    }
+    variants.set(id, names);
     entry.history.push(t);
     entry.uses++;
     if (t.date > entry.last) entry.last = t.date;
@@ -121,8 +184,7 @@ export function previewPayee(data: Data, payee: Payee) {
   if (!name) return [];
   return data.transactions.flatMap((before) => {
     if (
-      before.type === "transfer" ||
-      before.transferId ||
+      !canNameTransfer(before, name) ||
       before.ruleFields?.payee ||
       manuallyNamed(before)
     )
@@ -131,7 +193,12 @@ export function previewPayee(data: Data, payee: Payee) {
       if (before.payeeId !== payee.id || before.payee === name) return [];
     } else if (
       before.payee !== old?.name &&
-      findPayee(directory, before.payee, before.rawPayee) !== payee
+      matchLabel(
+        directory,
+        before.payee,
+        before.rawPayee,
+        registerPayee(data, before).payee,
+      ) !== payee
     )
       return [];
     const after = { ...before, payee: name, payeeId: payee.id, edited: true };
@@ -164,6 +231,18 @@ export function matches(data: Data, r: Rule, t: Transaction) {
       data.categories.some((c) => c.id === r.categoryId && !c.archived))
   );
 }
+// Only a pure payee rename is meaningful for a transfer. Mixed rules
+// must not change its classification, notes, tags or budget treatment.
+function renameOnly(r: Rule) {
+  return (
+    !!r.setPayee &&
+    !r.categoryId &&
+    !r.tags?.length &&
+    !r.setNote &&
+    r.exclude === undefined
+  );
+}
+
 function apply(data: Data, t: Transaction, rule?: Rule, manual = false) {
   const before = { ...t };
   const rename =
@@ -174,23 +253,26 @@ function apply(data: Data, t: Transaction, rule?: Rule, manual = false) {
     ? findPayee(data.payees, name)
     : data.payees?.find((p) => p.id === t.payeeId && p.name === name);
   const canonical = payee?.name || name;
+  if (!canNameTransfer(t, canonical)) return;
   if (canonical !== t.payee) {
     t.rawPayee ??= t.payee;
     t.payee = canonical;
   }
   if (payee) t.payeeId = payee.id;
   else if (rename) delete t.payeeId;
-  if (!t.categoryId && !t.splits?.length && t.type !== "transfer") {
+  if (t.type === "transfer" || t.transferId) {
+    if (rule && before.payee !== t.payee) {
+      t.ruleId = rule.id;
+      t.ruleFields = { ...t.ruleFields, payee: rule.id };
+    }
+    return;
+  }
+  if (!t.categoryId && !t.splits?.length) {
     const choice =
       rule?.categoryId || (!manual ? payee?.categoryId : undefined);
     if (choice && data.categories.some((c) => c.id === choice && !c.archived))
       t.categoryId = choice;
-  } else if (
-    manual &&
-    rule?.categoryId &&
-    !t.splits?.length &&
-    t.type !== "transfer"
-  )
+  } else if (manual && rule?.categoryId && !t.splits?.length)
     t.categoryId = rule.categoryId;
   if (!manual && !t.location && payee?.location) t.location = payee.location;
   const defaults = (id?: string) =>
@@ -232,13 +314,7 @@ export function statementPayee(
   description = label,
 ) {
   const cleaned = merchantName(label);
-  const directory = data.payees ?? [];
-  const match = resolvePayee(directory, label, "budget", description);
-  const saved =
-    match.payee ??
-    (!match.ambiguous && cleaned !== label
-      ? resolvePayee(directory, cleaned, "budget", undefined, true).payee
-      : undefined);
+  const saved = matchLabel(data.payees ?? [], label, description, cleaned);
   const payee = saved?.name || (cleaned.length <= 500 ? cleaned : label);
   return {
     payee,
@@ -249,10 +325,11 @@ export function statementPayee(
 
 // Called only for new entries. Explicit fields win over automatic assignments.
 export function annotate(data: Data, t: Transaction, resolved = false) {
-  if (t.type === "transfer") return;
+  const transfer = t.type === "transfer" || !!t.transferId;
   const payee = resolved
     ? undefined
     : findPayee(data.payees, t.payee, t.rawPayee);
+  if (payee && !canNameTransfer(t, payee.name)) return;
   if (payee) t.payeeId = payee.id;
   if (payee && payee.name !== t.payee) {
     t.rawPayee ??= t.payee;
@@ -261,6 +338,7 @@ export function annotate(data: Data, t: Transaction, resolved = false) {
   const rule = orderedRules(data).find(
     (r) =>
       !r.paused &&
+      (!transfer || renameOnly(r)) &&
       matches(data, r, t) &&
       (!r.categoryId ||
         (!t.categoryId && !t.splits?.length) ||
@@ -275,7 +353,8 @@ export function annotate(data: Data, t: Transaction, resolved = false) {
 export function previewRun(data: Data, rule: Rule) {
   return data.transactions.flatMap((before) => {
     if (
-      before.type === "transfer" ||
+      ((before.type === "transfer" || before.transferId) &&
+        !renameOnly(rule)) ||
       before.paymentId ||
       !matches(data, rule, before) ||
       (before.splits?.length && rule.categoryId)

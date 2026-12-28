@@ -221,18 +221,27 @@ private struct CategoryEditor: View {
     }
 }
 
+private struct PayeeSelection: Identifiable {
+    let initial: JSON
+    let rows: [PayeeRecord]
+    var id: String { initial.id }
+    var historyIDs: Set<String> { Set(rows.flatMap(\.transactionIDs)) }
+}
+
 private struct PayeeLibrary: View {
     @Environment(BudgetStore.self) private var store
-    @State private var selected: JSON?
+    @State private var selected: PayeeSelection?
     @State private var toMerge = [JSON]()
     @State private var records = [PayeeRecord]()
     @State private var error: String?
 
     var body: some View {
-        PayeeDirectory(records: records, editable: store.online && store.canEdit) {
+        PayeeDirectory(records: records, editable: store.online && store.canEdit, showsTransactions: true) {
             NavigationLink("Edit History", destination: EditHistory())
         } icon: { row in
-            if store.session["merchantIcons"].bool || !store.online {
+            if row.transferOnly {
+                LedgerSymbol(icon: "arrow.left.arrow.right", color: .budgetInk)
+            } else if store.session["merchantIcons"].bool || !store.online {
                 BudgetMerchantIcon(name: row.name, size: 36)
             } else {
                 LedgerSymbol(icon: "storefront", color: .indigo, initials: String(row.name.prefix(1)).uppercased())
@@ -242,9 +251,10 @@ private struct PayeeLibrary: View {
                 let ids = Set(rows.map(\.id))
                 let payees = store.data["payees"].array.filter { ids.contains($0.id) }
                 if rows.count > 1 { toMerge = payees }
-                else { selected = payees.first }
+                else if let item = payees.first { selected = PayeeSelection(initial: item, rows: rows) }
             } else {
-                selected = ["id": .string(newID()), "observed": .array(rows.map { .string($0.name) })]
+                let initial: JSON = ["id": .string(newID()), "observed": .array(rows.map { .string($0.name) })]
+                selected = PayeeSelection(initial: initial, rows: rows)
             }
         } ignore: { row in
             Task {
@@ -256,7 +266,18 @@ private struct PayeeLibrary: View {
             }
         }
         .navigationTitle("Payees")
-        .sheet(item: $selected) { PayeeEditor(initial: $0) }
+        .sheet(item: $selected) { selection in
+            if let row = selection.rows.first, row.ignored || (!row.saved && !(store.online && store.canEdit)) {
+                NavigationStack {
+                    PayeeActivity(title: row.name, ids: selection.historyIDs)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) { Button("Done") { selected = nil } }
+                        }
+                }
+            } else {
+                PayeeEditor(initial: selection.initial, historyIDs: selection.historyIDs)
+            }
+        }
         .confirmationDialog("Choose the payee to keep", isPresented: Binding(
             get: { !toMerge.isEmpty }, set: { if !$0 { toMerge = [] } }
         ), titleVisibility: .visible) {
@@ -276,23 +297,56 @@ private struct PayeeLibrary: View {
         }
         .task(id: store.data["revision"]) {
             do {
-                var list = try store.evaluate("savedPayees", [store.data]).array.map { item in
+                let directory = try store.evaluate("payeeDirectory", [store.data]).array
+                records = directory.map { row in
+                    let item = row["saved"]
                     let defaults = [store.category(item["categoryId"].string)["name"].string, item["tags"].ledgerText]
                         .filter { !$0.isEmpty }.joined(separator: " · ")
-                    return PayeeRecord(id: item.id, name: item["name"].string, aliases: item["aliases"].array.map(\.string),
-                                       defaults: defaults, uses: item["uses"].int, last: item["last"].string, saved: true)
-                }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-                for ignored in [false, true] {
-                    let names = try store.evaluate("unrecognizedPayees", [store.data, .bool(ignored)]).array
-                    list += names.map { row in
-                        PayeeRecord(id: "observed:" + row["name"].string, name: row["name"].string,
-                                    uses: row["uses"].int, last: row["last"].string, ignored: ignored)
-                    }
+                    return PayeeRecord(
+                        id: row["key"].string, name: row["name"].string, aliases: item["aliases"].array.map(\.string),
+                        defaults: defaults, uses: row["uses"].int, last: row["last"].string,
+                        saved: !item.isNull, ignored: row["ignored"].bool,
+                        transactionNames: row["names"].array.map(\.string), transactionIDs: row["history"].array.map(\.string),
+                        transferOnly: row["transferOnly"].bool)
+                }.sorted {
+                    if $0.saved != $1.saved { return $0.saved }
+                    if !$0.saved && $0.uses != $1.uses { return $0.uses > $1.uses }
+                    return $0.name.localizedStandardCompare($1.name) == .orderedAscending
                 }
-                records = list
             } catch { self.error = error.localizedDescription }
         }
         .ledgerError($error)
+    }
+}
+
+private struct PayeeActivity: View {
+    @Environment(BudgetStore.self) private var store
+    let title: String
+    let ids: Set<String>
+    @State private var search = ""
+
+    var body: some View {
+        let query = search.ledgerTrim
+        let entries = store.data["transactions"].array.filter { entry in
+            ids.contains(entry.id) && (query.isEmpty || entry["payee"].string.localizedStandardContains(query)
+                || entry["rawPayee"].string.localizedStandardContains(query))
+        }.sorted { $0["date"].string > $1["date"].string }
+        List(entries) { entry in
+            NavigationLink {
+                TransactionDetail(entry: entry)
+            } label: {
+                TransactionRow(entry: entry, showOriginal: true)
+            }.accessibilityIdentifier("payee.transaction." + entry.id)
+        }
+        .overlay {
+            if entries.isEmpty {
+                if query.isEmpty { ContentUnavailableView("No Transactions", systemImage: "list.bullet") }
+                else { ContentUnavailableView.search(text: query) }
+            }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Payee or bank name")
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -333,8 +387,10 @@ struct BudgetPayeePreview {
                 let before = change["before"]
                 if before.id == except { return nil }
                 let amount = store.money(before["amount"].int, store.account(before["accountId"].string)["currency"].string)
+                let detail = [before["date"].string, before.ledgerType == "transfer" ? "Transfer" : "", amount]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
                 return PayeeHistoryItem(id: before.id, before: before["payee"].string, after: change["after"]["payee"].string,
-                                        detail: "\(before["date"].string) · \(amount)")
+                                        detail: detail)
             }
             state.wrappedValue.matches = matches
             state.wrappedValue.selection.refresh(matches.map(\.id))
@@ -372,8 +428,10 @@ private struct PayeeEditor: View {
     @State private var error: String?
     @State private var preview = BudgetPayeePreview()
     private var previewQuery: JSON { BudgetPayeePreview.query(value, store.data["revision"]) }
-    init(initial: JSON) {
+    let historyIDs: Set<String>
+    init(initial: JSON, historyIDs: Set<String>) {
         self.initial = initial
+        self.historyIDs = historyIDs
         var value = initial
         value.remove("observed")
         _item = State(initialValue: value)
@@ -389,12 +447,6 @@ private struct PayeeEditor: View {
         if tags != item["tags"].ledgerText { value["tags"] = .array(Ledger.splitTags(tags).map(JSON.string)) }
         value["domain"] = .string(item["domain"].string)
         return value
-    }
-    private var history: [JSON] {
-        guard existing else { return [] }
-        return store.data["transactions"].array.filter {
-            $0["payeeId"].string == initial.id || $0["payee"].string.lowercased() == initial["name"].string.lowercased()
-        }.sorted { $0["date"].string > $1["date"].string }
     }
     private var conflict: String? {
         let keys = Set(aliases.map(\.key) + [PayeeAlias(text: item["name"].string).key])
@@ -434,6 +486,15 @@ private struct PayeeEditor: View {
                 try await store.save(["kind": "payee", "value": value, "ids": .array(preview.selection.ids.map(JSON.string))])
             }
         ) {
+            if !historyIDs.isEmpty {
+                Section {
+                    NavigationLink {
+                        PayeeActivity(title: existing ? initial["name"].string : "Transactions", ids: historyIDs)
+                    } label: {
+                        LabeledContent("Transactions", value: "\(historyIDs.count)")
+                    }.accessibilityIdentifier("payee.transactions")
+                }
+            }
             Group {
                 setup
                 AliasEditor(name: item["name"].string, aliases: $aliases, legacy: "Bank prefix", limit: 100)
@@ -450,22 +511,6 @@ private struct PayeeEditor: View {
                 }
             }.disabled(!store.online || !store.canEdit)
 
-            let entries = history
-            if !entries.isEmpty {
-                Section("Recent activity") {
-                    ForEach(entries.prefix(4)) { TransactionRow(entry: $0) }
-                    NavigationLink("All Transactions (\(entries.count))") {
-                        List(entries) { t in
-                            NavigationLink {
-                                TransactionDetail(entry: t)
-                            } label: {
-                                TransactionRow(entry: t)
-                            }
-                        }
-                        .navigationTitle(initial["name"].string)
-                    }
-                }
-            }
             if existing && store.online && store.canEdit && store.data["payees"].array.count > 1 {
                 Section {
                     DisclosureGroup("Merge Payees") {
@@ -654,7 +699,7 @@ private struct RuleLibrary: View {
                 }
             } footer: {
                 Text(
-                    "Aliases identify the payee first. Then the first matching active rule runs. Preview a rule to update past purchases."
+                    "Aliases identify the payee first. Transfers use only rules that rename the payee without other changes. Preview a rule to update past transactions."
                 )
             }
             NavigationLink {

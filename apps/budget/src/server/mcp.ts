@@ -552,7 +552,7 @@ export async function mcp(req: Request, env: Env, prefix: string) {
   );
   tool(
     "budget_preview_payee",
-    "Preview a saved payee or proposed full value before updating transaction names. Aliases are names from bank statements. For Robinhood, use aliases ['ROBINHOOD CCB'] and aliasModes {'ROBINHOOD CCB':'contains'}. Leave legacy alias modes unset. Manual names and transfers are protected. Pass selected before.id values to budget_change.",
+    "Preview a saved payee or proposed full value before updating transaction names. Aliases are names from bank statements. For Robinhood, use aliases ['ROBINHOOD CCB'] and aliasModes {'ROBINHOOD CCB':'contains'}. Leave legacy alias modes unset. Manual names are protected. Transfer renames preserve amounts and links. Pass selected before.id values to budget_change.",
     z.object({
       value: z.object({
         id: key.optional(),

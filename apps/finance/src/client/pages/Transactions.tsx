@@ -188,9 +188,7 @@ export function TransactionEditor({
   const [preferred, rename] = useState<string>();
   const priorName = saved ? transactionPayee(payees, saved) : "";
   const payee =
-    preferred?.trim() &&
-    preferred.trim() !== priorName &&
-    data.type !== "transfer"
+    preferred?.trim() && preferred.trim() !== priorName
       ? preferred.trim()
       : undefined;
   const raw = saved?.merchant || saved?.description || "";
@@ -200,12 +198,7 @@ export function TransactionEditor({
     rememberPayee,
     review,
     blocked: checkingPayee,
-  } = useRememberName(
-    raw,
-    payee ?? "",
-    !!payee && !!saved && !linked,
-    saved?.id,
-  );
+  } = useRememberName(raw, payee ?? "", !!payee && !!saved, saved?.id);
   const original = saved?.linkedPayment;
   const taxSelected =
     !data.splits.length &&
@@ -548,13 +541,9 @@ export function TransactionEditor({
                 </Field>
                 <Field label="Payee">
                   <PayeePicker
-                    value={
-                      saved && data.type !== "transfer"
-                        ? (preferred ?? priorName)
-                        : data.merchant
-                    }
+                    value={saved ? (preferred ?? priorName) : data.merchant}
                     onChange={(value) => {
-                      if (saved && data.type !== "transfer") {
+                      if (saved) {
                         rename(value);
                         props.onChange(false);
                         setDirty(true);

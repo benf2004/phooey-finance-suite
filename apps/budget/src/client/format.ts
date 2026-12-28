@@ -1,6 +1,6 @@
 import { principalOnly } from "../wealth";
 import { budgetPortion } from "../transfers";
-import { statementPayee } from "../server/categorization";
+import { registerPayee } from "../server/categorization";
 import { parseMoney, amountInput } from "../../../../packages/shared/money";
 
 import { addDays } from "../engine-calendar";
@@ -14,6 +14,7 @@ import type {
 } from "../model";
 
 import { parseCurrency, currencyDigits } from "../currency";
+export { registerPayee };
 export { inputFor } from "../currency";
 export function amountFor(input: string, currency: string, allowZero = false) {
   const v = parseCurrency(input, currency);
@@ -212,22 +213,6 @@ export function selectedParts(t: Transaction, query: RegisterQuery) {
         : part.categoryId === id,
     ),
   );
-}
-
-// Present older, untouched imports without rewriting the saved ledger.
-export function registerPayee(data: Data, t: Transaction) {
-  if (
-    t.edited ||
-    t.payeeId ||
-    t.rawPayee ||
-    t.ruleFields?.payee ||
-    t.type === "transfer" ||
-    !t.source ||
-    t.source === "manual"
-  )
-    return t;
-  const { payee, rawPayee } = statementPayee({}, t.payee);
-  return { payee, note: t.note ?? rawPayee };
 }
 
 export function registerRows(data: Data, query: RegisterQuery) {

@@ -3,6 +3,8 @@ import {
   payeeSchema,
   matchKey,
   displayPayee,
+  directoryName,
+  type Purchase,
   recognize,
   type Payee,
 } from "../shared/payees";
@@ -55,26 +57,35 @@ export async function legacyPayees(db: D1Database) {
     .first<{ value: string }>();
   return prior ? catalogSchema.parse(JSON.parse(prior.value)) : [];
 }
-export async function payeeNames(db: D1Database) {
-  const { rows } = await readPayees(db);
-  const ignored = new Map(
-    rows.filter((p) => p.ignored).map((p) => [matchKey(p.name), p.id]),
-  );
-  const names = await db
+const visibleTransactions = `FROM transactions t JOIN accounts a ON a.id=t.account_id
+  WHERE t.deleted=0 AND a.archived=0`;
+
+// Resolve each distinct label combination once. Only the history request
+// needs membership IDs. Never serialize them with directory search data.
+async function directoryGroups(db: D1Database, includeIds = false) {
+  const { rows, frozen } = await readPayees(db);
+  const legacy = frozen ? await legacyPayees(db) : rows;
+  const result = await db
     .prepare(
-      `SELECT coalesce(nullif(trim(t.merchant),''),t.description) AS name, t.description, max(length(trim(t.merchant))>0) AS merchant, count(*) AS uses,max(t.posted) AS last
-  FROM transactions t INNER JOIN accounts a ON a.id=t.account_id
-  WHERE t.deleted=0 AND a.archived=0 AND t.type!='transfer'
-  GROUP BY coalesce(nullif(trim(t.merchant),''),t.description) COLLATE NOCASE, t.description COLLATE NOCASE ORDER BY last DESC`,
+      `SELECT t.merchant, t.description, t.payee_label, count(*) AS uses, max(t.posted) AS last,
+        min(t.type='transfer' OR t.transfer_id IS NOT NULL) AS transferOnly
+      ${includeIds ? ", json_group_array(t.id) AS ids" : ""}
+      ${visibleTransactions}
+      GROUP BY t.merchant, t.description, t.payee_label ORDER BY last DESC`,
     )
-    .all<{
-      name: string;
-      description: string;
-      merchant: number;
-      uses: number;
-      last: string;
-    }>();
-  // The same bank merchant can have several descriptors that match different aliases.
+    .all<
+      Purchase & {
+        uses: number;
+        last: string;
+        transferOnly: number;
+        ids?: string;
+      }
+    >();
+  return { rows, legacy, groups: result.results };
+}
+
+export async function payeeNames(db: D1Database, includeNames = false) {
+  const { rows, legacy, groups } = await directoryGroups(db);
   const grouped = new Map<
     string,
     {
@@ -83,28 +94,92 @@ export async function payeeNames(db: D1Database) {
       uses: number;
       last: string;
       payeeId: string | null;
+      transferOnly: boolean;
+      names?: Set<string>;
     }
   >();
-  for (const { description, ...entry } of names.results) {
-    const { name } = entry;
-    const payeeId =
-      recognize(rows, { merchant: name, description }).payee?.id ??
-      ignored.get(matchKey(name)) ??
-      null;
+  for (const group of groups) {
+    const { name, payeeId, names } = directoryName(rows, group, legacy);
     const key = JSON.stringify([name.toLowerCase(), payeeId]);
-    const found = grouped.get(key);
-    if (found) {
-      found.uses += entry.uses;
-      found.merchant = Math.max(found.merchant, entry.merchant);
-    } else grouped.set(key, { ...entry, payeeId });
+    const entry = grouped.get(key) ?? {
+      name,
+      payeeId,
+      uses: 0,
+      last: group.last,
+      merchant: 0,
+      transferOnly: true,
+      names: includeNames ? new Set<string>() : undefined,
+    };
+    entry.uses += group.uses;
+    entry.transferOnly &&= !!group.transferOnly;
+    if (group.merchant.trim()) entry.merchant = 1;
+    if (entry.names) for (const variant of names) entry.names.add(variant);
+    grouped.set(key, entry);
   }
-  return [...grouped.values()].sort(
-    (a, b) =>
-      b.uses - a.uses ||
-      b.last.localeCompare(a.last) ||
-      a.name.localeCompare(b.name),
-  );
+  return [...grouped.values()]
+    .map(({ names, transferOnly, ...entry }) =>
+      names ? { ...entry, transferOnly, names: [...names] } : entry,
+    )
+    .sort(
+      (a, b) =>
+        b.uses - a.uses ||
+        b.last.localeCompare(a.last) ||
+        a.name.localeCompare(b.name),
+    );
 }
+
+export async function payeeTransactions(
+  db: D1Database,
+  key: string,
+  offset: number,
+) {
+  const { rows, legacy, groups } = await directoryGroups(db, true);
+  const ids: string[] = [];
+  for (const group of groups) {
+    const { name, payeeId } = directoryName(rows, group, legacy);
+    if ((payeeId ?? "bank:" + name.trim().toLowerCase()) === key) {
+      for (const id of JSON.parse(group.ids!)) ids.push(id);
+    }
+  }
+  if (offset >= ids.length) return { items: [], total: ids.length };
+  const page = await db
+    .prepare(
+      `SELECT t.id, t.posted AS date, t.merchant, t.description, t.payee_label,
+      t.amount, a.currency, a.name AS account, (t.type='transfer' OR t.transfer_id IS NOT NULL) AS transfer
+      ${visibleTransactions} AND t.id IN (SELECT value FROM json_each(?))
+      ORDER BY t.posted DESC,t.id LIMIT 50 OFFSET ?`,
+    )
+    .bind(JSON.stringify(ids), offset)
+    .all<
+      Purchase & {
+        id: string;
+        date: string;
+        amount: number;
+        currency: string;
+        account: string;
+        transfer: number;
+      }
+    >();
+  return {
+    items: page.results.map((tx) => ({
+      id: tx.id,
+      date: tx.date,
+      name: displayPayee(legacy, tx),
+      original: tx.description.trim() || tx.merchant.trim(),
+      ...(tx.merchant.trim() &&
+      tx.description.trim() &&
+      tx.merchant.trim() !== tx.description.trim()
+        ? { merchant: tx.merchant.trim() }
+        : {}),
+      amount: tx.amount,
+      currency: tx.currency,
+      account: tx.account,
+      transfer: !!tx.transfer,
+    })),
+    total: ids.length,
+  };
+}
+
 export const changeSchema = z.object({
   id: z.string().uuid(),
   revision: z.number().int().nonnegative(),
@@ -262,20 +337,25 @@ async function evaluate(
   items?: Change["items"],
 ) {
   const { next, catalog, rows, merged } = prepared;
-  const matches: (Candidate & { before: string; after: string })[] = [];
+  const matches: (Candidate & {
+    before: string;
+    after: string;
+    transfer: boolean;
+  })[] = [];
   const conflicts = new Set<string>();
   if (next && !next.ignored) {
     const legacy = await legacyPayees(ledger.db);
     const query = ledger.db
-      .prepare(`SELECT t.id,t.revision,t.payee_label,t.merchant,t.description,t.posted,t.amount,a.currency
+      .prepare(`SELECT t.id,t.revision,t.payee_label,t.merchant,t.description,t.posted,t.amount,a.currency,
+      (t.type='transfer' OR t.transfer_id IS NOT NULL) AS transfer
       FROM transactions t JOIN accounts a ON t.account_id=a.id LEFT JOIN rules r ON r.id=t.rule_id
-      WHERE t.deleted=0 AND a.archived=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND t.payee_manual=0
-      AND (t.user_edited=0 OR t.merchant='') AND coalesce(r.set_payee,'')=''
+      WHERE t.deleted=0 AND a.archived=0 AND t.payee_manual=0
+      AND (t.user_edited=0 OR t.merchant='' OR t.type='transfer' OR t.transfer_id IS NOT NULL) AND coalesce(r.set_payee,'')=''
       ${items ? "AND t.id IN (SELECT json_extract(value,'$.id') FROM json_each(?))" : ""}
       ORDER BY t.posted DESC,t.id`);
     const candidates = await (
       items ? query.bind(JSON.stringify(items)) : query
-    ).all<Candidate>();
+    ).all<Candidate & { transfer: number }>();
     for (const tx of candidates.results) {
       const before = displayPayee(legacy, tx);
       if (before === next.name) continue;
@@ -297,7 +377,12 @@ async function evaluate(
           (merged.has(prior.id) ||
             (prior.id === next.id && prepared.prior?.name !== next.name)))
       )
-        matches.push({ ...tx, before, after: next.name });
+        matches.push({
+          ...tx,
+          transfer: !!tx.transfer,
+          before,
+          after: next.name,
+        });
     }
   }
   return { matches, conflicts: [...conflicts] };

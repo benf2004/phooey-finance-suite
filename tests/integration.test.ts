@@ -90,6 +90,9 @@ describe("real Worker and D1 integration", () => {
       (await req("/api/accounts", "POST", {}, { Origin: "https://evil.test" }))
         .status,
     ).toBe(403);
+    expect(
+      (await mf.dispatchFetch("http://127.0.0.1/api/payee-transactions?key=unknown")).status,
+    ).toBe(401);
     expect((await mf.dispatchFetch("http://127.0.0.1/mcp")).status).toBe(401);
   });
   it("provides a CDN key without a Worker logo proxy or outbound requests", async () => {
@@ -217,6 +220,15 @@ describe("real Worker and D1 integration", () => {
       type: "income",
     });
     await json("/api/transfers", "POST", { first: a.id, second: b.id });
+    expect(await json("/api/payee-names")).toContainEqual(
+      expect.objectContaining({ name: "To savings", uses: 1, transferOnly: true }),
+    );
+    const activity = "/api/payee-transactions?key=bank%3Ato%20savings";
+    expect(await json(activity)).toMatchObject({
+      total: 1,
+      items: [{ id: a.id, transfer: true, original: "To savings", amount: -20000 }],
+    });
+    expect((await req(activity + "&offset=-1")).status).toBe(400);
     expect((await json("/api/transactions/" + a.id)).category_id).toBeNull();
     expect(
       (await json("/api/categories")).some((c: any) => c.type === "transfer"),

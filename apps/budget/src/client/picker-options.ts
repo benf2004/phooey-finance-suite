@@ -13,6 +13,7 @@ export type PickOption = {
   subtitle?: string;
   keywords?: string;
   depth?: number;
+  transferOnly?: boolean;
 };
 
 export function matchingOptions<T extends PickOption>(
@@ -83,11 +84,22 @@ export function payeeOptions(
     detail: "Saved",
     payee: p,
   }));
+  const observed = new Map<string, PickOption>();
   for (const t of history) {
     const name = t.payee.trim();
-    if (t.type === "transfer" || !name || seen.has(key(name))) continue;
-    seen.add(key(name));
-    options.push({ value: name, label: name });
+    const id = key(name);
+    if (!name || seen.has(id)) continue;
+    const option = observed.get(id);
+    if (option) {
+      if (t.type !== "transfer") option.transferOnly = false;
+    } else {
+      observed.set(id, {
+        value: name,
+        label: name,
+        transferOnly: t.type === "transfer",
+      });
+    }
   }
+  for (const option of observed.values()) options.push(option);
   return options;
 }

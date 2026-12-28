@@ -8,6 +8,8 @@ import "./payee-aliases.css";
 export interface DirectoryEntry<T> {
   key: string;
   name: string;
+  names?: string[];
+  transferOnly?: boolean;
   saved?: T;
   uses: number;
   last: string;
@@ -20,6 +22,7 @@ export function PayeeDirectory<
   entries,
   query,
   edit,
+  inspect,
   ignore,
   merge,
   renderIcon,
@@ -31,6 +34,7 @@ export function PayeeDirectory<
   entries: DirectoryEntry<T>[];
   query: string;
   edit: (item: T | undefined, rows: DirectoryEntry<T>[]) => void;
+  inspect: (entry: DirectoryEntry<T>) => void;
   ignore: (entry: DirectoryEntry<T>) => Promise<void>;
   merge: (target: T, others: T[]) => void;
   renderIcon: (entry: DirectoryEntry<T>) => ReactNode;
@@ -48,18 +52,21 @@ export function PayeeDirectory<
   const saved = entries.filter((e) => e.saved && !e.ignored);
   const unknown = entries.filter((e) => !e.saved && !e.ignored);
   const ignored = entries.filter((e) => e.ignored);
+  const search = aliasKey(query);
+  const matches = (s: string) => aliasKey(s).includes(search);
   const groups: Record<string, DirectoryEntry<T>[]> = {
-    All: entries.filter((e) => !e.ignored),
+    All: search ? entries : entries.filter((e) => !e.ignored),
     Saved: saved,
     Unrecognized: unknown,
   };
   if (ignored.length || tab === "Ignored") groups.Ignored = ignored;
+  const matchesEntry = (e: DirectoryEntry<T>) =>
+    matches(e.name) ||
+    e.saved?.aliases?.some(matches) ||
+    e.names?.some(matches) ||
+    e.saved?.tags?.some(matches);
   const visible = groups[tab]
-    .filter((e) =>
-      [e.name, ...(e.saved?.aliases ?? []), ...(e.saved?.tags ?? [])].some(
-        (s) => aliasKey(s).includes(aliasKey(query)),
-      ),
-    )
+    .filter(matchesEntry)
     .sort(
       (a, b) =>
         (tab === "Saved"
@@ -67,6 +74,10 @@ export function PayeeDirectory<
           : b.uses - a.uses || b.last.localeCompare(a.last)) ||
         a.name.localeCompare(b.name),
     );
+  const hiddenMatches =
+    search &&
+    tab !== "All" &&
+    groups.All.filter(matchesEntry).length > visible.length;
   const selected = visible.filter((e) => checked.includes(e.key));
   const merging = !!selected[0]?.saved;
   const destination = saved.find((e) => e.saved!.id === target)?.saved;
@@ -137,10 +148,10 @@ export function PayeeDirectory<
           {tab === "Ignored"
             ? "These names stay out of Unrecognized. Restore one to set it up."
             : tab === "Saved"
-              ? "Aliases identify repeat purchases. Select payees to merge them."
+              ? "Select saved payees to merge them."
               : tab === "Unrecognized"
                 ? "Select bank names to link them to one payee."
-                : "Saved payees and names seen only in transactions."}
+                : "Unrecognized names aren’t saved yet. Counts include transfers."}
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -148,10 +159,14 @@ export function PayeeDirectory<
         <div className="pd-line pd-header">
           <span>Payee</span>
           <span>Defaults</span>
-          <span>Uses</span>
+          <span>Transactions</span>
           <span>Last used</span>
         </div>
         {visible.slice(0, limit).map((e) => {
+          const variant =
+            search && !matches(e.name)
+              ? (e.names?.find(matches) ?? e.saved?.aliases?.find(matches))
+              : undefined;
           const p = e.ignored ? undefined : e.saved,
             isChecked = selected.includes(e);
           return (
@@ -176,8 +191,8 @@ export function PayeeDirectory<
               <button
                 type="button"
                 className="pd-line"
-                disabled={e.ignored}
-                onClick={() => edit(e.saved, [e])}
+                disabled={e.ignored && !e.uses}
+                onClick={() => (e.ignored ? inspect(e) : edit(e.saved, [e]))}
               >
                 <span className="pd-name">
                   {renderIcon(e)}
@@ -189,6 +204,7 @@ export function PayeeDirectory<
                         : e.ignored
                           ? "Ignored"
                           : "Unrecognized"}
+                      {variant && <> · Matched “{variant}”</>}
                     </small>
                   </span>
                 </span>
@@ -202,12 +218,21 @@ export function PayeeDirectory<
                     <b>Set up</b>
                   ) : null}
                 </span>
-                <span className="pd-count">
-                  {e.uses}
-                  <span>{e.uses === 1 ? " use" : " uses"}</span>
-                </span>
-                <span className="pd-last">{e.last || "—"}</span>
               </button>
+              {e.uses ? (
+                <button
+                  type="button"
+                  className="pd-count"
+                  aria-label={`View ${e.uses} transaction${e.uses === 1 ? "" : "s"} for ${e.name}`}
+                  onClick={() => inspect(e)}
+                >
+                  {e.uses}
+                  <span>{e.uses === 1 ? " entry" : " entries"}</span>
+                </button>
+              ) : (
+                <span className="pd-count">0</span>
+              )}
+              <span className="pd-last">{e.last || "—"}</span>
               {p || readOnly ? (
                 <ChevronRight size={16} aria-hidden />
               ) : (
@@ -248,6 +273,19 @@ export function PayeeDirectory<
           </p>
         )}
       </div>
+      {hiddenMatches && (
+        <button
+          type="button"
+          className="pa-action"
+          onClick={() => {
+            reset();
+            setTab("All");
+            setLimit(60);
+          }}
+        >
+          Show matches in other views
+        </button>
+      )}
       {visible.length > limit && (
         <button
           type="button"

@@ -1,3 +1,8 @@
+import { formatMoney } from "../shared/money";
+import {
+  PayeeActivity,
+  type PayeeActivityPage,
+} from "../../../../packages/shared/PayeeActivity";
 import {
   PayeeDirectory,
   type DirectoryEntry,
@@ -358,7 +363,33 @@ function PayeeDetails({
     </Modal>
   );
 }
+function Transactions({
+  entry,
+  close,
+}: {
+  entry: DirectoryEntry<Payee>;
+  close: () => void;
+}) {
+  const load = useCallback(
+    (offset: number) => {
+      const params = new URLSearchParams({
+        key: entry.key,
+        offset: String(offset),
+      });
+      return api<PayeeActivityPage>("/payee-transactions?" + params);
+    },
+    [entry.key],
+  );
+  return (
+    <Modal title="Transactions" onClose={close}>
+      <PayeeActivity name={entry.name} money={formatMoney} load={load} />
+    </Modal>
+  );
+}
+
 type Candidate = {
+  transferOnly?: boolean;
+  names?: string[];
   name: string;
   payeeId?: string | null;
   uses: number;
@@ -377,6 +408,7 @@ export default function Payees() {
     () => api<Candidate[]>("/payee-names"),
     [version],
   );
+  const [activity, inspect] = useState<DirectoryEntry<Payee>>();
   const [editing, setEditing] = useState<Editing>(),
     [query, setQuery] = useState("");
   const submit = useSubmit();
@@ -391,19 +423,26 @@ export default function Payees() {
         last: "",
         ignored: p.ignored,
       });
+    const variants = new Map<string, Set<string>>();
     for (const row of data ?? []) {
       if (!row.name.trim()) continue;
       const key = row.payeeId || "bank:" + row.name.trim().toLowerCase();
-      const group = groups.get(key) ?? {
+      const group: DirectoryEntry<Payee> = groups.get(key) ?? {
         key,
         name: row.name,
         uses: 0,
         last: "",
       };
+      const names = variants.get(key) ?? new Set<string>();
+      for (const n of row.names ?? [row.name])
+        if (n !== group.name) names.add(n);
+      variants.set(key, names);
+      group.transferOnly = (group.transferOnly ?? true) && !!row.transferOnly;
       group.uses += row.uses;
       if (group.last < row.last) group.last = row.last;
       groups.set(key, group);
     }
+    for (const [key, names] of variants) groups.get(key)!.names = [...names];
     return [...groups.values()];
   }, [data, payees]);
   return (
@@ -424,7 +463,7 @@ export default function Payees() {
             <input
               type="search"
               aria-label="Search payees"
-              placeholder="Search payees"
+              placeholder="Payee or bank name"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -435,6 +474,7 @@ export default function Payees() {
         <ErrorNotice error={error} />
         <PayeeDirectory
           entries={entries}
+          inspect={inspect}
           query={query}
           loading={loading}
           edit={(item, rows) =>
@@ -453,7 +493,13 @@ export default function Payees() {
             });
             refresh();
           }}
-          renderIcon={(e) => <PayeeIcon name={e.name} />}
+          renderIcon={(e) =>
+            e.transferOnly && (!e.saved || e.ignored) ? (
+              <BusinessAvatar name={e.name} />
+            ) : (
+              <PayeeIcon name={e.name} />
+            )
+          }
           renderCategory={(p) => {
             const c = categories.find((c) => c.id === p.category_id);
             return c ? (
@@ -479,6 +525,9 @@ export default function Payees() {
           </p>
         )}
       </div>
+      {activity && (
+        <Transactions entry={activity} close={() => inspect(undefined)} />
+      )}
       {editing && (
         <EditPayee
           key={

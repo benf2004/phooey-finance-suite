@@ -65,7 +65,8 @@ function optionIcon(
       <PayeeIcon
         data={{ payees: o.payee ? [o.payee] : undefined }}
         name={o.label}
-        payeeId={o.payee?.id} lookup={!o.create}
+        payeeId={o.payee?.id}
+        lookup={!o.create && !o.transferOnly}
       />
     );
   return fallback;

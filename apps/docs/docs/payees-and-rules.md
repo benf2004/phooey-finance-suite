@@ -8,13 +8,19 @@
 | Ch JesusChrist 482 | Ch JesusChrist | Starts with | The Church of Jesus Christ of Latter-day Saints |
 | JUNIPER BOOKS | Juniper Books | Exact match | Juniper Books |
 
+## Find a transaction name
+
+In **Payees**, choose **All** and search for the name you see in Transactions or the original bank name. If it matches a saved payee, look under that payee instead of **Unrecognized**. On the web, choose the transaction count to see dates, accounts, amounts and original names. In Budget on iOS, open the payee and tap **Transactions**. Searching **All** also finds ignored names.
+
+Transfers count too. Each side keeps its own name, so a transfer can appear under two different payees. A payee alias or a rule that only renames the payee can update a transfer without changing its amount, category or link. Review past matches before saving. Names you edited by hand stay as you entered them.
+
 ## Save a bank name
 
 Open **Payees** in Finance or **Organize → Payees** in Budget. A transaction can have a payee name without a saved payee.
 
 1. Choose **Unrecognized**. Frequently used names appear first.
 2. Open a name and enter the name you prefer. Choose **Link to existing payee** to search saved names and aliases. You can also select several bank names together.
-3. Check the example under **Bank aliases**. Keep just the part that identifies the business. For example, remove a changing reference number.
+3. Check the preview under **Bank aliases**. Keep just the part that identifies the business. For example, remove a changing reference number.
 4. Past matches start selected. Review the count, uncheck any exceptions or choose **Future only**. Budget can update 5,000 matches per save and Finance can update 500. Renaming past transactions leaves their amounts, categories, notes and tags alone.
 
 To fix one purchase, edit its payee in **Transactions**. Leave **Remember this payee** off. Turn it on to recognize that bank name again when the option appears.

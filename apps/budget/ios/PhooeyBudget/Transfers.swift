@@ -35,6 +35,17 @@ struct TransferPair: Identifiable {
         self.revision = revision
     }
 
+    func rename(_ id: String, to name: String, revision latest: JSON) throws -> JSON {
+        guard latest == revision, canUnlink, !suggestion, self.id.contains(id), !name.ledgerTrim.isEmpty else {
+            throw BudgetFailure("Transactions changed. Review this pair again.")
+        }
+        let details: [JSON] = [outgoing, incoming].map { row in
+            ["id": row["id"], "payee": row.id == id ? .string(name.ledgerTrim) : row["payee"],
+             "note": .string(row["note"].string), "tags": .array(row["tags"].array)]
+        }
+        return ["kind": "editTransfer", "transferId": outgoing["transferId"], "rows": .array(details)]
+    }
+
     enum Change: String {
         case link = "linkTransfer"
         case dismiss = "dismissMatch"
@@ -123,6 +134,7 @@ struct TransferSections: View {
     var entry: JSON? = nil
     var wide = false
     var select: ((JSON) -> Void)?
+    var rename: ((TransferPair) -> Void)?
     @State private var filter = TransferFilter.all
     @State private var pairs = [TransferPair]()
     @State private var offset = 0
@@ -154,6 +166,10 @@ struct TransferSections: View {
                 ProgressView("Checking transfers…")
             } else {
                 if let error { Text(error).foregroundStyle(Color("SupportingText")) }
+                if let rename, store.canEdit, let pair = pairs.first(where: { $0.canUnlink && !$0.suggestion }) {
+                    Button("Rename Payee", systemImage: "pencil") { rename(pair) }
+                        .disabled(!store.online || store.busy)
+                }
                 if store.canEdit && (entry == nil || eligible) {
                     Button {
                         finding = TransferRequest(revision: store.data["revision"], source: entry)
@@ -285,6 +301,50 @@ struct TransferSections: View {
             offset += items.count
             error = nil
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+struct TransferPayeeEditor: View {
+    @Environment(BudgetStore.self) private var store
+    let pair: TransferPair
+    let entry: JSON
+    @State private var name: String
+
+    init(pair: TransferPair, entry: JSON) {
+        self.pair = pair
+        self.entry = entry
+        _name = State(initialValue: entry["payee"].string)
+    }
+
+    var body: some View {
+        let payees = store.data["payees"].array
+        LedgerForm(
+            title: "Rename Payee", disabled: name.ledgerTrim.isEmpty || name.ledgerTrim == entry["payee"].string,
+            draft: .string(name),
+            action: {
+                try await store.save(pair.rename(entry.id, to: name, revision: store.data["revision"]))
+            }
+        ) {
+            Section {
+                TransactionRow(entry: entry, showOriginal: true)
+                TextField("Payee", text: $name, axis: .vertical).autocorrectionDisabled()
+                if !payees.isEmpty {
+                    LedgerChooser(
+                        title: "Saved payee",
+                        selection: Binding(
+                            get: { payees.first { $0["name"].string == name }?.id ?? "" },
+                            set: { id in
+                                if let selected = payees.first(where: { $0.id == id }) {
+                                    name = selected["name"].string
+                                }
+                            }),
+                        choices: payees.map { LedgerOption($0.id, $0["name"].string, $0["aliases"].ledgerText) },
+                        empty: "Choose", allowEmpty: false, alwaysSearch: true)
+                }
+            } footer: {
+                Text("Only this side of the transfer will change.")
+            }
+        }
     }
 }
 

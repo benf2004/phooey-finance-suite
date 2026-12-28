@@ -6,6 +6,7 @@ import {
   savePayee,
   readPayees,
   payeeNames,
+  payeeTransactions,
 } from "../apps/finance/src/server/payees";
 import { undoHistory } from "../apps/finance/src/server/payee-history";
 import { backup, restore } from "../apps/finance/src/server/files";
@@ -386,6 +387,10 @@ it("keeps ambiguous aliases, manual labels, ignored payees and rule actions out 
       { field: "payee", value: "Private Bakery" },
       manual.revision,
     );
+    await ledger.saveTransaction(
+      { ...draft, merchant: "Private Transfer Bakery", type: "transfer" },
+      imported,
+    );
     await scanFinance(env);
     expect(
       shared.raw
@@ -414,6 +419,11 @@ it("uses the same guarded history and rules logic inside the hosted namespace", 
     items: [first],
   });
   expect((await scoped.transaction(first.id)).display_payee).toBe("Robinhood");
+  expect(await payeeTransactions(scoped.db, save.payee!.id, 0)).toMatchObject({
+    total: 1,
+    items: [{ id: first.id, name: "Robinhood" }],
+  });
+  expect((await payeeTransactions(ledger.db, save.payee!.id, 0)).total).toBe(0);
   await undoHistory(scoped, save.undoId!);
   const rule = await scoped.saveRule({
     name: "Alias",
@@ -427,4 +437,264 @@ it("uses the same guarded history and rules logic inside the hosted namespace", 
   await undoHistory(scoped, apply.undoId!);
   expect((await scoped.transactions({ q: "Original" })).total).toBe(1);
   expect((await ledger.transactions()).total).toBe(0);
+});
+
+async function linkedTransfer() {
+  db.raw.exec(
+    "INSERT INTO accounts(id,name,currency) VALUES('b','Savings','USD')",
+  );
+  const debit = await ledger.saveTransaction({
+    ...draft,
+    category_id: "books",
+  });
+  const credit = await ledger.saveTransaction({
+    ...draft,
+    account_id: "b",
+    type: "income",
+    amount: -draft.amount,
+    merchant: "Deposit received",
+    description: "Incoming bank text",
+  });
+  const link = await ledger.linkTransfer(debit.id, credit.id, [1, 1]);
+  return { debit, credit, link };
+}
+
+it("recognizes new transfers without applying categories, tags, or rules", async () => {
+  const change = create();
+  await savePayee(ledger, { ...change, items: [] });
+  await ledger.saveRule({
+    name: "Test rule",
+    pattern: "Original",
+    category_id: "books",
+    tags: ["Books"],
+  });
+  const tx = await ledger.saveTransaction(
+    { ...draft, type: "transfer" },
+    imported,
+  );
+  expect(await ledger.transaction(tx.id)).toMatchObject({
+    ...draft,
+    type: "transfer",
+    display_payee: payee.name,
+    payee_manual: 0,
+    category_id: null,
+    tags: ["Business"],
+    transfer_id: null,
+  });
+  expect(await payeeNames(ledger.db, true)).toMatchObject([
+    {
+      payeeId: change.id,
+      transferOnly: true,
+      uses: 1,
+      names: expect.arrayContaining([
+        draft.merchant,
+        draft.description,
+        payee.name,
+      ]),
+    },
+  ]);
+  expect(await payeeNames(ledger.db)).toEqual([
+    {
+      payeeId: change.id,
+      name: draft.merchant,
+      uses: 1,
+      last: draft.posted,
+      merchant: 1,
+    },
+  ]);
+  await ledger.saveTransaction(draft, imported);
+  expect(await payeeNames(ledger.db, true)).toMatchObject([
+    { payeeId: change.id, uses: 2, transferOnly: false },
+  ]);
+});
+
+it("can rename and undo one linked leg without touching its counterpart or snapshot", async () => {
+  const { debit, credit, link } = await linkedTransfer();
+  const prior = await ledger.transaction(credit.id);
+  const snapshot = () =>
+    db.raw
+      .prepare("SELECT * FROM transfer_links ORDER BY transaction_id")
+      .all();
+  const links = snapshot();
+  const historyKey = "bank:" + draft.merchant.toLowerCase();
+  expect(await payeeTransactions(ledger.db, historyKey, 0)).toMatchObject({
+    total: 1,
+    items: [
+      {
+        id: debit.id,
+        transfer: true,
+        account: "Checking",
+        amount: draft.amount,
+        date: draft.posted,
+        currency: "USD",
+        original: draft.description,
+        merchant: draft.merchant,
+      },
+    ],
+  });
+  const change = create();
+  const { matches } = await previewPayee(ledger, change);
+  expect(matches).toMatchObject([
+    { id: debit.id, transfer: true, revision: 2, after: payee.name },
+  ]);
+  await expect(
+    savePayee(ledger, { ...change, items: [debit] }),
+  ).rejects.toThrow("Matches changed");
+  const saved = await savePayee(ledger, { ...change, items: matches });
+  expect(await ledger.transaction(debit.id)).toMatchObject({
+    ...link,
+    ...draft,
+    type: "transfer",
+    revision: 3,
+    category_id: null,
+    display_payee: payee.name,
+  });
+  expect(await ledger.transaction(credit.id)).toEqual(prior);
+  expect(snapshot()).toEqual(links);
+  expect(await payeeTransactions(ledger.db, change.id, 0)).toMatchObject({
+    total: 1,
+    items: [{ id: debit.id, name: payee.name, transfer: true }],
+  });
+  await undoHistory(ledger, saved.undoId!);
+  expect(await ledger.transaction(debit.id)).toMatchObject({
+    ...link,
+    type: "transfer",
+    revision: 4,
+    display_payee: matches[0].before,
+  });
+  expect(snapshot()).toEqual(links);
+  await ledger.unlinkTransfer(debit.id, 4, 2);
+  expect(await ledger.transaction(debit.id)).toMatchObject({
+    ...draft,
+    category_id: "books",
+    transfer_id: null,
+  });
+});
+
+it("remembers an explicit payee on a linked transfer and protects it from subsequent aliases", async () => {
+  const { debit, link } = await linkedTransfer();
+  const change = create();
+  const other = await ledger.saveTransaction(
+    { ...draft, type: "transfer" },
+    imported,
+  );
+  await ledger.saveTransaction(
+    { ...draft, type: "transfer", payee: payee.name },
+    {
+      id: debit.id,
+      revision: 2,
+      rememberPayee: { ...change, items: [other] },
+    },
+  );
+  expect(await ledger.transaction(debit.id)).toMatchObject({
+    ...link,
+    ...draft,
+    type: "transfer",
+    payee_manual: 1,
+    display_payee: payee.name,
+  });
+  expect(await ledger.transaction(other.id)).toMatchObject({
+    ...draft,
+    type: "transfer",
+    payee_manual: 0,
+    display_payee: payee.name,
+  });
+  expect(
+    (
+      await previewPayee(ledger, {
+        ...change,
+        revision: 1,
+        value: { ...change.value, name: "Another name" },
+      })
+    ).matches.map((t) => t.id),
+  ).toEqual([other.id]);
+});
+
+it("keeps searchable variants and paged activity consistent across aliases and hidden rows", async () => {
+  const change = create();
+  db.raw.exec(`
+    WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<52)
+    INSERT INTO transactions(id,account_id,posted,description,merchant,amount,type,payee_label)
+    SELECT printf('tx%02d',n),'a','2026-06-01','ACH ROBINHOOD CCB ' || n,'Wire',200,'transfer','Memo ' || n FROM seq;
+    UPDATE transactions SET deleted=1 WHERE id='tx52';
+    INSERT INTO accounts(id,name,archived) VALUES('b','Archived',1);
+    INSERT INTO transactions(id,account_id,posted,description,merchant,amount,type)
+      VALUES('archived','b','2026-06-01','ACH ROBINHOOD CCB hidden','Wire',200,'transfer');
+  `);
+  await savePayee(ledger, { ...change, items: [] });
+  const groups = await payeeNames(ledger.db, true);
+  expect(groups).toMatchObject([
+    {
+      payeeId: change.id,
+      uses: 51,
+      names: expect.arrayContaining(["Memo 12", "ACH ROBINHOOD CCB 12"]),
+    },
+  ]);
+  const first = await payeeTransactions(ledger.db, change.id, 0);
+  expect(first.total).toBe(51);
+  expect(first.items).toHaveLength(50);
+  expect(first.items[0].id).toBe("tx01");
+  expect(await payeeTransactions(ledger.db, change.id, 50)).toMatchObject({
+    total: 51,
+    items: [{ id: "tx51", name: "Memo 51" }],
+  });
+  expect(await payeeTransactions(ledger.db, change.id, 51)).toEqual({
+    total: 51,
+    items: [],
+  });
+});
+
+it("only allows pure rename rules on transfers, including rule undo", async () => {
+  const { debit, credit, link } = await linkedTransfer();
+  const rename = {
+    name: "Rename only",
+    pattern: "Original",
+    set_payee: "Transfer recipient",
+  };
+  const mixed = {
+    ...rename,
+    name: "Other changes",
+    category_id: "books",
+    tags: ["Books"],
+    priority: 1,
+  };
+  const mixedRule = await ledger.saveRule(mixed);
+  const nameRule = await ledger.saveRule(rename);
+  const ref = { id: debit.id, revision: 2 };
+  expect((await ledger.previewRule(mixed)).matches).toHaveLength(0);
+  expect(await ledger.applyRule(mixedRule.id, [ref])).toEqual({ updated: 0 });
+  expect((await ledger.previewRule(rename)).matches).toMatchObject([
+    { ...ref, transfer: true },
+  ]);
+  const result = await ledger.applyRule(nameRule.id, [ref]);
+  expect(await ledger.transaction(debit.id)).toMatchObject({
+    ...link,
+    ...draft,
+    type: "transfer",
+    tags: ["Business"],
+    category_id: null,
+    display_payee: rename.set_payee,
+    rule_id: nameRule.id,
+  });
+  expect((await ledger.transaction(credit.id)).revision).toBe(2);
+  await undoHistory(ledger, result.undoId!);
+  expect(await ledger.transaction(debit.id)).toMatchObject({
+    ...link,
+    ...draft,
+    type: "transfer",
+    tags: ["Business"],
+    category_id: null,
+    rule_id: null,
+    payee_label: null,
+  });
+  const added = await ledger.saveTransaction(
+    { ...draft, type: "transfer" },
+    imported,
+  );
+  expect(await ledger.transaction(added.id)).toMatchObject({
+    type: "transfer",
+    tags: ["Business"],
+    category_id: null,
+    display_payee: rename.set_payee,
+  });
 });

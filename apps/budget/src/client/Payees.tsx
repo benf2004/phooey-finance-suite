@@ -1,3 +1,4 @@
+import { PayeeActivity } from "../../../../packages/shared/PayeeActivity";
 import { PayeeDirectory } from "../../../../packages/shared/PayeeDirectory";
 import {
   HistoryChoices,
@@ -36,6 +37,7 @@ import {
   previewRun,
   findPayee,
   payeeDirectory,
+  registerPayee,
 } from "../server/categorization";
 import {
   money,
@@ -110,11 +112,13 @@ function PayeeDetails({
         date: before.date,
         before: before.payee,
         after: after.payee,
-        detail: money(
-          before.amount,
-          data.accounts.find((a) => a.id === before.accountId)?.currency ??
-            data.settings.currency,
-        ),
+        detail:
+          (before.type === "transfer" ? "Transfer · " : "") +
+          money(
+            before.amount,
+            data.accounts.find((a) => a.id === before.accountId)?.currency ??
+              data.settings.currency,
+          ),
       })),
     [data, p, aliases],
   );
@@ -800,7 +804,7 @@ export function Payees({
           <input
             type="search"
             aria-label={tab === "payees" ? "Search payees and aliases" : hint}
-            placeholder={tab === "payees" ? "Search payees" : hint}
+            placeholder={tab === "payees" ? "Payee or bank name" : hint}
             value={query}
             onChange={(e) => setSearch({ ...search, [tab]: e.target.value })}
           />
@@ -867,13 +871,54 @@ export function Payees({
   );
 }
 function PayeeList({ query }: { query: string }) {
-  const { data, today, open, save, close, edit } = useBudget();
+  const { data, today, open, save, close, edit, go } = useBudget();
   const directory = useMemo(() => payeeDirectory(data), [data]);
   return (
     <PayeeDirectory
       entries={[...directory.values()]}
       query={query}
       readOnly={!edit}
+      inspect={(entry) => {
+        const history = [...directory.get(entry.key)!.history].sort((a, b) =>
+          b.date.localeCompare(a.date),
+        );
+        const accounts = new Map(data.accounts.map((a) => [a.id, a]));
+        open(
+          <Dialog title="Transactions" close={close}>
+            <PayeeActivity
+              name={entry.name}
+              money={money}
+              load={async (offset) => ({
+                total: history.length,
+                items: history.slice(offset, offset + 50).map((t) => {
+                  const account = accounts.get(t.accountId);
+                  return {
+                    id: t.id,
+                    date: calendarDate(t.date, true),
+                    account: account?.name ?? "Unknown account",
+                    currency: account?.currency ?? data.settings.currency,
+                    name: registerPayee(data, t).payee,
+                    original: t.rawPayee || t.payee,
+                    transfer: t.type === "transfer",
+                    amount: t.amount,
+                  };
+                }),
+              })}
+            >
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  close();
+                  go("transactions", { sourceIds: history.map((t) => t.id) });
+                }}
+              >
+                Open in Transactions
+              </button>
+            </PayeeActivity>
+          </Dialog>,
+        );
+      }}
       edit={(item, rows) =>
         open(
           <PayeeForm
@@ -912,7 +957,15 @@ function PayeeList({ query }: { query: string }) {
         save({ kind: "ignorePayees", names: [row.name], ignored: !row.ignored })
       }
       renderIcon={(e) => (
-        <PayeeIcon data={data} name={e.name} payeeId={e.saved?.id} />
+        <PayeeIcon
+          data={data}
+          name={e.name}
+          payeeId={e.saved?.id}
+          lookup={
+            !!e.saved ||
+            directory.get(e.key)!.history.some((t) => t.type !== "transfer")
+          }
+        />
       )}
       renderCategory={(p) => {
         const c = data.categories.find((c) => c.id === p.categoryId);

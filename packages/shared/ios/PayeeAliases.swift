@@ -271,6 +271,15 @@ struct PayeeRecord: Identifiable {
     var last = ""
     var saved = false
     var ignored = false
+    var transactionNames: [String] = []
+    var transactionIDs: [String] = []
+    var transferOnly = false
+
+    func matchedName(_ search: String) -> String? {
+        guard !search.isEmpty, !name.localizedStandardContains(search) else { return nil }
+        return aliases.first { $0.localizedStandardContains(search) }
+            ?? transactionNames.first { $0.localizedStandardContains(search) }
+    }
 
     var detail: String {
         var parts = [String]()
@@ -285,6 +294,7 @@ struct PayeeRecord: Identifiable {
 struct PayeeDirectory<Header: View, Icon: View>: View {
     let records: [PayeeRecord]
     let editable: Bool
+    var showsTransactions = false
     @ViewBuilder let header: () -> Header
     @ViewBuilder let icon: (PayeeRecord) -> Icon
     let open: ([PayeeRecord]) -> Void
@@ -292,7 +302,8 @@ struct PayeeDirectory<Header: View, Icon: View>: View {
     @State private var search = ""
     @State private var choosing = false
     @State private var selection = Set<String>()
-    @State private var filter: Filter = .saved
+    @State private var selectedFilter: Filter?
+    private var filter: Filter { selectedFilter ?? (showsTransactions ? .all : .saved) }
     @Environment(\.dynamicTypeSize) private var size
     private enum Filter: String, CaseIterable {
         case saved = "Saved", new = "Unrecognized", all = "All", ignored = "Ignored"
@@ -307,21 +318,24 @@ struct PayeeDirectory<Header: View, Icon: View>: View {
     }
 
     var body: some View {
+        let query = showsTransactions ? search.trimmingCharacters(in: .whitespacesAndNewlines) : search
+        let includeIgnored = showsTransactions && filter == .all && !query.isEmpty
         let visible = records.filter { row in
-            filter.accepts(row) && (search.isEmpty || row.name.localizedStandardContains(search)
-                || row.aliases.contains { $0.localizedStandardContains(search) })
+            (includeIgnored || filter.accepts(row)) && (query.isEmpty || row.name.localizedStandardContains(query)
+                || row.matchedName(query) != nil)
         }
         List {
             header()
-            Picker("Show", selection: $filter) {
+            Picker("Show", selection: Binding(get: { filter }, set: { selectedFilter = $0 })) {
                 ForEach(Filter.allCases, id: \.self) { option in
-                    Text("\(option.rawValue) (\(records.filter(option.accepts).count))").tag(option)
+                    let count = option == .all && includeIgnored ? records.count : records.filter(option.accepts).count
+                    Text("\(option.rawValue) (\(count))").tag(option)
                 }
             }.pickerStyle(.menu).disabled(choosing)
             if filter == .saved && !choosing && search.isEmpty {
                 let count = records.filter(Filter.new.accepts).count
                 if count > 0 {
-                    Button { filter = .new } label: {
+                    Button { selectedFilter = .new } label: {
                         Label("Review Unrecognized", systemImage: "person.crop.circle.badge.questionmark")
                     }.badge(count)
                 }
@@ -352,12 +366,17 @@ struct PayeeDirectory<Header: View, Icon: View>: View {
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row.name).fontWeight(.medium)
-                                if !row.detail.isEmpty { Text(row.detail).font(.subheadline).foregroundStyle(.secondary) }
+                                if showsTransactions, let match = row.matchedName(query) {
+                                    Text("Matched “\(match)”").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                let detail = showsTransactions && filter == .all && row.saved
+                                    ? ["Saved", row.detail].filter { !$0.isEmpty }.joined(separator: " · ") : row.detail
+                                if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
                                 if !row.defaults.isEmpty { Text(row.defaults).font(.footnote).foregroundStyle(.secondary) }
                             }
                         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(selection.contains(row.id) ? .isSelected : [])
-                        .disabled(!editable && !row.saved || row.ignored)
+                        .disabled(!showsTransactions && (!editable && !row.saved || row.ignored))
                     if !row.saved && editable && !choosing {
                         Menu {
                             if !row.ignored { Button("Set Up or Link", systemImage: "link") { open([row]) } }
@@ -372,7 +391,9 @@ struct PayeeDirectory<Header: View, Icon: View>: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Payee or alias")
+        .searchable(text: $search,
+                    placement: showsTransactions ? .navigationBarDrawer(displayMode: .always) : .automatic,
+                    prompt: showsTransactions ? "Payee, alias or bank name" : "Payee or alias")
         .toolbar {
             if editable {
                 ToolbarItemGroup(placement: .topBarTrailing) {

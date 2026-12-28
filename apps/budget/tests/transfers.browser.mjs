@@ -588,7 +588,38 @@ try {
   await open("Quarterly dividend");
   await expect(link).toBeEnabled();
   await end("Close dialog");
-  await open("Autopay credit");
+  // A previously linked transfer is discoverable, renameable and still linked.
+  const beforeRename = (await records()).transactions.find(
+    (t) => t.id === "auto-credit",
+  );
+  await page.goto(origin + "/#payees");
+  const searchNames = page.getByRole("searchbox", { name: /Search payees/ });
+  await searchNames.fill("Autopay credit");
+  const payeeRow = page
+    .locator("button.pd-line")
+    .filter({ hasText: "Autopay credit" });
+  await expect(payeeRow).toContainText("Unrecognized");
+  await payeeRow.click();
+  await field("Name").fill("Card settlement");
+  await dialog.getByRole("button", { name: /Review 1 past match/ }).click();
+  await expect(dialog.locator(".pa-past")).toContainText("Transfer");
+  await end("Save and update 1");
+  await page.reload();
+  await searchNames.fill("Autopay credit");
+  await expect(payeeRow).toContainText("Card settlement");
+  await button("View 1 transaction for Card settlement").click();
+  await expect(dialog).toContainText("Original · Autopay credit");
+  await expect(dialog).toContainText("Transfer");
+  await checkWidth();
+  await end("Close dialog");
+  const renamed = (await records()).transactions.find(
+    (t) => t.id === "auto-credit",
+  );
+  expect(renamed.transferId).toBe(beforeRename.transferId);
+  expect(renamed.amount).toBe(beforeRename.amount);
+  expect(renamed.type).toBe("transfer");
+  await page.goto(origin + "/#transactions");
+  await open("Card settlement");
   await button("Delete transfer", dialog).click();
   await expect(dialog).toContainText("This removes both sides");
   await end("Delete transfer");

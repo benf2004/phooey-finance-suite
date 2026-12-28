@@ -29,6 +29,7 @@ type Preview = {
     before: string;
     after: string;
     posted: string;
+    transfer?: boolean;
     amount: number;
     currency: string;
   })[];
@@ -89,7 +90,9 @@ export function usePastNames(
         rows={matches.map((row) => ({
           ...row,
           date: row.posted,
-          detail: formatMoney(row.amount, row.currency),
+          detail:
+            (row.transfer ? "Transfer · " : "") +
+            formatMoney(row.amount, row.currency),
         }))}
         selected={ids}
         limit={500}

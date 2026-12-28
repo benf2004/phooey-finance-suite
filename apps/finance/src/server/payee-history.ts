@@ -46,21 +46,26 @@ export function applyChanges(
     400,
     "Duplicate selection.",
   );
+  // Name-only edits (including rule renames and their undo) can touch
+  // linked transfers. Never write their category, type, splits or tags.
+  const classify = after[0]?.tags !== undefined;
+  const trackRule = after[0]?.rule_id !== undefined;
   const statements = guard(
     db,
     `SELECT COUNT(*)=? FROM transactions t JOIN accounts a ON t.account_id=a.id
     JOIN json_each(?) j ON t.id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')
-    WHERE t.deleted=0 AND a.archived=0 AND t.transfer_id IS NULL AND t.payee_manual=0`,
+    WHERE t.deleted=0 AND a.archived=0 AND t.payee_manual=0
+    ${classify ? "AND t.transfer_id IS NULL" : ""}`,
     refs.length,
     JSON.stringify(refs),
   );
-  const rule = after[0]?.tags !== undefined;
   for (let offset = 0; offset < after.length; offset += 50) {
     statements.push(
       db
         .prepare(
           `UPDATE transactions AS t SET payee_label=json_extract(j.value,'$.payee_label'),
-      ${rule ? "category_id=json_extract(j.value,'$.category_id'), type=json_extract(j.value,'$.type'), tags=json_extract(j.value,'$.tags'), rule_id=(SELECT id FROM rules WHERE id=json_extract(j.value,'$.rule_id'))," : ""}
+      ${classify ? "category_id=json_extract(j.value,'$.category_id'), type=json_extract(j.value,'$.type'), tags=json_extract(j.value,'$.tags')," : ""}
+      ${trackRule ? "rule_id=(SELECT id FROM rules WHERE id=json_extract(j.value,'$.rule_id'))," : ""}
       revision=t.revision+1 FROM json_each(?) j WHERE t.id=json_extract(j.value,'$.id')`,
         )
         .bind(JSON.stringify(after.slice(offset, offset + 50))),

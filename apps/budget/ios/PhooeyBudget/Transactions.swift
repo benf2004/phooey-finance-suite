@@ -86,6 +86,7 @@ struct TransactionRow: View {
     let entry: JSON
     var visibleAmount: Int? = nil
     var showDate = true
+    var showOriginal = false
     private var status: String {
         [
             entry["transferOrigin"]["automatic"].bool ? "Linked automatically" : "",
@@ -117,6 +118,11 @@ struct TransactionRow: View {
                 .foregroundStyle(Color.budgetInk)
                 .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
+            if showOriginal, !entry["rawPayee"].string.isEmpty, entry["rawPayee"] != entry["payee"] {
+                Text("Original · \(entry["rawPayee"].string)")
+                    .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    .accessibilityLabel("Original payee \(entry["rawPayee"].string)")
+            }
             if !metadata.isEmpty {
                 Group {
                     if textSize.isAccessibilitySize || account.isEmpty || entry.ledgerType == "transfer"
@@ -184,6 +190,7 @@ struct TransactionDetail: View {
     let entry: JSON
     @State private var editing = false
     @State private var finding: TransferRequest?
+    @State private var renaming: TransferPair?
     @State private var duplicate = false
     @State private var trash = false
     @State private var posting = false
@@ -271,7 +278,7 @@ struct TransactionDetail: View {
                 }
             }
             if rows.contains(where: { $0.id == entry.id }) {
-                TransferSections(finding: $finding, entry: row)
+                TransferSections(finding: $finding, entry: row, rename: { renaming = $0 })
             }
             let keys = ["rawPayee", "groupId", "source", "method", "time", "location", "reference", "occurrence"]
                 .filter { !row[$0].string.isEmpty && ($0 != "rawPayee" || row[$0] != row["payee"]) }
@@ -335,6 +342,7 @@ struct TransactionDetail: View {
             if unit != store.currency { base = (try? store.evaluate("baseValue", [store.data, row])) ?? .null }
         }
         .sheet(item: $finding) { TransferPicker(request: $0) }
+        .sheet(item: $renaming) { TransferPayeeEditor(pair: $0, entry: row) }
         .sheet(isPresented: $editing) { TransactionEditor(entry: row) }
         .sheet(isPresented: $duplicate) { TransactionEditor(prefill: row) }
         .confirmationDialog("Move to Trash?", isPresented: $trash, titleVisibility: .visible) {

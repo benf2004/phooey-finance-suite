@@ -192,6 +192,29 @@ extension FlowTests {
         XCTAssertTrue(app.navigationBars["Category Order"].waitForExistence(timeout: 6))
     }
 
+    func testTransferPayeeActivity() {
+        let app = open("accounts")
+        let organize = app.buttons["Organize"]
+        reveal(organize, in: app)
+        tap(organize)
+        tap(app.buttons["Payees"])
+        let search = app.searchFields.firstMatch
+        tap(search)
+        search.typeText("Card payment")
+        let match = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Card payment'")).firstMatch
+        tap(match)
+        tap(app.buttons["payee.transactions"])
+        let row = app.buttons["payee.transaction.card-out"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Transfer"))
+        capture("PayeeTransfer")
+        tap(row)
+        tap(app.buttons["Rename Payee"])
+        let sheet = app.navigationBars["Rename Payee"].waitForExistence(timeout: 5)
+        capture("RenameTransfer")
+        XCTAssertTrue(sheet)
+    }
+
     func testChooseFluentCategoryIcon() {
         let app = open("accounts")
         let organize = app.buttons["Organize"]

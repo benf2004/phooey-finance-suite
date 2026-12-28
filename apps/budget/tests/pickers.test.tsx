@@ -70,7 +70,8 @@ describe("Searchable ledger fields", () => {
       { type: "expense", payee: " STORE " },
       { type: "expense", payee: "" },
     ]);
-    expect(options.map((o) => o.value)).toEqual(["Le Café", "Store"]);
+    expect(options.map((o) => o.value)).toEqual(["Le Café", "Cash", "Store"]);
+    expect(options[1].transferOnly).toBe(true);
     expect(matchingOptions(options, "LE CAFE")[0].value).toBe("Le Café");
     expect(matchingOptions(options, "cafeteria")[0].value).toBe("Le Café");
     expect(payeeNames(records).has("la cafeteria")).toBe(true);

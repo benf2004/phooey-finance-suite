@@ -7,6 +7,7 @@ import { initial } from "../src/initial";
 import type { Payee, Transaction } from "../src/model";
 import {
   findPayee,
+  payeeDirectory,
   previewPayee,
   previewRun,
   savedPayees,
@@ -156,7 +157,7 @@ it("previews only eligible historical rows and undoes the selected names without
   ];
   const originals = structuredClone(data.transactions);
   const preview = previewPayee(data, payee);
-  expect(preview.map((c) => c.before.id)).toEqual(["one", "two"]);
+  expect(preview.map((c) => c.before.id)).toEqual(["one", "two", "transfer"]);
   expect(() =>
     applyActions(data, { kind: "payee", value: payee, ids: ["manual"] }),
   ).toThrow(/matches changed/);
@@ -293,4 +294,57 @@ it("groups unrecognized names by frequency in the demo and can hide and restore 
     uses,
     last: pending[0].last,
   });
+});
+
+it("searches the names used by the bank and the register without conflating different bank descriptions", () => {
+  const data = fixture();
+  const shop = { id: "shop", name: "Market", aliases: [] };
+  data.payees = [payee, shop];
+  data.transactions = [
+    {
+      ...purchase("a", "Deposit"),
+      type: "transfer",
+      rawPayee: "ACH ROBINHOOD CCB 07",
+    },
+    {
+      ...purchase("b", "Deposit"),
+      type: "transfer",
+      rawPayee: "Local deposit",
+    },
+    {
+      ...purchase("c", "Pocket money"),
+      type: "transfer",
+      rawPayee: "ACH ROBINHOOD CCB 07",
+      payeeEdited: true,
+    },
+    purchase("d", "SQ *Market #27"),
+    {
+      ...purchase("e", "Old payee"),
+      payeeId: "shop",
+      rawPayee: "Market Place",
+    },
+  ];
+  const rows = payeeDirectory(data);
+  expect(rows.get("broker")).toMatchObject({
+    uses: 1,
+    names: ["Deposit", "ACH ROBINHOOD CCB 07"],
+  });
+  expect(rows.get("bank:deposit")).toMatchObject({
+    uses: 1,
+    names: ["Local deposit"],
+  });
+  expect(rows.get("bank:pocket money")).toMatchObject({
+    uses: 1,
+    names: ["ACH ROBINHOOD CCB 07"],
+  });
+  expect(rows.get("shop")).toMatchObject({
+    uses: 2,
+    names: ["SQ *Market #27", "Old payee", "Market Place"],
+  });
+  expect(previewPayee(data, shop).map((c) => c.before.id)).toEqual(["d", "e"]);
+  expect([...rows.values()].flatMap((r) => r.history)).toHaveLength(5);
+  data.payees = [];
+  expect(payeeDirectory(data).get("bank:sq *market #27")?.names).toEqual([
+    "Market",
+  ]);
 });

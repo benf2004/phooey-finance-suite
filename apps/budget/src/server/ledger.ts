@@ -30,6 +30,7 @@ import {
   previewPayee,
   previewRun,
   manuallyNamed,
+  canNameTransfer,
   matches,
 } from "./categorization";
 export { annotate, previewRun } from "./categorization";
@@ -518,7 +519,7 @@ export function applyLedger(data: Data, action: Action): boolean {
         date,
         source: "manual" as const,
       };
-      data.transactions.push(
+      const legs: Transaction[] = [
         {
           ...pair,
           id: crypto.randomUUID(),
@@ -534,7 +535,9 @@ export function applyLedger(data: Data, action: Action): boolean {
           amount: toAmount ?? amount,
           payee: "From " + src.name,
         },
-      );
+      ];
+      for (const leg of legs) annotate(data, leg);
+      data.transactions.push(...legs);
       return true;
     }
     case "categorize": {
@@ -889,6 +892,12 @@ function extendedAction(data: Data, a: Action): boolean {
         to = items.find((p) => p.id === a.to);
       if (!from || !to || from === to)
         throw Error("Choose two different payees.");
+      if (
+        data.transactions.some(
+          (t) => t.payeeId === from.id && !canNameTransfer(t, to.name),
+        )
+      )
+        throw Error("Choose a different payee to keep this transfer linked.");
       const aliases = cleanList([...to.aliases, from.name, ...from.aliases]);
       if (aliases.length > 100) throw Error("Trim the aliases before merging.");
       const tags = cleanList([...(to.tags || []), ...(from.tags || [])]);
@@ -909,8 +918,7 @@ function extendedAction(data: Data, a: Action): boolean {
         ...(data.templates ?? []).map((t) => t.entry),
       ])
         if (
-          t.type !== "transfer" &&
-          !t.transferId &&
+          canNameTransfer(t, to.name) &&
           (t.payeeId === from.id ||
             (!t.payeeId &&
               !manuallyNamed(t) &&

@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import {
+  payeeDirectory,
+  previewPayee,
+  previewRun,
+} from "../src/server/categorization";
 import { initial } from "../src/initial";
 import { applyActions } from "../src/actions";
 import { applyDemo } from "../src/api";
@@ -699,5 +704,222 @@ describe("Split and link", () => {
         applyActions(household(debit, { ...first, ...change }, second), action),
       ).toThrow();
     }
+  });
+});
+
+describe("Transfer payee names", () => {
+  const recipient = {
+    id: "recipient",
+    name: "Card issuer",
+    aliases: ["Payment"],
+    aliasModes: { Payment: "contains" as const },
+    categoryId: "groceries",
+    tags: ["Default"],
+    location: "Branch",
+  };
+  it("groups bank names and renames a selected leg without changing a transfer, including undo and unlink", () => {
+    const d = household(
+      { ...debit, payee: "Card", rawPayee: "ACH Payment 07" },
+      credit,
+    );
+    applyActions(d, { kind: "matchTransfers" });
+    const prior = structuredClone(d.transactions),
+      amounts = calculate(d, day);
+    applyActions(d, { kind: "payee", value: recipient, ids: [] });
+    expect(d.transactions).toEqual(prior);
+    const rows = payeeDirectory(d);
+    expect(rows.get("recipient")).toMatchObject({
+      uses: 1,
+      names: ["Card", "ACH Payment 07"],
+      history: [prior[0]],
+    });
+    expect(rows.get("bank:received")?.history).toEqual([prior[1]]);
+    expect(previewPayee(d, recipient).map((c) => c.before.id)).toEqual(["out"]);
+    applyActions(d, { kind: "payee", value: recipient, ids: ["out"] });
+    expect(d.transactions).toEqual([
+      { ...prior[0], payeeId: "recipient", payee: "Card issuer" },
+      prior[1],
+    ]);
+    expect(calculate(d, day).balances).toEqual(amounts.balances);
+    expect(calculate(d, day).report).toEqual({
+      ...amounts.report,
+      transactions: expect.any(Array),
+    });
+    const id = d.edits!.at(-1)!.id;
+    applyActions(d, { kind: "undoRows", id });
+    expect(d.transactions).toEqual(prior);
+    applyActions(d, { kind: "redoRows", id });
+    applyActions(d, { kind: "unlinkTransfer", left: "out", right: "in" });
+    expect(d.transactions[0]).toMatchObject({
+      payee: "Card issuer",
+      rawPayee: "ACH Payment 07",
+      type: "expense",
+      categoryId: "groceries",
+      amount: debit.amount,
+    });
+  });
+
+  it("counts an expense and three transfers under one payee and previews only the unresolved alias", () => {
+    const known = {
+      payee: recipient.name,
+      payeeId: recipient.id,
+      rawPayee: "ACH Payment",
+    };
+    const d = household(
+      { ...debit, ...known },
+      { ...credit, ...known, id: "first", type: "transfer", payeeEdited: true },
+      {
+        ...credit,
+        ...known,
+        id: "second",
+        type: "transfer",
+        payeeEdited: true,
+      },
+      { ...credit, payee: "ACH Payment", id: "third", type: "transfer" },
+    );
+    applyActions(d, { kind: "payee", value: recipient, ids: [] });
+    const entries = payeeDirectory(d);
+    expect(entries.size).toBe(1);
+    expect(entries.get(recipient.id)).toMatchObject({
+      uses: 4,
+      names: ["ACH Payment"],
+    });
+    expect(previewPayee(d, recipient).map((c) => c.before.id)).toEqual([
+      "third",
+    ]);
+  });
+
+  it("retains a split allocation, including after merging payees", () => {
+    const d = household(debit, credit);
+    applyActions(d, {
+      kind: "splitTransfer",
+      id: debit.id,
+      amount: -40000,
+      parts: [{ id: credit.id, amount: 40000 }],
+    });
+    const original = structuredClone(d.transactions);
+    applyActions(d, [
+      { kind: "payee", value: recipient, ids: [debit.id] },
+      {
+        kind: "payee",
+        value: { id: "issuer", name: "New issuer", aliases: [] },
+        ids: [],
+      },
+      { kind: "mergePayees", from: recipient.id, to: "issuer" },
+    ]);
+    expect(d.transactions).toEqual([
+      {
+        ...original[0],
+        payee: "New issuer",
+        rawPayee: debit.payee,
+        payeeId: "issuer",
+      },
+      original[1],
+    ]);
+    expect(calculate(d, day).report).toMatchObject({
+      expenses: 10000,
+      income: 10000,
+    });
+  });
+
+  it("recognizes new transfers without applying defaults or changing the opposite leg", () => {
+    const d = household();
+    applyActions(d, [
+      {
+        kind: "payee",
+        value: {
+          ...recipient,
+          aliases: ["To card"],
+          aliasModes: { "To card": "exact" },
+        },
+        ids: [],
+      },
+      {
+        kind: "transfer",
+        date: day,
+        from: "checking",
+        to: "card",
+        amount: 100,
+      },
+    ]);
+    const [out, incoming] = d.transactions;
+    expect(out).toMatchObject({
+      payeeId: "recipient",
+      payee: "Card issuer",
+      rawPayee: "To card",
+      type: "transfer",
+      amount: -100,
+    });
+    for (const key of ["categoryId", "tags", "location"])
+      expect(out).not.toHaveProperty(key);
+    expect(incoming).toMatchObject({
+      payee: "From checking",
+      type: "transfer",
+      amount: 100,
+      transferId: out.transferId,
+    });
+    const bad = { ...recipient, name: "Balance adjustment" };
+    expect(previewPayee(d, bad)).toEqual([]);
+    applyActions(d, {
+      kind: "payee",
+      value: { id: "reserved", name: bad.name, aliases: [] },
+      ids: [],
+    });
+    expect(() =>
+      applyActions(d, {
+        kind: "mergePayees",
+        from: recipient.id,
+        to: "reserved",
+      }),
+    ).toThrow(/transfer linked/);
+    applyActions(d, {
+      kind: "unlinkTransfer",
+      left: out.id,
+      right: incoming.id,
+    });
+    expect(d.transactions.every((t) => !t.transferId)).toBe(true);
+  });
+
+  it("limits rule application to pure renames and protects manual transfer names", () => {
+    const d = household(debit, credit);
+    applyActions(d, { kind: "matchTransfers" });
+    const rename = {
+      id: "rename",
+      match: "Payment",
+      categoryId: "",
+      setPayee: "Card issuer",
+    };
+    const mixed = {
+      ...rename,
+      categoryId: "groceries",
+      tags: ["Wrong"],
+      setNote: "Changed",
+      exclude: true,
+    };
+    expect(previewRun(d, mixed)).toEqual([]);
+    const before = structuredClone(d.transactions[0]);
+    applyActions(d, [
+      { kind: "rule", value: rename },
+      { kind: "applyRule", ruleId: "rename", ids: ["out"] },
+    ]);
+    expect(d.transactions[0]).toEqual({
+      ...before,
+      payee: "Card issuer",
+      rawPayee: "Payment",
+      ruleId: "rename",
+      ruleFields: { payee: "rename" },
+    });
+    applyActions(d, {
+      kind: "editTransfer",
+      transferId: before.transferId!,
+      rows: d.transactions.map((t) => ({
+        id: t.id,
+        payee: t.id === "out" ? "My Payment" : t.payee,
+        tags: [],
+        note: "",
+      })),
+    });
+    expect(previewRun(d, rename)).toEqual([]);
+    expect(previewPayee(d, recipient)).toEqual([]);
   });
 });

@@ -47,6 +47,7 @@ import {
 } from "../../src/planned-postings";
 import {
   findPayee,
+  payeeDirectory,
   previewPayee,
   previewRun,
   savedPayees,
@@ -371,6 +372,12 @@ const methods = {
   previewRun,
   findPayee: (payees, name) => findPayee(payees, name) ?? null,
   previewPayee,
+  payeeDirectory: (data) =>
+    [...payeeDirectory(data).values()].map(({ history, ...row }) => ({
+      ...row,
+      history: history.map((t) => t.id),
+      transferOnly: history.length > 0 && history.every((t) => t.type === "transfer" || t.transferId),
+    })),
   savedPayees,
   unrecognizedPayees,
   paymentMatches,

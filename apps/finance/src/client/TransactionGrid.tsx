@@ -186,7 +186,6 @@ export function TransactionGrid({
       key: "payee",
       title: "Payee",
       value: (r) => displayName(r),
-      locked: (r) => r.type === "transfer" || !!r.transfer_id,
       save: (r, v) => patch(r, { field: "payee", value: v }),
     },
     {

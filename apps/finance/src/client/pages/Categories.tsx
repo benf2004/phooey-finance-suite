@@ -429,6 +429,7 @@ function RuleEditor({
       matches: {
         id: string;
         description: string;
+        transfer?: boolean;
         amount: number;
         revision: number;
         currency: string;
@@ -675,7 +676,9 @@ function RuleEditor({
               {preview.limited ? "(first 5,000 scanned)" : ""}
             </h3>
             <p className="inline-note">
-              Manually edited and split transactions are excluded.{" "}
+              {data.set_payee && !data.category_id && !data.tags.length
+                ? "Transfers can be renamed. Manually entered payee names stay unchanged."
+                : "Manually edited transactions, splits and transfers are excluded."}{" "}
               {preview.total > 500 && "Showing the first 500 matches."}
             </p>
             <Button
@@ -709,6 +712,7 @@ function RuleEditor({
                               )
                             }
                           />
+                          {t.transfer && "Transfer · "}
                           {t.description}
                         </label>
                         {data.set_payee && (

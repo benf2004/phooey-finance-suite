@@ -39,7 +39,7 @@ import {
   errorMessage,
 } from "./util";
 import { undoHistory } from "./payee-history";
-import {readPayees, payeeNames, previewPayee, savePayee, undoCorrection} from "./payees";
+import {readPayees, payeeNames, payeeTransactions, previewPayee, savePayee, undoCorrection} from "./payees";
 
 import { checkSyncHistory } from "./sync-history";
 import { readCalendar } from "./calendar";
@@ -269,7 +269,14 @@ app.get("/api/transactions/:id/attachments", async (c) => c.json(await listAttac
 app.post("/api/transactions/:id/attachments", async (c) => c.json(await uploadAttachment(c.env, c.req.param("id"), c.req.raw)));
 app.get("/api/transactions/:id/attachments/:attachmentId", async (c) => downloadAttachment(c.env, c.req.param("id"), c.req.param("attachmentId"), c.req.query("download") === "1"));
 app.delete("/api/transactions/:id/attachments/:attachmentId", async (c) => c.json(await removeAttachment(c.env, c.req.param("id"), c.req.param("attachmentId"))));
-app.get("/api/payee-names", async c => c.json(await payeeNames(c.env.DB)));
+app.get("/api/payee-names", async c => c.json(await payeeNames(c.env.DB, true)));
+app.get("/api/payee-transactions", async (c) => {
+  const { key, offset } = z.object({
+    key: z.string().min(1).max(2048),
+    offset: z.coerce.number().int().nonnegative().safe().default(0),
+  }).parse(c.req.query());
+  return c.json(await payeeTransactions(c.env.DB, key, offset));
+});
 app.post("/api/payees/preview", async c =>
   c.json(await previewPayee(c.get("ledger"),await readJSON(c.req.raw,128000))));
 app.post("/api/payees/undo", async c => {

@@ -493,7 +493,9 @@ try {
     },
   });
   await page.goto(url + "/payees");
-  const payee = page.getByRole("button", { name: /Studio Paper/ });
+  const payee = page
+    .locator("button.pd-line")
+    .filter({ hasText: "Studio Paper" });
   await payee.click();
   await expect(removeTag("Agency, West")).toBeVisible();
   const defaults = page.getByRole("combobox", { name: "Default tags" });
@@ -525,13 +527,21 @@ try {
   for (const id of ["paper1", "paper2"]) {
     await db
       .prepare(
-        "INSERT INTO transactions(id,account_id,posted,description,merchant,amount,type,source) VALUES(?,?,'2026-01-10','Paper Depot','Paper Depot',-1200,'expense','csv')",
+        "INSERT INTO transactions(id,account_id,posted,description,merchant,amount,type,source) VALUES(?,?,'2026-01-10',?,'Paper Depot',-1200,?,'csv')",
       )
-      .bind(id, account.id)
+      .bind(
+        id,
+        account.id,
+        id === "paper1" ? "Paper Depot" : "Statement branch 27",
+        id === "paper1" ? "expense" : "transfer",
+      )
       .run();
   }
   await page.reload();
-  await page.getByRole("button", { name: /Paper Depot/ }).click();
+  await page
+    .locator("button.pd-line")
+    .filter({ hasText: "Paper Depot" })
+    .click();
   await page.getByRole("button", { name: "How aliases work" }).click();
   await expect(
     page.getByRole("dialog", { name: "How aliases work" }),
@@ -545,6 +555,7 @@ try {
   const past = page.locator(".pa-past input");
   await expect(past.first()).toBeChecked();
   await expect(past.last()).toBeChecked();
+  await expect(page.locator(".pa-past")).toContainText("Transfer");
   await past.first().uncheck();
   await page.getByRole("combobox", { name: "Link to existing payee" }).click();
   await page.getByRole("combobox", { name: "Search payees" }).fill("Studio");
@@ -562,6 +573,22 @@ try {
     "Agency, West",
     "Supplies",
   ]);
+  const searchPayees = page.getByRole("searchbox", { name: "Search payees" });
+  await searchPayees.fill("Statement branch 27");
+  await expect(payee).toContainText("Statement branch 27");
+  await page
+    .getByRole("button", { name: "View 2 transactions for Studio Paper" })
+    .click();
+  const activity = page.getByRole("dialog", {
+    name: "Transactions",
+    exact: true,
+  });
+  await expect(activity.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    activity.getByRole("listitem").filter({ hasText: "Statement branch 27" }),
+  ).toContainText("Transfer");
+  await page.keyboard.press("Escape");
+  await searchPayees.clear();
   await page.getByRole("button", { name: "Undo changes" }).click();
   await expect(page.getByText("Past transactions restored")).toBeVisible();
 

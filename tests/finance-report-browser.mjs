@@ -199,6 +199,18 @@ try {
   await page.getByRole("button", { name: "Toggle navigation" }).click();
   await navigation.getByRole("link", { name: "Payees" }).click();
   await expect(navigation).toHaveCount(0);
+  const activityLink = page.getByRole("button", {
+    name: "View 1 transaction for Paper & Ink",
+  });
+  await activityLink.click();
+  const activity = page.getByRole("dialog", {
+    name: "Transactions",
+    exact: true,
+  });
+  await expectPopup(activity);
+  await expect(activity.getByRole("listitem")).toContainText("Paper & Ink");
+  await page.keyboard.press("Escape");
+  await expect(activityLink).toBeFocused();
   const newPayee = page.getByRole("button", { name: "New payee" });
   await newPayee.click();
   const payee = page.getByRole("dialog", { name: "New payee" });

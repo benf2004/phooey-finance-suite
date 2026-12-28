@@ -50,6 +50,22 @@ const withTags = (tx: StoredTransaction): Transaction => ({
   ...tx,
   tags: tagsSchema.parse(JSON.parse(tx.tags)),
 });
+function renameOnly(rule: Pick<Rule, "set_payee" | "category_id" | "tags">) {
+  return !!rule.set_payee && !rule.category_id && !rule.tags?.length;
+}
+
+// Keep preview and apply on the same eligible set. A linked leg can be
+// manually paired without the user editing its payee.
+function ruleEligibility(
+  rule: Pick<Rule, "set_payee" | "category_id" | "tags">,
+) {
+  return `t.deleted=0 AND t.payee_manual=0 AND a.archived=0
+    AND NOT EXISTS(SELECT 1 FROM tax_payments p WHERE p.transaction_id=t.id)
+    AND ((t.user_edited=0 AND t.type!='transfer' AND t.transfer_id IS NULL
+          AND NOT EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id))
+         ${renameOnly(rule) ? "OR t.type='transfer' OR t.transfer_id IS NOT NULL" : ""})`;
+}
+
 export function ruleMatches(
   rule: Rule,
   tx: {
@@ -809,30 +825,36 @@ export class Ledger {
       label = data.merchant || merchantName(data.description);
       manual = 1;
     }
-    if (!existing && !data.splits.length && data.type !== "transfer") {
+    const transfer = data.type === "transfer" || !!options.match;
+    if (!existing && (!data.splits.length || transfer)) {
       const { rows, frozen } = await readPayees(this.db);
       const matched = data.payee ?? recognize(rows, data).payee?.name;
-      rule = (await this.rules()).find((r) =>
-        ruleMatches(r, {
-          ...data,
-          payee: matched || merchantName(data.merchant || data.description),
-        }),
+      rule = (await this.rules()).find(
+        (r) =>
+          (!transfer || renameOnly(r)) &&
+          ruleMatches(r, {
+            ...data,
+            payee: matched || merchantName(data.merchant || data.description),
+          }),
       );
       // Explicit fields always win. A supplied category still permits a
       // rename or tags, but a category-only rule has no work to do.
       if (data.category_id && !rule?.set_payee && !rule?.tags?.length)
         rule = undefined;
-      if (!data.category_id && rule?.category_id) {
-        data.category_id = rule.category_id;
-        data.type = categories.find((c) => c.id === data.category_id)!.type;
-      }
-      if (rule?.tags?.length && data.tags === undefined) data.tags = rule.tags;
       label =
         data.payee ?? (rule?.set_payee || matched || (frozen ? "" : null));
-      Object.assign(
-        data,
-        defaults(rows, { ...data, payee_label: label }, categories),
-      );
+      if (!transfer) {
+        if (!data.category_id && rule?.category_id) {
+          data.category_id = rule.category_id;
+          data.type = categories.find((c) => c.id === data.category_id)!.type;
+        }
+        if (rule?.tags?.length && data.tags === undefined)
+          data.tags = rule.tags;
+        Object.assign(
+          data,
+          defaults(rows, { ...data, payee_label: label }, categories),
+        );
+      }
     }
     data.tags ??= existing?.tags ?? ["Business"];
     const key = options.id ?? id(),
@@ -1364,7 +1386,10 @@ export class Ledger {
     const rows = (
       await this.db
         .prepare(
-          "SELECT t.id,t.description,t.merchant,t.payee_label,t.posted,t.account_id,t.amount,t.revision,a.currency FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE t.deleted=0 AND t.user_edited=0 AND t.payee_manual=0 AND a.archived=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM tax_payments p WHERE p.transaction_id=t.id) AND NOT EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id) ORDER BY t.posted DESC LIMIT 5000",
+          `SELECT t.id,t.description,t.merchant,t.payee_label,t.posted,t.account_id,t.amount,t.revision,a.currency,
+            (t.type='transfer' OR t.transfer_id IS NOT NULL) AS transfer
+          FROM transactions t JOIN accounts a ON a.id=t.account_id
+          WHERE ${ruleEligibility(data)} ORDER BY t.posted DESC LIMIT 5000`,
         )
         .all<{
           id: string;
@@ -1374,11 +1399,16 @@ export class Ledger {
           amount: number;
           revision: number;
           currency: string;
+          transfer: number;
         }>()
     ).results;
     const original = await legacyPayees(this.db);
     const matches = rows
-      .map((t) => ({ ...t, payee: displayPayee(original, t) }))
+      .map((t) => ({
+        ...t,
+        transfer: !!t.transfer,
+        payee: displayPayee(original, t),
+      }))
       .filter((t) =>
         ruleMatches({ ...data, id: "preview", enabled: +data.enabled }, t),
       );
@@ -1402,7 +1432,7 @@ export class Ledger {
         `SELECT t.id,t.description,t.merchant,t.account_id,t.amount,t.revision,t.payee_label,t.rule_id,t.category_id,t.type,t.tags
        FROM transactions t JOIN accounts a ON a.id=t.account_id
        JOIN json_each(?) j ON t.id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')
-       WHERE t.deleted=0 AND t.user_edited=0 AND t.payee_manual=0 AND a.archived=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM tax_payments p WHERE p.transaction_id=t.id) AND NOT EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id)`,
+       WHERE ${ruleEligibility(rule)}`,
       )
       .bind(JSON.stringify(selected))
       .all<
@@ -1424,6 +1454,26 @@ export class Ledger {
       409,
       "Matches changed. Preview the rule again.",
     );
+    if (renameOnly(rule)) {
+      const before = matched.map(({ id, revision, payee_label, rule_id }) => ({
+        id,
+        revision,
+        payee_label,
+        rule_id,
+      }));
+      const { statements, undoId } = applyChanges(
+        this,
+        "rule.apply",
+        before,
+        before.map((tx) => ({
+          ...tx,
+          payee_label: rule.set_payee!,
+          rule_id: rule.id,
+        })),
+      );
+      await this.db.batch(statements);
+      return { updated: matched.length, undoId };
+    }
     const before = matched.map(
       ({ id, revision, payee_label, category_id, type, rule_id, tags }) => ({
         id,

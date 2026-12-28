@@ -73,6 +73,69 @@ final class LedgerTests: XCTestCase {
     }
 
 
+    func testTransferPayeeDirectoryPreservesBankNamesAndBothLegs() throws {
+        var fixture = try Fixture()
+        var payment = fixture.entry("outgoing-transfer", amount: -7400)
+        payment["payee"] = "ACH TEST CO 401"
+        var deposit = fixture.entry("incoming-transfer", amount: 7400, account: "savings")
+        deposit["payee"] = "Test deposit"
+        fixture.data["transactions"] = .array(fixture.data["transactions"].array + [payment, deposit])
+        try fixture.save(["kind": "matchTransfers"])
+        let before = try XCTUnwrap(fixture.data["transactions"].array.first { $0.id == payment.id })
+        XCTAssertEqual(before["type"], "transfer")
+        let payee: JSON = ["id": "test-transfer", "name": "Company", "aliases": ["TEST CO"],
+                           "aliasModes": ["TEST CO": "contains"]]
+        let preview = try fixture.engine.call("previewPayee", [fixture.data, payee])
+        XCTAssertEqual(preview.array.map { $0["before"].id }, [payment.id])
+        try fixture.save(["kind": "payee", "value": payee, "ids": [payment["id"]]])
+        let after = try XCTUnwrap(fixture.data["transactions"].array.first { $0.id == payment.id })
+        XCTAssertEqual(after["payee"], "Company")
+        XCTAssertEqual(after["rawPayee"], payment["payee"])
+        for key in ["type", "amount", "transferId", "transferOrigin"] {
+            XCTAssertEqual(before[key], after[key], key)
+        }
+
+        let directory = try fixture.engine.call("payeeDirectory", [fixture.data]).array
+        let saved = try XCTUnwrap(directory.first { $0["key"] == payee["id"] })
+        XCTAssertEqual(saved["history"], [payment["id"]])
+        XCTAssertEqual(saved["uses"], 1)
+        XCTAssertTrue(saved["transferOnly"].bool)
+        XCTAssertEqual(saved["saved"]["name"], payee["name"])
+        let row = PayeeRecord(id: payee.id, name: saved["name"].string, aliases: payee["aliases"].array.map(\.string),
+                              transactionNames: saved["names"].array.map(\.string))
+        XCTAssertEqual(row.matchedName("401"), payment["payee"].string)
+        XCTAssertEqual(row.matchedName("test co"), "TEST CO")
+        XCTAssertNil(row.matchedName("company"))
+        let other = try XCTUnwrap(directory.first { $0["name"] == deposit["payee"] })
+        XCTAssertEqual(other["history"], [deposit["id"]])
+        XCTAssertTrue(other["saved"].isNull)
+    }
+
+    func testRenameLinkedPayeeChangesOnlyOneSide() throws {
+        var fixture = try Fixture()
+        var payment = fixture.entry("payment", amount: -1299)
+        payment["note"] = "Keep this note"
+        payment["tags"] = ["keep"]
+        let deposit = fixture.entry("deposit", amount: 1299, account: "savings")
+        fixture.data["transactions"] = .array(fixture.data["transactions"].array + [payment, deposit])
+        try fixture.save(["kind": "matchTransfers"])
+        let revision = fixture.data["revision"]
+        let rows = Dictionary(uniqueKeysWithValues: fixture.data["transactions"].array.map { ($0.id, $0) })
+        let detail = try fixture.engine.call("transferMatches", [fixture.data, deposit["id"]])
+        let pair = try XCTUnwrap(TransferPair(item: detail["items"][0], rows: rows, revision: revision))
+        XCTAssertThrowsError(try pair.rename(payment.id, to: "Changed", revision: .int(revision.int + 1)))
+        XCTAssertThrowsError(try pair.rename("unrelated", to: "Changed", revision: revision))
+        try fixture.save(try pair.rename(payment.id, to: "Updated payee", revision: revision))
+        let history = fixture.data["transactions"].array
+        XCTAssertEqual(history.first { $0.id == deposit.id }, rows[deposit.id])
+        let updated = try XCTUnwrap(history.first { $0.id == payment.id })
+        XCTAssertEqual(updated["payee"], "Updated payee")
+        XCTAssertEqual(updated["rawPayee"], payment["payee"])
+        for key in ["type", "transferId", "amount", "accountId", "note", "tags"] {
+            XCTAssertEqual(updated[key], pair.outgoing[key], key)
+        }
+    }
+
     func testRegisterGroupsInDateOrderWithoutCombiningCurrencies() {
         let records: [JSON] = [
             ["id": "a", "date": "2026-08-12", "currency": "EUR", "amount": -1950],

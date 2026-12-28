@@ -288,7 +288,7 @@ export function TransactionForm({
   );
   const offer =
     !!t &&
-    draft.type !== "transfer" &&
+    !t.transferId &&
     renamed.length > 0 &&
     renamed.length <= 100 &&
     !!raw &&
@@ -314,6 +314,7 @@ export function TransactionForm({
             .map(({ before, after }) => ({
               id: before.id,
               date: before.date,
+              detail: before.type === "transfer" ? "Transfer" : undefined,
               before: before.payee,
               after: after.payee,
             }))
@@ -375,6 +376,7 @@ export function TransactionForm({
           : -value.amount,
       };
       return save([
+        ...selected,
         // Save draft metadata before pairing, but let linkTransfer capture
         // the existing classification as the before-image for Unlink.
         ...(changed
