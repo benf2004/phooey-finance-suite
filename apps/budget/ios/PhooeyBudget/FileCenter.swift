@@ -515,6 +515,7 @@ private struct StatementImport: View {
     @State private var work = ""
     @State private var issue: String?
     @State private var confirm = false
+    private var replacements: Int { preview?.decisions.values.filter { $0 == "replace" }.count ?? 0 }
     private var accounts: [JSON] { store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool } }
 
     var body: some View {
@@ -526,6 +527,8 @@ private struct StatementImport: View {
                     configure
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollContentBackground(.hidden).background(Color.budgetCanvas)
             .navigationTitle(preview == nil ? "Import Statement" : "Review Import")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -556,12 +559,19 @@ private struct StatementImport: View {
                 Text(issue ?? "")
             }
             .confirmationDialog(
-                "Import \(preview?.count ?? 0) transactions?", isPresented: $confirm, titleVisibility: .visible
+                preview?.count == 1 ? "Import 1 transaction?" : "Import \(preview?.count ?? 0) transactions?",
+                isPresented: $confirm, titleVisibility: .visible
             ) {
-                Button("Import") { submit() }
-            } message: {
-                let replacements = preview?.decisions.values.filter { $0 == "replace" }.count ?? 0
                 if replacements > 0 {
+                    Button("Import and Replace", role: .destructive) { submit() }
+                } else {
+                    Button("Import") { submit() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if replacements == 1 {
+                    Text("This replaces one existing transaction with the imported details.")
+                } else if replacements > 1 {
                     Text("This replaces \(replacements) existing transactions with the imported details.")
                 } else {
                     Text("Only the selected rows will be imported.")
@@ -792,8 +802,15 @@ private struct ImportReview: View {
         Section {
             LabeledContent("Selected", value: "\(selection.count) of \(selection.rows.count)").font(.headline)
             if !selection.issues.isEmpty {
-                Text("\(selection.issues.count - selection.invalid) possible duplicates · \(selection.invalid) invalid")
-                    .foregroundStyle(.secondary)
+                let duplicates = selection.issues.count - selection.invalid
+                if duplicates > 0 {
+                    Text(duplicates == 1 ? "1 possible duplicate" : "\(duplicates) possible duplicates")
+                        .foregroundStyle(.secondary)
+                }
+                if selection.invalid > 0 {
+                    Label(selection.invalid == 1 ? "1 invalid row" : "\(selection.invalid) invalid rows",
+                          systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                }
                 Toggle("Only Show Issues", isOn: $issuesOnly).onChange(of: issuesOnly) { page = 0 }
             }
             Menu {

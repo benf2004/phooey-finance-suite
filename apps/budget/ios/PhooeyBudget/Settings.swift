@@ -308,6 +308,7 @@ private struct HouseholdSharing: View {
     private struct Change: Identifiable {
         let id = UUID()
         let label: String
+        let action: String
         let explanation: String
         let path: String
         let method: String
@@ -348,7 +349,7 @@ private struct HouseholdSharing: View {
                                     Button("Make \(next.capitalized)") {
                                         change = Change(
                                             label: "Change \(member["name"].string) to \(next.capitalized)?",
-                                            explanation: next == "viewer"
+                                            action: "Change Role", explanation: next == "viewer"
                                                 ? "Editing access ends immediately."
                                                 : "They can edit shared records and import statements.",
                                             path: "/members/" + member.id, method: "PATCH",
@@ -357,7 +358,7 @@ private struct HouseholdSharing: View {
                                     Button("Remove Member", role: .destructive) {
                                         change = Change(
                                             label: "Remove \(member["name"].string)?",
-                                            explanation: "Access ends. Past entries stay.",
+                                            action: "Remove Member", explanation: "Access ends. Past entries stay.",
                                             path: "/members/" + member.id, method: "DELETE")
                                     }
                                 } label: {
@@ -382,7 +383,7 @@ private struct HouseholdSharing: View {
                                 Button("Revoke Invitation", role: .destructive) {
                                     change = Change(
                                         label: "Revoke Invitation?",
-                                        explanation: "The link stops working immediately.",
+                                        action: "Revoke Invitation", explanation: "The link stops working immediately.",
                                         path: "/invitations/" + invite.id, method: "DELETE")
                                 }.disabled(busy || !store.online)
                             }
@@ -392,7 +393,8 @@ private struct HouseholdSharing: View {
             } else {
                 Button("Leave Household", role: .destructive) {
                     change = Change(
-                        label: "Leave Household?", explanation: "You’ll lose access to all household records.",
+                        label: "Leave Household?", action: "Leave Household",
+                        explanation: "You’ll lose access to all household records.",
                         path: "/leave", method: "POST")
                 }.disabled(!store.online || busy || !store.entries.isEmpty)
                 if !store.entries.isEmpty {
@@ -408,7 +410,7 @@ private struct HouseholdSharing: View {
             change?.label ?? "", isPresented: Binding(get: { change != nil }, set: { if !$0 { change = nil } }),
             presenting: change
         ) { decision in
-            Button(decision.destructive ? "Confirm" : "Change Role", role: decision.destructive ? .destructive : nil) {
+            Button(decision.action, role: decision.destructive ? .destructive : nil) {
                 Task { await reload(decision) }
             }
             Button("Cancel", role: .cancel) {}
@@ -498,7 +500,9 @@ private struct InviteMember: View {
                             .disabled(
                                 (store.server.isHosted && !email.contains("@")) || !store.online || !store.isOwner
                                     || busy)
-                        if let alert { Text(alert).foregroundStyle(.red) }
+                        if let alert {
+                            Label(alert, systemImage: "exclamationmark.triangle").foregroundStyle(.primary)
+                        }
                     } footer: {
                         Text(
                             store.server.isHosted
@@ -507,6 +511,8 @@ private struct InviteMember: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollContentBackground(.hidden).background(Color.budgetCanvas)
             .navigationTitle("Invite Member").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
