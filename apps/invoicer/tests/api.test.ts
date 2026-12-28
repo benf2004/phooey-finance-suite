@@ -52,6 +52,21 @@ describe('business isolation and integration keys',()=>{
     expect(db.prepare("SELECT next_number FROM counters WHERE id='default'").get()!.next_number).toBe(42);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
+  it('finds draft numbers shown in history without crossing businesses or statuses', async () => {
+    const {request} = fixture();
+    const other = (await request('/api/v1/businesses','POST',{name:'Another studio'})).value;
+    const body = {...input, invoiceNumber:'Studio-708', status:'draft'};
+    const draft = (await request('/api/v1/invoices','POST',body)).value;
+    expect(draft.number).toBe(body.invoiceNumber);
+    expect((await request('/api/v1/invoices','POST',body,undefined,other.id)).status).toBe(201);
+    const search = '/api/v1/invoices?q=dio-708';
+    const results = (await request(search + '&status=draft')).value;
+    expect(results.total).toBe(1);
+    expect(results.items[0].id).toBe(draft.id);
+    expect((await request(search + '&status=issued')).value.total).toBe(0);
+    const issued = (await request('/api/v1/invoices','POST',{...input,status:'issued'})).value;
+    expect((await request('/api/v1/invoices?q=' + issued.number)).value.items[0].id).toBe(issued.id);
+  });
   it('isolates invoices, customers, presets, settings and numbering, including forged ids',async()=>{
     const {request}=fixture();
     const b = (await request('/api/v1/businesses','POST',{name:'Second studio'})).value;

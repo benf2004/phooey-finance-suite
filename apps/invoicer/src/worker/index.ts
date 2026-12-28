@@ -217,7 +217,8 @@ app.get('/api/v1/invoices', async c => {
   const status = z.enum(['all', 'draft', 'issued', 'paid', 'void', 'overdue']).parse(c.req.query('status') || 'all');
   const where = ['business_id = ?', c.req.query('archived') === 'true' ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
   const params: (string | number)[] = [c.get('businessId')];
-  if (q) { where.push("(instr(lower(COALESCE(number, '') || ' ' || json_extract(document, '$.billTo.name')), lower(?)) > 0)"); params.push(q); }
+  // Drafts display the document number until the issue trigger assigns the column.
+  if (q) { where.push("(instr(lower(COALESCE(number, json_extract(document, '$.invoiceNumber'), '') || ' ' || json_extract(document, '$.billTo.name')), lower(?)) > 0)"); params.push(q); }
   if (status === 'draft' || status === 'void') { where.push('state = ?'); params.push(status); }
   if (status === 'issued') where.push("state = 'issued' AND amount_paid < json_extract(totals, '$.total')");
   if (status === 'paid') where.push("state = 'issued' AND amount_paid = json_extract(totals, '$.total')");
