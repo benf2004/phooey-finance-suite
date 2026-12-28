@@ -21,7 +21,7 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-## phooey! budget
+## phooey! budget - for web and iOS
 
 How much can you spend on groceries before payday? Budget shows what you planned, what you spent, and what's left. You can plan on your own or share a budget with your household.
 
@@ -36,7 +36,7 @@ How much can you spend on groceries before payday? Budget shows what you planned
 
 [Explore phooey! budget](https://getbudget.phooey.foo/) · [Create your first budget](https://docs.phooey.foo/budget/create-a-budget/)
 
-## phooey! finance
+## phooey! finance - for web
 
 See what your business earned after expenses. Finance brings your bank and card transactions together so you can follow your profit month by month and find the receipts behind the numbers.
 
@@ -52,7 +52,7 @@ See what your business earned after expenses. Finance brings your bank and card 
 
 [Explore phooey! finance](https://getfinance.phooey.foo/) · [Import a bank statement](https://docs.phooey.foo/finance/import-csv/)
 
-## phooey! invoicer
+## phooey! invoicer - for web
 
 Turn a list of hours, materials, or services into a PDF you can send to a client. When a payment comes in, record it in Invoicer to see who still owes you money.
 
