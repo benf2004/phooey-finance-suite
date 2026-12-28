@@ -1,3 +1,4 @@
+import { subscriptionPilot } from "./subscription-rollout";
 import { headroom } from "./shards";
 import { maintenance } from "../../../packages/shards/storage";
 import { isPlan } from "./pricing";
@@ -352,7 +353,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
   if (isApp && p.startsWith("/cloud/native/personal/") && req.method==="POST") {
     checkOrigin(req);
     const personal=await customer(env,req,"budget_portal");
-    assert(personal && await budgetLoginFor(env,personal.id,"personal"),401,"Confirm your Budget identity again.");
+    assert(personal && subscriptionPilot(env, personal.id) && await budgetLoginFor(env,personal.id,"personal"),401,"Confirm your Budget identity again.");
     const action=p.slice("/cloud/native/personal/".length);
     if(action==="sessions")return activeSessions(req,env,personal,"budget_portal");
     assert(["name","backup-email","backup-phone"].includes(action),404,"Unknown setting.");
@@ -362,7 +363,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if(!read)checkOrigin(req);
     const personal=await customer(env,req,"budget_portal");
     const account=personal??await customer(env,req);
-    assert(account,401,"Confirm your identity again.");
+    assert(account && subscriptionPilot(env, account.id),401,"Confirm your identity again.");
     return closurePage(req,env,account,ctx,true,!!personal);
   }
   if (isPortal && p === "/cloud/webhook" && req.method === "POST")

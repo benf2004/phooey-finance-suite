@@ -344,6 +344,7 @@ for (const mode of ["budget", "mixed"]) {
       const { env, raw, group, inv } = await setup(1, []);
       const house = env as unknown as Env;
       Object.assign(env, {
+        STOREKIT_ENVIRONMENT: "Sandbox",
         BUDGET_ORIGIN: "https://budget.example.test",
         BUDGET_SECRET: "x".repeat(48),
         FILES: {},

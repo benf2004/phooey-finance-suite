@@ -1,3 +1,4 @@
+import { sandboxCustomer, subscriptionPilot } from "./subscription-rollout";
 import { SignJWT, importPKCS8, decodeJwt } from "jose";
 import { z } from "zod";
 import { assert, now, readJSON } from "../../finance/src/server/util";
@@ -34,7 +35,7 @@ export async function preparePurchase(
         .parse(product)
     ];
   assert(
-    configured(env),
+    configured(env) && subscriptionPilot(env, c.id),
     503,
     "App Store purchases are temporarily unavailable.",
   );
@@ -97,15 +98,14 @@ export async function syncApple(
   assert(customer, 409, wrongOwner);
   // Only an operator can designate disposable App Review accounts. Never
   // select the Apple endpoint from a client or notification environment.
-  const review = env.STOREKIT_SANDBOX_CUSTOMERS?.split(",").some(
-    (id) => id.trim() === customer,
-  );
+  const review = sandboxCustomer(env, customer);
   const environment = review ? "Sandbox" : env.STOREKIT_ENVIRONMENT!;
   assert(
     !previous || previous.environment === environment,
     409,
     "Subscription environment changed.",
   );
+  assert(subscriptionPilot(env, customer), 403, "Purchases are unavailable.");
   const token = await new SignJWT({ bid: bundle })
     .setProtectedHeader({ alg: "ES256", kid: env.STOREKIT_KEY_ID, typ: "JWT" })
     .setIssuer(env.STOREKIT_ISSUER!)

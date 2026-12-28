@@ -1,3 +1,4 @@
+import { sandboxCustomer, subscriptionPilot } from "./subscription-rollout";
 import {
   AppError,
   assert,
@@ -13,6 +14,7 @@ import {
   type HostedEnv,
 } from "./control";
 import {
+  trialDays,
   annualPrices,
   isAnnualPrice,
   isPlan,
@@ -23,6 +25,10 @@ import { reconcileGift } from "./gifts";
 
 import { stripe } from "./stripe-call";
 export { eligibleForTrial } from "./trials";
+const legacyOffer = (env: HostedEnv, c: Customer) =>
+  !subscriptionPilot(env, c.id) && !c.subscription && !c.paid_until &&
+  !c.trial_ends_at && !c.budget_trial_until && !c.finance_trial_until
+    ? `finance-${trialDays}-days-no-card` : undefined;
 export async function refreshCheckout(env: HostedEnv, c: Customer) {
   if (!c.checkout_id || !c.stripe_customer) return;
   const session = await stripe(
@@ -32,6 +38,7 @@ export async function refreshCheckout(env: HostedEnv, c: Customer) {
   if (session.customer !== c.stripe_customer) return;
   if (session.status === "complete" && session.subscription) {
     await reconcile(env, session.subscription, c.id);
+    if (!subscriptionPilot(env, c.id)) return;
     // Only clear the exact checkout after its subscription was recorded.
     // Otherwise a stale link can block switching after the paid term ends.
     await env.CONTROL.prepare(
@@ -302,6 +309,7 @@ export async function checkout(
     409,
     "Your account already has complimentary access.",
   );
+  assert(!sandboxCustomer(env, c.id), 409, "Use the App Store sandbox for this test account.");
   assert((c.apple_until??0)<=now() && c.paid_until <= now(), 409, "Your subscription is already active.");
   assert(isPlan(plan), 400, "Choose Budget, Finance or Finance with Budget.");
   if (c.subscription) {
@@ -344,7 +352,7 @@ export async function checkout(
     if (prior.status === "open") {
       if (
         prior.metadata?.price === priceId &&
-        !prior.metadata.offer
+        (prior.metadata.offer ?? undefined) === legacyOffer(env, c)
       )
         return prior.url as string;
       // Replace links issued under a different price or trial offer.
@@ -402,11 +410,21 @@ export async function checkout(
     .bind(id(), plan, c.id, now(), plan)
     .first<Customer>();
   assert(attempt, 409, "The subscription has changed. Refresh your account.");
+  const offer = legacyOffer(env, attempt);
   const session = await stripe(
     env,
     "checkout/sessions",
     {
       mode: "subscription",
+      ...(offer
+        ? {
+            "subscription_data[trial_period_days]": String(trialDays),
+            "subscription_data[trial_settings][end_behavior][missing_payment_method]":
+              "cancel",
+            "metadata[offer]": offer,
+            payment_method_collection: "if_required",
+          }
+        : {}),
       "payment_method_types[0]": "card",
       "automatic_tax[enabled]":
         env.STRIPE_AUTOMATIC_TAX === "true" ? "true" : "false",
@@ -421,7 +439,7 @@ export async function checkout(
       success_url: portal(env) + "/cloud/account?checkout=complete",
       cancel_url: portal(env) + "/cloud/account?plan=" + plan,
     },
-    "paid-checkout-" +
+    (subscriptionPilot(env, c.id) ? "paid-checkout-" : (offer ? offer + "-" : "") + "checkout-") +
       attempt.checkout_attempt +
       "-" +
       priceId,

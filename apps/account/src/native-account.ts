@@ -1,3 +1,4 @@
+import { subscriptionPilot } from "./subscription-rollout";
 import { z } from "zod";
 import { assert, hash, now, readJSON } from "../../finance/src/server/util";
 import { checkOrigin, rateLimit } from "../../finance/src/server/auth";
@@ -25,6 +26,11 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
       .first<Customer>();
   const c = await load();
   assert(c, 401, "Sign in again to manage your plan.");
+  assert(
+    subscriptionPilot(env, c.id),
+    403,
+    "Native plans are not yet available.",
+  );
   await rateLimit(db, "storekit:" + c.id, 90, 300);
   if (await budgetLoginFor(env, c.id, "personal")) {
     const request = z
@@ -114,7 +120,7 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
     readCookie(req, personal ? "budget_portal" : "session"),
   );
   assert(
-    c && (await freshSession(env, session)),
+    c && subscriptionPilot(env, c.id) && (await freshSession(env, session)),
     401,
     "Confirm your identity again.",
   );

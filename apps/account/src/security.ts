@@ -1,3 +1,4 @@
+import { subscriptionPilot } from "./subscription-rollout";
 import {
   generateRegistrationOptions,
   generateAuthenticationOptions,
@@ -345,6 +346,7 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   const scoped = isPost && ["/register/options","/register/finish","/remove-key","/rename-key","/setup-code","/confirm-code","/remove-code"].includes(path)
     && !readCookie(req,"session") && !!readCookie(req,"budget_portal");
   const c = await customer(env, req, scoped?"budget_portal":"session");
+  if (scoped) assert(c && subscriptionPilot(env, c.id), 403, "Unavailable.");
   const setupNext = path === "/setup" ? url.searchParams.get("next") : null;
   const resumeSetup = setupNext
     ? encodeURIComponent(setupDestination(setupNext))

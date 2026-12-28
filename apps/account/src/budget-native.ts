@@ -1,3 +1,4 @@
+import { subscriptionPilot } from "./subscription-rollout";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
@@ -59,7 +60,7 @@ export async function budgetProvider(
   const session = await hash(readCookie(req, "session"));
   if (linking)
     assert(
-      owner && (await freshSession(env, session)),
+      owner && subscriptionPilot(env, owner.id) && (await freshSession(env, session)),
       403,
       "Confirm your identity again.",
     );

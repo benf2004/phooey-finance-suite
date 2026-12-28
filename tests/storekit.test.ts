@@ -404,3 +404,65 @@ it("retires an abandoned Stripe checkout before starting a Phooey trial", async 
   expect(provider).toHaveBeenCalledTimes(2);
   expect(current()).toMatchObject({ checkout_id: null, trial_plan: "budget" });
 });
+
+it("isolates the sandbox by authenticated customer and preserves ordinary Stripe trials", async () => {
+  const { env, request, cookie, mobile, current, web } = await setup();
+  const view = async () =>
+    (
+      await request(app + "/cloud/account?plan=budget", {
+        headers: { Cookie: cookie },
+      })
+    ).text();
+  Object.assign(env, {
+    STOREKIT_ENVIRONMENT: "Production",
+    STOREKIT_SANDBOX_CUSTOMERS: "owner-other",
+    STOREKIT_PRIVATE_KEY: "unused",
+    STOREKIT_KEY_ID: "test",
+    STOREKIT_ISSUER: "test",
+    STRIPE_SECRET: "test",
+    STRIPE_PRICE: "suite",
+    STRIPE_BUDGET_PRICE: "budget",
+  });
+  expect((await mobile("status")).status).toBe(403);
+  expect((await mobile("start")).status).toBe(403);
+  expect((await web("/cloud/trial?plan=budget")).status).toBe(403);
+  expect(current().trial_until).toBe(0);
+  await expect(
+    preparePurchase(env, current(), "foo.phooey.budget.annual"),
+  ).rejects.toThrow("unavailable");
+  expect(await view()).toContain("/cloud/checkout?plan=budget");
+  env.STOREKIT_SANDBOX_CUSTOMERS = "owner";
+  expect(await (await mobile("status")).json()).toMatchObject({
+    canBuy: true,
+    eligible: true,
+  });
+  expect(await view()).toContain("/cloud/trial?plan=budget");
+  expect((await web("/cloud/checkout?plan=budget")).status).toBe(409);
+  env.STOREKIT_SANDBOX_CUSTOMERS = "";
+  let form: URLSearchParams | undefined;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    switch (new URL(String(url)).pathname) {
+      case "/v1/prices/budget":
+        return Response.json({
+          id: "budget",
+          active: true,
+          currency: "usd",
+          unit_amount: 1000,
+          recurring: { interval: "year", interval_count: 1 },
+        });
+      case "/v1/customers":
+        return Response.json({ id: "cus" });
+      case "/v1/checkout/sessions":
+        form = new URLSearchParams(String(init?.body));
+        return Response.json({
+          id: "cs",
+          url: "https://checkout.example.test",
+        });
+      default:
+        throw Error("Unexpected request");
+    }
+  });
+  expect((await web("/cloud/checkout?plan=budget")).status).toBe(303);
+  expect(form?.get("subscription_data[trial_period_days]")).toBe("30");
+  expect(form?.get("payment_method_collection")).toBe("if_required");
+});

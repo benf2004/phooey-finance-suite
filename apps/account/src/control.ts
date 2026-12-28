@@ -51,6 +51,7 @@ export type HostedEnv = AppEnv & {
   IDENTITY_ORIGIN: string;
   IDENTITY_CLIENT: string;
   IDENTITY_SECRET: string;
+  STOREKIT_PUBLIC_SALES?: string;
   STOREKIT_KEY_ID?:string;
   STOREKIT_ISSUER?:string;
   STOREKIT_PRIVATE_KEY?:string;
