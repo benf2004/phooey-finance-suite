@@ -60,7 +60,7 @@ export async function financeAccount(c: Context<typeConfig.Context>) {
     const { DB, KV } = c.env
     // The private gateway has verified the provider signature, audience and nonce.
     // Login checks never provision a profile or search by email.
-    if (action === 'provider-login' || action === 'provider-signup') {
+    if (action === 'provider-login' || action === 'provider-link' || action === 'provider-signup') {
       const { subject, provider } = body
       if (typeof subject !== 'string' || !subject || subject.length > 255 ||
           (provider !== 'apple' && provider !== 'google')) return stale()
@@ -68,16 +68,31 @@ export async function financeAccount(c: Context<typeConfig.Context>) {
         ? await userModel.getAppleUserByAppleId(DB, subject)
         : await userModel.getGoogleUserByGoogleId(DB, subject)
       if (action === 'provider-signup') {
-        if (!email || (profile && address(profile.email) !== email)) return stale()
-        if (!profile) {
-          profile = await userModel.create(DB, {
-            authId: crypto.randomUUID(), email, emailVerified: 1, password: null,
-            otpSecret: cryptoUtil.genOtpSecret(), orgSlug: '', locale: 'en',
-            socialAccountId: subject,
-            socialAccountType: provider === 'apple' ? userModel.SocialAccountType.Apple : userModel.SocialAccountType.Google,
-            firstName: null, lastName: null,
-          })
+        if (!email) return stale()
+        if (profile && (!profile.emailVerified || address(profile.email) !== email)) {
+          // Apple may return a new address after reauthorization. As on the web,
+          // use the verified claim for this exact Apple ID, never an email lookup.
+          // Only explicit signup has a fresh, gateway-verified email here.
+          if (provider !== 'apple' || !profile.isActive || profile.socialAccountId !== subject) return stale()
+          const refreshed = await DB.prepare(`
+            UPDATE "user" SET email=?, "emailVerified"=1, "updatedAt"=CURRENT_TIMESTAMP
+            WHERE id=? AND "socialAccountType"='Apple' AND "socialAccountId"=?
+              AND "deletedAt" IS NULL AND "isActive"=1 AND "linkedAuthId" IS NULL AND password IS NULL
+              AND email IS ? AND "emailVerified"=?
+            RETURNING "socialAccountId" AS subject
+          `).bind(email, profile.id, subject, profile.email, profile.emailVerified ? 1 : 0).first<{ subject: string }>()
+          if (refreshed?.subject !== subject) return stale()
+          return c.json({ subject })
         }
+      }
+      if (!profile && (action === 'provider-link' || action === 'provider-signup') && email) {
+        profile = await userModel.create(DB, {
+          authId: crypto.randomUUID(), email, emailVerified: 1, password: null,
+          otpSecret: cryptoUtil.genOtpSecret(), orgSlug: '', locale: 'en',
+          socialAccountId: subject,
+          socialAccountType: provider === 'apple' ? userModel.SocialAccountType.Apple : userModel.SocialAccountType.Google,
+          firstName: null, lastName: null,
+        })
       }
       if (!profile?.isActive || !profile.emailVerified || !profile.email || profile.socialAccountId !== subject) return stale()
       return c.json({ subject })

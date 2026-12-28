@@ -12,6 +12,7 @@
         private var retryFirstLoad = false
         @MainActor static func makeStore() -> BudgetStore {
             let service = AuthenticationFixture()
+            if ProcessInfo.processInfo.arguments.contains("-existingProvider") { service.requireCode = false }
             service.retryFirstLoad = ProcessInfo.processInfo.arguments.contains("-retryFirstLoad")
             if !ProcessInfo.processInfo.arguments.contains("-signedOut") {
                 service.saved = Credential(
@@ -32,10 +33,17 @@
         let folder = LocalLedger(folder: URL.temporaryDirectory.appending(path: newID()))
         var client: BudgetHTTP { BudgetHTTP(fetch: respond) }
         var requests: [String] = []
+        var needsHousehold = ProcessInfo.processInfo.arguments.contains("-plans")
+        var trialEligible = true
+        private(set) var planActions: [String] = []
         var wrongState = false
         var wrongCallback = false
         var requireCode = true
+        var returningProvider = ProcessInfo.processInfo.arguments.contains("-existingProvider")
+        var returningEmail = ProcessInfo.processInfo.arguments.contains("-existingEmail")
+        private(set) var signupCodesSent = 0
         var unavailableProvider = false
+        var linkRequired = ProcessInfo.processInfo.arguments.contains("-linkRequired")
         var factors: String?
         var verifyEmail = false
         var wrongSession = false
@@ -73,9 +81,11 @@
             }
             let key = String(repeating: "a", count: 64)
             let hosted = origin == budget
+            let plans = hosted && needsHousehold
+            let expiring = ProcessInfo.processInfo.arguments.contains("-expiringTrial")
             let identity: JSON = [
                 "hosted": .bool(hosted), "userId": wrongSession && path.hasSuffix("/session") ? "changed" : "owner",
-                "name": "Test household", "households": [["id": "local", "role": "editor", "name": "Test household"]],
+                "name": "Test household", "households": plans ? [] : [["id": "local", "role": expiring ? "owner" : "editor", "name": "Test household"]],
             ]
             let portalCookie = (separateBudget ? "__Host-phooey_budget_portal=" : "__Host-phooey_session=") + String(repeating: "p", count: 43)
             func response(_ json: JSON = .null, status: Int = 200, to: String? = nil, set: String? = nil) throws -> (
@@ -116,12 +126,16 @@
                     return try response(["challenge": "testChallenge"], set: ceremony)
                 }
                 guard path.hasSuffix("/finish"), cookie == base + "; " + ceremony else { throw URLError(.badURL) }
-                if route.hasPrefix("budget/"), body == ["identityToken": "testToken", "signup": true] {
+                if route.hasPrefix("budget/"), linkRequired {
+                    return try response(["code": "account_link_required"], status: 409)
+                }
+                let allowsSignup = route.hasPrefix("budget/") && body == ["identityToken": "testToken", "signup": true]
+                if allowsSignup && !returningProvider {
                     return try response(
                         ["next": "/cloud/security/budget/signup", "email": "provider@example.test"],
                         set: "__Host-phooey_ceremony=" + ticket)
                 }
-                guard body == (route.hasPrefix("budget/") ? ["identityToken": "testToken"] : ["id": "testID"])
+                guard allowsSignup || body == (route.hasPrefix("budget/") ? ["identityToken": "testToken"] : ["id": "testID"])
                 else { throw URLError(.badURL) }
                 if requireCode && route != "second" {
                     return try response(["next": "/cloud/security/verify"], set: "__Host-phooey_pending=" + ticket)
@@ -130,6 +144,7 @@
             }
             switch (origin, path) {
             case (portal, "/cloud/security/budget/signup"):
+                if linkRequired { return try response(["code": "account_link_required"], status: 409) }
                 guard cookie == "__Host-phooey_budget_nonce=" + nonce + "; __Host-phooey_ceremony=" + ticket,
                     body == ["displayName": "Rain"]
                 else { return try response(status: 403) }
@@ -157,15 +172,22 @@
                         + state + "&code_challenge=" + nonce + "&code_challenge_method=S256",
                     set: "__Host-phooey_login=" + state)
             case (portal, "/identity/v1/authorize-password"), (portal, "/identity/v1/authorize-account"):
+                let checking = path == "/identity/v1/authorize-account" && body["action"] == "continue"
+                let login = "__Host-phooey_login=" + state
                 guard body["email"] == "rain@example.test", body["state"].string == state,
                     body["codeChallenge"].string == nonce, body["codeChallengeMethod"] == "S256",
-                    cookie == "__Host-phooey_login=" + state
+                    cookie == (checking ? login + "; __Host-phooey_budget_nonce=" + nonce : login)
                 else { return try response(status: 403) }
-                if body["action"] == "send" { return try response(["challenge": "signup"]) }
+                if checking {
+                    if returningEmail { return try response(["signIn": true]) }
+                    signupCodesSent += 1
+                    return try response(["challenge": "signup"])
+                }
                 if body["action"] == "verify" {
                     guard body["challenge"] == "signup", body["mfaCode"] == "012345" else {
                         return try response(status: 403)
                     }
+                    if returningEmail { return try response(["signIn": true]) }
                     return try response(["ticket": "verified"])
                 }
                 guard body["password"] == "Example9!" else { return try response(status: 403) }
@@ -247,6 +269,28 @@
             default:
                 let expected = hosted ? "__Host-phooey_session=" + token : "__Host-budget=" + key
                 guard cookie == expected, !expireAccess else { return try response(status: 401) }
+                if hosted && path.hasSuffix("/api/native-subscription") {
+                    let action = body["action"].string
+                    planActions.append(action)
+                    if action == "start" {
+                        guard needsHousehold && trialEligible else { return try response(status: 409) }
+                        needsHousehold = false
+                        trialEligible = false
+                        return try response(["eligible": false, "trialPlan": "budget"])
+                    }
+                    guard action == "status" else { return try response(status: 403) }
+                    if expiring {
+                        return try response(["billingEnabled": true, "canBuy": true, "trialPlan": "budget",
+                            "trialUntil": .int(Int(Date.now.timeIntervalSince1970) + 86400)])
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("-outsidePilot") {
+                        if ProcessInfo.processInfo.arguments.contains("-trialEligible") {
+                            return try response(["billingEnabled": true, "storeKitEnabled": false, "eligible": true, "canBuy": false])
+                        }
+                        return try response(["billingEnabled": false, "eligible": false, "canBuy": false])
+                    }
+                    return try response(["billingEnabled": true, "eligible": .bool(trialEligible), "canBuy": true])
+                }
                 if path.hasSuffix("/api/session") { return try response(identity) }
                 if path.hasSuffix("/api/logout") { return try response(["ok": true]) }
                 if path.hasSuffix("/api/households/local/data") {

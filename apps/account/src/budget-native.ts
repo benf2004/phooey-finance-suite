@@ -1,9 +1,12 @@
+import { accountJson } from "./account-credentials";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
 import { assert, hash, now, readJSON } from "../../finance/src/server/util";
 import {
   afterPrimary,
+  customer,
+  socialChangeResult,
   challenge,
   completeSignIn,
   consume,
@@ -13,7 +16,12 @@ import {
   type HostedEnv,
 } from "./control";
 import { beginNativeBudget } from "./budget-domain";
-import { socialAccounts, type Provider } from "./identities";
+import {
+  linkIdentity,
+  freshSession,
+  socialAccounts,
+  type Provider,
+} from "./identities";
 
 const bundle = "foo.phooey.budget";
 export const budgetAssociation = {
@@ -26,7 +34,7 @@ const keys = {
   ),
 };
 
-async function requireNativeStart(env: HostedEnv, budget: string) {
+export async function requireNativeStart(env: HostedEnv, budget: string) {
   assert(
     await env.CONTROL.prepare(
       "SELECT 1 FROM challenges WHERE digest=? AND audience=? AND expires>?",
@@ -43,6 +51,7 @@ export async function budgetProvider(
   req: Request,
   provider: Provider,
   start: boolean,
+  linking = false,
 ) {
   const { issuer, name } = socialAccounts[provider];
   const google = provider === "google";
@@ -61,20 +70,29 @@ export async function budgetProvider(
     40,
     900,
   );
-  const entry = readCookie(req, "budget_nonce");
-  const purpose = "budget-ios:" + provider;
+  const owner = linking ? await customer(env, req) : null;
+  const session = await hash(readCookie(req, "session"));
+  if (linking)
+    assert(
+      owner && (await freshSession(env, session)),
+      403,
+      "Confirm your identity again.",
+    );
+  const entry = linking ? session : readCookie(req, "budget_nonce");
+  const purpose = (linking ? "budget-link:" : "budget-ios:") + provider;
   if (start) {
     // Accept a prior Budget start or create one with the app's PKCE challenge
     // here, avoiding two redirects before the system prompt.
     const nonce =
       entry || (await beginNativeBudget(req, env, await readJSON(req, 1024)));
     const budget = await hash(nonce);
-    if (entry) await requireNativeStart(env, budget);
+    if (entry && !linking) await requireNativeStart(env, budget);
     // The provider sees a digest. Its ID token alone cannot redeem this attempt.
     const secret = await challenge(env, purpose, { budget }, 300);
     const response = Response.json(
       {
         nonce: await hash(secret),
+        ...(linking ? { link: true } : {}),
         ...(google
           ? { clientID: env.BUDGET_GOOGLE_IOS_CLIENT, serverClientID: audience }
           : {}),
@@ -124,6 +142,39 @@ export async function budgetProvider(
 
   // Returning users are identified only by subject, even on the signup screen.
   const subject = issuer + "|" + claims.sub;
+  if (linking && owner) {
+    assert(
+      (claims.email_verified === true || claims.email_verified === "true") &&
+        z.email().safeParse(claims.email).success,
+      403,
+      "Share a verified email address to link this sign-in.",
+    );
+    assert(
+      !(await env.CONTROL.prepare(
+        "SELECT 1 FROM retired_budget_login_subjects WHERE subject=?",
+      )
+        .bind(subject)
+        .first()),
+      403,
+      "This sign-in is unavailable.",
+    );
+    await providerProfile(
+      env,
+      provider,
+      claims.sub,
+      String(claims.email),
+      true,
+    );
+    await linkIdentity(
+      env,
+      owner,
+      session,
+      subject,
+      String(claims.email),
+      provider,
+    );
+    return socialChangeResult(env, owner, provider, "linked");
+  }
   const account = await env.CONTROL.prepare(
     `SELECT c.id,c.security_version FROM login_identities i JOIN customers c ON c.id=i.customer
      WHERE i.subject=? AND c.pending_free=0
@@ -142,21 +193,12 @@ export async function budgetProvider(
     );
   }
 
-  assert(
-    signup,
-    403,
-    "Choose Sign up to create an account, or sign in another way to connect " +
-      name +
-      ".",
-  );
   const email = z.email().max(254).safeParse(claims.email);
-  assert(
-    (claims.email_verified === true || claims.email_verified === "true") &&
-      email.success,
-    403,
-    "Share a verified email address with " + name + " or sign up with email.",
-  );
-  const address = email.data.toLowerCase();
+  const address =
+    email.success &&
+    (claims.email_verified === true || claims.email_verified === "true")
+      ? email.data.toLowerCase()
+      : null;
   await requireNativeStart(env, attempt.budget);
   assert(
     !(await env.CONTROL.prepare(
@@ -167,19 +209,44 @@ export async function budgetProvider(
     403,
     "This Budget sign-in was replaced. Use the new login.",
   );
-  // Avoid creating a provider profile for a known collision. completeSignIn
-  // repeats the address check atomically when claiming or creating a customer.
-  assert(
-    !(await env.CONTROL.prepare(
+  // Only a signed, verified provider claim can trigger this guidance. A
+  // matching address never signs anyone in or links the new subject.
+  if (
+    address &&
+    (await env.CONTROL.prepare(
       `SELECT 1 FROM customers WHERE pending_free=0 AND email=? COLLATE NOCASE
-       UNION ALL SELECT 1 FROM login_identity_emails WHERE email=? LIMIT 1`,
+     UNION ALL SELECT 1 FROM login_identity_emails WHERE email=? LIMIT 1`,
     )
       .bind(address, address)
-      .first()),
-    409,
-    "A Phooey account already uses this email. Sign in another way and connect " +
+      .first())
+  ) {
+    return accountJson(
+      {
+        code: "account_link_required",
+        error:
+          "This email already belongs to a Phooey account. Sign in as usual, then open Profile and Security and choose Link " +
+          name +
+          ".",
+      },
+      409,
+    );
+  }
+  assert(
+    signup,
+    403,
+    "This " +
       name +
-      " in Account settings.",
+      " sign-in isn’t linked. Sign in as usual and choose Link " +
+      name +
+      " in Profile and Security, or choose Sign up for a new account.",
+  );
+  assert(
+    address,
+    403,
+    name +
+      " didn’t provide a verified email. Sign up with email, or sign in as usual and link " +
+      name +
+      " in Profile and Security.",
   );
   const ticket = await challenge(
     env,
@@ -242,6 +309,7 @@ async function providerProfile(
   provider: Provider,
   subject: string,
   email?: string,
+  linking = false,
 ) {
   assert(env.MELODY, 503, "Account verification is unavailable.");
   const response = await env.MELODY.fetch(
@@ -252,7 +320,11 @@ async function providerProfile(
       redirect: "manual",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: email ? "provider-signup" : "provider-login",
+        action: linking
+          ? "provider-link"
+          : email
+            ? "provider-signup"
+            : "provider-login",
         provider,
         subject,
         email,

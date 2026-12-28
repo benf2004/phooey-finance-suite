@@ -1,3 +1,4 @@
+import { sandboxCustomer } from "./subscription-rollout";
 import { canPlace } from "./shards";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
@@ -111,12 +112,19 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
   const grants = c.is_admin ? [] : trialSummary(c);
   const manualOnly = !c.free_plan && grants.length > 0 && c.paid_until <= now();
   const gift = c.gift_from <= now() && c.gift_until > now();
-  const plan = active ? (gift ? "bundle" : c.plan) : selected;
+  const apple = (c.apple_until ?? 0) > now();
+  const local = (c.trial_until ?? 0) > now();
+  const paid=apple||c.paid_until>now();
+  const plan = apple ? c.apple_plan! : local && !paid ? c.trial_plan! : active ? (gift ? "bundle" : c.plan) : selected;
+  const remainingTrial = !local || (paid && (plan === "bundle" || plan === c.trial_plan))
+    ? null : paid && c.trial_plan === "bundle"
+      ? (plan === "budget" ? "finance" : "budget") : c.trial_plan;
   const price = annualPrices[plan];
   const extra = annualPrices.bundle - annualPrices.finance;
   const inTrial =
     !c.is_admin && !c.free_plan && c.paid_until > now() && c.trial_ends_at > now();
-  const status = c.is_admin
+  const status = apple ? "App Store · "+(c.apple_renew?"Renews ":"Ends ")+termDate(c.apple_until!)
+    : local && !paid ? "Free trial" : c.is_admin
     ? "Administrator · Full access included"
     : c.free_plan
       ? "Complimentary account · " + names[c.free_plan]
@@ -127,6 +135,7 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
           ? "Active through " +
             new Date(c.paid_until * 1000).toISOString().slice(0, 10)
           : "Annual subscription";
+  const sandbox = sandboxCustomer(env, c.id);
   const trial = eligibleForTrial(c);
   const switchable = canSwitchTrial(env, c);
   const paused='<p role="status">New signups for this plan are temporarily paused. Please try again later.</p>';
@@ -135,7 +144,12 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
     <h2 id="workspace-title">${budgetRequest && !hasBudget(c) ? (trial || switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
     <div class="settings-panel">
       <p class="plan-status">${status}</p>
-      ${c.is_admin || c.free_plan || manualOnly ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
+      ${c.is_admin || c.free_plan || manualOnly || apple || (local&&!paid) ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
+      ${sandbox ? "<p>Test account · Use Budget on iOS for sandbox purchases.</p>" : ""}
+      ${apple ? "<p>"+names[plan]+" · Manage your subscription with Apple.</p>" : ""}
+      ${remainingTrial ? `<p>${names[remainingTrial]} trial through ${termDate(c.trial_until!)}. The trial ends without a charge.</p>
+        ${!paid && c.trial_plan!=="bundle" && budgetOrigin ? form("/cloud/trial?plan=bundle","Try all three apps for the remaining days") : ""}
+        ${!paid && !sandbox ? "<p>Subscribe now to start annual billing today. Other trial products keep their original end date.</p>"+ (Object.keys(names) as Plan[]).filter(p=>budgetOrigin||p==="finance").map(p=>form("/cloud/checkout?plan="+p,"Subscribe to "+names[p]+" · $"+annualPrices[p]+"/year")).join("") : ""}` : ""}
       ${grants.map(term => `<p>${term}.</p>`).join("")}
       ${manualOnly ? "<p>This trial ends automatically without a charge.</p>" : ""}
       ${switchable && budgetRequest ? `
@@ -147,8 +161,8 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
       ${c.is_admin && !links ? '<p class="form-error" role="status">All hosted workspaces are assigned. Add an empty workspace to open your dashboard.</p>' : ""}
       ${!active ? `
         ${plan === "budget" ? "<p>Enter transactions by hand, import CSV files or use your own separately billed SimpleFIN subscription.</p>" : ""}
-        ${trial ? `<p>Try it for ${trialDays} days without a card. Add a payment method to continue for $${price}/year plus applicable tax.</p>` : ""}
-        ${!available?paused:form("/cloud/checkout?plan=" + plan, trial ? `Start my ${trialDays}-day free trial` : "Continue to billing")}
+        ${trial && !sandbox ? `<p>Try it for ${trialDays} days without a card. Subscribe to continue for $${price}/year plus applicable tax.</p>` : ""}
+        ${!available?paused:sandbox && !trial ? "" : form((trial?"/cloud/trial":"/cloud/checkout")+"?plan=" + plan, trial ? (plan==="budget"?"Create my household":plan==="finance"?"Create my workspace":"Start my Bundle trial")+` · ${trialDays}-day free trial` : "Continue to billing")}
         ${budgetOrigin && plan === "finance" ? `<a href="/cloud/account?plan=bundle">Add Budget for $${extra}/year</a>` : ""}
         ${plan === "bundle" ? '<a href="/cloud/account?plan=finance">Remove Budget</a>' : ""}
         ${budgetOrigin && plan !== "budget" ? `<a href="/cloud/account?plan=budget">Budget only · $${annualPrices.budget}/year</a>` : ""}
@@ -166,7 +180,7 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
       ${canAddBudget(env, c) ? form("/cloud/add-budget", `Add Budget for $${extra}/year`) +
         `<p>Review the change to $${annualPrices.bundle}/year and any prorated charge before confirming in Stripe.</p>` : ""}
       ${c.cancel_at > now() ? `<p>Your subscription ends ${termDate(c.cancel_at)} and won’t renew.</p>` : inTrial ? "<p>Use Manage billing to add a card or cancel. Without a payment method, your subscription ends automatically after the trial.</p>" : ""}
-      ${c.stripe_customer ? form("/cloud/billing", "Manage billing") : ""}
+      ${!apple && c.stripe_customer ? form("/cloud/billing", "Manage billing") : ""}
       ${c.is_admin ? '<a class="admin-link" href="/admin">Manage hosted accounts <span aria-hidden="true">↗</span></a>' : ""}
     </div>
     <details class="account-id"><summary>Account ID</summary><code>${escape(c.id)}</code></details>
@@ -294,9 +308,9 @@ export async function accountPage(
   const budgetEmail=budgetLogin?await env.CONTROL.prepare("SELECT email FROM customers WHERE id=?").bind(budgetLogin.personal).first<{email:string}>():null;
   const requested = new URL(req.url).searchParams.get("plan");
   const retry = readCookie(req, "signup_plan");
-  const previousPlan = c.paid_until ? c.plan
+  const previousPlan = c.apple_plan ?? c.trial_plan ?? (c.paid_until ? c.plan
     : c.budget_trial_until ? (c.finance_trial_until ? "bundle" : "budget")
-    : budgetLogin || budgetInvite ? "bundle" : "finance";
+    : budgetLogin || budgetInvite ? "bundle" : "finance");
   const selected = !env.BUDGET_ORIGIN
     ? "finance"
     : isPlan(requested) ? requested : c.checkout_plan ??

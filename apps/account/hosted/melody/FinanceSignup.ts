@@ -35,7 +35,9 @@ async function signupKeys(c: SignupContext, email: string, request: Authorizatio
   return { binding, digest }
 }
 
-export async function sendSignupCode(c: SignupContext, email: string, request: Authorization) {
+export async function sendSignupCode(
+  c: SignupContext, email: string, request: Authorization, budgetContinue = false,
+) {
   const { DB } = c.env
   const { binding, digest } = await signupKeys(c, email, request)
   const challenge = crypto.randomUUID()
@@ -53,7 +55,17 @@ export async function sendSignupCode(c: SignupContext, email: string, request: A
       AND (SELECT count(*) FROM finance_signup WHERE ip=?) < ?
     RETURNING id
   `).bind(address, ip, binding, token, address, maxPerAddress, ip, maxPerIP).first()
-  if (!reserved) throw new errorConfig.Forbidden(RequestError.EmailMfaLocked)
+  if (!reserved) {
+    if (budgetContinue) return c.json({ error: 'rate_limited' }, 429)
+    throw new errorConfig.Forbidden(RequestError.EmailMfaLocked)
+  }
+
+  // Count password routing against the same address and IP limits as mail.
+  // A reservation without a proof can never be verified or used to create a user.
+  if (budgetContinue) {
+    const user = await userModel.getNormalUserByEmail(DB, email)
+    if (user?.password) return c.json({ signIn: true })
+  }
 
   const code = await emailService.sendEmailMfa(c, email, request.org ?? '', request.locale, {
     firstName: null, emailVerified: false,
@@ -86,7 +98,7 @@ export async function verifySignupCode(
   `).bind(proof, proof, await digest('signup:verified', ticket), await digest('signup:challenge', challenge),
     maxAttempts, lifetime, binding).first<{ consumed: number }>()
   if (result?.consumed !== 1) throw new errorConfig.Forbidden(RequestError.WrongCode)
-  // Only disclose the need to sign in after proof of inbox ownership.
+  // Recheck after proof, including social-only accounts and concurrent signups.
   if (body.financeExisting === true || await userModel.getNormalUserByEmail(c.env.DB, email)) {
     return c.json({ signIn: true })
   }

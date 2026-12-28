@@ -190,7 +190,7 @@ it.each([false, true])(
     const session = cookie(done, "session");
     const headers = { Cookie: session };
     const offer = await request(location(done), { headers });
-    expect(await offer.text()).toContain("/cloud/checkout?plan=budget");
+    expect(await offer.text()).toContain("/cloud/trial?plan=budget");
     expect(refill).not.toHaveBeenCalled();
     const link = await request(
       portal + "/cloud/checkout?plan=budget",
@@ -206,7 +206,7 @@ it.each([false, true])(
         { method: "POST" },
       );
     expect(checkout[0].get("line_items[0][price]")).toBe("home");
-    expect(checkout[0].get("subscription_data[trial_period_days]")).toBe("30");
+    expect(checkout[0].get("subscription_data[trial_period_days]")).toBeNull();
     const assigned = sharded
       ? String(
           db.raw.prepare("SELECT workspace FROM checkout_holds").get()!

@@ -108,8 +108,8 @@ struct HouseholdSettings: View {
             Section {
                 if !store.server.isHosted {
                     LabeledContent("Budget Server", value: store.server.base).textSelection(.enabled)
-                } else if let portal = hostedAccountURL(store) {
-                    Link(destination: portal) {
+                } else {
+                    NavigationLink { PhooeyAccount() } label: {
                         Label(store.session["budgetOnly"].bool ? "Budget Sign-In" : "Phooey Account", systemImage: "person.crop.circle")
                     }
                 }
@@ -671,10 +671,9 @@ private struct HouseholdDataControls: View {
             } footer: {
                 Text("This is permanent. Type “\(name)” to continue.")
             }
-            if store.server.isHosted, !store.session["budgetOnly"].bool,
-                let account = hostedAccountURL(store), let closure = URL(string: account.absoluteString + "#closure") {
+            if store.server.isHosted, !store.session["budgetOnly"].bool {
                 Section {
-                    Link("Review Suite Account Closure", destination: closure)
+                    NavigationLink("Review Suite Account Closure") { AccountSecurity(cancelStripe:false) }
                 } footer: {
                     Text("Closing the suite account affects Budget, Finance and Invoicer.")
                 }

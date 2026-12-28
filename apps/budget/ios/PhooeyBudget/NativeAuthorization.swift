@@ -7,9 +7,17 @@ import SwiftUI
 enum NativeAuthorization {
     private static let failed = BudgetFailure("Couldn’t finish sign-in. Try again or use another method.")
 
+    static func appleRequest(nonce: String, signup: Bool = false) -> ASAuthorizationAppleIDRequest {
+        // Sign In may be the first Apple consent, before signup or linking.
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = signup ? [.email, .fullName] : [.email]
+        request.nonce = nonce
+        return request
+    }
+
     static func authorize(
         _ method: BudgetProvider, _ options: JSON, _ second: Bool, controller: AuthorizationController,
-        signup: Bool = false
+        signupName: ((String) -> Void)? = nil
     ) async throws -> JSON {
         if method == .passkey {
             return try await passkey(options, second: second, controller: controller)
@@ -17,18 +25,17 @@ enum NativeAuthorization {
         let nonce = options["nonce"].string
         guard !nonce.isEmpty else { throw failed }
         if method == .google {
-            return ["identityToken": .string(try await google(options, nonce: nonce))]
+            return ["identityToken": .string(try await google(options, nonce: nonce, signupName: signupName))]
         }
-        let request = ASAuthorizationAppleIDProvider().createRequest()
-        if signup { request.requestedScopes = [.email] }
-        request.nonce = nonce
+        let request = appleRequest(nonce: nonce, signup: signupName != nil)
         guard case .appleID(let credential) = try await controller.performRequest(request),
             let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) })
         else { throw failed }
+        if let name = credential.fullName { signupName?(name.formatted()) }
         return ["identityToken": .string(token)]
     }
 
-    private static func google(_ options: JSON, nonce: String) async throws -> String {
+    private static func google(_ options: JSON, nonce: String, signupName: ((String) -> Void)?) async throws -> String {
         let server = options["serverClientID"].string
         guard let client = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
             client == options["clientID"].string, !server.isEmpty
@@ -44,6 +51,7 @@ enum NativeAuthorization {
         do {
             let result = try await sdk.signIn(withPresenting: presenter, hint: nil, additionalScopes: nil, nonce: nonce)
             guard let token = result.user.idToken?.tokenString else { throw failed }
+            if let name = result.user.profile?.name { signupName?(name) }
             return token
         } catch let error as NSError where error.domain == kGIDSignInErrorDomain
             && error.code == GIDSignInError.canceled.rawValue {
@@ -56,6 +64,21 @@ enum NativeAuthorization {
             + String(repeating: "=", count: (4 - value.count % 4) % 4)
         guard let data = Data(base64Encoded: padded), !data.isEmpty else { throw failed }
         return data
+    }
+
+    static func register(_ options: JSON,controller:AuthorizationController) async throws -> JSON {
+        let rp=options["rp"]["id"].string
+        guard rp==URL(string:BudgetServer.hostedAccountOrigin)?.host else{throw failed}
+        let request=ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier:rp)
+            .createCredentialRegistrationRequest(challenge:try decode(options["challenge"].string), name:options["user"]["name"].string, userID:try decode(options["user"]["id"].string))
+        request.userVerificationPreference = .required
+        request.excludedCredentials=try options["excludeCredentials"].array.map { .init(credentialID:try decode($0["id"].string)) }
+        guard case .passkeyRegistration(let credential)=try await controller.performRequest(request),
+            let attestation=credential.rawAttestationObject else{throw failed}
+        let id=JSON.string(MobileAuthorization.urlSafe(credential.credentialID))
+        return ["id":id,"rawId":id,"type":"public-key","clientExtensionResults":[:],"response":[
+            "clientDataJSON":.string(MobileAuthorization.urlSafe(credential.rawClientDataJSON)),
+            "attestationObject":.string(MobileAuthorization.urlSafe(attestation))]]
     }
 
     private static func passkey(_ options: JSON, second: Bool, controller: AuthorizationController) async throws -> JSON {

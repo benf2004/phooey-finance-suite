@@ -3,7 +3,7 @@ import Foundation
 import Network
 
 /// A connection is an HTTPS origin and, for the combined suite, a fixed mount point.
-/// No endpoint is taken from an API response or a pasted invitation.
+/// No endpoint is taken from an API response.
 struct BudgetServer: Equatable, Sendable, Codable {
     let origin: String
     let mount: String
@@ -129,7 +129,7 @@ struct BudgetHTTP {
     }
 
     func request(
-        _ address: String, method: String = "GET", body: Data? = nil, cookie: String? = nil
+        _ address: String, method: String = "GET", body: Data? = nil, cookie: String? = nil, form: Bool = false
     ) async throws -> Reply {
         try Task.checkCancellation()
         guard let url = URL(string: address), url.scheme == "https", let host = url.host,
@@ -141,7 +141,7 @@ struct BudgetHTTP {
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(form ? "application/x-www-form-urlencoded" : "application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
         let (bytes, response) = try await fetch(request)

@@ -12,6 +12,7 @@ import {
   type HostedEnv,
 } from "./control";
 import { providerOf, socialAccounts } from "./identities";
+import { requireNativeStart } from "./budget-native";
 import { trialSummary, trialProducts } from "./admin-trials";
 import { trialDays, annualPrices } from "./pricing";
 import { escape, page } from "./html";
@@ -44,12 +45,13 @@ export async function signupBody(req: Request, env: HostedEnv) {
   if (!body) return null;
   const digest = await hash(state);
   const pending = await env.CONTROL.prepare(
-    `SELECT json_extract(payload,'$.verifier') AS verifier FROM challenges
+    `SELECT json_extract(payload,'$.verifier') AS verifier,
+            json_extract(payload,'$.destination') AS destination FROM challenges
      WHERE digest=? AND audience='melody' AND expires>?
        AND json_extract(payload,'$.linkCustomer') IS NULL`,
   )
     .bind(digest, now())
-    .first<{ verifier: string }>();
+    .first<{ verifier: string; destination: string }>();
   if (
     !pending?.verifier ||
     body.codeChallenge !== (await pkceChallenge(pending.verifier))
@@ -61,7 +63,15 @@ export async function signupBody(req: Request, env: HostedEnv) {
   // The service uses this flag only after it verifies the code or ticket.
   // A social-only customer must add a password from authenticated settings.
   delete payload.financeExisting;
-  if (payload.action !== "send") {
+  if (payload.action === "continue") {
+    // Only a live native Budget handoff can select the password step before
+    // proof of email ownership. Never forward either cookie to Melody.
+    const nonce = readCookie(req, "budget_nonce");
+    if (!env.BUDGET_ORIGIN || !nonce || pending.destination !== "/cloud/budget")
+      return null;
+    await requireNativeStart(env, await hash(nonce));
+    payload.email = email.parse(body.email);
+  } else if (payload.action !== "send") {
     const address = email.parse(body.email);
     const existing = await env.CONTROL.prepare(
       `SELECT 1 FROM customers WHERE pending_free=0 AND email=? COLLATE NOCASE

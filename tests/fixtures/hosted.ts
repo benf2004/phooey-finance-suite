@@ -66,6 +66,7 @@ export function fixture(subject?: string) {
   const service = vi.fn(async (_req: Request) => Response.json({ ok: true }));
   const env = {
     CONTROL: db,
+    STOREKIT_ENVIRONMENT: "Sandbox",
     PORTAL_ORIGIN: market,
     APP_ORIGIN: app,
     ASSETS: { fetch: () => new Response("Marketing") },

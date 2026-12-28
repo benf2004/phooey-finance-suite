@@ -121,6 +121,7 @@ struct HomeScreen: View {
         let columns = dashboardColumns(panels)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if store.server.isHosted && store.isOwner { TrialReminder() }
                 if store.data["accounts"].array.isEmpty {
                     setup
                 } else if wide {
