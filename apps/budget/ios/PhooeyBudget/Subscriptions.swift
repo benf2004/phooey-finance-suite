@@ -38,7 +38,8 @@ struct PhooeyAccount: View {
     private var current: String { status["plan"].string.capitalized }
 
     private var busy: Bool { working || store.purchases.checking }
-    private var issue: String? { store.purchases.issue }
+    private var billingEnabled: Bool { status["billingEnabled"] != false && !status["sponsored"].bool }
+    private var issue: String? { billingEnabled ? store.purchases.issue : nil }
     private var landing: Bool { join != nil }
 
     var body: some View {
@@ -133,7 +134,20 @@ struct PhooeyAccount: View {
             Text("Your plan owner manages billing.").budgetSurface()
         } else if !status.isNull {
             access
-            if issue == nil {
+            if !billingEnabled && provider.isEmpty && !trial {
+                VStack(spacing: 8) {
+                    Text("No active subscription").font(.headline)
+                    Text(landing
+                         ? "To test App Store plans, sign in with your Phooey test account. You can also join a household."
+                         : "You don’t have a personal plan on this account.")
+                        .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    if landing {
+                        Button("Switch Account") { Task { await store.signOut() } }
+                            .frame(minHeight: 44)
+                    }
+                }.multilineTextAlignment(.center)
+            }
+            if billingEnabled && issue == nil {
                 if status["eligible"].bool { trialButton }
                 if status["canBuy"].bool { offers }
             }
@@ -143,7 +157,7 @@ struct PhooeyAccount: View {
     private var header: some View {
         HStack {
             Menu {
-                profile
+                if status["canManageProfile"] != false { profile }
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     run { await store.refresh() }
                 }
@@ -201,7 +215,7 @@ struct PhooeyAccount: View {
                         value: planDate(status["end"]))
                 }
                 if provider == "Apple" { Button("Manage Subscription") { manage = true } }
-                if provider == "Stripe" && status["renew"].bool {
+                if billingEnabled && provider == "Stripe" && status["renew"].bool {
                     Button("Turn Off Renewal", role: .destructive) { confirmCancel = true }
                 }
                 if current == "Finance" {
@@ -255,10 +269,10 @@ struct PhooeyAccount: View {
 
     private var footer: some View {
         VStack {
-            if !landing { profile.frame(minHeight: 44) }
+            if !landing && status["canManageProfile"] != false { profile.frame(minHeight: 44) }
             let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 20))
             row {
-                if !status["sponsored"].bool {
+                if billingEnabled && !status.isNull {
                     Button("Restore Purchases") { restore() }.frame(minHeight: 44).disabled(busy)
                 }
                 Link("Terms", destination: URL(string: "https://legal.phooey.foo/terms/")!)

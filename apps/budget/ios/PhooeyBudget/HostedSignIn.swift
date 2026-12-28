@@ -34,6 +34,11 @@ final class HostedSignIn {
     private var parameters: [String: String] = [:]
     private var email = ""
     private(set) var providerEmail: String?
+    private var profileProvider: BudgetProvider?
+
+    struct LinkRequired: Error {
+        let provider: BudgetProvider
+    }
     private var verification = ""
     private var state: String { parameters["state"] ?? "" }
     private var loginCookie: String { "__Host-phooey_login=" + state }
@@ -84,14 +89,14 @@ final class HostedSignIn {
                 display.range(of: #"[\p{Cc}\p{Zl}\p{Zp}]"#, options: .regularExpression) == nil
             else { throw BudgetFailure("Enter a name of up to 80 characters on one line.") }
             if step == .providerProfile {
-                guard providerEmail != nil, !verification.isEmpty else { throw interrupted }
+                guard let profileProvider, providerEmail != nil, !verification.isEmpty else { throw interrupted }
                 let reply = try await http.request(
                     portal + "/cloud/security/budget/signup", method: "POST",
                     body: try JSONEncoder().encode(["displayName": display]),
                     cookie: nonceCookie + "; __Host-phooey_ceremony=" + verification)
                 guard reply.status == 200 else {
                     if reply.status == 400 { throw BudgetFailure("Sign-up expired. Go back and start again.") }
-                    throw providerError(reply)
+                    throw providerError(reply, method: profileProvider)
                 }
                 return try await primaryResult(reply, next: reply.json["next"].string)
             }
@@ -276,6 +281,7 @@ final class HostedSignIn {
             let address = reply.json["email"].string
             guard !address.isEmpty else { throw interrupted }
             verification = try reply.cookie("__Host-phooey_ceremony").value
+            profileProvider = method
             providerEmail = address
             return .next(.providerProfile)
         }
@@ -325,11 +331,15 @@ final class HostedSignIn {
         let reply = try await http.request(
             url + "/finish", method: "POST", body: try assertion.encoded(),
             cookie: cookie + "; __Host-phooey_ceremony=" + ceremony)
-        guard reply.status == 200 else { throw providerError(reply) }
+        guard reply.status == 200 else { throw providerError(reply, method: method) }
         return reply
     }
 
-    private func providerError(_ reply: BudgetHTTP.Reply) -> BudgetFailure {
+    private func providerError(_ reply: BudgetHTTP.Reply, method: BudgetProvider? = nil) -> Error {
+        if reply.status == 409, reply.json["code"] == "account_link_required",
+           let method, method != .passkey {
+            return LinkRequired(provider: method)
+        }
         let message = reply.json["error"].string
         return BudgetFailure((1...180).contains(message.count) ? message : "Couldn’t sign in. Try another method.")
     }

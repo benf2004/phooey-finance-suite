@@ -38,6 +38,29 @@
             XCTAssertTrue(app.navigationBars["Join a Household"].waitForExistence(timeout: 4))
         }
 
+        @MainActor func testNonPilotOffersAccountSwitchAndInvitation() {
+            let app = XCUIApplication()
+            app.launchArguments = ["-plans", "-outsidePilot"]
+            app.launch()
+            XCTAssertTrue(app.staticTexts["No active subscription"].waitForExistence(timeout: 12))
+            XCTAssertFalse(app.buttons["Restore Purchases"].exists)
+            XCTAssertFalse(app.buttons["foo.phooey.budget.annual"].exists)
+            XCTAssertTrue(app.buttons["Use invite link"].exists)
+            app.buttons["Switch Account"].tap()
+            XCTAssertTrue(app.textFields["signInEmail"].waitForExistence(timeout: 5))
+        }
+
+        @MainActor func testAppleConflictOffersSignIn() {
+            let app = launch(["-linkRequired"])
+            app.buttons["Sign up"].tap()
+            app.buttons["signIn.apple"].tap()
+            let alert = app.alerts["This email already has a Phooey account"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 6))
+            XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Link Apple")).firstMatch.exists)
+            alert.buttons["Sign In"].tap()
+            XCTAssertTrue(app.secureTextFields["signInPassword"].waitForExistence(timeout: 5))
+        }
+
         @MainActor func testProviderButtonsKeepFormInPlaceUntilCancelled() {
             let app = launch(["-holdProvider"])
             let email = app.textFields["signInEmail"]

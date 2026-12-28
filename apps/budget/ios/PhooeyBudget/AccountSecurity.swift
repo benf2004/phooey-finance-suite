@@ -60,7 +60,7 @@ struct AccountSecurity: View {
                             if info["personal"].bool { separateLogin } else { credentials }
                             methods
                             devices
-                            deletion
+                            if info["canClose"] != false { deletion }
                         }
                     }.disabled(busy)
                 }

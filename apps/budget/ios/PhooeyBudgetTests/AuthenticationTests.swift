@@ -4,6 +4,28 @@ import XCTest
 @testable import PhooeyBudget
 
 final class AuthenticationTests: XCTestCase {
+    #if targetEnvironment(simulator)
+        @MainActor func testConfirmedEmailConflictOnSignupAndProfileCompletion() async throws {
+            for method in [BudgetProvider.apple, .google] {
+                for late in [false, true] {
+                    let backend = AuthenticationFixture()
+                    let client = HostedSignIn(http: backend.client)
+                    backend.linkRequired = !late
+                    do {
+                        _ = try await client.provider(method, signup: true) { _, _, _ in ["identityToken": "testToken"] }
+                        XCTAssertTrue(late)
+                        backend.linkRequired = true
+                        _ = try await client.submit(.providerProfile, address: "", name: "Rain")
+                        XCTFail("A conflicting address must not create an account")
+                    } catch let error as HostedSignIn.LinkRequired {
+                        XCTAssertEqual(error.provider, method)
+                    }
+                    XCTAssertFalse(backend.requests.contains("/auth/mobile/exchange"))
+                }
+            }
+        }
+    #endif
+
     func testMobileAuthorizationUsesFreshProofs() throws {
         var states = Set<String>()
         var challenges = Set<String>()

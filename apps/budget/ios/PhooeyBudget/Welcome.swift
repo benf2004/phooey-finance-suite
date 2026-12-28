@@ -45,6 +45,7 @@ struct Welcome: View {
     private struct ProviderIssue: Identifiable {
         let id: BudgetProvider
         let message: String
+        var requiresLink = false
     }
     @State private var stage = HostedSignIn.Step.signIn
     @State private var email = ""
@@ -66,7 +67,14 @@ struct Welcome: View {
         }
         .background(Color.budgetCanvas)
         .alert(item: $providerIssue) { issue in
-            Alert(title: Text(issue.id.failureTitle), message: Text(issue.message), dismissButton: .default(Text("OK")))
+            if issue.requiresLink {
+                return Alert(
+                    title: Text("This email already has a Phooey account"),
+                    message: Text(issue.message),
+                    primaryButton: .default(Text("Sign In")) { reset(to: .signIn) },
+                    secondaryButton: .cancel(Text("Cancel")))
+            }
+            return Alert(title: Text(issue.id.failureTitle), message: Text(issue.message), dismissButton: .default(Text("OK")))
         }
         .sheet(isPresented: $serverSheet) { ServerSignIn() }
         .onAppear {
@@ -304,7 +312,8 @@ struct Welcome: View {
             if ProcessInfo.processInfo.arguments.contains("-holdProvider") {
                 try await Task.sleep(for: .seconds(30))
             }
-            if stage == .signUp && ProcessInfo.processInfo.arguments.contains("-newProvider") {
+            if ProcessInfo.processInfo.arguments.contains("-linkRequired")
+                || (stage == .signUp && ProcessInfo.processInfo.arguments.contains("-newProvider")) {
                 return ["identityToken": "testToken"]
             }
             throw CancellationError()
@@ -369,6 +378,17 @@ struct Welcome: View {
             do { try await operation() }
             catch is CancellationError {}
             catch let error as ASAuthorizationError where error.code == .canceled {}
+            catch let conflict as HostedSignIn.LinkRequired {
+                guard !Task.isCancelled else { return }
+                let method = conflict.provider
+                // The provider challenge is spent, including a conflict at profile completion.
+                reset(to: stage == .providerProfile ? .signUp : stage)
+                providerIssue = ProviderIssue(
+                    id: method,
+                    message: "Sign in with your usual method. Then open Profile and Security and choose Link "
+                        + method.rawValue.capitalized + ".",
+                    requiresLink: true)
+            }
             catch {
                 guard !Task.isCancelled else { return }
                 if let provider {

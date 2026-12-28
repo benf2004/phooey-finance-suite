@@ -36,6 +36,7 @@
         var wrongCallback = false
         var requireCode = true
         var unavailableProvider = false
+        var linkRequired = ProcessInfo.processInfo.arguments.contains("-linkRequired")
         var factors: String?
         var verifyEmail = false
         var wrongSession = false
@@ -117,6 +118,9 @@
                     return try response(["challenge": "testChallenge"], set: ceremony)
                 }
                 guard path.hasSuffix("/finish"), cookie == base + "; " + ceremony else { throw URLError(.badURL) }
+                if route.hasPrefix("budget/"), linkRequired {
+                    return try response(["code": "account_link_required"], status: 409)
+                }
                 if route.hasPrefix("budget/"), body == ["identityToken": "testToken", "signup": true] {
                     return try response(
                         ["next": "/cloud/security/budget/signup", "email": "provider@example.test"],
@@ -131,6 +135,7 @@
             }
             switch (origin, path) {
             case (portal, "/cloud/security/budget/signup"):
+                if linkRequired { return try response(["code": "account_link_required"], status: 409) }
                 guard cookie == "__Host-phooey_budget_nonce=" + nonce + "; __Host-phooey_ceremony=" + ticket,
                     body == ["displayName": "Rain"]
                 else { return try response(status: 403) }
@@ -249,7 +254,10 @@
                 let expected = hosted ? "__Host-phooey_session=" + token : "__Host-budget=" + key
                 guard cookie == expected, !expireAccess else { return try response(status: 401) }
                 if plans && path.hasSuffix("/api/native-subscription") {
-                    return try response(["eligible": true, "canBuy": true])
+                    if ProcessInfo.processInfo.arguments.contains("-outsidePilot") {
+                        return try response(["billingEnabled": false, "eligible": false, "canBuy": false])
+                    }
+                    return try response(["billingEnabled": true, "eligible": true, "canBuy": true])
                 }
                 if path.hasSuffix("/api/session") { return try response(identity) }
                 if path.hasSuffix("/api/logout") { return try response(["ok": true]) }
