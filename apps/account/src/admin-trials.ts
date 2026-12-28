@@ -143,6 +143,7 @@ export async function grantFreeAccount(
       AND NOT EXISTS(SELECT 1 FROM login_identity_emails e JOIN login_identities i ON i.subject=e.subject
          WHERE e.email=?5 AND i.customer<>c.id)
       AND EXISTS(SELECT 1 FROM account_admins WHERE customer=?3)
+      AND EXISTS(SELECT 1 FROM admin_provider_access WHERE id=c.id AND NOT protected)
       AND NOT c.is_admin AND c.free_plan IS NULL AND c.paid_until<=unixepoch()
       AND c.subscription IS NULL AND c.checkout_id IS NULL AND c.checkout_attempt IS NULL
       AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=c.id)

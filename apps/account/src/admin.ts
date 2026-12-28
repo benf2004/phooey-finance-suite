@@ -54,6 +54,10 @@ type DirectoryEntry = Pick<
   | "budget_trial_until"
   | "finance_trial_until"
 > & {
+  trial_plan: Plan | null;
+  trial_until: number;
+  apple_plan: Plan | null;
+  apple_until: number;
   pending_free: number;
   workspace: string | null;
   blocker: DeletionBlocker | null;
@@ -61,6 +65,7 @@ type DirectoryEntry = Pick<
 type DeletionBlocker =
   | "closing"
   | "administrator"
+  | "apple"
   | "shared"
   | "workspace"
   | "budget"
@@ -70,6 +75,7 @@ type DeletionBlocker =
 const deletionReasons: Record<DeletionBlocker, string> = {
   closing: "Account deletion pending",
   administrator: "Administrator protected",
+  apple: "Apple billing",
   shared: "Shared household",
   workspace: "Workspace unavailable",
   budget: "Budget access or household",
@@ -78,6 +84,8 @@ const deletionReasons: Record<DeletionBlocker, string> = {
   granted: "Granted other accounts",
 };
 const deletionHelp: Record<DeletionBlocker, string> = {
+  apple:
+    "This account has an Apple purchase association. Have the owner manage the subscription with Apple before owner-led closure. Deletion does not cancel Apple billing.",
   closing: "Deletion is already in progress.",
   administrator: "Administrator accounts cannot be deleted here.",
   shared:
@@ -267,6 +275,8 @@ function directoryAccess(user: DirectoryEntry) {
     user.free_plan ||
     Math.max(
       user.paid_until,
+      user.trial_until,
+      user.apple_until,
       user.budget_trial_until,
       user.finance_trial_until,
     ) > time;
@@ -442,7 +452,7 @@ export async function adminRoute(
     "/admin?page=" + n + (query ? "&q=" + encodeURIComponent(query) : "");
   const size = 50;
   const { results } = await env.CONTROL.prepare(
-    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.cancel_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,e.workspace,e.blocker
+    `SELECT a.id,a.email,a.is_admin,a.paid_until,a.trial_ends_at,a.cancel_at,a.budget_trial_until,a.finance_trial_until,a.free_plan,a.plan,a.subscription,a.gift_from,a.gift_until,a.pending_free,e.workspace,e.blocker,e.trial_plan,e.trial_until,e.apple_plan,e.apple_until
     FROM hosted_accounts a JOIN admin_deletion_eligibility e ON e.id=a.id
     WHERE NOT EXISTS(SELECT 1 FROM suite_closures sc WHERE sc.customer=a.id AND sc.stage='complete')
     AND (?='' OR instr(lower(a.email),lower(?)) OR instr(lower(e.workspace),lower(?)))
@@ -466,6 +476,7 @@ export async function adminRoute(
         !user.is_admin &&
         !user.free_plan &&
         user.blocker !== "closing" &&
+        user.blocker !== "apple" &&
         user.blocker !== "separate";
       return `<tr data-key="${target}"><th scope="row"><div class="person"><span aria-hidden="true">${escape(user.email.slice(0, 1).toUpperCase())}</span><div>${email}${user.is_admin ? "<small>Administrator</small>" : ""}</div></div></th>
       <td>${user.blocker === "closing" ? "Deletion pending" : directoryAccess(user)}</td>

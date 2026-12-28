@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import { issueSession } from "../apps/account/src/control";
 import worker from "../apps/account/src/worker";
@@ -364,4 +365,26 @@ it("retires a complimentary workspace without a Budget household, with no fallba
     f.raw.prepare("SELECT id FROM available_workspaces").all(),
   ).toHaveLength(0);
   expect(f.identity).toHaveBeenCalledOnce();
+});
+
+it("fails closed if StoreKit exists without its adapter and protects pending Apple purchases after review", async () => {
+  const f = await setup();
+  const ticket = await f.ticket();
+  f.raw.exec(
+    "CREATE TABLE apple_customers(customer TEXT PRIMARY KEY,token TEXT,pending_until INTEGER)",
+  );
+  expect((await f.review()).status).toBe(409);
+  f.raw.exec(`DROP VIEW admin_provider_access;
+   DROP VIEW hosted_accounts;
+   CREATE VIEW hosted_accounts AS SELECT c.*,EXISTS(SELECT 1 FROM account_admins WHERE customer=c.id) AS is_admin,NULL AS free_plan,
+   NULL AS trial_plan,0 AS trial_until,NULL AS apple_plan,0 AS apple_until FROM customers c;`);
+  f.raw.exec(readFileSync("apps/account/hosted/admin-storekit.sql", "utf8"));
+  expect((await f.review()).status).toBe(200);
+  f.raw.exec(
+    "INSERT INTO apple_customers VALUES('target','test',unixepoch()+900)",
+  );
+  expect((await f.post(ticket)).status).toBe(409);
+  expect((await f.review()).status).toBe(409);
+  expect(f.raw.prepare("SELECT * FROM suite_closures").all()).toHaveLength(0);
+  expect(f.identity).not.toHaveBeenCalled();
 });

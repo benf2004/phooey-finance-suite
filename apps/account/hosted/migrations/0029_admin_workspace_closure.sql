@@ -5,11 +5,20 @@ CREATE INDEX free_accounts_by_grantor ON free_accounts(granted_by);
 CREATE INDEX gifts_by_recipient ON suite_gifts(recipient);
 CREATE INDEX retired_subjects_by_owner ON retired_budget_login_subjects(personal);
 
+-- Installations with StoreKit install admin-storekit.sql first. If missed,
+-- fail closed until the provider view is configured. Other installations
+-- have no Apple tables and need no extra provider migration.
+CREATE VIEW IF NOT EXISTS admin_provider_access AS
+ SELECT id,NULL AS trial_plan,0 AS trial_until,NULL AS apple_plan,0 AS apple_until,
+   EXISTS(SELECT 1 FROM sqlite_schema WHERE name='apple_customers') AS protected
+ FROM customers;
+
 DROP TRIGGER guard_admin_account_deletion;
 DROP VIEW admin_deletion_eligibility;
 CREATE VIEW admin_deletion_eligibility AS
  SELECT c.id,w.id AS workspace,h.id AS household,
-   json_array(c.budget_trial_until,c.finance_trial_until,
+   p.trial_plan,p.trial_until,p.apple_plan,p.apple_until,
+   json_array(c.budget_trial_until,c.finance_trial_until,p.trial_plan,p.trial_until,
      (SELECT plan FROM free_accounts WHERE customer=c.id)) AS access_terms,
    (SELECT json_group_array(household) FROM
      (SELECT household FROM budget_members WHERE person=c.id ORDER BY household)) AS memberships,
@@ -20,6 +29,7 @@ CREATE VIEW admin_deletion_eligibility AS
      OR EXISTS(SELECT 1 FROM suite_budget_invites i WHERE i.sponsor=c.id)
      OR EXISTS(SELECT 1 FROM suite_budget_email_changes ch WHERE ch.personal=c.id)
      OR EXISTS(SELECT 1 FROM retired_budget_login_subjects r WHERE r.personal=c.id) THEN 'separate'
+   WHEN p.protected THEN 'apple'
    WHEN c.stripe_customer IS NOT NULL OR c.subscription IS NOT NULL
      OR c.checkout_id IS NOT NULL OR c.checkout_attempt IS NOT NULL
      OR c.paid_until<>0 OR c.trial_ends_at<>0 OR c.gift_until<>0
@@ -38,7 +48,8 @@ CREATE VIEW admin_deletion_eligibility AS
      OR EXISTS(SELECT 1 FROM budget_invites WHERE household=w.id AND expires>unixepoch())
      OR EXISTS(SELECT 1 FROM budget_grants WHERE household=w.id AND person<>c.id) THEN 'shared'
    ELSE NULL END AS blocker
- FROM customers c LEFT JOIN workspaces w ON w.owner=c.id
+ FROM customers c JOIN admin_provider_access p ON p.id=c.id
+ LEFT JOIN workspaces w ON w.owner=c.id
  LEFT JOIN budget_households h ON h.owner=c.id;
 
 CREATE TRIGGER guard_admin_account_deletion BEFORE INSERT ON suite_closures

@@ -28,8 +28,12 @@ type Kind = "subscription" | "trial" | "free";
 type Selection = Plan | "none";
 type Account = Customer & { workspace: string };
 type Terms = Pick<Customer, "budget_trial_until" | "finance_trial_until">;
-type Summary = Terms &
-  Pick<
+type Summary = Terms & {
+  trial_plan?: Plan | null;
+  trial_until?: number;
+  apple_plan?: Plan | null;
+  apple_until?: number;
+} & Pick<
     Customer,
     | "plan"
     | "free_plan"
@@ -104,6 +108,18 @@ export function planSummary(c: Summary) {
         (c.gift_from > time ? "starts " + termDate(c.gift_from) + ", " : "") +
         "ends " +
         termDate(c.gift_until),
+    );
+  if (c.apple_plan && c.apple_until && c.apple_until > time)
+    lines.push(
+      trialProducts[c.apple_plan] +
+        " · Apple access through " +
+        termDate(c.apple_until),
+    );
+  if (c.trial_plan && c.trial_until && c.trial_until > time)
+    lines.push(
+      trialProducts[c.trial_plan] +
+        " · Signup trial ends " +
+        termDate(c.trial_until),
     );
   lines.push(...trialSummary(c));
   if (!lines.length) {

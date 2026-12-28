@@ -31,6 +31,7 @@ const paths = [
   "apps/finance/ios/PhooeyFinance.xcodeproj/project.pbxproj",
   ...["LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts", "wrangler.jsonc", "worker-configuration.d.ts", "index.html", "src", "migrations", "public", "scripts", "tests", "docs"].map(name => "apps/invoicer/" + name),
   "apps/account/hosted/migrations",
+  "apps/account/hosted/admin-storekit.sql",
   "apps/account/hosted/melody",
   "apps/account/hosted/worker.example.json",
   "apps/account/hosted/reports.sql",
