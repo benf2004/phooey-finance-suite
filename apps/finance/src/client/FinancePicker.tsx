@@ -7,11 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  Check,
-  ChevronDown,
-  Landmark,
-} from "lucide-react";
+import { Check, ChevronDown, Landmark } from "lucide-react";
 import { useWorkspace } from "./context";
 import { CategorySymbol } from "./CategorySymbol";
 import { formatEnumLabel } from "./labels";
@@ -246,11 +242,15 @@ export function FinancePicker({
   );
 }
 
+import { accountColor } from "../../../../packages/shared/ledger-colors";
 import { accountIcons } from "../../../../packages/shared/AccountFields";
 export function AccountSymbol({ kind }: { kind: Account["kind"] }) {
   const Icon = accountIcons[kind] ?? Landmark;
   return (
-    <span className="finance-symbol">
+    <span
+      className="finance-symbol"
+      style={{ "--category-color": accountColor(kind) } as React.CSSProperties}
+    >
       <Icon size={17} aria-hidden="true" />
     </span>
   );

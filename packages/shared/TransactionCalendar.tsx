@@ -25,47 +25,91 @@ import "./transaction-calendar.css";
 
 type Account = { id: string; name: string; currency: string };
 
+type AccountFilter = { currency: string; ids: string[] };
+
+export function calendarAccountScope<T extends Account>(
+  accounts: T[],
+  preferred: string,
+  filter?: AccountFilter,
+) {
+  const currencies = [...new Set(accounts.map((a) => a.currency))];
+  if (!currencies.length) currencies.push(preferred);
+  const multiple = currencies.length > 1;
+  const groups = currencies.map((currency) => ({
+    value: "currency:" + currency,
+    currency,
+    icon: Layers,
+    label: multiple ? "All " + currency + " accounts" : "All accounts",
+    accountId: undefined,
+  }));
+  const options = accounts.map((a) => ({
+    value: "account:" + a.id,
+    currency: a.currency,
+    icon: Landmark,
+    label: a.name + (multiple ? " · " + a.currency : ""),
+    accountId: a.id,
+  }));
+  const choices = [...groups, ...options];
+  const all =
+    groups.find((o) => o.currency === filter?.currency) ??
+    groups.find((o) => o.currency === preferred) ??
+    groups[0];
+  const currency = all.currency;
+  const ids = new Set(filter?.currency === currency ? filter.ids : []);
+  const selected = options.filter(
+    (o) => o.currency === currency && ids.has(o.accountId),
+  );
+  const included = accounts.filter(
+    (a) => a.currency === currency && (!selected.length || ids.has(a.id)),
+  );
+  const choice =
+    selected.length > 1
+      ? {
+          ...all,
+          label:
+            selected.length + (multiple ? " " + currency : "") + " accounts",
+        }
+      : (selected[0] ?? all);
+  const values = selected.length ? selected.map((o) => o.value) : [all.value];
+
+  function toggle(value: string): AccountFilter {
+    const next = choices.find((o) => o.value === value)!;
+    // An empty list means all accounts in one currency.
+    if (!next.accountId) return { currency: next.currency, ids: [] };
+    if (next.currency !== currency)
+      return { currency: next.currency, ids: [next.accountId] };
+    const current = selected.map((o) => o.accountId);
+    return {
+      currency,
+      ids: ids.has(next.accountId)
+        ? current.filter((id) => id !== next.accountId)
+        : [...current, next.accountId],
+    };
+  }
+  return { choices, choice, included, values, toggle };
+}
+
 export function useCalendar<T extends Account>(
   today: string,
   accounts: T[],
   preferred = "USD",
 ) {
   const [selected, select] = useState(today);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState<AccountFilter>();
   const key = selected.slice(0, 7);
   const month = useMemo(() => calendarMonth(key), [key]);
-  const scope = useMemo(() => {
-    const currencies = [...new Set(accounts.map((a) => a.currency))];
-    if (!currencies.length) currencies.push(preferred);
-    const multiple = currencies.length > 1;
-    const choices = [
-      ...currencies.map((currency) => ({
-        value: "currency:" + currency,
-        currency,
-        icon: Layers,
-        label: multiple ? "All " + currency + " accounts" : "All accounts",
-        accountId: undefined,
-      })),
-      ...accounts.map((a) => ({
-        value: "account:" + a.id,
-        currency: a.currency,
-        icon: Landmark,
-        label: a.name + (multiple ? " · " + a.currency : ""),
-        accountId: a.id,
-      })),
-    ];
-    const choice =
-      choices.find((o) => o.value === filter) ??
-      choices.find((o) => o.currency === preferred) ??
-      choices[0];
-    const included = accounts.filter((a) =>
-      choice.accountId
-        ? a.id === choice.accountId
-        : a.currency === choice.currency,
-    );
-    return { choices, choice, included };
-  }, [accounts, filter, preferred]);
-  return { selected, select, month, today, setFilter, ...scope };
+  const scope = useMemo(
+    () => calendarAccountScope(accounts, preferred, filter),
+    [accounts, preferred, filter],
+  );
+  return {
+    selected,
+    select,
+    month,
+    today,
+    ...scope,
+    toggle: (value: string) => setFilter(scope.toggle(value)),
+  };
 }
 
 function fullDay(date: string) {
@@ -146,8 +190,7 @@ export function TransactionCalendar<T extends CalendarEntry>({
   open,
   estimated,
 }: Props<T>) {
-  const { month, selected, select, today, choice, choices, setFilter } =
-    calendar;
+  const { month, selected, select, today, choice, choices } = calendar;
   const [panel, setPanel] = useState(true);
   const [balances, showBalances] = useState(true);
   const [payees, showPayees] = useState(false);
@@ -211,9 +254,13 @@ export function TransactionCalendar<T extends CalendarEntry>({
         </button>
         <Select
           aria-label="Calendar accounts"
-          value={choice.value}
           options={choices}
-          onChange={setFilter}
+          multiple={{
+            values: calendar.values,
+            label: choice.label,
+            icon: choice.icon,
+            onToggle: calendar.toggle,
+          }}
         />
         <button
           className="tc-control tc-icon"

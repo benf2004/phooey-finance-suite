@@ -1,3 +1,4 @@
+import { BusinessAvatar } from "@shared/BusinessAvatar";
 import { Select } from "@shared/Select";
 import { localeOptions, CurrencyPicker, PresetPicker } from "./pickers";
 import { useEffect, useState } from "react";
@@ -121,19 +122,35 @@ export function Customers({ notify }: PageProps) {
           Loading customers…
         </div>
       ) : filtered.length ? (
-        <div className="customer-grid">
+        <ul className="panel customer-list">
           {filtered.map((c) => (
-            <div className="panel customer-card" key={c.id}>
+            <li className="customer-row" key={c.id}>
               <div className="customer-top">
-                <span className="avatar" aria-hidden="true">
-                  {c.party.name.slice(0, 2).toUpperCase()}
-                </span>
+                <BusinessAvatar name={c.party.name} />
                 <div>
                   <h2>{c.party.name}</h2>
                   {c.party.taxId && (
                     <span className="muted">{c.party.taxId}</span>
                   )}
                 </div>
+              </div>
+              <div className="customer-contact">
+                {c.party.email && (
+                  <p>
+                    <Mail size={15} />
+                    <span>{c.party.email}</span>
+                  </p>
+                )}
+              </div>
+              <div className="customer-contact">
+                {c.party.address && (
+                  <p>
+                    <MapPin size={15} />
+                    <span className="multiline">{c.party.address}</span>
+                  </p>
+                )}
+              </div>
+              <div className="customer-actions">
                 <button
                   className="icon-button"
                   aria-label={`Edit ${c.party.name}`}
@@ -141,44 +158,32 @@ export function Customers({ notify }: PageProps) {
                 >
                   <Pencil size={16} />
                 </button>
-              </div>
-              {c.party.email && (
-                <p>
-                  <Mail size={15} />
-                  <span>{c.party.email}</span>
-                </p>
-              )}
-              {c.party.address && (
-                <p>
-                  <MapPin size={15} />
-                  <span className="multiline">{c.party.address}</span>
-                </p>
-              )}
-              <button
-                className="text-button danger"
-                aria-label={`Remove customer ${c.party.name}`}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Remove this customer from the directory? Existing invoices will retain their details.",
+                <button
+                  className="icon-button danger"
+                  aria-label={`Remove customer ${c.party.name}`}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Remove this customer from the directory? Existing invoices will retain their details.",
+                      )
                     )
-                  )
-                    void api(`/customers/${c.id}`, {
-                      method: "DELETE",
-                      body: body({ revision: c.revision }),
-                    })
-                      .then(() => {
-                        void refresh();
-                        notify("Customer removed.");
+                      void api(`/customers/${c.id}`, {
+                        method: "DELETE",
+                        body: body({ revision: c.revision }),
                       })
-                      .catch((e) => notify(e.message, true));
-                }}
-              >
-                <Trash2 size={14} /> Remove customer
-              </button>
-            </div>
+                        .then(() => {
+                          void refresh();
+                          notify("Customer removed.");
+                        })
+                        .catch((e) => notify(e.message, true));
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
         <div className="panel">
           <Empty

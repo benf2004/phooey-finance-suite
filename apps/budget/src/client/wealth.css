@@ -298,15 +298,6 @@
   }
 }
 @container (max-width:550px) {
-  .worth-tabs button {
-    flex-direction: column;
-    flex: 1 1 auto;
-    padding: 8px 4px;
-    font-size: 12px;
-    gap: 4px;
-    min-height: 66px;
-    justify-content: center;
-  }
   .worth-toolbar .row {
     margin-left: 0;
     width: 100%;
@@ -353,5 +344,124 @@
   .worth-items .ledger-icon {
     width: 22px;
     height: 22px;
+  }
+}
+.asset-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px) 142px;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 22px;
+}
+.asset-tools label {
+  position: relative;
+}
+.asset-tools input {
+  padding-left: 36px;
+}
+.asset-tools label svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  color: var(--muted);
+}
+.asset-group + .asset-group {
+  margin-top: 26px;
+}
+.asset-group h3 {
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.asset-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 152px;
+  align-items: center;
+  gap: 18px;
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.asset-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.65fr) auto;
+  text-align: left;
+  padding: 12px 8px;
+  gap: 12px;
+  align-items: center;
+  font-size: 15px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.asset-open:hover {
+  background: var(--tint);
+}
+.asset-open small {
+  font-weight: 450;
+  margin-top: 2px;
+}
+.asset-open > span:last-of-type {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.asset-open > svg {
+  color: var(--muted);
+  width: 15px;
+}
+.asset-row > .secondary {
+  font-size: 13px;
+}
+@container (max-width:680px) {
+  .asset-tools {
+    grid-template-columns: minmax(0, 1fr) 118px;
+  }
+  .asset-tools h2 {
+    grid-column: 1/-1;
+  }
+  .asset-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 12px 0;
+  }
+  .asset-row > .secondary {
+    justify-self: end;
+  }
+  .asset-open {
+    padding: 4px 0;
+    gap: 6px;
+    font-size: 14px;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.95fr) auto;
+  }
+  .asset-open small {
+    font-size: 12px;
+  }
+  .worth-tabs {
+    align-items: stretch;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
+  }
+  .worth-tabs button {
+    min-width: 0;
+    white-space: normal;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    padding: 8px 2px;
+    justify-content: flex-start;
+  }
+}
+@container (max-width:420px) {
+  .asset-tools {
+    grid-template-columns: minmax(0, 1fr) 106px;
+    gap: 6px;
+  }
+  .asset-tools :is(input, button) {
+    font-size: 13px;
+  }
+  .worth-toolbar .row button {
+    padding-inline: 6px;
+    font-size: 12px;
+    gap: 3px;
   }
 }

@@ -1,23 +1,18 @@
-/* Keep shell colors separate from the business apps. */
+@import "../../../../packages/shared/workspace-colors.css";
 :root {
-  --suite-ink: var(--ink);
-  --suite-muted: var(--muted);
-  --suite-line: var(--line);
-  --suite-surface: var(--paper);
-  --suite-canvas: var(--canvas);
+  --ink: var(--suite-ink);
+  --muted: var(--suite-muted);
+  --line: var(--suite-line);
+  --paper: var(--suite-surface);
+  --canvas: var(--suite-canvas);
   --suite-brand: var(--blue);
   --suite-on-brand: #fff;
   --suite-tint: var(--tint);
   --positive: #107452;
-  --canvas: #f4f7fc;
-  --line: #dfe5ee;
   --blue: #2056d9;
 }
 :root[data-theme="dark"] {
   --positive: #7adbb4;
-  --canvas: #101825;
-  --paper: #192333;
-  --line: #324055;
 }
 body {
   background: var(--canvas);
@@ -38,65 +33,6 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-}
-.range-picker {
-  position: relative;
-  min-width: min(190px, 100%);
-  max-width: 100%;
-}
-.report-range {
-  width: 100%;
-  text-align: left;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  max-width: 100%;
-  padding: 8px 12px;
-  min-height: 38px;
-  border: 1px solid var(--line);
-  border-radius: var(--suite-control);
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 14px;
-}
-.report-range:hover {
-  background: var(--tint);
-}
-.report-range:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-.report-range > span {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 10px;
-}
-.report-range strong {
-  font-weight: 650;
-}
-.report-range strong + span {
-  color: var(--muted);
-}
-.report-range svg {
-  flex: none;
-  width: 17px;
-  height: 17px;
-  color: var(--blue);
-}
-.report-range svg:last-of-type {
-  margin-left: auto;
-  color: var(--muted);
-}
-@media (max-width: 850px) {
-  .report-range {
-    min-height: 44px;
-  }
-}
-@media (max-width: 700px) {
-  .range-picker {
-    order: 1;
-    width: 100%;
-  }
 }
 .page-title .period {
   background: var(--paper);
@@ -245,14 +181,14 @@ textarea {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-:root dialog:not(.suite-panel) {
+:root dialog {
   background: var(--paper);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 20px;
   box-shadow: 0 24px 72px #07173529;
 }
-:root dialog:not(.suite-panel)::backdrop {
+:root dialog::backdrop {
   background: #10213b60;
 }
 dialog .actions {
@@ -359,20 +295,6 @@ dialog .heading button[aria-label="Close dialog"]:hover {
 }
 .shell .ledger-main .register-count .quiet:enabled {
   color: var(--blue);
-}
-:root .budget-panel {
-  display: grid;
-  gap: 16px;
-  width: 100%;
-}
-:root .budget-panel:not([open]) {
-  display: none;
-}
-.budget-panel .heading {
-  justify-content: space-between;
-}
-.budget-panel p {
-  line-height: 1.6;
 }
 .shell main > .stack:not(.ledger-main),
 .shell .setup,
@@ -716,31 +638,5 @@ main.welcome article > section {
     .shell .transaction-list .accountId {
       display: none;
     }
-  }
-}
-
-:root dialog.edit-drawer[open] {
-  position: fixed;
-  inset: 0 0 0 auto;
-  margin: 0;
-  width: min(530px, 100%);
-  max-width: 100%;
-  height: 100dvh;
-  max-height: 100dvh;
-  border-radius: 16px 0 0 16px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-html:has(dialog.edit-drawer[open]) {
-  overflow: hidden;
-}
-@media (max-width: 800px) {
-  :root dialog.edit-drawer[open] {
-    inset: auto 0 0;
-    width: 100%;
-    max-height: 88dvh;
-    height: auto;
-    border-radius: 20px 20px 0 0;
-    padding-bottom: max(14px, env(safe-area-inset-bottom));
   }
 }

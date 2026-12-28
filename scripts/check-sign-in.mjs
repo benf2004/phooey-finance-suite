@@ -77,6 +77,8 @@ for (const engine of [chromium, webkit]) {
           },
         });
       }
+      if (path === "/business/assets/phooey-dark.svg")
+        return r.fulfill({ path: "apps/finance/public" + path });
       if (path === "/brand.svg")
         return r.fulfill({ path: "apps/finance/public/business/assets/phooey.svg" });
       if (path.endsWith(".woff2")) return r.fulfill({ path: "apps/finance/public" + path });
@@ -125,6 +127,22 @@ for (const engine of [chromium, webkit]) {
       await p.locator("button[type=submit]").scrollIntoViewIfNeeded();
     };
     await open();
+    const wordmark = p.getByRole("link", { name: "phooey! account", exact: true });
+    await wordmark.waitFor();
+    assert.equal(await wordmark.getAttribute("href"), "https://phooey.foo/");
+    const capture = async (name) => {
+      if (engine !== chromium || !process.env.ACCOUNT_SNAPSHOTS) return;
+      await p.evaluate(() => document.fonts.ready);
+      await p.screenshot({path: join(process.env.ACCOUNT_SNAPSHOTS, name + ".png"), fullPage: true});
+    };
+    for (const [width, colorScheme] of [[1440, "light"], [390, "dark"]]) {
+      await p.setViewportSize({ width, height: 900 });
+      await p.emulateMedia({ colorScheme });
+      await fits();
+      await capture("sign-in-" + width);
+    }
+    await p.setViewportSize({ width: 320, height: 390 });
+    await p.emulateMedia({ colorScheme: "light" });
     const passkey = p.locator('[data-action="login"]');
     await passkey.click();
     await p.waitForFunction(
@@ -163,6 +181,8 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await field("password").getAttribute("type"), "text");
     await button("Hide password").click();
     await button("Forgot password?").click();
+    await wordmark.waitFor();
+    await capture("reset");
     await field("email").fill("user@example.test");
     await enter();
     await focused("mfaCode");
@@ -181,6 +201,8 @@ for (const engine of [chromium, webkit]) {
     await enter();
     await button("Sign in").click();
     await button("Create a new account").click();
+    await wordmark.waitFor();
+    await capture("signup");
     await field("email").fill("user@example.test");
     await enter();
     await focused("mfaCode");

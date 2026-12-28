@@ -1,3 +1,4 @@
+import { AccountBrand } from "../../../../packages/shared/AccountBrand";
 import { useState, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { calculate, dateInZone } from "../engine";
@@ -6,6 +7,7 @@ import type { PublicSettings } from "./identity";
 import type { Session } from "../model";
 import { describeError, money, range } from "./format";
 import { Brand } from "./shared";
+import logo from "./assets/phooey.svg";
 
 export const contact = "https://legal.phooey.foo/contact/";
 export const source =
@@ -15,13 +17,15 @@ export const source =
 export function Gate({
   title,
   children,
+  account = false,
 }: {
+  account?: boolean;
   title: string;
   children?: ReactNode;
 }) {
   return (
     <main className="gate">
-      <Brand />
+      {account ? <AccountBrand logo={logo} /> : <Brand />}
       <div className="stack">
         <h1>{title}</h1>
         {children}
@@ -203,7 +207,7 @@ export function Access({
     );
   const needHosted = config.hosted && (!invite || !session);
   return (
-    <Gate title={invite ? "Join a household" : "Sign in to Budget"}>
+    <Gate account title={invite ? "Join a household" : "Sign in to Budget"}>
       {invite && (
         <p>
           Members can see all household accounts and transactions. Your business
@@ -223,7 +227,7 @@ export function Access({
               <p>Sign in with the email address the owner invited.</p>
             </>
           )}
-          <button className="primary">Continue with phooey!</button>
+          <button className="primary">Continue with phooey! account</button>
         </form>
       ) : (
         <form

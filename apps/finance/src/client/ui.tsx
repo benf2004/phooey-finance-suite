@@ -6,14 +6,6 @@ import {
   Inbox,
   CircleAlert,
   Files,
-  ArrowLeftRight,
-  Landmark,
-  Shapes,
-  Calculator,
-  Plug,
-  Settings2,
-  Users,
-  Tags,
 } from "lucide-react";
 import { parseMoney, amountInput } from "../shared/money";
 export function Button({
@@ -198,17 +190,6 @@ export function ErrorNotice({ error }: { error: string | null }) {
     </div>
   ) : null;
 }
-const pageIcons = new Map([
-  ["Accounts", Landmark],
-  ["Transactions", ArrowLeftRight],
-  ["Transfer matches", ArrowLeftRight],
-  ["Categories & rules", Shapes],
-  ["Quarterly taxes", Calculator],
-  ["Connections", Plug],
-  ["Settings", Settings2],
-  ["Payees", Users],
-  ["Tags", Tags],
-]);
 export function PageHeading({
   title,
   description,
@@ -218,14 +199,10 @@ export function PageHeading({
   description?: string;
   actions?: ReactNode;
 }) {
-  const Icon = pageIcons.get(title);
   return (
     <div className="page-heading">
       <div>
-        <h1>
-          {Icon && <Icon size={24} />}
-          {title}
-        </h1>
+        <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>
       {actions && <div className="heading-actions">{actions}</div>}

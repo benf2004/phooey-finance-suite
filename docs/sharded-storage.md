@@ -12,6 +12,18 @@ Keep raw shard bindings inside the storage adapter and private deployment toolin
 
 Finance stores objects under `workspaces/<workspace>/` and sends jobs with workspace and route generation. Budget keeps the existing household-prefixed paths, owner checks, membership and queue tokens. Business keys are independently wrapped with product and assignment identity. Preserve the existing Budget secret and the household ID used by bank credentials. No Cloudflare management tokens belong on public Workers.
 
+### How many places does a signup use?
+
+| New plan | Budget | Finance | Invoicer |
+| --- | --- | --- | --- |
+| Budget | 1 | 0 | 0 |
+| Finance with Invoicer | 0 | 1 | 1 |
+| All three apps | 1 | 1 | 1 |
+
+Account assigns the required places together. With 500 free places per product, for example, 500 Budget-only signups would leave room for 500 Finance with Invoicer signups. New Budget and bundle signups would pause. Inviting a member to an existing household uses no extra place.
+
+Operators can check current availability in the `shard_headroom` view in `CONTROL`. Adding more capacity is a [separate operator task](#private-refill-runner).
+
 ## Local checks
 
 Use Node 24.11 or later and the dependency installs from AGENTS.md. Run builds sequentially since they share output directories.

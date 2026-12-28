@@ -311,12 +311,19 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       // Apple sends the browser back here by POST, even when the user cancels.
       // Never use the posted state to select a destination or modify an account.
       if (p === "/identity/v1/authorize-apple" && req.method === "POST" &&
-          res.status >= 400 && req.headers.get("Accept")?.includes("text/html"))
+          res.status >= 400 && req.headers.get("Accept")?.includes("text/html")) {
+        const advice = res.status === 503 || res.status === 502
+          ? "Apple sign-in is temporarily unavailable. Use another sign-in method you’ve already connected or try again later."
+          : res.status === 401
+            ? "This sign-in request is no longer valid. Start again to get a new one."
+            : "";
         return page(
           "Apple sign-in didn’t finish",
-          '<p>No sign-in method was changed.</p><div class="actions"><a class="button" href="/cloud/start">Sign in</a><a href="/cloud/account#social-accounts">Return to account settings</a></div>',
+          (advice ? `<p>${advice}</p>` : "") +
+            '<p>No sign-in method was changed.</p><div class="actions"><a class="button" href="/cloud/start">Sign in</a><a href="/cloud/account#social-accounts">Return to account settings</a></div>',
           res.status,
         );
+      }
       if (p === "/identity/v1/authorize-password" && res.status >= 400 && res.status < 500)
         return new Response("Invalid credentials", { status: 403, headers: { "Cache-Control": "no-store" } });
       const response = new Response(res.body, res);
@@ -528,7 +535,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       if (env.MELODY) return startIdentity(env, req);
       if (providers.length) {
         const next = "?next=" + encodeURIComponent(destination);
-        return page(destination === "/cloud/budget" ? "Sign in to phooey! budget" : "Sign in to phooey!", '<div class="actions">' + providers.map(p => '<a class="button" href="/cloud/social/' + p + next + '">Continue with ' + (p === "apple" ? "Apple" : "Google") + '</a>').join("") + '</div>');
+        return page("Sign in to phooey! account", '<div class="actions">' + providers.map(p => '<a class="button" href="/cloud/social/' + p + next + '">Continue with ' + (p === "apple" ? "Apple" : "Google") + '</a>').join("") + '</div>');
       }
       if (!env.IDENTITY_CLIENT || !env.IDENTITY_SECRET)
         return page("Sign-up is temporarily unavailable", '<p>Please try again shortly or <a href="https://legal.phooey.foo/contact/">contact support</a>.</p>', 503);

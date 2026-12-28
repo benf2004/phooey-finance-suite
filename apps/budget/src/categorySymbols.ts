@@ -100,14 +100,3 @@ export const colors: Record<keyof typeof symbols, string> = {
   phone: "#3465d9",
   other: "#65738a",
 };
-
-export const avatarColors = [
-  "#6c46bf",
-  "#b63669",
-  "#147367",
-  "#b04b20",
-  "#2d5ec2",
-  "#0c728d",
-  "#8e3da0",
-  "#427329",
-];

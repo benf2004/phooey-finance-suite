@@ -20,6 +20,12 @@ export type SelectOption = {
 
 type Props = {
   options: readonly (SelectOption | false | null | undefined)[];
+  multiple?: {
+    values: readonly string[];
+    label: string;
+    icon?: SelectOption["icon"];
+    onToggle: (value: string) => void;
+  };
   value?: string | number;
   defaultValue?: string;
   onChange?: (value: string) => void;
@@ -43,6 +49,7 @@ const normalize = (text: string) =>
 
 export function Select({
   options,
+  multiple,
   value,
   defaultValue,
   onChange,
@@ -68,10 +75,11 @@ export function Select({
   const prefix = useRef({ text: "", time: 0 });
   const items = options.filter((o): o is SelectOption => !!o);
   const selected =
-    items.find((o) => String(o.value) === String(value ?? saved)) ??
-    items.find((o) => !o.disabled);
+    items.find(
+      (o) => String(o.value) === String(multiple?.values[0] ?? value ?? saved),
+    ) ?? items.find((o) => !o.disabled);
   const current = String(selected?.value ?? "");
-  const Icon = selected?.icon;
+  const Icon = multiple ? multiple.icon : selected?.icon;
   const searchable = items.length >= 8;
   const needle = open && searchable ? normalize(query) : "";
   const matches = needle
@@ -94,9 +102,15 @@ export function Select({
   }
   function choose(item: SelectOption) {
     if (item.disabled) return;
+    const next = String(item.value);
+    if (multiple) {
+      multiple.onToggle(next);
+      setQuery("");
+      setHighlight(next);
+      return;
+    }
     close();
     setInvalid(false);
-    const next = String(item.value);
     if (next === current) return onReselect?.();
     if (value === undefined) setSaved(next);
     onChange?.(next);
@@ -250,7 +264,7 @@ export function Select({
           <>
             {Icon && <Icon aria-hidden size={16} />}
             <span className="ph-select-value">
-              {selected?.label ?? "Choose…"}
+              {multiple?.label ?? selected?.label ?? "Choose…"}
             </span>
             <ChevronDown aria-hidden className="ph-select-arrow" size={16} />
           </>
@@ -310,15 +324,23 @@ export function Select({
                 />
               </div>
             )}
-            <div id={listId} role="listbox" aria-label="Available options">
+            <div
+              id={listId}
+              role="listbox"
+              aria-label="Available options"
+              aria-multiselectable={multiple ? true : undefined}
+            >
               {matches.map((item, index) => {
                 const OptionIcon = item.icon;
+                const checked = multiple
+                  ? multiple.values.includes(String(item.value))
+                  : item === selected;
                 return (
                   <div
                     key={item.value}
                     role="option"
                     id={listId + "-" + index}
-                    aria-selected={item === selected}
+                    aria-selected={checked}
                     data-value={item.value}
                     data-active={item === active}
                     aria-disabled={item.disabled}
@@ -330,7 +352,13 @@ export function Select({
                   >
                     {OptionIcon && <OptionIcon size={16} aria-hidden />}
                     <span>{item.label}</span>
-                    {item === selected && <Check size={16} aria-hidden />}
+                    {multiple ? (
+                      <span className="ph-select-check" aria-hidden>
+                        {checked && <Check size={14} />}
+                      </span>
+                    ) : (
+                      checked && <Check size={16} aria-hidden />
+                    )}
                   </div>
                 );
               })}

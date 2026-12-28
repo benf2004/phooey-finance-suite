@@ -5,16 +5,12 @@ import { dirname, join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import sharp from "sharp";
+import { avatarColors } from "../../../../packages/shared/avatar-color";
 import {
   fluentGlyph,
   iconCatalog,
 } from "../../../../packages/shared/icons/catalog";
-import {
-  avatarColors,
-  colors,
-  known,
-  symbols,
-} from "../../src/categorySymbols";
+import { colors, known, symbols } from "../../src/categorySymbols";
 
 async function build(resources: string) {
   const options = iconCatalog("budget", Object.keys(symbols)).map((option) => ({

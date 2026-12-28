@@ -8,8 +8,6 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   CircleAlert,
   Clock3,
   Link2,
@@ -43,6 +41,7 @@ export const registerColumns = [
 ] as const;
 
 export function Register({
+  scrollRef,
   items,
   selected,
   check,
@@ -56,6 +55,7 @@ export function Register({
   changeSort,
   expense,
 }: {
+  scrollRef: React.Ref<HTMLDivElement>;
   items: Transaction[];
   selected: Set<string>;
   check: (next: Set<string>) => void;
@@ -78,6 +78,10 @@ export function Register({
   const submit = useSubmit();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const currency =
+    items.length && items.every((t) => t.currency === items[0].currency)
+      ? items[0].currency
+      : undefined;
   const all = items.every((t) => selected.has(t.id));
   const Arrow = descending ? ArrowDown : ArrowUp;
   async function patch(tx: Transaction, edit: TransactionFieldEdit) {
@@ -108,14 +112,17 @@ export function Register({
           </button>
         </div>
       )}
-      <div className="register-scroll">
+      {currency && (
+        <div className="register-currency">Amounts in {currency}</div>
+      )}
+      <div className="register-scroll" ref={scrollRef}>
         <table className="transactions-table" aria-label="Transactions">
           <thead>
             <tr>
               <th className="pick">
                 <input
                   type="checkbox"
-                  aria-label="Select page"
+                  aria-label="Select loaded transactions"
                   checked={all}
                   ref={(el) => {
                     if (el)
@@ -291,7 +298,9 @@ export function Register({
                       currency={t.currency}
                       showPositiveSign
                     />{" "}
-                    <span className="amount-code">{t.currency}</span>
+                    {!currency && (
+                      <span className="amount-code">{t.currency}</span>
+                    )}
                     {partial && (
                       <small className="split-contribution">
                         {formatMoney(
@@ -314,24 +323,33 @@ export function Register({
                     </div>
                   </td>
                   <td className="payee">
-                    <button
-                      type="button"
-                      className="transaction-name cell-content"
-                      onClick={() => open(t.id)}
-                      title={name}
-                      aria-label={name}
-                      aria-haspopup="dialog"
-                    >
-                      <PayeeIcon
-                        name={name}
-                        search={
-                          !!t.merchant.trim() ||
-                          extractedMerchant(t.description)
-                        }
-                      />
-                      <span className="payee-text">{name}</span>
-                      {!!t.pending && <Clock3 size={13} aria-label="Pending" />}
-                    </button>
+                    <div className="payee-actions">
+                      <button
+                        type="button"
+                        className="transaction-name cell-content"
+                        onClick={() => open(t.id)}
+                        title={name}
+                        aria-label={name}
+                        aria-haspopup="dialog"
+                      >
+                        <PayeeIcon
+                          name={name}
+                          search={
+                            !!t.merchant.trim() ||
+                            extractedMerchant(t.description)
+                          }
+                        />
+                        <span className="payee-text">{name}</span>
+                        {!!t.pending && (
+                          <Clock3 size={13} aria-label="Pending" />
+                        )}
+                      </button>
+                      {!!t.attachment_count && (
+                        <div className="mobile-receipt">
+                          <ReceiptShortcut tx={t} open={open} upload={upload} />
+                        </div>
+                      )}
+                    </div>
                   </td>
                   <td className="notes" title={note}>
                     {note}
@@ -436,7 +454,7 @@ export function CorrectionNotice({
   close,
 }: {
   correction: Correction;
-  close: (undone: boolean) => void;
+  close: () => void;
 }) {
   const { original, categoryId, revision } = correction;
   const { categories, payees, refresh, notify } = useWorkspace();
@@ -452,7 +470,7 @@ export function CorrectionNotice({
       if (undo) {
         if (undoBoth) await undoBoth();
         else await undoCategory(original, revision);
-        close(true);
+        close();
         notify("Category change undone");
       } else if (categoryId) {
         const restore = await rememberPayee(
@@ -493,60 +511,11 @@ export function CorrectionNotice({
       <button
         aria-label="Dismiss category change"
         disabled={busy}
-        onClick={() => close(false)}
+        onClick={close}
       >
         <X size={16} />
       </button>
       {error && <span role="alert">{error}</span>}
     </div>
-  );
-}
-
-export function Pagination({
-  page,
-  limit,
-  total,
-  turn,
-}: {
-  page: number;
-  limit: number;
-  total: number;
-  turn: (page: number) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(total / limit));
-  const offset = (page - 1) * limit;
-  return (
-    <nav className="ledger-pages" aria-label="Transaction pages">
-      <span aria-live="polite">
-        {offset + 1}–{Math.min(offset + limit, total)} of {total}
-      </span>
-      <button
-        disabled={page === 1}
-        aria-label="Previous page"
-        onClick={() => turn(page - 1)}
-      >
-        <ChevronLeft size={16} />
-      </button>
-      {Array.from(
-        { length: Math.min(5, pages) },
-        (_, i) => Math.max(1, Math.min(page - 2, pages - 4)) + i,
-      ).map((n) => (
-        <button
-          key={n}
-          aria-label={"Page " + n}
-          aria-current={n === page ? "page" : undefined}
-          onClick={() => n !== page && turn(n)}
-        >
-          {n}
-        </button>
-      ))}
-      <button
-        disabled={page === pages}
-        aria-label="Next page"
-        onClick={() => turn(page + 1)}
-      >
-        <ChevronRight size={16} />
-      </button>
-    </nav>
   );
 }

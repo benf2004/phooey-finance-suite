@@ -1,3 +1,4 @@
+import { useTransactionScroll } from "../../../../packages/shared/transaction-scroll";
 import { Select } from "../../../../packages/shared/Select";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { SplitTransfer } from "./SplitTransfer";
@@ -13,6 +14,7 @@ import {
   useMemo,
   useState,
   useEffect,
+  useLayoutEffect,
   useDeferredValue,
   useId,
   useRef,
@@ -22,8 +24,6 @@ import {
   ArrowUpRight,
   ArrowLeftRight,
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
   Download,
   List,
   Search,
@@ -191,7 +191,6 @@ export function Transactions({
     extra?: string;
   };
   const [query, setQuery] = useState<Filter>(initial);
-  const [requested, setPage] = useState(1);
   const [panel, setPanel] = useState("");
   const [filters, showFilters] = useState(
     !initial.budgetScope && !!Object.keys(initial).length,
@@ -261,29 +260,24 @@ export function Transactions({
     });
     return keyed.map((entry) => entry.t);
   }, [data, activeQuery, filtered, sort, reverse, grid]);
-  const size = 50;
-  const pages = Math.max(1, Math.ceil(rows.length / size));
-  const page = Math.min(requested, pages);
-  const offset = (page - 1) * size;
-  const visible = useMemo(
-    () => rows.slice(offset, offset + size),
-    [rows, offset],
+  const batchSize = 50;
+  const [limit, setLimit] = useState(batchSize);
+  const ordering = useMemo(
+    () => ({ activeQuery, sort, reverse }),
+    [activeQuery, sort, reverse],
   );
-  // Retain the requested page if a correction temporarily empties its last row.
-  // Undo can then restore the exact page. Selection never crosses pages.
-  useEffect(() => setChecked([]), [page, sort, reverse]);
-  function turn(next: number) {
-    setPage(next);
+  useLayoutEffect(() => {
+    setLimit(batchSize);
     setChecked([]);
-    requestAnimationFrame(() => {
-      document
-        .querySelector(".register-count")
-        ?.scrollIntoView({ block: "start" });
-    });
-  }
+  }, [ordering]);
+  const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
+  const loadMore = useCallback(() => setLimit(limit + batchSize), [limit]);
+  const scrollRef = useTransactionScroll(
+    ordering,
+    limit < rows.length ? loadMore : undefined,
+  );
   const tags = useMemo(() => (filters ? tagNames(data) : []), [filters, data]);
   const changes = (patch: Filter, clear = false) => {
-    setPage(1);
     if (checked.length) setChecked([]);
     setQuery(clear ? {} : { ...query, ...patch });
   };
@@ -293,6 +287,7 @@ export function Transactions({
     const batch = visible.filter((t) => checkedIds.has(t.id));
     return { batch, selected: batch.map((t) => t.id) };
   }, [visible, checked]);
+  const tooManySelected = selected.length > 5000;
   const splitSource = useMemo(() => {
     if (batch.length < 2 || batch.length > 31) return;
     const debits = batch.filter((t) => t.amount < 0),
@@ -439,7 +434,7 @@ export function Transactions({
                 : backTo === "plan"
                   ? "Budget"
                   : backTo === "wealth"
-                    ? "Assets & debt"
+                    ? "Accounts"
                     : "Organize"}
           </button>
           <strong>{query.budgetScope}</strong>
@@ -817,7 +812,10 @@ export function Transactions({
           </span>
         )}
         <HistoryControls />
-        {!!selected.length && edit && (
+        {tooManySelected && (
+          <span role="status">Choose up to 5,000 transactions at a time.</span>
+        )}
+        {!!selected.length && edit && !tooManySelected && (
           <>
             {splitSource && (
               <button
@@ -864,6 +862,7 @@ export function Transactions({
         )}
         {!!selected.length &&
           edit &&
+          !tooManySelected &&
           batch.every(
             (t) => !t.splits?.length && t.type !== "transfer" && !t.refundOf,
           ) && (
@@ -883,8 +882,8 @@ export function Transactions({
           change={change}
           selected={selected}
           check={setChecked}
+          scrollRef={scrollRef}
           rows={visible}
-          offset={offset}
           all={rows}
           accountId={query.account}
         />
@@ -899,6 +898,7 @@ export function Transactions({
           correct={correct}
           saving={saving}
           compact={small}
+          scrollRef={scrollRef}
           rows={visible}
           query={activeQuery}
           prefs={prefs}
@@ -906,44 +906,6 @@ export function Transactions({
           selected={selected}
           check={setChecked}
         />
-      )}
-      {!!rows.length && (
-        <div
-          className="ledger-pages"
-          role="navigation"
-          aria-label="Transaction pages"
-        >
-          <span aria-live="polite">
-            {offset + 1}–{offset + visible.length} of {rows.length}
-          </span>
-          <button
-            disabled={page === 1}
-            aria-label="Previous page"
-            onClick={() => turn(page - 1)}
-          >
-            <ChevronLeft />
-          </button>
-          {Array.from(
-            { length: Math.min(5, pages) },
-            (_, i) => Math.max(1, Math.min(page - 2, pages - 4)) + i,
-          ).map((n) => (
-            <button
-              key={n}
-              aria-label={"Page " + n}
-              aria-current={n === page ? "page" : undefined}
-              onClick={() => n !== page && turn(n)}
-            >
-              {n}
-            </button>
-          ))}
-          <button
-            disabled={page === pages}
-            aria-label="Next page"
-            onClick={() => turn(page + 1)}
-          >
-            <ChevronRight />
-          </button>
-        </div>
       )}
     </div>
   );

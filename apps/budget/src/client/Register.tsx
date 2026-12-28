@@ -158,6 +158,7 @@ function Status({ t }: { t: Transaction }) {
 }
 
 export const Register = memo(function Register({
+  scrollRef,
   rows,
   compact,
   query,
@@ -168,6 +169,7 @@ export const Register = memo(function Register({
   correct,
   saving,
 }: {
+  scrollRef: React.Ref<HTMLDivElement>;
   correct: (id: string, category: string, revision: number) => void;
   saving: boolean;
   rows: Transaction[];
@@ -186,14 +188,14 @@ export const Register = memo(function Register({
   const currency = data.settings.currency;
   const { accounts } = ledgerIndex(data);
   return (
-    <div className="register-scroll">
+    <div className="register-scroll" ref={scrollRef}>
       <table className="transaction-list" aria-label="Transactions">
         <thead>
           <tr>
             {edit && (
               <th className="pick">
                 <input
-                  aria-label="Select page"
+                  aria-label="Select loaded transactions"
                   type="checkbox"
                   checked={all}
                   ref={(input) => {

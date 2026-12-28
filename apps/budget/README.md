@@ -2,7 +2,7 @@
 
 A Cloudflare budgeting app for individuals and shared households. The app uses the Finance repository's shared parsers and a dedicated Budget ledger. All amounts are integer minor units. The local sample is synthetic and resets on reload.
 
-**[Step-by-step self-hosting guide](../../docs/self-hosted.md)** — Start here to [run Budget on your computer](../../docs/self-hosted.md#run-on-your-computer) or [put it online for your household](../../docs/self-hosted.md#put-budget-online).
+**[Self-host Budget on Cloudflare](../../docs/budget-cloudflare.md)** or [deploy all three apps](../../docs/self-hosted.md) with an owner key or individual accounts.
 
 ## Local setup
 
@@ -12,7 +12,7 @@ Run `npm --prefix apps/budget run db:migrate:local` and `npm --prefix apps/budge
 
 ## Cloudflare
 
-Follow [Put Budget online](../../docs/self-hosted.md#put-budget-online) for the full setup, including storage, sign-in keys and deployment. For an existing site, use the [update steps](../../docs/self-hosted.md#existing-installations) to keep the original keys and database.
+Follow [Put Budget online](../../docs/budget-cloudflare.md#put-budget-online) for the full setup, including storage, sign-in keys and deployment. For an existing site, use the [update steps](../../docs/budget-cloudflare.md#existing-installations) to keep the original keys and database.
 
 The scheduled trigger checks hourly. The Owner can choose two daily SimpleFIN sync hours in Connections, defaulting to 06:00 and 18:00 UTC. Configure R2 expiration for exports and stale sync staging, preserving unprocessed imports until they can be resumed. Run the migrations against the correct database before deploying. Confirm that owner login, sign-out, invitation and restore work in a non-production environment first.
 
@@ -39,7 +39,13 @@ Open **Pivot** to group spending by category, account, payee or month. Use the a
 
 In **Reports → Net worth**, switch the chart to **Cash balance** to see cash by period. When you add or import posted transactions before an account’s first recorded balance, Budget works backward to the day before the earliest entry. For example, a $50 purchase before a $900 opening balance implies $950 before the purchase if there were no other transactions. Missing entries can affect the estimates. Pending entries stay out, and recorded balances stay fixed.
 
-In **Assets & debt**, select a date to see the accounts, assets and loans behind net worth. In **Overview**, select an asset in **Balance breakdown** to update its price or review past values. **Import prices** lets you preview a CSV when an investment or watchlist item has a symbol. **Exchange rates** appears when a balance included in net worth uses a different currency from the household currency. The **Growth & retirement** calculator uses the selected balance and leaves the ledger unchanged.
+Open **Accounts** to see the accounts, assets and loans behind net worth. Selecting an account in **Balance breakdown** opens its settings for editors. **Assets & loans** lets you search by name or symbol, update values, record payments and correct individual history entries. **Add loan** tracks principal and interest. A separate payment changes only the loan. Match a posted expense to link the payment to the ledger. Use **Add asset** to track an investment, property, vehicle or other item by value. Vehicles can depreciate automatically from the last recorded value.
+
+On the **Accounts** tab, select a group heading to collapse or expand its accounts. Group totals combine active account balances in the same currency, including accounts excluded from budgeting. Debts reduce the total. Archived accounts and pending transactions stay out. To move an account, edit **Account options → Account group**. Choose **No group** to move it to **Ungrouped**.
+
+The overview estimates earlier account balances from posted transactions. **Balances by date** flags estimates and lists accounts without history when you select a date. A first import covering only part of a period can show daily values for the last week. Missing prices or exchange rates still leave gaps.
+
+In **Overview**, select an asset in **Balance breakdown** to update its price or review past values. **Import prices** lets you preview a CSV when an investment or watchlist item has a symbol. **Exchange rates** appears when a balance included in net worth uses a different currency from the household currency. The **Growth & retirement** calculator uses the selected balance and leaves the ledger unchanged.
 
 Under **Settings → Data**, download an empty CSV or Excel template. Enter expenses as negative amounts and income as positive amounts. Leave Account blank to use the import selection, or enter another active account’s name. Review the matched columns, duplicates and errors before importing.
 

@@ -20,13 +20,12 @@ import {
   LayoutDashboard,
   ListChecks,
   CircleUserRound,
-  Landmark,
   Shapes,
   Plug,
   Settings2,
   Moon,
   Sun,
-  WalletCards,
+  Landmark,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -52,9 +51,6 @@ const Plan = lazy(async () => ({ default: (await import("./Plan")).Plan }));
 import { TransactionForm, loadEntry } from "./transaction-editor";
 const Transactions = lazy(async () => ({
   default: (await import("./Transactions")).Transactions,
-}));
-const Accounts = lazy(async () => ({
-  default: (await import("./Accounts")).Accounts,
 }));
 const AccountForm = lazy(async () => ({
   default: (await import("./Accounts")).AccountForm,
@@ -88,10 +84,9 @@ const pages = [
   ["plan", "Budget", ListChecks],
   ["transactions", "Transactions", ArrowLeftRight],
   ["calendar", "Calendar", CalendarDays],
-  ["accounts", "Accounts", Landmark],
+  ["wealth", "Accounts", Landmark],
   ["scheduled", "Scheduled", CalendarClock],
   ["reports", "Reports", ChartNoAxesCombined],
-  ["wealth", "Assets & debt", WalletCards],
   ["organize", "Organize", Shapes],
   ["connections", "Connections", Plug],
 ] as const;
@@ -255,13 +250,20 @@ function Frame({
     close();
     change((demo ? "#demo/" : "#") + target);
   };
-  const navPage = isDirectory(page) ? "organize" : page;
+  const navPage = isDirectory(page)
+    ? "organize"
+    : page === "accounts" || page === "assets"
+      ? "wealth"
+      : page;
   const directory = isDirectory(page)
     ? page
     : isDirectory(origin?.page)
       ? origin.page
       : undefined;
-  const title = pages.find(([id]) => id === navPage)?.[1] ?? "Settings";
+  const title =
+    navPage === "wealth"
+      ? "Accounts & assets"
+      : (pages.find(([id]) => id === navPage)?.[1] ?? "Settings");
   useEffect(() => {
     document.title = title + " · phooey! budget";
     const showHub = hasHub && requestedPage === "hub";
@@ -305,8 +307,7 @@ function Frame({
         ? ""
         : date,
     );
-  const addAccount =
-    !active(data.accounts).filter(canTransact).length || page === "accounts";
+  const addAccount = !active(data.accounts).some(canTransact);
   const addBill = page === "scheduled" && !addAccount;
   const showPeriod = page === "plan";
   const homeChoices = session.households.map((h) => (
@@ -505,7 +506,6 @@ function Frame({
               "budget",
               "plan",
               "transactions",
-              "accounts",
               "scheduled",
             ].includes(page) &&
               edit && (
@@ -582,7 +582,6 @@ function Frame({
             {page === "calendar" && (
               <Calendar heading={<h1 ref={pageHeading} tabIndex={-1}>{title}</h1>} />
             )}
-            {page === "accounts" && <Accounts />}
             {page === "scheduled" && <Scheduled />}
             {(page === "reports" || origin?.page === "reports") && (
               <Activity mode={page === "reports" ? "visible" : "hidden"}>
@@ -591,9 +590,9 @@ function Frame({
                 </Suspense>
               </Activity>
             )}
-            {(page === "wealth" || origin?.page === "wealth") && (
-              <Activity mode={page === "wealth" ? "visible" : "hidden"}>
-                <Wealth />
+            {(navPage === "wealth" || origin?.page === "wealth") && (
+              <Activity mode={navPage === "wealth" ? "visible" : "hidden"}>
+                <Wealth page={page === "accounts" || page === "assets" ? page : "wealth"} />
               </Activity>
             )}
             {directory && (

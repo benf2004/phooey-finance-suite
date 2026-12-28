@@ -176,9 +176,7 @@ try {
       width: width > 800 ? 390 : 1440,
       height: 900,
     });
-    await page
-      .locator(width > 800 ? "dialog:modal" : "dialog[open]:not(:modal)")
-      .waitFor();
+    await page.locator("dialog:modal").waitFor();
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     assert.ok(await limits.evaluate((el) => el === document.activeElement));
@@ -208,7 +206,7 @@ try {
       .getByRole("button", { name: /^Groceries/ })
       .click();
     await page
-      .locator(".pp-panel .pp-part[data-active=true]")
+      .locator("dialog:modal .pp-part[data-active=true]")
       .filter({ hasText: "Groceries" })
       .waitFor();
     await check("watched category");
@@ -240,7 +238,7 @@ try {
     await check("Undo");
     await button("Back to Budget").click();
     await page
-      .locator(".pp-panel .pp-part[data-active=true]")
+      .locator("dialog:modal .pp-part[data-active=true]")
       .filter({ hasText: "Groceries" })
       .waitFor();
     await page.keyboard.press("Escape");

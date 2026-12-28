@@ -6,7 +6,7 @@ import {
   type RefObject,
   type ReactNode,
 } from "react";
-import { SidePanel } from "./SidePanel";
+import { Dialog } from "./shared";
 import "./plan.css";
 
 type Dismiss = () => void;
@@ -44,8 +44,8 @@ export function PlanPanel({
     };
   }, [current]);
   return (
-    <SidePanel className="pp-panel" title={title} onClose={onClose}>
+    <Dialog title={title} close={onClose}>
       <div className="pp-content">{children}</div>
-    </SidePanel>
+    </Dialog>
   );
 }

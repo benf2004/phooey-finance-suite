@@ -4,7 +4,7 @@ Before starting, [set up SimpleFIN Bridge](../simplefin.md) and copy a new setup
 
 ## Connect the account
 
-Open **Connections** in the sidebar. You can also find bank sync on the **Accounts** page.
+Open **Connections** in the sidebar. You can also find bank sync on the **Accounts** tab of **Accounts & assets**.
 
 Paste your **SimpleFIN setup token** and select **Connect SimpleFIN**.
 
@@ -30,7 +30,9 @@ If you see **Waiting**, Budget has saved your progress and will retry automatica
 
 ## Sync a date range
 
-Open **Sync a date range**, choose the **Start date** and **End date**, then select **Sync range**. Budget includes both dates in the household time zone. Choose the same date twice for a single day. This only affects this import. Automatic sync continues to bring in new transactions.
+Open **Accounts** in the sidebar. Both **Overview** and the **Accounts** tab show the latest bank sync and earlier activity. On **Overview**, the household Owner can use **One-time sync** to pick a preset such as **Last 7 days** or choose **Custom**, set **From** and **Through**, and select **Apply**. On the **Accounts** tab, enter **Start date** and **End date** directly.
+
+Select **Sync range** to start the import. Budget includes both dates in the household time zone. Choose the same date twice for a single day. This only affects this import. Automatic sync continues to bring in new transactions.
 
 ## Set automatic sync times
 

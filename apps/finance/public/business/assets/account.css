@@ -1,10 +1,197 @@
-.settings-page header,
-.settings-page .account-main {
-  max-width: 1096px;
+/* Account pages reuse the marketing site's base elements, but share the
+   identity service's palette and masthead. Keep these rules off marketing. */
+.account-page > header::after {
+  content: none;
 }
-.settings-page header {
-  min-height: 76px;
-  padding-block: 16px;
+.account-page .finance-wordmark a {
+  color: inherit;
+}
+.account-page .account-main,
+.account-page > footer {
+  width: min(1040px, 100% - 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: 0;
+}
+.account-page .account-main {
+  padding-block: clamp(24px, 4vw, 40px);
+}
+.account-page > footer {
+  gap: 4px 20px;
+  margin-top: 0;
+  padding-block: 12px 28px;
+}
+.account-page .account-main > h1 {
+  margin-bottom: 22px;
+  max-width: none;
+}
+.account-page .account-main h2 {
+  font-size: 17px;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+.account-page :is(button, .button) {
+  min-height: 42px;
+  padding: 10px 15px;
+  border-radius: var(--control);
+  font-size: 14px;
+  font-weight: 600;
+}
+:where(.account-page) :is(button, .button):where(:not(.button-secondary)) {
+  color: var(--on-brand);
+}
+:where(.account-page) :is(button, .button):where(:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--brand) 90%, var(--ink));
+}
+.account-page .button-secondary,
+.account-page
+  .security-controls
+  button:is([data-value="second"], [data-action^="remove-"]),
+.account-page button[data-action="setup-code"][aria-expanded="true"] {
+  color: var(--brand);
+  background: var(--paper);
+  border-color: var(--line);
+}
+.account-page .button-secondary:hover:not(:disabled),
+.account-page
+  .security-controls
+  button:is([data-value="second"], [data-action^="remove-"]):hover:not(
+    :disabled
+  ),
+.account-page
+  button[data-action="setup-code"][aria-expanded="true"]:hover:not(:disabled) {
+  background: var(--canvas);
+  border-color: var(--field-line);
+}
+.account-page
+  :is(input:not([type="checkbox"], [type="radio"]), textarea, select) {
+  min-width: 0;
+  font-size: 16px;
+  background: var(--paper);
+  border: 1px solid var(--field-line);
+  border-radius: var(--control);
+  padding: 10px 12px;
+}
+.account-page :is(input, textarea)[aria-invalid="true"] {
+  border-color: var(--error);
+}
+.account-page .form-error,
+.account-page .form-success {
+  border-radius: var(--control);
+  background: var(--alert);
+}
+.account-page .form-success {
+  background: var(--tint);
+}
+.account-page .security-reauth,
+.account-page .security-panel,
+.account-page .security-settings,
+.account-page .admin-directory .admin-grant,
+.account-page .admin-plan section,
+.account-page .signup-choice {
+  border-color: var(--line);
+  border-radius: var(--panel);
+  background: var(--paper);
+}
+.account-page .security-reauth,
+.account-page .signup-choice small,
+.account-page .signup-products i {
+  background: var(--tint);
+}
+.account-page .signup-products .budget {
+  background: light-dark(#e6eeff, #20375d);
+  color: light-dark(#2056d9, #a4c7fe);
+}
+.account-page .signup-budget-email small {
+  color: var(--muted);
+}
+.account-page .signup-budget-help summary {
+  color: var(--brand);
+  border-color: var(--field-line);
+}
+.account-page .security-setting {
+  padding: clamp(16px, 3vw, 24px);
+}
+.account-page .security-key-list li {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.account-page .access-badge {
+  background: var(--canvas);
+  color: var(--muted);
+  border-color: var(--line);
+  border-radius: 8px;
+  font-weight: 550;
+}
+.account-page .access-active {
+  background: var(--tint);
+  color: var(--brand);
+  border-color: transparent;
+}
+.account-page .account-main > .security-method {
+  padding-inline: 0;
+}
+.account-main > button + p {
+  margin-top: 16px;
+}
+.account-page input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+@media (prefers-color-scheme: dark) {
+  #social-accounts img[src$="/apple.svg"] {
+    filter: invert(1);
+  }
+}
+.account-page .security-method > div,
+.account-page .security-setting > div {
+  min-width: 0;
+}
+.account-page #setup-secret {
+  background: var(--canvas);
+}
+.account-page #setup-qr {
+  background: white;
+}
+.account-page .account-back {
+  font-size: 13px;
+  font-weight: 550;
+}
+.account-page .account-back span {
+  margin-left: 2px;
+}
+.account-page:not(.settings-page)
+  .account-main:not(
+    :has(.security-settings, .admin-directory, .admin-plan, .signup-choices)
+  ) {
+  max-width: 680px;
+  padding: clamp(18px, 4vw, 32px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  margin-block: clamp(20px, 5vh, 56px);
+}
+.account-page .account-main:has(> [data-action="login"], > #verify-code) {
+  max-width: 456px;
+}
+.account-page .account-main > :last-child {
+  margin-bottom: 0;
+}
+.account-page .page-lead,
+.account-page .security-intro {
+  font-size: 15px;
+}
+.account-page .admin-directory tbody tr:hover {
+  background: var(--tint);
+}
+.account-page .admin-delete-link,
+.account-page #closure h3 {
+  color: var(--error);
+}
+.account-page form[action="/cloud/closure"] button,
+.account-page .admin-delete-review .admin-delete-button {
+  background: #a33236;
+  color: white;
 }
 .settings-page header button,
 #editor #remove-contact,
@@ -20,24 +207,18 @@
 .settings-page header button:hover,
 #editor #remove-contact:hover,
 #edit-fields button:hover {
+  background: transparent;
   text-decoration: underline;
   text-underline-offset: 4px;
-}
-.settings-page .account-main {
-  padding-top: clamp(28px, 4vw, 48px);
-}
-.settings-page .account-main > h1 {
-  font-size: clamp(30px, 4vw, 38px);
-  margin-bottom: 32px;
 }
 .account-grid {
   display: grid;
   align-items: start;
   grid-template-columns: minmax(0, 1fr) minmax(270px, 0.51fr);
-  gap: clamp(28px, 4vw, 56px);
+  gap: 24px;
 }
 .account-grid h2 {
-  font-size: 19px;
+  font-size: 17px;
   line-height: 1.3;
   letter-spacing: -0.025em;
   font-weight: 600;
@@ -51,12 +232,12 @@
   overflow-wrap: anywhere;
 }
 .account-fields section + section {
-  margin-top: 32px;
+  margin-top: 24px;
 }
 .settings-panel {
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--panel);
 }
 .account-fields .settings-panel > * + * {
   border-top: 1px solid var(--line);
@@ -67,7 +248,7 @@
   gap: 16px;
   align-items: center;
   min-width: 0;
-  padding: 16px 22px;
+  padding: 14px 18px;
 }
 .name-row .setting-row {
   flex: 1;
@@ -86,12 +267,12 @@
   font-size: 18px;
   font-weight: 600;
   color: var(--green);
-  background: #f0e5ef;
+  background: var(--tint);
   border-radius: 50%;
 }
 .setting-row h3 {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 620;
   letter-spacing: -0.015em;
   line-height: 1.4;
   margin-bottom: 3px;
@@ -107,18 +288,18 @@
   display: inline-block;
   margin-inline-start: 9px;
   color: var(--green);
-  background: #f0e5ef;
+  background: var(--tint);
   padding: 2px 7px;
   font-size: 12px;
   font-weight: 550;
-  border-radius: 4px;
+  border-radius: var(--control);
 }
 .setting-row .unverified {
   color: var(--muted);
-  background: #f3edf2;
+  background: var(--canvas);
 }
 .setting-row button {
-  background: transparent;
+  background: var(--paper);
   border-color: var(--line);
   color: var(--green);
   font-weight: 550;
@@ -126,18 +307,24 @@
   min-width: 80px;
   padding: 7px 14px;
   line-height: 1.25;
-  border-radius: 5px;
+  border-radius: var(--control);
 }
 .setting-row button:hover,
 .security-link:hover {
-  background: #f3edf2;
-  border-color: #a48a9e;
+  background: var(--canvas);
+  border-color: var(--field-line);
   text-decoration: none;
 }
 .security-link {
   text-decoration: none;
   color: var(--ink);
-  border-radius: 0 0 8px 8px;
+}
+.security-link:last-child {
+  border-radius: 0 0 var(--panel) var(--panel);
+}
+.security-link:first-child {
+  border-top-left-radius: var(--panel);
+  border-top-right-radius: var(--panel);
 }
 .security-link > span {
   font-size: 27px;
@@ -169,9 +356,30 @@
   color: var(--green);
 }
 .workspace-panel .settings-panel {
-  padding: 22px;
+  padding: 18px;
   display: grid;
   gap: 12px;
+}
+.workspace-panel [data-product="budget"] {
+  --product: light-dark(#2056d9, #a4c7fe);
+}
+.workspace-panel [data-product="invoicer"] {
+  --product: light-dark(#aa422a, #ffb39c);
+}
+.workspace-panel [data-product] {
+  color: var(--product, var(--brand));
+  border-color: var(--line);
+  background: var(--paper);
+  justify-content: space-between;
+  text-align: left;
+}
+.workspace-panel [data-product]::after {
+  content: "↗" / "";
+  font-size: 17px;
+}
+.workspace-panel [data-product]:hover {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 6%, var(--paper));
 }
 .workspace-panel .plan-status {
   margin-bottom: 6px;
@@ -184,7 +392,7 @@
 #editor button {
   min-height: 44px;
   padding: 10px 14px;
-  border-radius: 5px;
+  border-radius: var(--control);
 }
 .workspace-panel button {
   width: 100%;
@@ -221,7 +429,7 @@
   color: var(--muted);
 }
 #account-notice:not(:empty) {
-  background: #f0e5ef;
+  background: var(--tint);
   color: var(--green);
   padding: 12px 16px;
   border-radius: 6px;
@@ -230,7 +438,7 @@
 }
 #editor {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--panel);
   width: min(440px, 100% - 32px);
   max-height: calc(100dvh - 32px);
   padding: clamp(20px, 5vw, 32px);
@@ -255,9 +463,9 @@
 #editor input:not([type="checkbox"]) {
   min-width: 0;
   width: 100%;
-  background: white;
-  border: 1px solid #a48a9e;
-  border-radius: 4px;
+  background: var(--paper);
+  border: 1px solid var(--field-line);
+  border-radius: var(--control);
   font-size: 16px;
   line-height: 1.4;
 }
@@ -285,7 +493,7 @@
 }
 #editor input:not([type="checkbox"]):focus-visible {
   border-color: var(--green);
-  outline: 2px solid #7b4775;
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 #editor [role]:not(:empty) {
@@ -313,7 +521,6 @@
   .account-grid.needs-plan .workspace-panel {
     grid-row: 1;
   }
-  .settings-page header,
   .settings-page .account-main {
     max-width: 680px;
   }
@@ -322,18 +529,6 @@
   }
 }
 @media (max-width: 520px) {
-  .settings-page header {
-    gap: 4px;
-    padding-block: 10px;
-    min-height: 68px;
-  }
-  .settings-page .finance-wordmark {
-    font-size: 21px;
-    gap: 4px;
-  }
-  .settings-page .finance-wordmark img {
-    width: 79px;
-  }
   .settings-page header button {
     font-size: 13px;
   }
@@ -364,12 +559,6 @@
   }
 }
 @media (max-width: 350px) {
-  .settings-page .finance-wordmark {
-    font-size: 18px;
-  }
-  .settings-page .finance-wordmark img {
-    width: 69px;
-  }
   .setting-row button {
     min-width: 64px;
     padding-inline: 6px;

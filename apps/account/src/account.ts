@@ -156,11 +156,11 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
       ` : ""}
       ${
         links
-          ? `<a class="button${active && !budgetRequest ? "" : " button-secondary"}" href="${escape(links.dashboard)}">Open Finance dashboard</a>
-        <a class="button button-secondary" href="${escape(links.invoicer)}">Open Invoicer</a>`
+          ? `<a data-product="finance" class="button${active && !budgetRequest ? "" : " button-secondary"}" href="${escape(links.dashboard)}">Open Finance dashboard</a>
+        <a data-product="invoicer" class="button button-secondary" href="${escape(links.invoicer)}">Open Invoicer</a>`
           : ""
       }
-      ${budgetOrigin && hasBudget(c) ? `<a class="button${budgetRequest ? "" : " button-secondary"}" href="${escape(budgetOrigin)}/auth/login">Open Budget</a>` : ""}
+      ${budgetOrigin && hasBudget(c) ? `<a data-product="budget" class="button${budgetRequest ? "" : " button-secondary"}" href="${escape(budgetOrigin)}/auth/login">Open Budget</a>` : ""}
       ${budgetRequest && active && !hasBudget(c) && !switchable
         ? "<p>Your current plan doesn’t include Budget. You can still join a household by invitation.</p>" : ""}
       ${canAddBudget(env, c) ? form("/cloud/add-budget", `Add Budget for $${extra}/year`) +

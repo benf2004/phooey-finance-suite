@@ -8,7 +8,7 @@ import ImportDialog from "./ImportDialog";
 import { ThemeSettings } from "./ThemeSettings";
 import { useSyncActivity } from "./useSyncActivity";
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Database, UserRound, Palette, Download, Upload } from "lucide-react";
+import { TriangleAlert, ArrowUpRight, Database, UserRound, Palette, Download, Upload } from "lucide-react";
 import { useWorkspace } from "../context";
 import { post } from "../api";
 import { PageHeading, Panel, Button, Field, ErrorNotice, Loading } from "../ui";
@@ -16,6 +16,7 @@ const settingsTabs = [
   { id: "data", icon: Database, label: "Data" },
   { id: "profile", icon: UserRound, label: "Profile & password" },
   { id: "appearance", icon: Palette, label: "Appearance" },
+  { id: "danger", icon: TriangleAlert, label: "Danger zone" },
 ] as const;
 type SettingsTab = (typeof settingsTabs)[number]["id"];
 export default function Settings() {
@@ -129,7 +130,6 @@ export default function Settings() {
                 </details>
               </div>
             </Panel>
-            <DataReset />
           </div>
         </div>
         <Panel title="Activity" caption="Import, export and bank sync jobs" className="full">
@@ -203,6 +203,9 @@ export default function Settings() {
       <SettingsTabPanel active={activeTab} id="appearance">
         <ThemeSettings />
         <AppearanceSettings />
+      </SettingsTabPanel>
+      <SettingsTabPanel active={activeTab} id="danger">
+        <DataReset />
       </SettingsTabPanel>
       {importDialog && <ImportDialog onClose={() => setImportDialog(false)} />}
     </>

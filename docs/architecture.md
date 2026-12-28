@@ -1,8 +1,8 @@
 # Architecture
 
-See [monorepo workflow](monorepo.md) for the source layout. Account is the only hosted gateway. A [shared product group](shared-products-runbook.md) binds a private Finance Worker and a private Invoicer Worker to several workspaces. Each request, queue delivery or scheduled task gets a fresh set of verified bindings for one workspace. Each customer keeps a separate ledger, invoice database, bucket, queue and keys. Budget continues to use household assignments.
+See [monorepo workflow](monorepo.md) for the source layout. Account is the hosted gateway. It checks access and looks up each workspace's product assignments in `CONTROL`. In the [shared D1 layout](sharded-storage.md), each private product Worker uses a separate set of tables per workspace on a product-specific shard. Finance and Budget scope files and background jobs to the workspace or household. The [legacy shared Worker layout](shared-products-runbook.md) uses separate product databases per workspace.
 
-One Cloudflare Worker serves the static Vite/React app, same-origin JSON API, OAuth endpoints and Streamable HTTP MCP endpoint. Scheduled events and a Queue consumer run in the same Worker. D1 is the source of truth; R2 stores import/sync staging and temporary export chunks. No Durable Object or external database is needed.
+In self-hosted Finance, one Cloudflare Worker serves the static Vite/React app, same-origin JSON API, OAuth endpoints and Streamable HTTP MCP endpoint. Scheduled events and a Queue consumer run in the same Worker. D1 is the source of truth. R2 stores import/sync staging and temporary export chunks. No Durable Object or external database is needed.
 
 ## Data model
 
@@ -32,7 +32,7 @@ Stable `(account_id, provider_id)` keys prevent bank duplicates. Pending transac
 
 ## Security and authorization
 
-Legacy single-user installations use a random `ADMIN_KEY` of at least 32 characters. Login uses a timing-safe comparison of SHA-256 digests and creates a hashed, expiring browser session. Rotating the key invalidates those sessions. The [combined edition](self-hosted.md) mounts the existing Invoicer services under `/invoicer/`, shares Finance's browser session, and passes owner authorization internally only after checking that session and the mutation origin. Explicit Invoicer bearer credentials retain their original business scope. Each app keeps its own database. Hosted identity, billing and account-management services are not part of the combined Worker.
+Single-owner installations use a random `ADMIN_KEY` of at least 32 characters. Login uses a timing-safe comparison of SHA-256 digests and creates a hashed, expiring browser session. Rotating the key invalidates those sessions. The [combined edition](../wrangler.self-hosted.jsonc) mounts the existing Invoicer services under `/invoicer/`, shares Finance's browser session, and passes owner authorization internally only after checking that session and the mutation origin. Explicit Invoicer bearer credentials retain their original business scope. Each app keeps its own database. Hosted identity, billing and account-management services are not part of the combined Worker.
 
 Legacy password installations remain supported:
 

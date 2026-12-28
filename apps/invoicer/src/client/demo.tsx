@@ -7,6 +7,7 @@ import { LogoInput } from "./branding";
 import { checkInvoice } from "./draft";
 import { InvoiceOptions, InvoiceSheet } from "./invoice-sheet";
 import { downloadBytes } from "./local-files";
+import { useInvoiceTheme } from "./theme";
 import "../suite/shell.css";
 import "./styles.css";
 import "./invoice-editor.css";
@@ -62,6 +63,7 @@ function sampleInvoice() {
 }
 
 function Demo() {
+  useInvoiceTheme();
   const [doc, setDoc] = useState(sampleInvoice);
   const [pdf, setPdf] = useState<Uint8Array>();
   const [preview, setPreview] = useState(false);

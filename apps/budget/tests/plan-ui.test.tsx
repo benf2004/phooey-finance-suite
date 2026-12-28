@@ -381,7 +381,7 @@ describe("Plan assignments and navigation", () => {
       }),
     ).toEqual({ envelope: true, categoryId: "home" });
   });
-  it("uses the suite panel with a labelled close action for details", () => {
+  it("uses the shared dialog with a labelled close action for details", () => {
     const html = render(
       imported(),
       <PlanPanels>
@@ -390,8 +390,8 @@ describe("Plan assignments and navigation", () => {
         </PlanPanel>
       </PlanPanels>,
     );
-    expect(html).toContain('class="suite-panel budget-panel pp-panel"');
-    expect(html).toContain('aria-label="Close details"');
+    expect(html).toContain('class="pp-content"');
+    expect(html).toContain('aria-label="Close dialog"');
     expect(html).toContain("Spending by category");
   });
   it("does not let one rule in a split or merge be cancelled independently", () => {

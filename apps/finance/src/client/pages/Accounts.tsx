@@ -6,6 +6,7 @@ import {
   accountLabels,
   isValued,
   isCredit,
+  isCash,
   defaultVehicle,
 } from "../../../../../packages/shared/account-kinds";
 import { requestSignIn } from "../preview";
@@ -13,7 +14,7 @@ import { ViewSwitch, useGridView } from "../LedgerGrid";
 import { CatalogGrid } from "../CatalogGrid";
 import { DeleteAccountButton } from "./DeleteAccount";
 import { useState } from "react";
-import { Plus, ArrowUpRight, Pencil, Link2 } from "lucide-react";
+import { Plus, Pencil, Link2 } from "lucide-react";
 import { useWorkspace } from "../context";
 import { api, post, useSubmit } from "../api";
 import {
@@ -37,6 +38,12 @@ import { AccountSymbol } from "../FinancePicker";
 export default function Accounts() {
   const view = useGridView("accounts");
   const { accounts, navigate, refresh, notify } = useWorkspace();
+  const groups = new Map<string, Account[]>();
+  for (const account of accounts) {
+    const group = groups.get(account.currency);
+    if (group) group.push(account);
+    else groups.set(account.currency, [account]);
+  }
   const [edit, setEdit] = useState<Account | null | undefined>(undefined),
     [history, setHistory] = useState<Account | null>(null);
   return (
@@ -59,73 +66,119 @@ export default function Accounts() {
           </>
         }
       />
-      <ViewSwitch {...view} normal="Cards" />
+      <ViewSwitch {...view} normal="List" />
       {view.grid ? (
         <CatalogGrid table="accounts" />
       ) : accounts.length ? (
-        <div className="account-grid">
-          {accounts.map((a) => (
-            <section className="panel account-card" key={a.id}>
-              <div className="account-icon">
-                <AccountSymbol kind={a.kind} />
-                <span
-                  className={`badge ${a.source === "manual" ? "neutral" : ""}`}
-                >
-                  {a.source === "manual" ? "Manual account" : "SimpleFIN"}
-                </span>
-              </div>
-              <h3>{a.name}</h3>
-              <small>
-                {a.institution && a.institution + " · "}
-                {accountLabels[a.kind]} · {a.currency}
-              </small>
-              <div className="stat-value">
-                {formatMoney(a.balance, a.currency)}
-              </div>
-              {isCredit(a.kind) && !!a.credit_limit && (
-                <small>
-                  Limit {formatMoney(a.credit_limit, a.currency)} · Available{" "}
-                  {formatMoney(a.credit_limit + a.balance, a.currency)}
-                </small>
-              )}
-              <small className="account-balance-date">
-                {a.balance_at
-                  ? isValued(a.kind)
-                    ? "Last valuation " + a.balance_at
-                    : "Updated " + new Date(a.balance_at).toLocaleDateString()
-                  : "Balance date unavailable"}
-              </small>
-              <div className="account-bottom">
-                {isValued(a.kind) ? (
-                  <button className="text-link" onClick={() => setHistory(a)}>
-                    Value history
-                  </button>
-                ) : (
-                  <button
-                    className="text-link"
-                    onClick={() => navigate("/transactions?account=" + a.id)}
+        <div className="account-groups">
+          {Array.from(groups, ([currency, group]) => {
+            const active = group.filter((a) => !a.archived);
+            const cash = active.reduce(
+              (sum, a) => sum + (isCash(a.kind) ? a.balance : 0),
+              0,
+            );
+            const net = active.reduce((sum, a) => sum + a.balance, 0);
+            return (
+              <Panel key={currency} title={currency + " accounts"}>
+                <div className="panel-body">
+                  <div className="account-totals">
+                    <span>
+                      Cash<strong>{formatMoney(cash, currency)}</strong>
+                    </span>
+                    <span>
+                      Net worth<strong>{formatMoney(net, currency)}</strong>
+                    </span>
+                  </div>
+                  <table
+                    className="account-list"
+                    aria-label={currency + " accounts"}
                   >
-                    View transactions <ArrowUpRight size={15} />
-                  </button>
-                )}
-                <div className="actions">
-                  <button
-                    className="icon-button"
-                    aria-label={"Edit " + a.name}
-                    onClick={() => setEdit(a)}
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  <DeleteAccountButton account={a} />
-                  {a.source === "simplefin" && (
-                    <Button variant="ghost" onClick={() => setHistory(a)}>
-                      History
-                    </Button>
-                  )}
+                    <thead>
+                      <tr>
+                        <th>Account</th>
+                        <th>Balance</th>
+                        <th>Manage</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.map((a) => (
+                        <tr key={a.id}>
+                          <th scope="row">
+                            <button
+                              className="text-link"
+                              title={
+                                isValued(a.kind)
+                                  ? "Value history"
+                                  : "View transactions"
+                              }
+                              onClick={() =>
+                                isValued(a.kind)
+                                  ? setHistory(a)
+                                  : navigate("/transactions?account=" + a.id)
+                              }
+                            >
+                              <AccountSymbol kind={a.kind} />
+                              {a.name}
+                            </button>
+                            <small>
+                              {a.institution && a.institution + " · "}
+                              {accountLabels[a.kind]} ·{" "}
+                              {a.source === "manual" ? "Manual" : "SimpleFIN"}
+                              {!!a.archived && " · Archived"}
+                            </small>
+                            {isCredit(a.kind) && !!a.credit_limit && (
+                              <small>
+                                Limit {formatMoney(a.credit_limit, currency)} ·
+                                Available{" "}
+                                {formatMoney(
+                                  a.credit_limit + a.balance,
+                                  currency,
+                                )}
+                              </small>
+                            )}
+                          </th>
+                          <td>
+                            <strong>{formatMoney(a.balance, currency)}</strong>
+                            {a.balance_at && (
+                              <small>
+                                {isValued(a.kind)
+                                  ? "Last valuation " + a.balance_at
+                                  : "Updated " +
+                                    new Date(a.balance_at).toLocaleDateString()}
+                              </small>
+                            )}
+                          </td>
+                          <td>
+                            <div className="actions">
+                              {(isValued(a.kind) ||
+                                a.source === "simplefin") && (
+                                <button
+                                  className="text-link"
+                                  onClick={() => setHistory(a)}
+                                >
+                                  {isValued(a.kind)
+                                    ? "Value history"
+                                    : "History"}
+                                </button>
+                              )}
+                              <button
+                                className="icon-button"
+                                aria-label={"Edit " + a.name}
+                                onClick={() => setEdit(a)}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <DeleteAccountButton account={a} />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              </div>
-            </section>
-          ))}
+              </Panel>
+            );
+          })}
         </div>
       ) : (
         <Panel title="Accounts">

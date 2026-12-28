@@ -360,37 +360,6 @@ small {
   padding: 0 24px;
   gap: 12px;
 }
-.breadcrumb {
-  font-size: 13px;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.breadcrumb strong {
-  color: var(--ink);
-  font-weight: 500;
-}
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.search-trigger {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.search-trigger kbd {
-  font: inherit;
-  font-size: 11px;
-  border: 1px solid var(--line);
-  padding: 2px 5px;
-  border-radius: 4px;
-  margin-left: 24px;
-}
 .icon-button {
   display: inline-grid;
   place-items: center;
@@ -1005,35 +974,6 @@ td small {
   color: inherit;
   font-size: 20px;
 }
-.account-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.account-card {
-  padding: 16px;
-}
-.account-card .account-icon {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.account-card h3 {
-  font-size: 17px;
-  margin-bottom: 5px;
-}
-.account-card .stat-value {
-  margin: 12px 0 6px;
-}
-.account-card .account-bottom {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
 .section-title {
   display: flex;
   justify-content: space-between;
@@ -1420,12 +1360,6 @@ td small {
     gap: 18px;
     grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr);
   }
-  .account-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .search-trigger kbd {
-    margin-left: 8px;
-  }
 }
 @media (min-width: 851px) {
   .sidebar-toggle {
@@ -1488,10 +1422,6 @@ td small {
     height: 48px;
     justify-content: flex-start;
   }
-  .topbar-actions {
-    margin-left: auto;
-    gap: 12px;
-  }
   .content {
     padding: 20px;
   }
@@ -1527,18 +1457,6 @@ td small {
 @media (max-width: 600px) {
   .topbar {
     padding: 0 16px;
-  }
-  .breadcrumb {
-    display: none;
-  }
-  .search-trigger span,
-  .search-trigger kbd {
-    display: none;
-  }
-  .search-trigger {
-    width: 34px;
-    height: 34px;
-    justify-content: center;
   }
   .page-heading {
     flex-direction: column;
@@ -1600,9 +1518,6 @@ td small {
   }
   .review-banner .text-link {
     margin-left: 30px;
-  }
-  .account-grid {
-    grid-template-columns: 1fr;
   }
   .toolbar .search-box {
     min-width: 100%;

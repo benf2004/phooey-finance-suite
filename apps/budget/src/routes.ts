@@ -9,6 +9,7 @@ const pages = [
   "rules",
   "payees",
   "wealth",
+  "assets",
   "transactions",
   "calendar",
   "scheduled",

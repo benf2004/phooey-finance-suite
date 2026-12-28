@@ -1,19 +1,13 @@
+import { avatarColor } from "../../../../packages/shared/ledger-colors";
 import { fluentGlyph } from "../../../../packages/shared/icons/catalog";
 import "../../../../packages/shared/icons/font.css";
 import type { CSSProperties, ReactNode } from "react";
 import type { Category } from "../model";
 import { parentAt } from "../planning";
-import { avatarColors, colors, known, symbols } from "../categorySymbols";
+import { colors, known, symbols } from "../categorySymbols";
 import "./icons.css";
 
-export { symbols };
-
-export function avatarColor(name: string) {
-  let hash = 0;
-  for (const c of name.toLowerCase())
-    hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
-  return avatarColors[hash % avatarColors.length];
-}
+export { avatarColor, symbols };
 
 export function IconBadge({
   color,

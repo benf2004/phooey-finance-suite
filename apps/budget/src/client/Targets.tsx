@@ -198,7 +198,6 @@ export function CategoryForm({
     : "Reset icon and color";
   return (
     <Dialog
-      panel
       title={categoryTitle}
       action={category ? "Save category" : "Add category"}
       close={close}

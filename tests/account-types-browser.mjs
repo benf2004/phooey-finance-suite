@@ -37,6 +37,7 @@ try {
         .click();
       const dialog = page.getByRole("dialog");
       await expect(dialog).toHaveAccessibleName("Create account");
+      const budget = path.includes("#demo");
       const groups = dialog
         .getByRole("group")
         .filter({ has: page.getByRole("heading") });
@@ -44,7 +45,7 @@ try {
         "Everyday money",
         "Credit",
         "Other holdings",
-        "Things you own",
+        ...(budget ? [] : ["Things you own"]),
       ]);
       const tiles = dialog.locator(".account-type-choices button");
       await expect(tiles).toHaveText([
@@ -58,8 +59,7 @@ try {
         "Insurance",
         "Investment",
         "Crypto",
-        "Asset",
-        "Vehicle",
+        ...(budget ? [] : ["Asset", "Vehicle"]),
       ]);
       const choose = (name) =>
         dialog.getByRole("button", { name, exact: true }).click();
@@ -104,8 +104,20 @@ try {
       await expect(change).toHaveAccessibleName(
         "Change account type, Overdraft",
       );
-      await change.click();
-      await choose("Vehicle");
+      if (budget) {
+        await page.keyboard.press("Escape");
+        await page
+          .getByRole("button", { name: "Add account", exact: true })
+          .click();
+        await choose("Add asset");
+        await chooseOption(
+          dialog.getByRole("combobox", { name: "Type" }),
+          "vehicle",
+        );
+      } else {
+        await change.click();
+        await choose("Vehicle");
+      }
       const depreciation = dialog.getByRole("combobox", {
         name: "Depreciation",
       });
@@ -120,23 +132,30 @@ try {
       expect(
         await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
       ).toBeLessThanOrEqual(1);
-      if (path.includes("#demo")) {
-        await dialog.getByLabel("Account name").fill("Test vehicle");
-        await dialog.getByLabel("Purchase price").fill("10000");
-        await dialog
-          .getByRole("button", { name: "Add account", exact: true })
-          .click();
-        const row = page.getByRole("row").filter({ hasText: "Test vehicle" });
-        await row.getByRole("button", { name: "Update value" }).click();
-        await dialog.getByLabel("Value (USD)").fill("8500");
-        await dialog.getByRole("button", { name: "Save value" }).click();
+      if (budget) {
+        await dialog.getByLabel("Name", { exact: true }).fill("Test vehicle");
+        await dialog.getByLabel("Opening value").fill("10000");
+        await choose("Add asset");
+        const row = page
+          .locator(".asset-open")
+          .filter({ hasText: "Test vehicle" });
+        await expect(row).toContainText("10,000");
+        await row.click();
+        await choose("Update value");
+        await dialog.getByLabel("Value", { exact: true }).fill("8500");
+        await choose("Save value");
+        await expect(dialog.locator(".asset-amount")).toHaveText("$8,500.00");
+        await choose("Close dialog");
         await expect(row).toContainText("8,500");
-        await row.getByRole("button", { name: "Edit Test vehicle" }).click();
+        await page
+          .getByRole("button", { name: "Accounts", exact: true })
+          .click();
         await expect(
-          dialog.getByRole("button", { name: "Vehicle" }),
-        ).toBeDisabled();
+          page.getByRole("row").filter({ hasText: "Test vehicle" }),
+        ).toHaveCount(0);
+      } else {
+        await page.keyboard.press("Escape");
       }
-      await page.keyboard.press("Escape");
       await page
         .getByRole("button", { name: /^Edit .*checking/i })
         .first()

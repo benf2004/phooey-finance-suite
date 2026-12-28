@@ -23,6 +23,7 @@ export type Page =
   | "tags"
   | "payees"
   | "wealth"
+  | "assets"
   | "accounts"
   | "scheduled"
   | "reports"

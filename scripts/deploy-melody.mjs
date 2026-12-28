@@ -1,4 +1,5 @@
 // Install the pinned upstream server as a private Worker for Finance.
+import { appleClientSecret } from "./apple-client.mts";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, mkdtempSync } from "node:fs";
@@ -8,8 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dir = join(root, ".private/launch");
-const source = join(dir, "melody-source");
-const server = join(source, "server");
+const server = join(dir, "melody-source/server");
 const pin = "da208cd90545b7f5b42891d7e3dd83f91c5e984f";
 const name = "phooey-finance-melody";
 const legacyApp = "https://finance.phooey.foo";
@@ -18,20 +18,22 @@ const overlay = join(root, "apps/account/hosted/melody");
 const run = (cmd, args, cwd, capture = false) => execFileSync(cmd, args, {
   cwd, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
 });
-const git = (args, capture) => run("git", args, source, capture);
 const wr = (args, cfg, capture) => run(join(root, "node_modules/.bin/wrangler"), [...args, "--config", cfg], root, capture);
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 
-function install() {
+export function install(directory = dir) {
+  const source = join(directory, "melody-source");
+  const server = join(source, "server");
+  const git = (args, capture) => run("git", args, source, capture);
   mkdirSync(source, { recursive: true, mode: 0o700 });
   if (!existsSync(join(source, ".git"))) git(["init", "--quiet"]);
-  if (runGitCheck(["cat-file", "-e", pin]) === false)
+  if (runGitCheck(source, ["cat-file", "-e", pin]) === false)
     git(["fetch", "--depth=1", "https://github.com/ValueMelody/melody-auth.git", pin]);
   git(["checkout", "--quiet", "--detach", pin]);
   const patches = [
     "verified-profile.patch", "finance-auth.patch", "finance-signup.patch",
     "finance-email.patch", "finance-reset.patch", "finance-account.patch",
-    "finance-link.patch", "finance-ux.patch",
+    "finance-link.patch", "finance-ux.patch", "finance-apple.patch",
   ];
   // This is a generated upstream checkout. Restore only overlay targets before
   // applying in order so edits to an earlier patch remain repeatable.
@@ -48,7 +50,11 @@ function install() {
   copyFileSync(join(overlay, "FinanceSignupView.tsx"), join(server, "src/pages/views/SignUp.tsx"));
   copyFileSync(join(overlay, "FinanceSignupView.test.tsx"), join(server, "src/pages/views/SignUp.test.tsx"));
   copyFileSync(join(overlay, "FinanceSignup.ts"), join(server, "src/FinanceSignup.ts"));
-  copyFileSync(join(overlay, "finance.css"), join(server, "src/pages/finance.css"));
+  // Bundle the portal's theme with Melody, including in standalone installations.
+  writeFileSync(join(server, "src/pages/finance.css"), [
+    readFileSync(join(root, "apps/finance/public/business/assets/account-theme.css"), "utf8"),
+    readFileSync(join(overlay, "finance.css"), "utf8"),
+  ].join("\n"));
   copyFileSync(join(overlay, "FinanceEmailLayout.tsx"), join(server, "src/templates/components/Layout.tsx"));
   // The 4x PNG pairs phooey.svg with the sign-in header’s DM Sans lettering.
   writeFileSync(join(server, "src/templates/financeWordmark.json"), JSON.stringify({
@@ -67,18 +73,53 @@ function install() {
   run("npm", ["ci", "--no-audit", "--no-fund"], server);
   run("npm", ["run", "build"], server);
 }
-function runGitCheck(args) {
+function runGitCheck(source, args) {
   try { execFileSync("git", args, { cwd: source, stdio: "ignore" }); return true; }
   catch { return false; }
 }
+export function identityConfig({ server, name, issuer, app, providers, kv, db }) {
+  const toml = createRequire(join(server, "package.json"))("toml");
+  const cfg = toml.parse(readFileSync(join(server, "wrangler.toml"), "utf8"));
+  Object.assign(cfg, { name, main: "src/FinanceWorker.ts", workers_dev: false, preview_urls: false, routes: [] });
+  Object.assign(cfg.vars, {
+    ENVIRONMENT: "prod", AUTH_SERVER_URL: issuer, ACCOUNT_AUTH_ORIGIN: app === issuer ? "" : app, SERVER_SESSION_EXPIRES_IN: 0,
+    GOOGLE_AUTH_CLIENT_ID: providers.googleLoginClient, APPLE_AUTH_CLIENT_ID: providers.appleLoginClient,
+    // Finance collects a single display name and business name via user attributes.
+    ENABLE_USER_ATTRIBUTE: true, ENABLE_NAMES: false, NAMES_IS_REQUIRED: false,
+    ENABLE_SIGN_UP: true, ENABLE_PASSWORD_SIGN_IN: true, ENABLE_PASSWORD_RESET: true,
+    // Only the portal verifies mailbox ownership and rotates Finance sessions.
+    BLOCKED_POLICIES: [...cfg.vars.BLOCKED_POLICIES, "change_email", "change_password"],
+    ALLOW_PASSKEY_ENROLLMENT: false, OTP_MFA_IS_REQUIRED: false, EMAIL_MFA_IS_REQUIRED: false, SMS_MFA_IS_REQUIRED: false,
+    AUTHORIZATION_CODE_EXPIRES_IN: 600, ENABLE_MFA_REMEMBER_DEVICE: false,
+    EMAIL_PROVIDER_NAME: "resend", RESEND_SENDER_ADDRESS: providers.RESEND_SENDER_ADDRESS,
+    ENABLE_EMAIL_VERIFICATION: true, ENABLE_USER_APP_CONSENT: false, ENFORCE_ONE_MFA_ENROLLMENT: [],
+    COMPANY_LOGO_URL: issuer + "/business/assets/phooey.svg",
+    TERMS_LINK: "https://legal.phooey.foo/terms/",
+    PRIVACY_POLICY_LINK: "https://legal.phooey.foo/privacy/",
+  });
+  cfg.kv_namespaces[0].id = kv.id;
+  Object.assign(cfg.d1_databases[0], { database_name: name, database_id: db.uuid });
+  return cfg;
+}
 function deploy() {
   const providers = read(join(dir, "providers.json"));
+  // A separately renewed Apple credential must survive a later release
+  // using the original private provider file.
+  const appleFile = join(dir, "apple-web.json");
+  if (existsSync(appleFile)) {
+    const apple = read(appleFile);
+    if (apple.appleLoginClient !== providers.appleLoginClient?.trim())
+      throw Error("The Apple renewal and provider file specify different Services IDs.");
+    providers.APPLE_LOGIN_SECRET = apple.APPLE_LOGIN_SECRET;
+  }
   const resources = read(join(dir, "resources.json"));
   const app = resources.accountOrigin || resources.appOrigin || legacyApp;
   if (app !== legacyApp && app !== "https://account.phooey.foo") throw Error("Use the approved Phooey identity origin.");
   if (app !== legacyApp && process.env.PHOOEY_ACCOUNT_CUTOVER !== "confirmed") throw Error("Account-origin identity cutover needs explicit approval and verified provider callbacks.");
   for (const field of ["googleLoginClient", "appleLoginClient", "APPLE_LOGIN_SECRET", "RESEND_SENDER_ADDRESS", "RESEND_API_KEY"])
     if (!providers[field]?.trim()) throw Error("Set " + field + " in .private/launch/providers.json.");
+  const appleId = providers.appleLoginClient.trim();
+  const appleSecret = appleClientSecret(appleId, providers.APPLE_LOGIN_SECRET);
   install();
   const gateway = join(dir, "portal.json");
   const listD1 = () => JSON.parse(wr(["d1", "list", "--json"], gateway, true));
@@ -98,27 +139,9 @@ function deploy() {
   }
   if (!db?.uuid || !kv?.id) throw Error("Could not resolve the Melody D1 database and KV namespace.");
 
-  const toml = createRequire(join(server, "package.json"))("toml");
-  const cfg = toml.parse(readFileSync(join(server, "wrangler.toml"), "utf8"));
-  Object.assign(cfg, { name, main: "src/FinanceWorker.ts", workers_dev: false, preview_urls: false, routes: [] });
-  Object.assign(cfg.vars, {
-    ENVIRONMENT: "prod", AUTH_SERVER_URL: legacyApp, ACCOUNT_AUTH_ORIGIN: app === legacyApp ? "" : app, SERVER_SESSION_EXPIRES_IN: 0,
-    GOOGLE_AUTH_CLIENT_ID: providers.googleLoginClient, APPLE_AUTH_CLIENT_ID: providers.appleLoginClient,
-    // Finance collects a single display name and business name via user attributes.
-    ENABLE_USER_ATTRIBUTE: true, ENABLE_NAMES: false, NAMES_IS_REQUIRED: false,
-    ENABLE_SIGN_UP: true, ENABLE_PASSWORD_SIGN_IN: true, ENABLE_PASSWORD_RESET: true,
-    // Only the portal verifies mailbox ownership and rotates Finance sessions.
-    BLOCKED_POLICIES: [...cfg.vars.BLOCKED_POLICIES, "change_email", "change_password"],
-    ALLOW_PASSKEY_ENROLLMENT: false, OTP_MFA_IS_REQUIRED: false, EMAIL_MFA_IS_REQUIRED: false, SMS_MFA_IS_REQUIRED: false,
-    AUTHORIZATION_CODE_EXPIRES_IN: 600, ENABLE_MFA_REMEMBER_DEVICE: false,
-    EMAIL_PROVIDER_NAME: "resend", RESEND_SENDER_ADDRESS: providers.RESEND_SENDER_ADDRESS,
-    ENABLE_EMAIL_VERIFICATION: true, ENABLE_USER_APP_CONSENT: false, ENFORCE_ONE_MFA_ENROLLMENT: [],
-    COMPANY_LOGO_URL: legacyApp + "/business/assets/phooey.svg",
-    TERMS_LINK: "https://legal.phooey.foo/terms/",
-    PRIVACY_POLICY_LINK: "https://legal.phooey.foo/privacy/",
+  const cfg = identityConfig({
+    server, name, issuer: legacyApp, app, providers: { ...providers, appleLoginClient: appleId }, kv, db,
   });
-  cfg.kv_namespaces[0].id = kv.id;
-  Object.assign(cfg.d1_databases[0], { database_name: name, database_id: db.uuid });
   writeFileSync(config, JSON.stringify(cfg, null, 2), { mode: 0o600 });
   wr(["d1", "migrations", "apply", "DB", "--remote"], config);
   wr(["d1", "execute", "DB", "--remote", "--file", resolve(root, "apps/account/hosted/melody/client.sql")], config);
@@ -150,13 +173,13 @@ function deploy() {
       wr(["kv", "bulk", "put", keyFile, "--binding", "KV", "--remote"], config);
     }
     const secrets = join(temp, "provider.json");
-    writeFileSync(secrets, JSON.stringify({ APPLE_AUTH_CLIENT_SECRET: providers.APPLE_LOGIN_SECRET, RESEND_API_KEY: providers.RESEND_API_KEY }), { mode: 0o600 });
+    writeFileSync(secrets, JSON.stringify({ APPLE_AUTH_CLIENT_SECRET: appleSecret, RESEND_API_KEY: providers.RESEND_API_KEY }), { mode: 0o600 });
     wr(["deploy", "--minify", "--message", "Phooey identity " + run("git", ["rev-parse", "HEAD"], root, true).trim(), "--secrets-file", secrets], config);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
 }
-try {
+if (import.meta.main) try {
   if (process.argv[2] === "build") install();
   else if (process.argv[2] === "deploy") deploy();
   else throw Error("Use build or deploy.");

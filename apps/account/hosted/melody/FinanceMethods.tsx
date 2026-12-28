@@ -40,7 +40,7 @@ export function FinanceLink({ initialProps, provider, locale, params, onSwitchVi
   const copy = {
     en: {
       title: `Link ${provider}`,
-      intro: `You’ll be able to sign in to phooey! finance with this ${provider} account.`,
+      intro: `You’ll be able to sign in to phooey! account with this ${provider} account.`,
       unavailable: `${provider} is unavailable. Refresh the page or try again later.`,
       error: `We couldn’t link your ${provider} account. Please try again.`,
       pending: 'Verifying your account…',
@@ -48,7 +48,7 @@ export function FinanceLink({ initialProps, provider, locale, params, onSwitchVi
     },
     fr: {
       title: `Associer ${provider}`,
-      intro: `Vous pourrez vous connecter à phooey! finance avec ce compte ${provider}.`,
+      intro: `Vous pourrez vous connecter à phooey! account avec ce compte ${provider}.`,
       unavailable: `${provider} est indisponible. Actualisez la page ou réessayez plus tard.`,
       error: `Impossible d’associer votre compte ${provider}. Veuillez réessayer.`,
       pending: 'Association en cours…',
@@ -56,7 +56,7 @@ export function FinanceLink({ initialProps, provider, locale, params, onSwitchVi
     },
     zh: {
       title: `关联 ${provider}`,
-      intro: `关联后，您可以使用此 ${provider} 账号登录 phooey! finance。`,
+      intro: `关联后，您可以使用此 ${provider} 账号登录 phooey! account。`,
       unavailable: `${provider} 暂时不可用。请刷新页面或稍后重试。`,
       error: `无法关联您的 ${provider} 账号。请重试。`,
       pending: '正在关联账号…',

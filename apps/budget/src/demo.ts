@@ -18,6 +18,7 @@ export function demo(): Data {
     {
       id: "checking",
       name: "Everyday checking",
+      groupId: "Daily spending",
       kind: "checking",
       date: addDays(first, -1),
       currency: "USD",
@@ -26,6 +27,7 @@ export function demo(): Data {
     {
       id: "savings",
       name: "Savings",
+      groupId: "Reserves",
       kind: "savings",
       date: addDays(first, -1),
       currency: "USD",

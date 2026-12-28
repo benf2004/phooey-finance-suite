@@ -21,6 +21,15 @@ interface DocumentProps {
   disabled?: boolean;
 }
 
+// The editable labels must remain legible even on a very light brand color.
+function labelColor(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.179 ? "#000" : "#fff";
+}
+
 export function InvoiceSheet({
   doc,
   update,
@@ -63,6 +72,10 @@ export function InvoiceSheet({
       }}
     />
   );
+  // Keep the header readable while the user edits the hex field.
+  const accent = /^#[a-f\d]{6}$/i.test(doc.branding.accentColor)
+    ? doc.branding.accentColor
+    : "#3b3b3b";
   const currencySymbol =
     new Intl.NumberFormat(doc.locale, {
       style: "currency",
@@ -77,7 +90,8 @@ export function InvoiceSheet({
       disabled={disabled}
       style={
         {
-          "--invoice-accent": doc.branding.accentColor,
+          "--invoice-accent": accent,
+          "--invoice-contrast": labelColor(accent),
           fontFamily: {
             sans: "Noto Sans, sans-serif",
             serif: "Noto Serif, serif",

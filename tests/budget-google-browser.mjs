@@ -186,9 +186,9 @@ try {
   for (const width of [1200, 390]) {
     for (const [start, click, expected] of [
       [promo + "/", "Sign in", "budget"],
-      [budget + "/#transactions", "Continue with phooey!", "transactions"],
+      [budget + "/#transactions", "Continue with phooey! account", "transactions"],
       [promo + "/", "Try for free", "budget"],
-      [budget + "/#connections", "Continue with phooey!", "connections"],
+      [budget + "/#connections", "Continue with phooey! account", "connections"],
       [budget + "/auth/login?next=reports", null, "reports"],
       [budget + "/auth/login?next=%2F%2Fevil.test", null, "budget"],
     ]) {

@@ -1,3 +1,4 @@
+import { RecentTransaction } from "../../../../packages/shared/RecentTransaction";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { lazy, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -48,7 +49,6 @@ import {
   spendingPlan,
 } from "../named";
 import { envelopeSummary } from "../envelopes";
-import { SidePanel } from "./SidePanel";
 import "./planning.css";
 import "./dashboard-actions.css";
 import "./home.css";
@@ -340,41 +340,19 @@ function Cards({ layout }: { layout: Layout }) {
             {name === "recent" &&
               (recent.length ? (
                 recent.slice(0, size).map((t) => (
-                  <button
-                    type="button"
+                  <RecentTransaction
                     key={t.id}
-                    className="home-item"
-                    onClick={() => open(<TransactionForm transaction={t} />)}
-                  >
-                    <PayeeIcon data={data} name={t.payee} payeeId={t.payeeId} />
-                    <span className="home-copy">
-                      {t.payee}
-                      <small>
-                        {transactionLabel(t, data.categories)}
-                        {t.pending ? " · Pending" : ""}
-                      </small>
-                    </span>
-                    <span className="home-amount">
-                      <span
-                        className={
-                          t.type === "transfer"
-                            ? ""
-                            : t.amount > 0
-                              ? "positive-value"
-                              : "negative"
-                        }
-                      >
+                    onOpen={() => open(<TransactionForm transaction={t} />)}
+                    icon={<PayeeIcon data={data} name={t.payee} payeeId={t.payeeId} />}
+                    name={t.payee}
+                    category={<>{transactionLabel(t, data.categories)}{t.pending ? " · Pending" : ""}</>}
+                    amount={
+                      <span className={t.type === "transfer" ? "" : t.amount > 0 ? "positive-value" : "negative"}>
                         {fmt(t.amount)}
                       </span>
-                      <small>
-                        {calendarDate(
-                          t.date,
-                          result.report.start.slice(0, 4) !==
-                            result.report.end.slice(0, 4),
-                        )}
-                      </small>
-                    </span>
-                  </button>
+                    }
+                    date={calendarDate(t.date, result.report.start.slice(0, 4) !== result.report.end.slice(0, 4))}
+                  />
                 ))
               ) : (
                 <div className="home-empty">
@@ -552,7 +530,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
     <div className="budget-home">
       {tools ? createPortal(control, tools) : control}
       <StartingPoint />
-      <div className={"home-layout" + (detail ? " inspecting" : "")}>
+      <div className="home-layout">
         <div className="home-body">
           <div className="home-columns">
             <div className="home-main">
@@ -646,7 +624,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
           )}
         </div>
         {detail && sections && (
-          <SidePanel
+          <Dialog
             title={
               detail === "outside"
                 ? "Outside budget"
@@ -654,7 +632,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
                   ? "Rollover"
                   : "Period breakdown"
             }
-            onClose={() => showDetail(undefined)}
+            close={() => showDetail(undefined)}
           >
             <p className="muted">
               {calendarDate(period.start)} –{" "}
@@ -724,7 +702,7 @@ function Dashboard({ tools }: { tools?: HTMLElement | null }) {
             <button className="primary" onClick={() => openPlan(go)}>
               Open budget <ArrowRight />
             </button>
-          </SidePanel>
+          </Dialog>
         )}
       </div>
     </div>

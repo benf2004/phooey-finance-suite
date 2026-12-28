@@ -1,0 +1,42 @@
+.recent-transaction {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 51px;
+  gap: 11px;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--suite-ink);
+  padding: 5px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.recent-transaction + .recent-transaction {
+  border-top: 1px solid var(--suite-line);
+}
+.recent-transaction:hover {
+  background: var(--suite-canvas);
+}
+.recent-transaction[data-current] {
+  background: var(--suite-tint);
+}
+.recent-transaction .home-copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recent-transaction .home-amount {
+  max-width: 45%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.recent-transaction small {
+  display: block;
+  color: var(--suite-muted);
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 420;
+}

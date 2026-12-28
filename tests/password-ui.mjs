@@ -111,10 +111,11 @@ try {
   await expect(page.getByLabel("Display name", { exact: true })).toBeHidden();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Report start date")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Date range" })).toBeVisible();
   await page.goBack();
   await expect(connections).toHaveAttribute("aria-current", "page");
   await page.screenshot({ path: "/tmp/phooey-settings-connections.png", animations: "disabled" });
+  await page.getByText(/Personal access tokens/).click();
   await page.getByRole("button", { name: "Create access token", exact: true }).click();
   await expect(page.getByRole("dialog").getByLabel("Connection name")).toHaveValue("Personal assistant");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
@@ -122,7 +123,8 @@ try {
   await expect(connections).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Bank connection" })).toBeVisible();
   await settings.click();
-  await expect(tabs.getByRole("tab")).toHaveCount(3);
+  await expect(tabs.getByRole("tab")).toHaveCount(4);
+  const dangerTab = tabs.getByRole("tab", { name: "Danger zone" });
   await expect(tabs.getByRole("tab", { name: "Connections" })).toHaveCount(0);
   await expect(page.getByRole("tabpanel")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Bank connection" })).toHaveCount(0);
@@ -133,14 +135,19 @@ try {
   await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
   await page.getByText("Restore a backup", { exact: true }).click();
   await expect(page.getByLabel("Choose a Phooey JSON backup")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete all transactions" })).toHaveCount(0);
+  await dangerTab.click();
   await page.getByRole("button", { name: "Delete all transactions", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Delete all transactions", exact: true })).toBeDisabled();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+  await dataTab.click();
   await page.getByRole("button", { name: "Import CSV", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await dataTab.focus();
   await page.keyboard.press("End");
+  await expect(dangerTab).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
   await expect(appearanceTab).toBeFocused();
   await expect(page.getByLabel("Color theme")).toBeVisible();
   await chooseOption(page.getByLabel("Color theme"), "dark");
@@ -153,7 +160,7 @@ try {
   await page.keyboard.press("Home");
   await expect(dataTab).toBeFocused();
   await page.keyboard.press("ArrowLeft");
-  await expect(appearanceTab).toBeFocused();
+  await expect(dangerTab).toBeFocused();
   await page.goBack();
   await expect(dataTab).toHaveAttribute("aria-selected", "true");
   await profileTab.click();
@@ -290,10 +297,25 @@ try {
   });
   expect(accountResponse.status()).toBe(200);
   const testAccount = await accountResponse.json();
+  const euro = await page.request.post(url + "/api/accounts", {
+    headers: { Origin: url }, data: { name: "Synthetic euro account", currency: "EUR", balance: 12300 },
+  });
+  expect(euro.status()).toBe(200);
+  await page.goto(url + "/accounts");
+  const accountGroup = (code) => page.locator(".account-groups section").filter({
+    has: page.getByRole("heading", { name: code + " accounts" }),
+  });
+  await expect(accountGroup("USD").locator(".account-totals strong")).toHaveText(["$0.00", "$0.00"]);
+  await expect(accountGroup("EUR").locator(".account-totals strong")).toHaveText(["€123.00", "€123.00"]);
+  await accountGroup("EUR").getByRole("button", { name: "Synthetic euro account", exact: true }).click();
+  await expect(page).toHaveURL(url + "/transactions?account=" + (await euro.json()).id);
+  await page.getByRole("link", { name: "test-admin account settings" }).click();
+  // Use the same calendar day as the browser’s year-to-date report.
+  const posted = await page.evaluate(() => new Date().toLocaleDateString("sv-SE"));
   for (const [description, amount] of [["Synthetic outgoing appearance", -12345], ["Synthetic incoming appearance", 2500]]) {
     const response = await page.request.post(url + "/api/transactions", {
       headers: { Origin: url }, data: { account_id: testAccount.id, description, amount,
-        posted: new Date().toISOString().slice(0, 10), type: amount < 0 ? "expense" : "income" },
+        posted, type: amount < 0 ? "expense" : "income" },
     });
     expect(response.status()).toBe(200);
   }
@@ -390,7 +412,7 @@ try {
   await showMinus.uncheck();
   await expect(page.getByRole("status")).toHaveText("Appearance saved.");
   await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: "Synthetic outgoing appearance" })
+  await expect(page.getByRole("button", { name: /Synthetic outgoing appearance/ })
     .locator('.transaction-amount > span[aria-hidden="true"]')).toHaveText("$123.45");
   await page.getByRole("link", { name: "Transactions", exact: true }).click();
   const outgoing = page.getByRole("row").filter({ hasText: "Synthetic outgoing appearance" });
@@ -402,7 +424,7 @@ try {
   await expect(page.getByRole("dialog").getByLabel(/^Amount/)).toHaveValue("-123.45");
   expect(errors).toEqual([]);
   console.log(
-    "PASS: Connections sidebar, three settings tabs and profile/password flows; appearance autosave, serialized rapid changes, navigation during saves, failure/retry, reload persistence, no visible replacement for hidden minus signs, accessible sign context, and unchanged signed editing values.",
+    "PASS: Connections sidebar, four settings tabs and profile/password flows; appearance autosave, serialized rapid changes, navigation during saves, failure/retry, reload persistence, no visible replacement for hidden minus signs, accessible sign context, and unchanged signed editing values.",
   );
 } finally {
   await browser?.close();

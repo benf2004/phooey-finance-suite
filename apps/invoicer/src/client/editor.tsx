@@ -659,116 +659,123 @@ export function Editor({
           )}
         </div>
         <aside className="editor-aside" aria-label="Invoice controls">
-          <div className="editor-balance">
-            <span>
-              {saved?.status === "void" ? "Voided balance" : "Balance due"} ·{" "}
-              {doc.currency}
-            </span>
-            <strong>{totals ? format(totals.balanceDue) : "—"}</strong>
-            {totals && (
-              <small>
-                {format(totals.amountPaid)} paid of {format(totals.total)}
-              </small>
-            )}
-          </div>
-          <div className="panel actions-panel">
-            <h2>
-              {saved?.archivedAt ? "Archived invoice" : "Invoice actions"}
-            </h2>
-            {editable ? (
-              <button
-                className="button primary full"
-                disabled={
-                  busy || uploading || !!calculationError || saveError?.conflict
-                }
-                onClick={() => setConfirmIssue(true)}
-              >
-                <Check size={16} /> Issue invoice
-              </button>
-            ) : (
-              <>
-                {saved?.archivedAt ? (
+          <div className="panel editor-summary">
+            <div className="editor-balance">
+              <span>
+                {saved?.status === "void" ? "Voided balance" : "Balance due"} ·{" "}
+                {doc.currency}
+              </span>
+              <strong>{totals ? format(totals.balanceDue) : "—"}</strong>
+              {totals && (
+                <small>
+                  {format(totals.amountPaid)} paid of {format(totals.total)}
+                </small>
+              )}
+            </div>
+            <div className="actions-panel">
+              <h2>
+                {saved?.archivedAt ? "Archived invoice" : "Invoice actions"}
+              </h2>
+              {editable ? (
+                <button
+                  className="button primary full"
+                  disabled={
+                    busy ||
+                    uploading ||
+                    !!calculationError ||
+                    saveError?.conflict
+                  }
+                  onClick={() => setConfirmIssue(true)}
+                >
+                  <Check size={16} /> Issue invoice
+                </button>
+              ) : (
+                <>
+                  {saved?.archivedAt ? (
+                    <button
+                      className="button full"
+                      disabled={busy}
+                      onClick={() => void action("restore")}
+                    >
+                      <RotateCcw size={16} /> Restore invoice
+                    </button>
+                  ) : (
+                    <>
+                      {saved?.status !== "void" && (
+                        <button
+                          className="button full"
+                          disabled={busy}
+                          onClick={() => {
+                            setPaidValue(doc.amountPaid);
+                            setPayment(true);
+                          }}
+                        >
+                          <Check size={16} /> Record payment
+                        </button>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+              {saved && (
+                <>
                   <button
                     className="button full"
-                    disabled={busy}
-                    onClick={() => void action("restore")}
-                  >
-                    <RotateCcw size={16} /> Restore invoice
-                  </button>
-                ) : (
-                  <>
-                    {saved?.status !== "void" && (
-                      <button
-                        className="button full"
-                        disabled={busy}
-                        onClick={() => {
-                          setPaidValue(doc.amountPaid);
-                          setPayment(true);
-                        }}
-                      >
-                        <Check size={16} /> Record payment
-                      </button>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-            {saved && (
-              <>
-                <button
-                  className="button full"
-                  disabled={busy || uploading || saving || saveError?.conflict}
-                  onClick={() => {
-                    if (
-                      !dirty ||
-                      window.confirm(
-                        "Duplicate the last saved version and leave this draft?",
-                      )
-                    )
-                      void action("duplicate");
-                  }}
-                >
-                  <Copy size={16} /> Duplicate as draft
-                </button>
-                {!saved.archivedAt && (
-                  <>
-                    <button
-                      className="button full subtle"
-                      disabled={
-                        busy || uploading || saving || saveError?.conflict
-                      }
-                      onClick={() => {
-                        if (
-                          !dirty ||
-                          window.confirm(
-                            "Archive this invoice without saving your changes?",
-                          )
+                    disabled={
+                      busy || uploading || saving || saveError?.conflict
+                    }
+                    onClick={() => {
+                      if (
+                        !dirty ||
+                        window.confirm(
+                          "Duplicate the last saved version and leave this draft?",
                         )
-                          void action("archive");
-                      }}
-                    >
-                      <Archive size={16} /> Archive invoice
-                    </button>
-                    {saved.status !== "draft" && saved.status !== "void" && (
+                      )
+                        void action("duplicate");
+                    }}
+                  >
+                    <Copy size={16} /> Duplicate as draft
+                  </button>
+                  {!saved.archivedAt && (
+                    <>
                       <button
-                        className="text-button danger"
-                        disabled={busy}
+                        className="button full subtle"
+                        disabled={
+                          busy || uploading || saving || saveError?.conflict
+                        }
                         onClick={() => {
                           if (
+                            !dirty ||
                             window.confirm(
-                              "Void this invoice? Its details will be preserved.",
+                              "Archive this invoice without saving your changes?",
                             )
                           )
-                            void action("void");
+                            void action("archive");
                         }}
                       >
-                        <Ban size={15} /> Void invoice
+                        <Archive size={16} /> Archive invoice
                       </button>
-                    )}
-                  </>
-                )}
-              </>
-            )}
+                      {saved.status !== "draft" && saved.status !== "void" && (
+                        <button
+                          className="text-button danger"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                "Void this invoice? Its details will be preserved.",
+                              )
+                            )
+                              void action("void");
+                          }}
+                        >
+                          <Ban size={15} /> Void invoice
+                        </button>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </div>
           {invoiceOptions}
         </aside>

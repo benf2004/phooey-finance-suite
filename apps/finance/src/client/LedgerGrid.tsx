@@ -83,11 +83,13 @@ export function ViewSwitch({
 }
 
 export function LedgerGrid<R extends { id: string }>({
+  scrollRef,
   rows,
   columns,
   label,
   newRow,
 }: {
+  scrollRef?: React.Ref<HTMLDivElement>;
   rows: R[];
   columns: GridColumn<R>[];
   label: string;
@@ -675,7 +677,7 @@ export function LedgerGrid<R extends { id: string }>({
           </span>
         </p>
       )}
-      <div className="table-scroll sheet-scroll">
+      <div className="table-scroll sheet-scroll" ref={scrollRef}>
         <table
           ref={table}
           role="grid"

@@ -27,17 +27,22 @@ function TypeIcon({ kind }: { kind: AccountKind }) {
 
 export function AccountTypeGrid<K extends AccountKind>({
   existing,
+  includeValued = true,
   selected,
   onSelect,
 }: {
   existing?: K;
+  includeValued?: boolean;
   selected?: AccountKind;
   onSelect: (kind: (typeof accountKinds)[number] | K) => void;
 }) {
   return (
     <div className="account-type-grid">
       {accountGroups.map(({ name, kinds }) => {
-        if (name === "Loans" || (existing && name === "Things you own"))
+        if (
+          name === "Loans" ||
+          ((existing || !includeValued) && name === "Things you own")
+        )
           return null;
         const options =
           name === "Everyday money" &&

@@ -38,13 +38,14 @@ const identity = key
   .optional()
   .transform((v) => v || crypto.randomUUID());
 const label = z.string().trim().min(1).max(100);
+const accountGroup = z.string().trim().min(1).max(120);
 const accountSchema = z
   .object({
     id: identity,
     name: label,
     currency: z.string(),
     precision: z.number().int().min(0).max(4).optional(),
-    groupId: z.string().trim().min(1).max(120).optional(),
+    groupId: accountGroup.optional(),
     logo: z.string().max(8).optional(),
     creditLimit: minor.nonnegative().optional(),
     includeCredit: z.boolean().optional(),
@@ -90,7 +91,7 @@ export const ruleSchema = z.object({
   merchant: label.optional(),
   noteMatch: label.optional(),
   accountId: key.optional(),
-  groupId: label.optional(),
+  groupId: accountGroup.optional(),
   type: z.enum(["expense", "income"]).optional(),
   source: z.enum(["manual", "csv", "simplefin"]).optional(),
   day: z.number().int().min(1).max(31).optional(),

@@ -141,16 +141,240 @@ try {
       await page.goto(base + "wealth");
       await page.getByText("Everyday checking").first().waitFor();
       await check("wealth");
+      const sampleRange = role("group", "One-time sync");
+      const syncPeriod = role("combobox", "Date range", sampleRange);
+      const overviewGrid = await page.locator(".worth-grid").boundingBox();
+      const picker = await syncPeriod.boundingBox();
+      const activity = await role("group", "Recent bank syncs").boundingBox();
+      assert(overviewGrid.y + overviewGrid.height <= picker.y);
+      assert(picker.y + picker.height <= activity.y);
+      await syncPeriod.click();
+      await role("option", "Last 7 days").click();
+      assert.equal(await syncPeriod.getAttribute("value"), "week");
+      await button("Sync range", sampleRange).click();
+      await page.getByText(/Simulated sync ·/).waitFor();
+      await page.getByText("Earlier syncs (2)").waitFor();
+      assert(
+        await button("Add account").evaluate((el) =>
+          el.classList.contains("primary"),
+        ),
+      );
+      assert(
+        await button("Add asset").evaluate((el) =>
+          el.classList.contains("secondary"),
+        ),
+      );
+      await page
+        .locator(".worth-groups button")
+        .filter({ hasText: "Everyday checking" })
+        .click();
+      await role("heading", "Edit account", dialog).waitFor();
+      assert.equal(
+        await dialog.getByLabel("Account name").inputValue(),
+        "Everyday checking",
+      );
+      const group = combo("Account group");
+      const showOptions = () =>
+        dialog
+          .locator("summary")
+          .filter({ hasText: "Account options" })
+          .click();
+      await showOptions();
+      await group.click();
+      await role("option", "New group").click();
+      const groupName = dialog.getByLabel("Group name", { exact: true });
+      await groupName.fill("   ");
+      assert(await button("Create group", dialog).isDisabled());
+      await groupName.fill("  Household  ");
+      await check("new-account-group");
+      await button("Create group", dialog).click();
+      await group.waitFor();
+      assert.equal(await group.inputValue(), "Household");
+      await dialog.getByText(/will be saved with this account/).waitFor();
+      await check("selected-account-group");
+      await button("Save account", dialog).click();
+      await dialog.waitFor({ state: "hidden" });
+      // A newly opened account must not erase the household's earlier points.
+      await button("Add account").click();
+      await button("Credit card", dialog).click();
+      await dialog.getByLabel("Account name").fill("New test card");
+      await dialog.getByLabel("Opening balance").fill("-50");
+      await showOptions();
+      await group.click();
+      await role("option", "Household").waitFor();
+      await check("account-groups");
+      await group.fill("Work");
+      await role("option", "Create group “Work”").click();
+      assert.equal(await group.inputValue(), "Work");
+      await group.click();
+      await role("option", "No group").click();
+      assert.equal(await group.inputValue(), "");
+      await group.click();
+      await role("option", "Household").click();
+      await group.click();
+      await role("option", "New group").click();
+      await groupName.fill("Never saved");
+      await button("Cancel", dialog).click();
+      assert.equal(await group.inputValue(), "Household");
+      await group.click();
+      await role("option", "New group").click();
+      await groupName.fill("  household  ");
+      await button("Use existing group", dialog).click();
+      assert.equal(await group.inputValue(), "Household");
+      assert.equal(
+        await dialog.getByLabel("Account name").inputValue(),
+        "New test card",
+      );
+      assert.equal(
+        await dialog.getByLabel("Opening balance").inputValue(),
+        "-50",
+      );
+      await button("Add account", dialog).click();
+      await page.locator(".worth-groups").getByText("New test card").click();
+      await showOptions();
+      assert.equal(await group.inputValue(), "Household");
+      await group.click();
+      assert.equal(await role("option", "Household").count(), 1);
+      await group.press("Escape");
+      await close();
+      await button("Accounts", page.locator(".worth-tabs")).click();
+      const household = role("rowgroup", "Household");
+      const heading = household.getByRole("button", {
+        name: /Household.*2 accounts/,
+      });
+      await heading.waitFor();
+      const groupTotal = household.locator(".account-group-total strong");
+      const checking = await household
+        .getByRole("row")
+        .filter({ hasText: "Everyday checking" })
+        .locator("td.credit")
+        .innerText();
+      const expected = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+      }).format(Number(checking.replace(/[$,]/g, "")) - 50);
+      assert.equal(await groupTotal.innerText(), expected);
+      await page.getByText(/Simulated sync ·/).waitFor();
+      await check("accounts-expanded");
+      await heading.click();
+      assert.equal(await heading.getAttribute("aria-expanded"), "false");
+      assert.equal(await groupTotal.innerText(), expected);
+      assert.equal(await household.getByRole("row").count(), 1);
+      await role("rowgroup", "Reserves")
+        .getByText("Savings", { exact: true })
+        .waitFor();
+      await check("accounts-collapsed");
+      await heading.press("Enter");
+      assert.equal(await household.getByRole("row").count(), 3);
+      await button("Edit New test card", household).click();
+      await showOptions();
+      await group.click();
+      await role("option", "No group").click();
+      await button("Save account", dialog).click();
+      await role("rowgroup", "Ungrouped")
+        .getByText("New test card", { exact: true })
+        .waitFor();
+      assert.equal(await groupTotal.innerText(), checking);
+      await button("Overview").click();
+      await role("img", "Net worth history").waitFor();
+      await page
+        .locator(".worth-metrics")
+        .getByText(/Estimated since/)
+        .waitFor();
+      await page.getByText("Balances by date", { exact: true }).click();
+      const estimates = page
+        .locator(".worth-graph button")
+        .filter({ hasText: "Estimated" });
+      assert.equal(await estimates.count(), 6);
+      await estimates.last().click();
+      await dialog.getByText(/No balance history for New test card/).waitFor();
+      await close();
+      await page.getByText("Balances by date", { exact: true }).click();
+      await check("estimated-wealth");
       await page
         .locator(".worth-items button")
         .filter({ hasText: "Home loan" })
         .click();
-      await dialog.getByText("Original repayment schedule").click();
       await check("loan");
+      await button("Schedule", dialog).click();
+      await dialog.getByText("Months 1–12 of 240").waitFor();
+      await button("Next", dialog).click();
+      await dialog.getByText("Months 13–24 of 240").waitFor();
+      await check("schedule");
+      await button("Payment history", dialog).click();
       await button("Record payment", dialog).click();
       await combo("Match ledger entry").fill("42.50");
       await page.getByRole("option", { name: /Market House/ }).click();
       await check("payment");
+      await button("Cancel", dialog).click();
+      const principal = dialog.locator(".asset-amount");
+      const original = await principal.innerText();
+      await button("Record payment", dialog).click();
+      await dialog.getByLabel("Amount", { exact: true }).fill("1000");
+      await dialog.getByLabel("Interest included").fill("1001");
+      await dialog.getByText(/Interest must be between/).waitFor();
+      await dialog.getByLabel("Interest included").fill("100");
+      await dialog.locator(".payment-split").getByText("$900.00").waitFor();
+      await check("principal-preview");
+      await button("Record payment", dialog).click();
+      await dialog.getByText(/\$900.00 principal/).waitFor();
+      assert.notEqual(await principal.innerText(), original);
+      await dialog
+        .getByRole("button", { name: /Edit Payment on/ })
+        .first()
+        .click();
+      await dialog.getByLabel("Interest included").fill("250");
+      await button("Save payment", dialog).click();
+      await dialog.getByText(/\$750.00 principal/).waitFor();
+      await dialog
+        .getByRole("button", { name: /Remove Payment on/ })
+        .first()
+        .click();
+      await button("Remove", dialog).click();
+      await principal.waitFor();
+      assert.equal(await principal.innerText(), original);
+      await close();
+      await button("Assets & loans").click();
+      const assetSearch = page.getByRole("searchbox", {
+        name: "Search assets and loans",
+      });
+      await assetSearch.waitFor();
+      assert(page.url().endsWith("#demo/assets"));
+      await check("assets");
+      await role("heading", "Accounts & assets").waitFor();
+      if (width === 1360)
+        await button("Accounts", page.locator("#navigation")).waitFor();
+      await button("Add account").click();
+      await button("Add a loan", dialog).click();
+      await dialog.getByLabel("Name", { exact: true }).fill("Test loan");
+      await dialog.getByLabel("Principal", { exact: true }).fill("800");
+      await dialog.getByLabel("Term in months").fill("8");
+      await button("Add loan", dialog).click();
+      const trial = page
+        .locator(".asset-open")
+        .filter({ hasText: "Test loan" });
+      await trial.click();
+      await dialog.getByText("$100.00").waitFor();
+      await button("Details", dialog).click();
+      await button("Remove loan", dialog).click();
+      await button("Remove", dialog).click();
+      await trial.waitFor({ state: "hidden" });
+      await assetSearch.fill("nothing here");
+      await page.getByText(/No matches. Try a different/).waitFor();
+      await assetSearch.fill("PARK");
+      assert.equal(await page.locator(".asset-open").count(), 1);
+      await button("Update price").click();
+      await dialog.getByLabel("Price per unit").waitFor();
+      await close();
+      await assetSearch.fill("");
+      await role("combobox", "Filter by type").click();
+      await role("option", "Loans").click();
+      assert.equal(await page.locator(".asset-open").count(), 1);
+      await button("Record payment").click();
+      await dialog.getByLabel("Interest included").waitFor();
+      await close();
+      await page.locator(".asset-open").click();
+      assert.equal(await principal.innerText(), original);
       await close();
       await button("Growth & retirement").click();
       await page.getByLabel("Annual contribution").fill("1500");
@@ -173,8 +397,29 @@ try {
         .filter({ hasText: "Broad market fund" })
         .click();
       await dialog.getByText("Valuation history").waitFor();
+      await check("investment");
+      await button("Activity", dialog).click();
+      await dialog.getByText("Purchase · 20 units").waitFor();
+      await button("Details", dialog).click();
+      await dialog.getByText("Change this period").waitFor();
+      await button("Valuation history", dialog).click();
       await button("Update price", dialog).click();
-      await dialog.getByLabel("Price per unit").waitFor();
+      await dialog.getByLabel("Price per unit").fill("121");
+      await button("Save price", dialog).click();
+      await dialog.getByText("$16,940.00").waitFor();
+      await dialog
+        .getByRole("button", { name: /Edit price on/ })
+        .first()
+        .click();
+      await dialog.getByLabel("Price per unit").fill("120");
+      await button("Save price", dialog).click();
+      await dialog.getByText("$16,800.00").waitFor();
+      await dialog
+        .getByRole("button", { name: /Remove price on/ })
+        .first()
+        .click();
+      await button("Remove", dialog).click();
+      await dialog.getByText("$16,240.00").waitFor();
       await close();
       await button("Import prices").click();
       await page.locator("input[type=file]").setInputFiles({
@@ -199,6 +444,23 @@ try {
       await button("Save prices").click();
       await page.getByText(/140 × \$125/).waitFor();
       await button("Add asset").click();
+      assert(
+        await dialog.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return (
+            el.matches(":modal") &&
+            Math.abs(box.x * 2 + box.width - innerWidth) < 2 &&
+            Math.abs(box.y * 2 + box.height - innerHeight) < 2
+          );
+        }),
+      );
+      await combo("Type").click();
+      assert.equal(
+        await dialog.locator('[role="option"] > svg:first-child').count(),
+        6,
+      );
+      await check("asset-types");
+      await page.keyboard.press("Escape");
       await dialog.getByLabel("Name", { exact: true }).fill("Euro fund");
       await combo("Currency").fill("EUR");
       await page.getByRole("option", { name: /EUR/ }).first().click();
@@ -210,7 +472,10 @@ try {
       await button("Add rate", rates).click();
       await dialog.getByLabel("1 EUR in USD").fill("1.1");
       await button("Save changes", dialog).click();
-      await rates.locator("summary").filter({ hasText: "1 EUR = 1.1 USD" }).waitFor();
+      await rates
+        .locator("summary")
+        .filter({ hasText: "1 EUR = 1.1 USD" })
+        .waitFor();
       await page
         .locator(".worth-groups button")
         .filter({ hasText: "Euro fund" })
@@ -231,7 +496,10 @@ try {
       await page.goto(base + "settings");
       await button("Preferences").click();
       await check("preferences");
-      assert.equal(await button("Connections", page.locator("main")).count(), 0);
+      assert.equal(
+        await button("Connections", page.locator("main")).count(),
+        0,
+      );
       if (width === 390) await button("More pages").click();
       await button("Connections").click();
       await role("heading", "Assistant connections").waitFor();
@@ -378,36 +646,54 @@ try {
         });
       });
       await page.reload();
-      await page.getByText("1–50 of 137").waitFor();
-      await button("Next page").click();
-      await page.getByText("51–100 of 137").waitFor();
-      const quick = page.locator(".quick-category").first();
+      await page.getByText("137 transactions", { exact: true }).waitFor();
+      const rows = page.locator(".transaction-list tbody tr");
+      const scrollDown = (selector) =>
+        page
+          .locator(selector)
+          .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      assert.equal(await rows.count(), 50);
+      assert.equal(await button("Next page").count(), 0);
+      await scrollDown(".register-scroll");
+      await rows.nth(99).waitFor();
+      assert.equal(await rows.count(), 100);
+      const quick = rows.nth(50).locator(".quick-category");
       await quick.click();
       await page
         .getByRole("combobox", { name: /Category for Purchase/ })
         .fill("dining");
       await role("option", "Dining out").click();
       await button("Undo").click();
-      await page.getByText("51–100 of 137").waitFor();
-      await role("checkbox", "Select page").check();
-      await button("Next page").click();
-      await page.getByText("101–137 of 137").waitFor();
-      assert(!(await role("checkbox", "Select page").isChecked()));
+      assert.equal(await rows.count(), 100);
+      const selectAll = role("checkbox", "Select loaded transactions");
+      await selectAll.check();
+      await scrollDown(".register-scroll");
+      await rows.nth(136).waitFor();
+      assert.equal(await rows.count(), 137);
+      assert.equal(await rows.locator("input:checked").count(), 100);
+      assert(!(await selectAll.isChecked()));
       await button("Spreadsheet").click();
       await page.locator(".compact-sheet").waitFor();
       await check("sheet");
       const entries = page.locator(
         ".compact-sheet tbody button[aria-label^='Open Purchase']",
       );
-      assert.equal(await entries.count(), 37);
+      assert.equal(await entries.count(), 137);
       assert.equal(await entries.last().innerText(), "137");
       const payee = (await entries.last().getAttribute("aria-label")).slice(5);
       await entries.last().click();
       assert.equal(await combo("Payee").inputValue(), payee);
       await close();
-      await page.getByText("101–137 of 137").waitFor();
-      await page.getByLabel("Search transactions").fill("Purchase 123");
-      await page.getByText("1–1 of 1").waitFor();
+      const transactionSearch = page.getByLabel("Search transactions");
+      await transactionSearch.fill("Purchase 123");
+      await entries.nth(1).waitFor({ state: "detached" });
+      assert.equal(await entries.count(), 1);
+      await transactionSearch.clear();
+      await entries.nth(49).waitFor();
+      assert.equal(await entries.count(), 50);
+      await scrollDown(".compact-sheet .sheet-scroll");
+      await entries.nth(99).waitFor();
+      assert.equal(await entries.last().innerText(), "100");
       console.log("Budget redesign checks passed at", width);
     } catch (e) {
       console.error(

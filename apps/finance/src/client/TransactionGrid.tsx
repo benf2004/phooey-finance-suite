@@ -21,6 +21,7 @@ import type {
 import { amountInput, formatMoney, parseMoney, today } from "../shared/money";
 
 export function TransactionGrid({
+  scrollRef,
   rows,
   tagsOnly,
   open,
@@ -28,6 +29,7 @@ export function TransactionGrid({
   upload,
   onSaved,
 }: {
+  scrollRef: React.Ref<HTMLDivElement>;
   rows: Transaction[];
   tagsOnly: boolean;
   open: (id: string, attachments?: boolean, taxCategory?: string) => void;
@@ -218,6 +220,7 @@ export function TransactionGrid({
   if (tagsOnly)
     return (
       <LedgerGrid
+        scrollRef={scrollRef}
         rows={rows}
         columns={cols.filter((c) =>
           ["description", "tags", "account", "posted"].includes(c.key),
@@ -227,6 +230,7 @@ export function TransactionGrid({
     );
   const grid = (
     <CreatableLedgerGrid
+      scrollRef={scrollRef}
       rows={rows}
       columns={cols}
       label="Transactions spreadsheet"

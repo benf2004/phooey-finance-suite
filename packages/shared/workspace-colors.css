@@ -1,0 +1,15 @@
+/* Shared ledger surfaces. Each product supplies its own accent and tint. */
+:root {
+  --suite-ink: #152238;
+  --suite-muted: #57667b;
+  --suite-line: #dfe5ee;
+  --suite-surface: #fff;
+  --suite-canvas: #f4f7fc;
+}
+:root[data-theme="dark"] {
+  --suite-ink: #e5eaf6;
+  --suite-muted: #b2bfd5;
+  --suite-line: #324055;
+  --suite-surface: #192333;
+  --suite-canvas: #101825;
+}

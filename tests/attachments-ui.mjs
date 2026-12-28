@@ -303,8 +303,17 @@ try {
   await page.goto(url + "/");
   await expect(period).toHaveAttribute("value", "year-to-date");
   await chooseOption(period, "last-month");
-  await expect(page.getByLabel("Report start date")).toHaveValue("2023-12-01");
-  await expect(page.getByLabel("Report end date")).toHaveValue("2023-12-31");
+  await expect(period).toContainText("Last month");
+  await chooseOption(period, "custom");
+  const dates = page.getByRole("dialog", { name: "Custom date range" });
+  await expect(dates.getByLabel("From")).toHaveValue("2023-12-01");
+  await expect(dates.getByLabel("Through")).toHaveValue("2023-12-31");
+  await dates.getByLabel("Through").fill("2023-11-30");
+  await expect(dates.getByRole("button", { name: "Apply" })).toBeDisabled();
+  await dates.getByLabel("Through").fill("2023-12-15");
+  await dates.getByRole("button", { name: "Apply" }).click();
+  await expect(period).toHaveAttribute("value", "custom");
+  await expect(period).toBeFocused();
   await page.goto(url + "/transactions");
   let attachmentListRequests = 0;
   page.on("request", (request) => {

@@ -1,6 +1,4 @@
-.ledger-workspace .ledger-pages,
 .correction-notice,
-.ledger-workspace .ledger-pages button,
 .correction-notice button,
 .transactions-table .cell-content,
 .transactions-table th button,
@@ -53,7 +51,7 @@
 }
 .register-scroll {
   overflow: auto;
-  max-height: max(46vh, calc(100dvh - 310px));
+  max-height: max(46vh, calc(100dvh - 243px));
   scroll-padding-top: 36px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -74,12 +72,28 @@
   white-space: nowrap;
   padding: 0 8px;
   height: var(--row-height);
-  border-right: 1px solid var(--line);
+  border-right: 0;
   cursor: pointer;
 }
-.transactions-table :is(td, th):last-child {
-  border-right: 0;
+.transactions-table th:not(:last-child) {
+  border-right: 1px solid var(--line);
 }
+.register-currency {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+.payee-actions {
+  display: flex;
+  align-items: center;
+}
+.payee-actions .transaction-name {
+  min-width: 0;
+}
+.mobile-receipt {
+  display: none;
+}
+
 .transactions-table th {
   position: sticky;
   top: 0;
@@ -208,27 +222,10 @@
 .transactions-table tbody tr:is(:hover, :focus-within, [data-checked]) {
   background: var(--green-soft);
 }
-.ledger-workspace .ledger-pages {
-  gap: 4px;
-  font-size: 13px;
+.ledger-workspace .register-count {
   padding-block: 10px;
-  flex-wrap: wrap;
-}
-.ledger-pages span {
-  margin-right: auto;
+  font-size: 13px;
   color: var(--muted);
-}
-.ledger-workspace .ledger-pages button {
-  min-width: 32px;
-  min-height: 32px;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 7px;
-}
-.ledger-pages button:is([aria-current], :enabled:hover) {
-  color: var(--green);
-  background: var(--green-soft);
-  font-weight: 700;
 }
 .correction-notice {
   padding: 6px 10px;
@@ -327,7 +324,36 @@
 }
 @container (max-width:555px) {
   .register-scroll {
-    max-height: max(40vh, calc(100dvh - 426px));
+    max-height: max(42vh, calc(100dvh - 408px));
+  }
+  .transactions-table .receipts-column {
+    display: none;
+  }
+  .transactions-table .mobile-receipt {
+    display: block;
+    flex: 0 0 32px;
+  }
+  .payee-actions:has(.mobile-receipt) .pf-avatar {
+    display: none;
+  }
+  .app .ledger-workspace .page-heading {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .app .ledger-workspace .page-heading .heading-actions {
+    width: auto;
+  }
+  .app .ledger-workspace .page-heading .button {
+    flex: none;
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .app .ledger-workspace .page-heading .action-label {
+    display: none;
+  }
+  .app .ledger-workspace .view-switch {
+    margin-right: auto;
   }
   .transactions-table .category {
     width: 34px;
@@ -361,20 +387,6 @@
   .app .ledger-workspace .toolbar .action-label {
     display: none;
   }
-  .ledger-workspace .ledger-pages {
-    justify-content: flex-end;
-  }
-  .ledger-workspace .ledger-pages span {
-    margin-right: auto;
-  }
-  .ledger-workspace .ledger-pages:has(button:nth-of-type(6)) span {
-    flex-basis: 100%;
-    text-align: center;
-  }
-  .ledger-workspace .ledger-pages button {
-    min-height: 44px;
-    min-width: 36px;
-  }
   .app .ledger-workspace .toolbar :is(.button, .view-switch button) {
     min-width: 44px;
     min-height: 44px;
@@ -388,9 +400,6 @@
   }
 }
 @container (max-width:420px) {
-  .transactions-table .payee .pf-avatar {
-    display: none;
-  }
   .transactions-table .transaction-name .payee-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -401,6 +410,15 @@
   }
 }
 @container (max-width:337px) {
+  .transactions-table .payee .pf-avatar {
+    display: none;
+  }
+  .app .ledger-workspace .page-heading h1 {
+    font-size: 21px;
+  }
+  .app .ledger-workspace .page-heading .primary svg {
+    display: none;
+  }
   .transactions-table :is(.posted, .amount) {
     font-size: 12px;
   }
@@ -414,7 +432,7 @@
 .transactions-table .pf-avatar {
   width: 23px;
   height: 23px;
-  border-radius: 6px;
+  border-radius: 50%;
   font-size: 10px;
 }
 @container (max-width:555px) {

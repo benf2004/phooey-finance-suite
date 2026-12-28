@@ -838,7 +838,9 @@ describe("subscriber workspace", () => {
       new URL(google.headers.get("location")!).searchParams.get("redirect_uri"),
     ).toBe(app + "/cloud/social/google/callback");
     const login = await (await request(app + "/cloud/start")).text();
-    expect(login).toContain("<h1>Sign in to phooey!</h1>");
+    expect(login).toContain("<h1>Sign in to phooey! account</h1>");
+    expect(login).toContain('aria-label="phooey! account"');
+    expect(login).toContain('/business/assets/account-theme.css');
     expect(login).toContain("Continue with Google");
     expect(login).toContain("Continue with Apple");
     const apple = await request(app + "/cloud/social/apple");

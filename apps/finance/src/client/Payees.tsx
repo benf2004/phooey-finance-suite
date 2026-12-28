@@ -1,9 +1,9 @@
+import { BusinessAvatar } from "../../../../packages/shared/BusinessAvatar";
 import { useCallback, useMemo, useState } from "react";
 import {
   Plus,
   Search,
   ChevronRight,
-  Store,
   Users,
   Trash2,
   Tag,
@@ -58,33 +58,7 @@ export function PayeeIcon({
   const logo = demo
     ? sampleBrand(value)
     : brandUrl(logoDevKey, value, payee?.domain, !!payee || search);
-  const [failed, setFailed] = useState("");
-  const initials = value
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase();
-  return (
-    <span
-      aria-hidden="true"
-      className="pf-avatar"
-      data-tone={value.charCodeAt(0) % 5}
-    >
-      {logo && failed !== logo ? (
-        <img
-          src={logo}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          alt=""
-          onError={() => setFailed(logo)}
-        />
-      ) : (
-        initials || <Store size={15} />
-      )}
-    </span>
-  );
+  return <BusinessAvatar name={value} logo={logo} />;
 }
 export function PayeePicker({
   value,

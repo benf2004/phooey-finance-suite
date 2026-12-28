@@ -83,7 +83,6 @@ function PayeeForm({
     );
   return (
     <Dialog
-      panel
       title={!edit ? p.name : item ? "Edit payee" : observed || "Add payee"}
       action={edit ? "Save payee" : undefined}
       close={close}
@@ -264,7 +263,6 @@ function TagForm({ item, observed }: { item?: Tag; observed?: string }) {
   const [reminder, remind] = useState(item?.reminder ?? "");
   return (
     <Dialog
-      panel
       title={item ? "Edit tag" : "Add tag"}
       action="Save tag"
       close={close}
@@ -347,7 +345,6 @@ function RuleForm({ rule }: { rule?: Rule }) {
     );
   return (
     <Dialog
-      panel
       title={rule ? "Edit rule" : "Add rule"}
       action={rule ? "Save rule" : "Add rule"}
       close={close}
@@ -594,7 +591,6 @@ function Preview({ rule }: { rule: Rule }) {
       .join(" · ");
   return (
     <Dialog
-      panel
       title="Review matches"
       close={close}
       action={checked.length ? "Apply to " + checked.length : undefined}

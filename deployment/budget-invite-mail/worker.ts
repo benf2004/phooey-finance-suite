@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-type Env = { RESEND_API_KEY?: string; RESEND_SENDER_ADDRESS?: string };
+type Env = { ACCOUNT_ORIGIN?: string; RESEND_API_KEY?: string; RESEND_SENDER_ADDRESS?: string };
 const destination = "https://budget-invite.internal.invalid/send";
 const validation = "https://budget-invite.internal.invalid/validate";
 const connectivity = "https://budget-invite.internal.invalid/connectivity";
@@ -46,7 +46,7 @@ export async function deliver(req:Request,env:Env,send:typeof fetch=(input,init)
     let link:URL;
     try{link=new URL(message.url);}catch{return result(false,400,"link");}
     const expected=message.subject===inviteSubject?"/cloud/signup/budget-invite":"/cloud/signup/budget-email/accept";
-    if(link.origin!==accountOrigin||link.pathname!==expected||link.username||link.password||link.hash||[...link.searchParams.keys()].length!==1||!/^[-_A-Za-z0-9]{43}$/.test(link.searchParams.get("token")||""))return result(false,400,"link");
+    if(link.origin!==(env.ACCOUNT_ORIGIN || accountOrigin)||link.protocol!=="https:"||link.pathname!==expected||link.username||link.password||link.hash||[...link.searchParams.keys()].length!==1||!/^[-_A-Za-z0-9]{43}$/.test(link.searchParams.get("token")||""))return result(false,400,"link");
     const explanation=message.subject===inviteSubject
       ?"You were invited to use a separate sign-in for Phooey Budget."
       :"Confirm the change to your Phooey Budget sign-in.";

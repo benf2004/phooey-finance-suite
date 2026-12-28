@@ -1,0 +1,24 @@
+a.account-brand {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  color: var(--suite-ink);
+  font: 520 21px/1.1 "DM Sans", system-ui, sans-serif;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+  min-height: 44px;
+  margin-bottom: 18px;
+}
+.account-brand img {
+  width: 86px;
+  height: auto;
+}
+[data-theme="dark"] .account-brand img {
+  filter: brightness(0) invert(0.94);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .account-brand img {
+    filter: brightness(0) invert(0.94);
+  }
+}

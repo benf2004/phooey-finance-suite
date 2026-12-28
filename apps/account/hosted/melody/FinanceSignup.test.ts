@@ -7,8 +7,8 @@ import { migrate, mock, mockedKV } from 'tests/mock'
 import { getApp, insertUsers, postAuthorizeBody } from 'tests/identity'
 import { adapterConfig, messageConfig, routeConfig } from 'configs'
 import { EmailMfaTemplate } from 'templates'
-import { requestUtil } from 'utils'
-import { userService } from 'services'
+import { cryptoUtil, requestUtil } from 'utils'
+import { jwtService, userService } from 'services'
 
 const signingKeys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -97,6 +97,78 @@ async function verifiedForm(form: Awaited<ReturnType<typeof begin>>['form']) {
   expect(user()).toBeUndefined()
   return { ...profile, password, ticket }
 }
+
+describe('Hosted Apple web callback', () => {
+  const origin = 'https://account.phooey.foo'
+  const redirectUri = origin + '/cloud/callback'
+  const apple = 'https://appleid.apple.com'
+  const service = 'test.phooey.web'
+  const code = 'single+use/authorization.code'
+  beforeEach(() => {
+    db.prepare('UPDATE app SET redirectUris = ? WHERE clientId = ?').run(redirectUri, 'phooey-finance')
+    Object.assign(process.env, {
+      AUTH_SERVER_URL: origin, APPLE_AUTH_CLIENT_ID: service, APPLE_AUTH_CLIENT_SECRET: 'synthetic-secret\n',
+    })
+    Object.assign(base, { clientId: 'phooey-finance', redirectUri })
+  })
+
+  function callback(state: string) {
+    return app.request(origin + IdentityRoute.AuthorizeApple, {
+      method: 'POST',
+      headers: { Origin: apple, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code, state: JSON.stringify({ ...base, state, scopes: ['openid', 'profile'] }),
+        id_token: 'untrusted-browser-token',
+      }),
+    }, mock(db))
+  }
+
+  it('exchanges the code with the Account return URL and preserves PKCE and link state', async () => {
+    const email = 'member@privaterelay.appleid.com'
+    const key = await cryptoUtil.secretToJwk(signingKeys.publicKey)
+    const c = { env: mock(db) } as unknown as Parameters<typeof jwtService.signWithKid>[0]
+    const idToken = await jwtService.signWithKid(c, {
+      iss: apple, aud: service, sub: 'apple-user', email, email_verified: true,
+      exp: Math.floor(Date.now() / 1000) + 300,
+    })
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ id_token: idToken }))
+      .mockResolvedValueOnce(Response.json({ keys: [key] }))
+    const state = 'link-apple.' + 'x'.repeat(43)
+    const res = await callback(state)
+    expect(res.status).toBe(302)
+    const [url, request] = vi.mocked(fetch).mock.calls[0]
+    expect(url).toBe(apple + '/auth/token')
+    expect(request).toMatchObject({ method: 'POST', redirect: 'manual' })
+    expect(Object.fromEntries(new URLSearchParams(String(request?.body)))).toEqual({
+      grant_type: 'authorization_code', client_id: service, client_secret: 'synthetic-secret',
+      redirect_uri: origin + '/identity/v1/authorize-apple', code,
+    })
+    const target = new URL(res.headers.get('Location')!)
+    expect(target.origin + target.pathname).toBe(redirectUri)
+    expect(target.searchParams.get('state')).toBe(state)
+    const token = await exchange(target.searchParams.get('code')!)
+    expect(token.status).toBe(200)
+    const { access_token } = await token.json() as { access_token: string }
+    const info = await app.request(OauthRoute.Userinfo, {
+      headers: { Authorization: 'Bearer ' + access_token },
+    }, mock(db))
+    expect(await info.json()).toMatchObject({
+      socialAccountType: 'Apple', socialAccountId: 'apple-user', email, emailVerified: true,
+    })
+  })
+
+  it.each([
+    ['invalid_client', 503], ['invalid_grant', 401], ['invalid_request', 502], ['unknown', 502],
+  ] as const)('fails closed on %s without echoing Apple data', async (error, status) => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error, error_description: code }, { status: 400 }))
+    const res = await callback('x'.repeat(43))
+    expect(res.status).toBe(status)
+    expect(await res.text()).not.toContain(code)
+    expect(res.headers.has('Location')).toBe(false)
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(db.prepare('SELECT count(*) AS n FROM "user"').get()).toEqual({ n: 0 })
+  })
+})
 
 describe('Finance email signup', () => {
   it('requires provider-confirmed addresses before creating new Google and Apple identities', async () => {

@@ -226,6 +226,39 @@ try {
       await page.getByText("Recent activity").click();
       await page.getByText(/budget_accounts/).waitFor();
       await page.getByText("Recent activity").click();
+      // Accounts and Overview share the same bank feed. Configuration stays
+      // on Accounts, while owners can start a range sync on either tab.
+      const overview = url.replace("#connections", "#wealth");
+      await page.goto(overview);
+      await page.getByRole("group", { name: "Recent bank syncs" }).waitFor();
+      await page.getByText("Latest sync", { exact: true }).waitFor();
+      assert.equal(await page.getByText(warning).count(), 1);
+      assert.equal(await page.getByLabel("First sync time").count(), 0);
+      assert.equal(await button("Manage accounts").count(), 0);
+      assert.equal(await range.count(), 1);
+      await page.getByText("Earlier syncs (1)").click();
+      await page.getByText("Bank sync · Complete").waitFor();
+      const periodPicker = range.getByRole("combobox", { name: "Date range" });
+      await chooseOption(periodPicker, "custom");
+      await dialog.getByLabel("From").fill("2025-05-01");
+      await dialog.getByLabel("Through").fill("2025-04-30");
+      assert(await button("Apply").isDisabled());
+      await dialog.getByLabel("Through").fill("2025-05-01");
+      await button("Apply").click();
+      await dialog.waitFor({ state: "hidden" });
+      await check("overview-sync");
+      await Promise.all([
+        page.waitForResponse("**/connection/refresh"),
+        button("Sync range").click(),
+      ]);
+      await page.locator(".worth-tabs").getByRole("button", { name: "Accounts", exact: true }).click();
+      await button("Manage accounts").waitFor();
+      await page.getByText("Latest sync", { exact: true }).waitFor();
+      assert.equal(await range.count(), 1);
+      assert.equal(await page.getByLabel("First sync time").count(), 1);
+      await check("accounts-sync");
+      await page.goto(url);
+      await button("Manage accounts").waitFor();
       const connected = fixtures.connection;
       fixtures.connection = {
         ...connected, accounts: bankAccounts, status: "connected", error: null,
@@ -264,6 +297,11 @@ try {
       await page.getByLabel("SimpleFIN setup token").waitFor();
       assert.equal(await page.getByText(warning).count(), 0);
       await check("bank-setup");
+      await page.goto(overview);
+      await button("Connect a bank").waitFor();
+      assert.equal(await range.count(), 0);
+      assert.equal(await page.getByLabel("SimpleFIN setup token").count(), 0);
+      await page.goto(url);
       fixtures.jobs.jobs[0].error = "A different problem with this sync.";
       fixtures.connection = connected;
       await page.reload();
@@ -296,8 +334,18 @@ try {
         "4",
       );
       await check("waiting");
+      await page.goto(overview);
+      await page.getByText("Latest sync · Waiting").waitFor();
+      assert(await button("Sync range").isDisabled());
+      assert(await periodPicker.isDisabled());
       fixtures.jobs.jobs[0] = previous;
       fixtures.connection = connected;
+      fixtures.session.households[0].role = "viewer";
+      await page.reload();
+      await page.getByText("Latest sync", { exact: true }).waitFor();
+      assert.equal(await range.count(), 0);
+      fixtures.session.households[0].role = "owner";
+      await page.goto(url);
       await page.reload();
 
       await button("New token").click();
