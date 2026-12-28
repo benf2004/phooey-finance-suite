@@ -158,7 +158,7 @@ struct TransferSections: View {
                     Button {
                         finding = TransferRequest(revision: store.data["revision"], source: entry)
                     } label: {
-                        Label(entry == nil ? "Link Transactions" : "Link the other side", systemImage: "link")
+                        Label(entry == nil ? "Link Transactions" : "Link the Other Side", systemImage: "link")
                             .frame(minHeight: 44)
                     }
                     .disabled(!store.online || store.busy)

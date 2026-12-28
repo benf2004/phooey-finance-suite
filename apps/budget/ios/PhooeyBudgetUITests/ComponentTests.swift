@@ -92,7 +92,8 @@ final class ComponentTests: XCTestCase {
         record(app, "PaymentUnlinked")
         payment.tap()
         let original = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Internet'")).firstMatch
-        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        if !original.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(original.wait(for: \.isHittable, toEqual: true, timeout: 5))
         original.tap()
         XCTAssertTrue(chooser.waitForNonExistence(timeout: 5))
         revealPayment("Internet")

@@ -29,7 +29,7 @@ struct HomeSpending: View {
                     SectorMark(
                         angle: .value("Spending", item["amount"].int), innerRadius: .ratio(0.76), angularInset: 1
                     )
-                    .foregroundStyle(categoryColor(store.category(item.id)))
+                    .foregroundStyle(store.categoryAppearance(store.category(item.id)).tint())
                     .cornerRadius(4)
                     .opacity(active == nil || active?.id == item.id ? 1 : 0.38)
                     .accessibilityLabel(item["name"].string)
@@ -54,7 +54,7 @@ struct HomeSpending: View {
                         ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 10))
                     layout {
                         HStack(spacing: 8) {
-                            Circle().fill(categoryColor(store.category(item.id))).frame(width: 11, height: 11)
+                            Circle().fill(store.categoryAppearance(store.category(item.id)).tint()).frame(width: 11, height: 11)
                             Text(item["name"].string).font(.body.weight(.medium))
                         }
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }

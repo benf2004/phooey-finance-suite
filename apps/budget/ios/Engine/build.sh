@@ -11,5 +11,9 @@ fi
 icons=../../../packages/shared/icons
 resources=$(dirname "$1")
 cp "$icons/PhooeyFluent.ttf" "$resources/"
-cp "$icons/names.json" "$resources/CategoryIcons.json"
-cp "$icons/search.json" "$resources/CategorySearch.json"
+# Resolve React, Lucide and sharp from Budget's installed packages, even when
+# Xcode places intermediate files outside the repository.
+generator=$(mktemp "${TEMP_DIR:-${TMPDIR:-/tmp}}/category-icons.XXXXXX")
+trap 'rm -f "$generator"' EXIT
+"$ESBUILD" Engine/category-icons.ts --bundle --platform=node --packages=external --outfile="$generator"
+node - "$resources" < "$generator"

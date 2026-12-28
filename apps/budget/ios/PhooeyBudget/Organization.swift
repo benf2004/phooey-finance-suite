@@ -83,7 +83,7 @@ private struct CategoryLibrary: View {
                         selected = category
                     } label: {
                         HStack(spacing: 12) {
-                            CategoryIcon(category: category, size: 32)
+                            CategoryIcon(category: category, size: 32, date: date)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(category["name"].string)
                                 if category["archived"].bool {
@@ -153,8 +153,10 @@ private struct CategoryEditor: View {
     }
     private var canEdit: Bool { store.canEdit && store.online }
     var body: some View {
-        LedgerForm(
+        let appearance = store.categoryAppearance(item, on: period, draft: true)
+        return LedgerForm(
             title: existing ? "Category" : "Add Category", disabled: item["name"].string.ledgerTrim.isEmpty,
+            draft: [item, .strings(tags, period, replacement)],
             action: {
                 var value = item
                 value["defaultTags"] = .array(Ledger.splitTags(tags).map(JSON.string))
@@ -163,7 +165,7 @@ private struct CategoryEditor: View {
         ) {
             Section {
                 HStack {
-                    CategoryIcon(category: item)
+                    CategoryBadge(appearance: appearance, size: 36)
                     TextField("Name", text: $item.ledgerString("name"))
                 }
                 LedgerChooser(
@@ -175,11 +177,11 @@ private struct CategoryEditor: View {
                 }
             }.disabled(!canEdit)
             Section("Appearance") {
-                CategoryIconPicker(selection: $item.ledgerString("icon"))
+                CategoryIconPicker(selection: $item.ledgerString("icon"), appearance: appearance)
                 ColorPicker(
                     "Color",
                     selection: Binding(
-                        get: { Ledger.color(item["color"].string) ?? .blue },
+                        get: { appearance.tint() },
                         set: { item["color"] = .string(Ledger.hex($0)) }), supportsOpacity: false)
                 Button("Reset Appearance") {
                     item.remove("icon")
@@ -307,6 +309,7 @@ private struct PayeeEditor: View {
     var body: some View {
         LedgerForm(
             title: existing ? "Payee" : "Add Payee", disabled: item["name"].string.ledgerTrim.isEmpty,
+            draft: [item, .strings(aliases, tags, destination)],
             action: {
                 var value = item
                 value.remove("observed")
@@ -431,7 +434,7 @@ private struct TagEditor: View {
     init(initial: JSON) { _item = State(initialValue: initial) }
     var body: some View {
         LedgerForm(
-            title: "Tag", disabled: item["name"].string.ledgerTrim.isEmpty,
+            title: "Tag", disabled: item["name"].string.ledgerTrim.isEmpty, draft: item,
             action: {
                 try await store.save(["kind": "tag", "value": item])
             }
@@ -577,7 +580,8 @@ private struct RuleEditor: View {
         return account.id.isEmpty ? store.currency : account["currency"].string
     }
     var body: some View {
-        LedgerForm(title: existing ? "Rule" : "Add Rule", action: save) {
+        LedgerForm(title: existing ? "Rule" : "Add Rule",
+                   draft: [item, .strings(tags, minimum, maximum, day)], action: save) {
             Group {
                 conditions
                 effects

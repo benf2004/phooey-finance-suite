@@ -153,7 +153,6 @@ struct TrackerEditor: View {
     @State private var limit: String
     @State private var start: String
     @State private var end: String
-    @State private var bounded: Bool
     @State private var account: String
     @State private var balance: String
     @State private var contribution: String
@@ -170,8 +169,7 @@ struct TrackerEditor: View {
         _match = State(initialValue: row["match"].string)
         _limit = State(initialValue: row.isNull ? "" : moneyText(row[goal ? "target" : "limit"].int, store.currency))
         _start = State(initialValue: row.planText("start", or: store.planStart))
-        _end = State(initialValue: last.isNull ? store.today : last.string)
-        _bounded = State(initialValue: !last.isNull)
+        _end = State(initialValue: last.string)
         _account = State(initialValue: row["accountId"].string)
         _balance = State(initialValue: moneyText(row["balance"].int, store.currency))
         _contribution = State(initialValue: moneyText(row["contribution"].int, store.currency))
@@ -192,12 +190,12 @@ struct TrackerEditor: View {
             item["balance"] = .int(try planAmount(balance, store.currency, zero: true))
             item["contribution"] = .int(try planAmount(contribution, store.currency, zero: true))
             item.planSet("accountId", account)
-            if bounded { item["due"] = .string(end) }
+            if !end.isEmpty { item["due"] = .string(end) }
             return ["kind": "goal", "value": item]
         }
         item["limit"] = .int(try planAmount(limit, store.currency, zero: true))
         item["start"] = .string(start)
-        if bounded { item["end"] = .string(end) }
+        if !end.isEmpty { item["end"] = .string(end) }
         item["match"] = .string(match)
         item["lines"] = .array(
             try amounts.keys.sorted().compactMap { key -> JSON? in
@@ -220,13 +218,16 @@ struct TrackerEditor: View {
     }
 
     var body: some View {
-        PlanForm(goal ? "Savings Goal" : "Project", action: action) {
+        let draft: JSON = [
+            .strings(name, match, limit, start, end, account, balance, contribution),
+            .array(entries.sorted().map(JSON.string)), .object(amounts.mapValues(JSON.string)),
+        ]
+        PlanForm(goal ? "Savings Goal" : "Project", draft: draft, action: action) {
             Section {
                 TextField("Name", text: $name)
                 PlanMoney(goal ? "Goal" : "Limit", $limit)
                 if !goal { PlanDate("Start", $start) }
-                Toggle("Set end date", isOn: $bounded)
-                if bounded { PlanDate(goal ? "Due" : "Through", $end) }
+                OptionalDay(title: goal ? "Due" : "Through", value: $end, fallback: max(start, store.today))
             }
             if goal {
                 Section {

@@ -480,7 +480,9 @@ struct AccountEditor: View {
     var body: some View {
         LedgerForm(
             title: account == nil ? "Add Account" : "Edit Account", disabled: item["name"].string.ledgerTrim.isEmpty,
-            keyboardDone: true, action: save
+            keyboardDone: true,
+            draft: item.id.isEmpty ? nil : [item, .strings(opening, limit, category, pattern, String(rate), String(floor))],
+            action: save
         ) {
             Section {
                 LedgerField("Account name", $item.ledgerString("name"), hint: "Required")
@@ -627,7 +629,7 @@ private struct ReconcileAccount: View {
         LedgerForm(
             title: account.valuedAccount ? "Update Value" : "Reconcile", label: account.valuedAccount ? "Save" : "Reconcile",
             disabled: statement.isEmpty || isoDay(date) < account["date"].string || isoDay(date) > store.today,
-            keyboardDone: true, action: {
+            keyboardDone: true, draft: .strings(statement, isoDay(date)), action: {
                 let amount = try Ledger.amount(statement, currency: unit, signed: true)
                 try await store.save([
                     "kind": "reconcile", "accountId": .string(account.id), "balance": .int(amount),

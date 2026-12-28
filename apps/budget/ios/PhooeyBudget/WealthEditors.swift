@@ -108,7 +108,8 @@ struct WealthAssetEditor: View {
 
     var body: some View {
         PlanForm(
-            isNew ? (loan ? "Add Debt" : watch ? "Add to Watchlist" : "Add Asset") : "Edit Details", action: action
+            isNew ? (loan ? "Add Debt" : watch ? "Add to Watchlist" : "Add Asset") : "Edit Details",
+            draft: [draft, .strings(cost, quote, alert, months, rate)], action: action
         ) {
             Section {
                 TextField("Name", text: $draft.ledgerString("name"))
@@ -223,7 +224,7 @@ struct WealthActivityEditor: View {
     }
 
     var body: some View {
-        PlanForm(label, action: action) {
+        PlanForm(label, draft: .strings(day, kind, amount, interest, quantity, link), action: action) {
             Section(asset.planName) {
                 if !["loan", "watch"].contains(asset.assetKind) {
                     Picker("Activity", selection: $kind) {
@@ -323,7 +324,7 @@ struct ExchangeRateEditor: View {
     }
 
     var body: some View {
-        PlanForm("Add Exchange Rate", action: action) {
+        PlanForm("Add Exchange Rate", draft: .strings(from, to, day, rate), action: action) {
             Section {
                 LedgerChooser(title: "From", selection: $from, choices: Ledger.currencies, allowEmpty: false)
                 LedgerChooser(title: "To", selection: $to, choices: Ledger.currencies, allowEmpty: false)
