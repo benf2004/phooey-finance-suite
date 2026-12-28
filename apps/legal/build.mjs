@@ -12,7 +12,7 @@ const pages = [
   [
     "terms",
     "Terms of Service",
-    "Review membership, pricing, automatic renewal, cancellation and refunds.",
+    "Review membership, billing, automatic renewal, cancellation and refunds.",
   ],
   [
     "contact",
@@ -43,7 +43,7 @@ function navigation(active) {
 
 async function render(path, title, body, policy = false) {
   const slug = path.split("/")[0];
-  const effective = slug === "privacy" ? "28" : "26";
+  const effective = { privacy: "28", terms: "28" }[slug];
   const sections = [
     ...body.matchAll(/<section id="([^"]+)">\s*<h2>([^<]+)<\/h2>/g),
   ];

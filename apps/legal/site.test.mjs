@@ -47,15 +47,8 @@ for (const file of [
         );
     }
     if (file === "privacy/index.html" || file === "terms/index.html") {
-      const day = file.startsWith("privacy") ? "28" : "26";
       assert.ok(
-        html.includes(
-          'Effective <time datetime="2026-12-' +
-            day +
-            '">December ' +
-            day +
-            ", 2026",
-        ),
+        html.includes('Effective <time datetime="2026-12-28">December 28, 2026'),
       );
       assert.doesNotMatch(html, /Draft for review|Not yet in effect/i);
     }
@@ -68,6 +61,13 @@ for (const file of [
     }
   });
 }
+
+test("the Terms direct readers to checkout without quoting fixed prices", async () => {
+  const html = await readFile(new URL("terms/index.html", dist), "utf8");
+  assert.doesNotMatch(html, /(?:[$€£]|\bUSD)\s*\d|\d\s*(?:USD|dollars?)\b/i);
+  assert.match(html, /vary by platform/);
+  assert.match(html, /at checkout/i);
+});
 
 test("the Terms explain the limits of legal advice and tax estimates", async () => {
   const html = await readFile(new URL("terms/index.html", dist), "utf8");
