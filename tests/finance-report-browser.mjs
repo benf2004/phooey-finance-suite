@@ -87,7 +87,7 @@ try {
     for (const [key, view, ready] of [
       ["overview", "", ".flow-categories button"],
       ["transactions", "transactions", ".transactions-table tbody tr"],
-      ["payees", "payees", ".pf-table button"],
+      ["payees", "payees", "button.pd-line"],
       ["tax", "taxes", ".quarter-heading[aria-label]"],
     ]) {
       await viewport(1440);
@@ -105,7 +105,7 @@ try {
           ["Studio North", "Client services", "Client"],
         ]) {
           const row = page
-            .locator(".pf-table button")
+            .locator("button.pd-line")
             .filter({ hasText: payee });
           await row.click();
           await page.getByRole("button", { name: "Default category" }).click();
@@ -212,7 +212,7 @@ try {
   await page.mouse.click(5, 5);
   await expect(newPayee).toBeFocused();
   const payeeRow = page
-    .locator(".pf-table button")
+    .locator("button.pd-line")
     .filter({ hasText: "Paper & Ink" });
   await payeeRow.click();
   const setup = page.getByRole("dialog", { name: "Set up payee" });
