@@ -7,13 +7,6 @@ struct PayeeAlias: Identifiable, Equatable {
     var mode: String? = "contains"
     var label: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     var key: String { label.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
-    var example: String {
-        switch mode {
-        case "contains": return "ACH \(label) 123"
-        case "starts": return "\(label) 123"
-        default: return label
-        }
-    }
 }
 
 extension Array where Element == PayeeAlias {
@@ -57,6 +50,7 @@ struct AliasEditor: View {
     let limit: Int
     @FocusState private var focus: UUID?
     var body: some View {
+        let payee = name.trimmingCharacters(in: .whitespacesAndNewlines)
         Section {
             ForEach($aliases) { $alias in
                 VStack(alignment: .leading, spacing: 2) {
@@ -75,11 +69,11 @@ struct AliasEditor: View {
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
-                    TextField("Bank name", text: $alias.text, axis: .vertical)
+                    TextField("Name on statement", text: $alias.text, axis: .vertical)
                         .focused($focus, equals: alias.id)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().frame(minHeight: 44)
-                    if !alias.label.isEmpty && !name.isEmpty {
-                        PayeeExample(original: alias.example, name: name)
+                    if !alias.label.isEmpty && !payee.isEmpty && alias.label != payee {
+                        PayeeExample(original: alias.label, name: payee)
                     }
                     if alias.mode != "exact", alias.mode != nil, !alias.key.isEmpty, alias.key.count < 4 {
                         Label("Short aliases can match unrelated payees.", systemImage: "exclamationmark.triangle")
@@ -88,12 +82,6 @@ struct AliasEditor: View {
                 }
             }
             if aliases.hasDuplicate { Text("Remove the duplicate alias.").foregroundStyle(.red) }
-            if aliases.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Example").font(.caption).foregroundStyle(.secondary)
-                    PayeeExample(original: "ROBINHOOD CCB", name: "Robinhood")
-                }
-            }
             Button("Add Alias", systemImage: "plus.circle") {
                 let row = PayeeAlias(text: "")
                 aliases.append(row)
@@ -129,8 +117,7 @@ private struct AliasHelp: View {
                             Button("Done") { open = false }.foregroundStyle(.tint).frame(minHeight: 44)
                         }
                         Text("An alias is a name your bank uses for a payee. The original stays on the transaction.")
-                        PayeeExample(original: "ACH ROBINHOOD CCB 123", name: "Robinhood")
-                        Divider()
+                        Text("These examples all show as **Sample Café**.")
                         example("Contains", prefix: "ACH ", suffix: " 123")
                         example("Starts with", prefix: "", suffix: " 123")
                         example("Exact match", prefix: "", suffix: "")
@@ -155,7 +142,7 @@ private struct AliasHelp: View {
     private func example(_ mode: String, prefix: String, suffix: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(mode).fontWeight(.medium)
-            Text("\(prefix)\(Text("ROBINHOOD CCB").bold().foregroundStyle(Color.accentColor))\(suffix)")
+            Text("\(prefix)\(Text("SAMPLE CAFE").bold().foregroundStyle(Color.accentColor))\(suffix)")
         }.accessibilityElement(children: .combine)
     }
 }

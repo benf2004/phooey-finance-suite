@@ -41,25 +41,15 @@ export function linkNames(item: AliasPayee, names: string[]): AliasRow[] {
     rows.push({ text, mode: "contains" });
     linked.add(aliasKey(text));
   }
-  // Keep newly linked names and the live example visible above existing aliases.
+  // Keep newly linked names and the preview visible above existing aliases.
   return [...rows, ...aliasRows(item)];
 }
 
-export function Mapping({
-  text,
-  name,
-  mode,
-}: {
-  text: string;
-  name: string;
-  mode?: AliasMode;
-}) {
+export function Mapping({ text, name }: { text: string; name: string }) {
   return (
     <div className="pa-example">
       <span>
-        {mode === "contains" && "ACH "}
         <mark>{text}</mark>
-        {mode && mode !== "exact" && " #123"}
       </span>
       <ArrowRight aria-label="appears as" size={16} />
       <strong>{name}</strong>
@@ -201,20 +191,20 @@ function AliasHelp({ legacy }: { legacy?: string }) {
             </button>
           </div>
           <p>
-            Match the highlighted text to show <b>Robinhood</b>.
+            These examples all show as <b>Sample Café</b>.
           </p>
           <dl>
             <dt>Contains</dt>
             <dd>
-              ACH <mark>ROBINHOOD CCB</mark> 123
+              ACH <mark>SAMPLE CAFE</mark> 123
             </dd>
             <dt>Starts with</dt>
             <dd>
-              <mark>ROBINHOOD CCB</mark> 123
+              <mark>SAMPLE CAFE</mark> 123
             </dd>
             <dt>Exact match</dt>
             <dd>
-              <mark>ROBINHOOD CCB</mark>
+              <mark>SAMPLE CAFE</mark>
             </dd>
           </dl>
           {legacy && (
@@ -250,9 +240,8 @@ export function PayeeAliases({
   others?: AliasPayee[];
 }) {
   const [active, setActive] = useState(0);
-  const example = rows[active]?.text.trim()
-    ? rows[active]
-    : rows.find((r) => r.text.trim());
+  const alias = rows[active]?.text.trim();
+  const payee = name.trim();
   const warn = rows.find(
     ({ text, mode }) =>
       mode &&
@@ -334,7 +323,7 @@ export function PayeeAliases({
             <input
               aria-label={`Bank name ${i + 1}`}
               autoFocus={i === active && !row.text}
-              placeholder="ROBINHOOD CCB"
+              placeholder="Name on statement"
               value={row.text}
               maxLength={500}
               onFocus={() => setActive(i)}
@@ -354,16 +343,8 @@ export function PayeeAliases({
           </div>
         );
       })}
-      {example ? (
-        <Mapping
-          text={example.text.trim()}
-          mode={example.mode}
-          name={name.trim() || "Payee name"}
-        />
-      ) : (
-        <div aria-label="Example">
-          <Mapping text="ROBINHOOD CCB" mode="contains" name="Robinhood" />
-        </div>
+      {alias && payee && alias !== payee && (
+        <Mapping text={alias} name={payee} />
       )}
       {(conflict || overlap || warn) && (
         <p className="pa-warning" role="status">

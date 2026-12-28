@@ -337,7 +337,7 @@ struct TransactionEditor: View {
                             Text("Starts with").tag(String?.some("starts"))
                             Text("Exact match").tag(String?.some("exact"))
                         }
-                        PayeeExample(original: alias.example, name: draft["payee"].string)
+                        PayeeExample(original: alias.label, name: draft["payee"].string)
                     }
                 }
             }
