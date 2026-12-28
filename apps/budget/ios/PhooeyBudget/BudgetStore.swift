@@ -34,6 +34,7 @@ import Observation
     }
     private(set) var authenticated = false
     private(set) var restored = false
+    private(set) var purchases = BudgetPurchases()
     var error: String?
     var invitation: String?
     var day = isoDay(.now) {
@@ -177,6 +178,7 @@ import Observation
         waitingForRenewal = false
         clearSelection()
         authenticated = false
+        purchases = BudgetPurchases()
         credential = nil
         session = .null
         vault.clear()
@@ -418,7 +420,9 @@ import Observation
         let uid = next["userId"].string
         let homes = next["households"].array
         let target = homes.first { $0.id == preferred } ?? homes.first { $0.id == key.household } ?? homes.first
-        if target?.id != household.id { clearSelection() }
+        // An empty session is stable during checkout. Resetting its generation
+        // on every foreground refresh cancels in-flight subscription requests.
+        if (target?.id ?? "") != household.id { clearSelection() }
         session = next
         key.user = uid
         key.household = target?.id ?? ""

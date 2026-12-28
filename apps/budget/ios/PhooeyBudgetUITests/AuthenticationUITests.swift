@@ -19,6 +19,19 @@
             add(image)
         }
 
+        @MainActor func testPlansOnFirstScreen() {
+            XCUIDevice.shared.orientation = .portrait
+            let app = XCUIApplication()
+            app.launchArguments = ["-plans"]
+            app.launch()
+            XCTAssertTrue(app.buttons["Try Budget free for 30 days"].waitForExistence(timeout: 12))
+            XCTAssertTrue(app.buttons["foo.phooey.budget.annual"].exists)
+            XCTAssertTrue(app.buttons["foo.phooey.bundle.annual"].exists)
+            XCTAssertTrue(app.buttons["Restore Purchases"].exists)
+            app.buttons["Use invite link"].tap()
+            XCTAssertTrue(app.navigationBars["Join a Household"].waitForExistence(timeout: 4))
+        }
+
         @MainActor func testProviderButtonsKeepFormInPlaceUntilCancelled() {
             continueAfterFailure = false
             let app = XCUIApplication()

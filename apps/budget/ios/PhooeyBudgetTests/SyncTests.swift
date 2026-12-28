@@ -93,6 +93,23 @@ private final class MemoryVault: CredentialStorage {
 }
 
 final class SyncTests: XCTestCase {
+    @MainActor func testHouseholdRefreshDoesNotCancelPlanCheckBeforeFirstPurchase() async throws {
+        let service = try HouseholdService()
+        defer { service.close() }
+        weak var active: BudgetStore?
+        let app = BudgetStore(local: service.local, vault: service.vault, monitor: nil) { path, _, _, _ in
+            if path == "/api/session" { return ["userId": "u", "hosted": true, "households": []] }
+            XCTAssertEqual(path, "/api/native-subscription")
+            await active?.refresh()
+            return ["canBuy": true]
+        }
+        active = app
+        await app.start()
+        let response = try await app.plan()
+        XCTAssertTrue(response["canBuy"].bool)
+        XCTAssertTrue(app.data.isNull)
+    }
+
     @MainActor func testEditorOpeningHistoryMatchesOnceAcrossRefreshAndRelaunch() async throws {
         let service = try HouseholdService()
         defer { service.close() }

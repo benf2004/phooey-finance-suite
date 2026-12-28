@@ -26,13 +26,6 @@ private struct BudgetRoot: View {
     @State private var widgetRoute: WidgetRoute?
     @State private var invitationText = ""
 
-    @ViewBuilder private var accountActions: some View {
-        if store.server.isHosted {
-            NavigationLink("Create Household or View Plans") { PhooeyAccount() }
-        }
-        Button("Sign Out") { Task { await store.signOut() } }
-    }
-
     var body: some View {
         @Bindable var store = store
         Group {
@@ -43,7 +36,11 @@ private struct BudgetRoot: View {
             } else if store.data.isNull || store.waitingForRenewal {
                 NavigationStack {
                     Group {
-                        if store.busy {
+                        if store.server.isHosted && store.online && !store.waitingForRenewal
+                            && !store.session["userId"].string.isEmpty && store.session["households"].array.isEmpty {
+                            PhooeyAccount(join: { join = true })
+                                .id(store.session["userId"].string)
+                        } else if store.busy {
                             ProgressView("Opening Budget…").foregroundStyle(Color.budgetMuted)
                         } else if !store.online || store.waitingForRenewal {
                             ContentUnavailableView {
@@ -56,11 +53,11 @@ private struct BudgetRoot: View {
                                 if store.server.isHosted {
                                     Button("Use Invite Link") { join = true }.controlSize(.large)
                                 }
-                                accountActions
+                                Button("Sign Out") { Task { await store.signOut() } }
                             }
                         } else {
                             ContentUnavailableView {
-                                Label("Open a Household", systemImage: "person.2")
+                                Label("Couldn’t Open Budget", systemImage: "arrow.clockwise")
                             } description: {
                                 if store.session["ownUnavailable"].bool {
                                     Text("Check your plan or use an invitation to join a household.")
@@ -70,7 +67,7 @@ private struct BudgetRoot: View {
                                     Button("Use Invite Link") { join = true }.buttonStyle(.borderedProminent)
                                 }
                                 Button("Refresh") { Task { await store.refresh() } }
-                                accountActions
+                                Button("Sign Out") { Task { await store.signOut() } }
                             }
                         }
                     }
@@ -94,7 +91,11 @@ private struct BudgetRoot: View {
             if !store.authenticated { widgetRoute = nil }
         }
         .onChange(of: store.authenticated) { if !store.authenticated { widgetRoute = nil } }
-        .task(id: store.session["userId"].string) { await BudgetPurchases.listen(store) }
+        .task(id: store.session["userId"].string) {
+            #if !BUDGET_UI_TESTS
+                if !store.session["userId"].string.isEmpty { await store.purchases.listen(store) }
+            #endif
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             store.checkExpiry()

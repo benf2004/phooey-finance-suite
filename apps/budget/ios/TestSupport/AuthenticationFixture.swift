@@ -73,9 +73,10 @@
             }
             let key = String(repeating: "a", count: 64)
             let hosted = origin == budget
+            let plans = ProcessInfo.processInfo.arguments.contains("-plans")
             let identity: JSON = [
                 "hosted": .bool(hosted), "userId": wrongSession && path.hasSuffix("/session") ? "changed" : "owner",
-                "name": "Test household", "households": [["id": "local", "role": "editor", "name": "Test household"]],
+                "name": "Test household", "households": plans ? [] : [["id": "local", "role": "editor", "name": "Test household"]],
             ]
             let portalCookie = (separateBudget ? "__Host-phooey_budget_portal=" : "__Host-phooey_session=") + String(repeating: "p", count: 43)
             func response(_ json: JSON = .null, status: Int = 200, to: String? = nil, set: String? = nil) throws -> (
@@ -237,6 +238,9 @@
             default:
                 let expected = hosted ? "__Host-phooey_session=" + token : "__Host-budget=" + key
                 guard cookie == expected, !expireAccess else { return try response(status: 401) }
+                if plans && path.hasSuffix("/api/native-subscription") {
+                    return try response(["eligible": true, "canBuy": true])
+                }
                 if path.hasSuffix("/api/session") { return try response(identity) }
                 if path.hasSuffix("/api/logout") { return try response(["ok": true]) }
                 if path.hasSuffix("/api/households/local/data") {
