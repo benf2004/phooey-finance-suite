@@ -21,19 +21,28 @@ const status = {
   verified: "Verified",
   rejected: "Rejected",
 };
-function entry(row: Row, action: string) {
-  const name = escape(row.name),
-    domain = escape(row.domain || row.suggestions.split(", ")[0] || "");
+function entry(row: Row, action: string, waiting: boolean) {
+  const name = escape(row.name);
+  const suggestions = row.suggestions.split(", ").filter(Boolean);
+  const domain = row.domain || suggestions[0] || "";
+  const alternatives = suggestions.filter((site) => site !== domain);
   const image = row.asset
-    ? `<img src="/admin?merchants&amp;icon=${encodeURIComponent(row.asset)}" width="38" height="38" loading="lazy" alt="">`
+    ? `<img src="/admin?merchants&amp;icon=${encodeURIComponent(row.asset)}" width="28" height="28" loading="lazy" alt="">`
     : `<span>${escape(row.name.slice(0, 1).toUpperCase())}</span>`;
   const published = row.state === "auto" || row.state === "verified";
-  return `<li><div class="merchant-summary"><div class="merchant-mark">${image}</div><div><strong>${name}</strong><small>${status[row.state]} · ${escape(row.source || "No icon")}</small>
- ${row.problem || row.reason ? `<small>${escape(row.problem || row.reason)}</small>` : ""}
- ${row.suggestions ? `<small>Suggestions · ${escape(row.suggestions)}</small>` : ""}</div></div>
- <form method="post" action="${action}" aria-label="Review ${name}">
+  const details = [
+    !waiting && status[row.state],
+    row.source || (published && "No icon"),
+    row.problem || row.reason,
+    alternatives.join(", "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<li><form method="post" action="${action}" aria-label="Review ${name}">
+ <div class="merchant-summary"><div class="merchant-mark" aria-hidden="true">${image}</div><div><strong>${name}</strong>
+ ${details ? `<small>${escape(details)}</small>` : ""}</div></div>
  <input type="hidden" name="id" value="${escape(row.id)}"><input type="hidden" name="revision" value="${row.revision}">
- <input aria-label="Website for ${name}" type="text" autocapitalize="none" placeholder="example.com" maxlength="253" name="domain" value="${domain}" required>
+ <input aria-label="Website for ${name}" type="text" autocapitalize="none" placeholder="example.com" maxlength="253" name="domain" value="${escape(domain)}" spellcheck="false" required>
  <button name="action" value="approve">${published ? "Save" : "Approve"}</button>
  ${published ? '<button class="secondary" name="action" value="refresh">Refresh icon</button>' : ""}
  ${row.state !== "rejected" ? '<button class="secondary reject" name="action" value="reject" formnovalidate>Reject</button>' : ""}
@@ -98,17 +107,17 @@ export async function merchantAdmin(env: HostedEnv, req: Request) {
     `/admin?merchants${waiting ? "&amp;review" : ""}&amp;q=${encodeURIComponent(query)}&amp;page=${n}`;
   return page(
     "Merchants",
-    `<div class="admin-directory merchant-directory">
- <div class="admin-toolbar"><p>Manage the icons shown in Budget and Finance.</p><a href="/admin">Hosted accounts</a></div>
+    `<a class="merchant-back" href="/admin">Hosted accounts</a>
+ <div class="admin-directory merchant-directory">
  <div class="merchant-tools"><div class="actions"><a href="/admin?merchants" ${!waiting ? 'aria-current="page"' : ""}>All merchants (${stats?.total})</a>
  <a href="/admin?merchants&amp;review" ${waiting ? 'aria-current="page"' : ""}>Needs review (${stats?.pending})</a><small>Searching (${stats?.searching})</small></div>
  <form action="/admin" method="get"><input type="hidden" name="merchants">${waiting ? '<input type="hidden" name="review">' : ""}<input type="search" name="q" aria-label="Search merchants or domains" placeholder="Name or domain" maxlength="100" value="${escape(query)}"><button>Search</button></form></div>
  ${params.has("saved") ? '<p role="status" class="form-success">Merchant updated. Icon changes run in the background.</p>' : ""}
  ${pause ? `<p role="status">Logo.dev requests are paused until ${new Date(pause * 1000).toUTCString()}. Website icons are still being checked.</p>` : ""}
- <p>Enter the official domain to approve a match. Reject hides this match in both apps and stops automatic suggestions for the name.</p>
+ <p>Approve the official domain. Reject hides the match in Budget and Finance and stops future suggestions.</p>
  <ul>${results
    .slice(0, 25)
-   .map((row) => entry(row, escape(target)))
+   .map((row) => entry(row, escape(target), waiting))
    .join("")}</ul>
  ${results.length ? "" : "<p>No matching merchants.</p>"}
  <nav aria-label="Merchant pages">${current > 1 ? `<a href="${link(current - 1)}">Previous</a>` : ""}<span>Page ${current}</span>${results.length > 25 ? `<a href="${link(current + 1)}">Next</a>` : ""}</nav></div>`,

@@ -371,9 +371,15 @@ it("restricts search, approval and rejection to admins and preserves decisions a
   expect((await f.request(url, { headers: { Cookie: owner } })).status).toBe(
     403,
   );
+  db.raw
+    .prepare("UPDATE merchants SET suggestions=? WHERE id='brightwatercoffee'")
+    .run(domain + ", alternate.example");
   const page = await (await f.request(url, { headers: { Cookie } })).text();
   expect(page).toContain(name);
-  expect(page).toContain("Needs review");
+  expect(page.match(/Needs review/g)).toHaveLength(1);
+  expect(page).toContain(`name="domain" value="${domain}"`);
+  expect(page.match(/brightwatercoffee\.com/g)).toHaveLength(1);
+  expect(page).toContain("alternate.example");
   const post = (Origin: string, action: string, revision: string) =>
     f.request(url, {
       method: "POST",
