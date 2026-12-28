@@ -804,7 +804,7 @@ export default {
   async scheduled(event: ScheduledController, env: HostedEnv) {
     if(env.PHOOEY_MAINTENANCE==="true")return;
     if (!env.WORKSPACE_ID) {
-      if (event.cron === "*/5 * * * *") return background(() => work(env));
+      if (event.cron === "*/5 * * * *") return background(() => work(env, "hosted"));
       await retryClosures(env);
       await refreshHeldCheckouts(env);
       if(env.SHARDED==="true")await reapCheckouts(env.CONTROL);

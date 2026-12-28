@@ -731,3 +731,59 @@
     padding-inline: 7px;
   }
 }
+
+.account-page .merchant-back {
+  display: flex;
+  gap: 6px 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.account-page .merchant-bulk {
+  font-size: 14px;
+}
+.account-page .merchant-bulk :is(p, .actions, details, form) {
+  margin: 8px 0 20px;
+}
+.account-page .merchant-bulk summary {
+  color: var(--brand);
+  cursor: pointer;
+  font-weight: 600;
+}
+.account-page .merchant-bulk input[type="file"] {
+  display: block;
+  width: 100%;
+  font-size: 14px;
+}
+.account-page .merchant-bulk button {
+  margin-top: 12px;
+}
+.account-page .merchant-bulk label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 12px;
+  padding-block: 8px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  font-size: 14px;
+}
+.account-page .merchant-bulk input[type="checkbox"] {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  grid-row: 1 / -1;
+}
+.account-page .merchant-bulk label span {
+  color: var(--muted);
+}
+@media (max-width: 520px) {
+  .account-page .merchant-bulk label {
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto;
+  }
+  .account-page .merchant-back {
+    column-gap: 10px;
+    font-size: 12px;
+  }
+}

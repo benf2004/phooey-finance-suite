@@ -24,7 +24,7 @@ Account maintenance and app activity start a resumable scan of saved payees and 
 
 An unknown name needs a business indicator such as “Coffee” or “Hardware” to qualify. The filter excludes transfer terms, contact details, sensitive terms and ambiguous names. It can miss businesses or accept an identifying name. The directory stores cleaned business names, domains, matching decisions and icon processing state. It has no customer, workspace or transaction identifier. A Finance domain override queues only the domain and stays separate from the shared name mapping. Shared entries can outlive the originating ledger. Review the deployment's disclosure before enabling historical processing.
 
-The collector runs every five minutes by default. A hosted Budget collector uses its existing minute schedule. It checks HTTPS icon links, web manifests, touch icons and favicon files. It rejects small, non-square, flat or unusable files and skips recognized placeholder paths. Cloudflare Images generates square WebP files up to 96 pixels wide. Only the collector contacts merchant sites. Keep the last successful file on a failed refresh.
+The collector runs every five minutes by default. A hosted Budget collector uses its existing minute schedule. Each hosted run starts up to eight sequential name searches and up to 20 website checks, with three websites in flight at most. Slow sites or provider limits can reduce throughput. Standalone collectors still check one name and one site per run. It checks HTTPS icon links, web manifests, touch icons and favicon files. It rejects small, non-square, flat or unusable files and skips recognized placeholder paths. Cloudflare Images generates square WebP files up to 96 pixels wide. Only the collector contacts merchant sites. Keep the last successful file on a failed refresh.
 
 ### Installation
 
@@ -36,4 +36,10 @@ The collector runs every five minutes by default. A hosted Budget collector uses
 
 ### Admin review
 
-Open **Hosted accounts → Merchants** to search names and domains. **Needs review** lists unresolved businesses. A single exact name with a matching domain label can publish automatically. Enter the official domain without a scheme or path to approve or correct a match. **Refresh icon** queues a new download. **Reject** removes the match and prevents resubmission. A later admin approval can restore it. Concurrent changes require reloading the row. Standalone installations can operate without this dashboard.
+Open **Hosted accounts → Merchants** to search names and domains. **Needs review** lists unresolved businesses. A single exact name with a matching domain label can publish automatically. Paste a website URL or enter the official domain to approve or correct a match. The editor drops the scheme, leading `www.`, path, query and fragment, and retains other subdomains. **Refresh icon** queues a new download. **Reject** removes the match and prevents resubmission. A later admin approval can restore it. Concurrent changes require reloading the row. Standalone installations can operate without this dashboard.
+
+#### Bulk domain review
+
+Open **Merchants → Bulk CSV** to download unresolved businesses across all pages, including queued searches. Each file has up to 1,000 rows and only two columns, `merchant` and `domain`. Review the names before sharing them with an external service. The dashboard includes a suggested prompt for an AI assistant.
+
+Fill only the domain column. Leave uncertain rows blank. Upload the completed CSV (up to 1 MiB) to preview the normalized domains. Uncheck questionable matches before choosing **Approve selected**. Duplicate names, invalid websites, unknown names and previously resolved or rejected merchants are skipped. The server rechecks each revision before it publishes a mapping and queues any missing icon. The upload never creates merchants or changes transactions.

@@ -1,3 +1,5 @@
+import { merchantCSV } from "./admin-merchant-csv";
+import { merchantDomain } from "./merchant-domain";
 import {
   enabled,
   initialize,
@@ -42,7 +44,7 @@ function entry(row: Row, action: string, waiting: boolean) {
  <div class="merchant-summary"><div class="merchant-mark" aria-hidden="true">${image}</div><div><strong>${name}</strong>
  ${details ? `<small>${escape(details)}</small>` : ""}</div></div>
  <input type="hidden" name="id" value="${escape(row.id)}"><input type="hidden" name="revision" value="${row.revision}">
- <input aria-label="Website for ${name}" type="text" autocapitalize="none" placeholder="example.com" maxlength="253" name="domain" value="${escape(domain)}" spellcheck="false" required>
+ <input aria-label="Website for ${name}" type="text" autocapitalize="none" placeholder="Domain or URL" maxlength="8192" name="domain" value="${escape(domain)}" spellcheck="false" required>
  <button name="action" value="approve">${published ? "Save" : "Approve"}</button>
  ${published ? '<button class="secondary" name="action" value="refresh">Refresh icon</button>' : ""}
  ${row.state !== "rejected" ? '<button class="secondary reject" name="action" value="reject" formnovalidate>Reject</button>' : ""}
@@ -55,6 +57,7 @@ export async function merchantAdmin(env: HostedEnv, req: Request) {
     return serve(env, params.get("icon")!);
   const db = env.MERCHANT_DB!;
   await initialize(db);
+  if (params.has("bulk")) return merchantCSV(db, req, params);
   const query = (params.get("q") || "").trim().slice(0, 100);
   const waiting = params.has("review");
   const current = Math.max(
@@ -75,9 +78,7 @@ export async function merchantAdmin(env: HostedEnv, req: Request) {
       String(fields.get("id")),
       Number(fields.get("revision")),
       String(fields.get("action")),
-      String(fields.get("domain") || "")
-        .trim()
-        .toLowerCase(),
+      merchantDomain(String(fields.get("domain") || "")),
     );
     assert(
       ok,
@@ -107,7 +108,8 @@ export async function merchantAdmin(env: HostedEnv, req: Request) {
     `/admin?merchants${waiting ? "&amp;review" : ""}&amp;q=${encodeURIComponent(query)}&amp;page=${n}`;
   return page(
     "Merchants",
-    `<a class="merchant-back" href="/admin">Hosted accounts</a>
+    `<div class="merchant-back"><a href="/admin?merchants&amp;bulk">Bulk CSV</a> <a href="/admin">Hosted accounts</a></div>
+ <script defer src="/business/assets/merchant-paste.js"></script>
  <div class="admin-directory merchant-directory">
  <div class="merchant-tools"><div class="actions"><a href="/admin?merchants" ${!waiting ? 'aria-current="page"' : ""}>All merchants (${stats?.total})</a>
  <a href="/admin?merchants&amp;review" ${waiting ? 'aria-current="page"' : ""}>Needs review (${stats?.pending})</a><small>Searching (${stats?.searching})</small></div>
