@@ -112,7 +112,11 @@ export function calculate(doc: InvoiceDocument): Totals {
   return { lines, subtotal, discount, tax, shipping, total, amountPaid, balanceDue: total - amountPaid };
 }
 export function newDocument(settings: Settings = defaultSettings): InvoiceDocument {
-  return documentSchema.parse({ business: settings.business, billTo: emptyParty, date: new Date().toISOString().slice(0, 10), currency: settings.currency, locale: settings.locale, items: [{ description: 'Professional services', quantity: '1', rate: '0' }], branding: settings.branding });
+  // Invoice dates are calendar days in the editor, including around UTC midnight.
+  const now = new Date();
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map(part => String(part).padStart(2, '0')).join('-');
+  return documentSchema.parse({ business: settings.business, billTo: emptyParty, date, currency: settings.currency, locale: settings.locale, items: [{ description: 'Professional services', quantity: '1', rate: '0' }], branding: settings.branding });
 }
 export type InvoiceState = 'draft' | 'issued' | 'paid' | 'void';
 export interface Invoice { id: string; status: InvoiceState; number: string; document: InvoiceDocument; totals: Totals; revision: number; archivedAt: string | null; createdAt: string; updatedAt: string; shared: boolean; overdue: boolean }

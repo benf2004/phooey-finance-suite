@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { vi, describe, expect, it } from 'vitest';
 import { calculate, documentSchema, invoiceInputSchema, minorDigits, newDocument, rateMoney } from '../src/shared/model';
 const document = () => newDocument();
 describe('currency calculations', () => {
@@ -14,4 +14,21 @@ describe('currency calculations', () => {
 describe('input boundaries', () => {
   it('rejects exponent notation, negative quantities, impossible dates and unknown currency', () => { const d = document(); d.items[0].quantity = '-1'; expect(documentSchema.safeParse(d).success).toBe(false); d.items[0].quantity = '1e2'; expect(documentSchema.safeParse(d).success).toBe(false); d.items[0].quantity = '1'; d.date = '2026-02-30'; expect(documentSchema.safeParse(d).success).toBe(false); d.date = '2026-02-28'; d.currency = 'ZZZ'; expect(documentSchema.safeParse(d).success).toBe(false); });
   it('allows minimal API input and partial overrides', () => { expect(invoiceInputSchema.parse({ items: [{ description: 'Consulting', quantity: '1', rate: '20' }], branding: { labels: { title: 'FACTURE' }, accentColor: '#aabbcc' } }).status).toBe('draft'); });
+});
+
+describe('new invoice dates', () => {
+  it.each([
+    ['America/Denver', '2027-01-01T06:30:00Z', '2026-12-31'],
+    ['Asia/Tokyo', '2026-02-28T16:30:00Z', '2026-03-01'],
+  ])('starts on the local calendar day in %s', (zone, instant, expected) => {
+    vi.stubEnv('TZ', zone);
+    try {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(instant));
+      expect(newDocument().date).toBe(expected);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
 });
