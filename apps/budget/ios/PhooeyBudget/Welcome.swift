@@ -98,7 +98,7 @@ struct Welcome: View {
                     }.accessibilityHidden(true)
                 }
                 VStack(spacing: compact ? 8 : 12) {
-                    if !keyOnly { fields }
+                    if !keyOnly { fields.disabled(busy) }
                     if let issue { authMessage(issue, error: true) }
                     if let notice { authMessage(notice) }
                     if stage == .create || stage == .reset {
@@ -177,7 +177,18 @@ struct Welcome: View {
         .foregroundStyle(Color.budgetMuted).multilineTextAlignment(.center)
     }
 
-    private var fields: some View {
+    @ViewBuilder private var fields: some View {
+        if stage.needsCode {
+            VerificationCodeField(code: $code, focused: field == .code)
+                .focused($field, equals: .code)
+                .onTapGesture { field = .code }
+                .onSubmit { submit(stage) }
+        } else {
+            accountFields
+        }
+    }
+
+    private var accountFields: some View {
         VStack(alignment: .leading, spacing: 0) {
             if stage.needsEmail {
                 AuthField("Email", icon: "envelope") {
@@ -190,16 +201,6 @@ struct Welcome: View {
                         .onSubmit { if stage == .signIn { field = .password } else { submit(stage) } }
                         .accessibilityIdentifier("signInEmail")
                         .accessibilityHint("Use your Phooey account email.")
-                }
-            }
-            if stage.needsCode {
-                AuthField("Verification Code", icon: "number") {
-                    let prompt = Text(verbatim: textSize.isAccessibilitySize ? "6 digits" : "6-digit code")
-                        .foregroundColor(.budgetMuted)
-                    TextField("Six-digit code", text: $code, prompt: prompt)
-                        .keyboardType(.numberPad).textContentType(.oneTimeCode).monospacedDigit()
-                        .focused($field, equals: .code).onSubmit { submit(stage) }
-                        .accessibilityIdentifier("verificationCode")
                 }
             }
             if stage.needsName {
@@ -226,7 +227,6 @@ struct Welcome: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 4)
         .background(Color.budgetCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .disabled(busy)
     }
 
     @ViewBuilder private var secondaryActions: some View {
@@ -480,6 +480,78 @@ private struct ServerSignIn: View {
                 if !Task.isCancelled { issue = error.localizedDescription }
             }
         }
+    }
+}
+
+private struct VerificationCodeField: View {
+    @Binding var code: String
+    let focused: Bool
+    @State private var selection: TextSelection?
+    private let length = 6
+
+    var body: some View {
+        let digits = Array(code.prefix(length))
+        HStack(spacing: 8) {
+            ForEach(0..<length, id: \.self) { index in
+                let active = focused && index == activeIndex
+                let box = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                Text(index < digits.count ? String(digits[index]) : " ")
+                    .font(.title.bold().monospacedDigit())
+                    .foregroundStyle(Color.budgetInk)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .background(Color.budgetCard, in: box)
+                    .overlay {
+                        box.strokeBorder(
+                            active ? Color.accentColor : Color.budgetMuted.opacity(0.24),
+                            lineWidth: active ? 2 : 1)
+                    }
+            }
+        }
+        .accessibilityHidden(true)
+        .overlay {
+            // Keep one native input for Paste, one-time-code AutoFill and VoiceOver.
+            GeometryReader { geometry in
+                TextField("", text: $code, selection: $selection)
+                    .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                    .foregroundStyle(.clear).tint(.clear)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("Six-digit code")
+                    .accessibilityIdentifier("verificationCode")
+                    .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+                        selectDigit(at: tap.location.x, width: geometry.size.width)
+                    })
+                    .onChange(of: code, normalize)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func selectDigit(at x: CGFloat, width: CGFloat) {
+        guard width > 0 else { return }
+        let index = Int(x / width * CGFloat(length))
+        let start = code.index(code.startIndex, offsetBy: min(max(index, 0), code.count))
+        selection = start == code.endIndex
+            ? TextSelection(insertionPoint: start)
+            : TextSelection(range: start..<code.index(after: start))
+    }
+
+    private func normalize(_ old: String, _ value: String) {
+        let digits = value.filter { $0.isASCII && $0.isNumber }
+        // A complete pasted code replaces a partially typed prefix.
+        let replacesCode = digits.hasPrefix(old) && digits.count == old.count + length
+        let cleaned = String(replacesCode ? digits.suffix(length) : digits.prefix(length))
+        guard cleaned != value else { return }
+        code = cleaned
+        selection = TextSelection(insertionPoint: cleaned.endIndex)
+    }
+
+    private var activeIndex: Int {
+        if case .selection(let range) = selection?.indices, range.lowerBound < code.endIndex {
+            return code.distance(from: code.startIndex, to: range.lowerBound)
+        }
+        return min(code.count, length - 1)
     }
 }
 
