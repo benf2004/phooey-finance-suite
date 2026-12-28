@@ -271,8 +271,8 @@ struct AccountsScreen: View {
             LabeledContent {
                 Text(worth)
                     .font(.headline).monospacedDigit()
-                    .lineLimit(worth.count <= 12 ? 1 : nil)
-                    .minimumScaleFactor(0.65).allowsTightening(true)
+                    .minimumScaleFactor(0.85).allowsTightening(true)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(netWorth.int < 0 ? Color.budgetNegative : Color.budgetInk)
             } label: {
                 Text("Net worth").foregroundStyle(Color.budgetMuted)

@@ -120,13 +120,13 @@ struct HomeScreen: View {
         let panels = layout.widgets.filter(\.visible)
         let columns = dashboardColumns(panels)
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 if store.server.isHosted && store.isOwner { TrialReminder() }
                 if store.data["accounts"].array.isEmpty {
                     setup
                 } else if wide {
                     HStack(alignment: .top, spacing: 20) {
-                        VStack(spacing: 18) {
+                        VStack(spacing: 16) {
                             balance
                             dashboard(columns.left)
                         }.frame(maxWidth: .infinity)
@@ -144,7 +144,7 @@ struct HomeScreen: View {
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }
             }
-            .frame(maxWidth: 1100).padding(.horizontal, wide ? 26 : 16).padding(.top, 6).padding(.bottom, 28)
+            .frame(maxWidth: 1100).padding(.horizontal, wide ? 24 : 16).padding(.top, 6).padding(.bottom, 28)
             .frame(maxWidth: .infinity)
         }
         .background(Color.budgetCanvas)

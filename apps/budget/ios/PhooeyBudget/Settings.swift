@@ -35,11 +35,19 @@ struct HouseholdSettings: View {
                     HouseholdProfile(initial: store.data["settings"])
                 } label: {
                     Label {
-                        Text(store.data["settings"]["name"].string).font(.title3.weight(.semibold))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(store.data["settings"]["name"].string).font(.title3.weight(.semibold))
+                            if !store.household["role"].string.isEmpty {
+                                Text(store.household["role"].string.capitalized)
+                                    .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                            }
+                        }
                     } icon: {
                         Image(systemName: "house.circle.fill").font(.title).foregroundStyle(.tint)
                     }.padding(.vertical, 4)
                 }
+                .accessibilityLabel(store.data["settings"]["name"].string)
+                .accessibilityValue(store.household["role"].string.capitalized)
                 .accessibilityHint("Opens household details.")
                 if store.canEdit {
                     NavigationLink {
@@ -105,7 +113,7 @@ struct HouseholdSettings: View {
                 }
             }
 
-            Section {
+            Section("Account & Support") {
                 if !store.server.isHosted {
                     LabeledContent("Budget Server", value: store.server.base).textSelection(.enabled)
                 } else {

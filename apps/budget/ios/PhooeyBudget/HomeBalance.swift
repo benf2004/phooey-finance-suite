@@ -40,8 +40,7 @@ struct HomeBalance: View {
                                 .frame(minHeight: 44)
                         }
                     }
-                    .padding(.top, -6)
-                    .padding(.bottom, -7)
+                    .padding(.vertical, textSize.isAccessibilitySize ? 0 : -4)
                     Text(store.money(current["balance"].int))
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .foregroundStyle(Color.budgetInk).monospacedDigit()
@@ -80,7 +79,7 @@ struct HomeBalance: View {
                         }
                     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityHint("Open spending limits").accessibilityIdentifier("home.plan")
-                    .padding(.bottom, -10)
+                    .padding(.bottom, -4)
             }
         }
         .budgetSurface()

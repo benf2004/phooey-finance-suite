@@ -120,7 +120,7 @@ struct InsightsScreen: View {
                                     systemName: filters.object.isEmpty
                                         ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
                                 ).font(.title3)
-                                if typeSize.isAccessibilitySize { Text("Filter") }
+                                Text("Filter").font(.subheadline.weight(.medium))
                             }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(.borderless).accessibilityLabel("Filter").accessibilityIdentifier(
                             "insights.filter")
@@ -138,7 +138,11 @@ struct InsightsScreen: View {
                         }
                         Button("Clear Filters (\(filters.object.count))", systemImage: "xmark.circle") { filters = [:] }
                     }
-                    if let failure { Text(failure).foregroundStyle(Color("SupportingText")) }
+                    if let failure {
+                        Label(failure, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Color.budgetNegative)
+                        Button("Try Again", systemImage: "arrow.clockwise") { load() }
+                    }
                 }
                 if failure == nil {
                     switch view {
@@ -180,7 +184,7 @@ struct InsightsScreen: View {
             }
         }
         .onGeometryChange(for: Bool.self) {
-            $0.size.width >= 790 && typeSize < .xxLarge
+            $0.size.width >= 740 && typeSize < .xxLarge
         } action: {
             wide = $0
         }
@@ -386,7 +390,8 @@ private struct SpendingReport: View {
             .onChange(of: result) { selected = nil }
             if typeSize >= .xxLarge { summary.frame(maxWidth: .infinity) }
         } else if rows.isEmpty {
-            Text("No matching posted expenses.").foregroundStyle(Color("SupportingText"))
+            ContentUnavailableView("No posted expenses", systemImage: "chart.pie",
+                description: Text("Try another date range or change the filters."))
         }
     }
     var body: some View {

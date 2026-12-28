@@ -37,7 +37,7 @@ private struct BudgetSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        content.padding(18).background {
+        content.padding(16).background {
             shape.fill(Color.budgetCard)
                 .shadow(color: Color.budgetInk.opacity(scheme == .light && !opaque ? 0.045 : 0), radius: 12, y: 4)
             if contrast == .increased { shape.strokeBorder(Color.budgetMuted, lineWidth: 1) }

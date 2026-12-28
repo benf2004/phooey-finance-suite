@@ -13,6 +13,9 @@ struct BankConnections: View {
                 SimpleFINConnection(statusVersion: revision)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.budgetCanvas)
+        .listSectionSpacing(16)
         .navigationTitle("Bank Connections")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { revision += 1 }
@@ -52,18 +55,27 @@ private struct ProviderHistory: View {
         return VStack(alignment: .leading, spacing: 6) {
             LabeledContent(latest ? "Latest Sync" : "Sync", value: label)
             Text(settingsDate(job["updated"])).font(.subheadline).foregroundStyle(Color("SupportingText"))
+            if status == "syncing" || status == "running" {
+                let batches = job["totalBatches"].int > 1
+                let total = job[batches ? "totalBatches" : "total"].int
+                let done = job[batches ? "completedBatches" : "processed"].int
+                if total > 0 {
+                    ProgressView(value: Double(min(total, max(0, done))), total: Double(total))
+                        .accessibilityLabel("Sync progress")
+                }
+            }
             if job["totalBatches"].int > 1 {
                 Text("\(job["completedBatches"].int) of \(job["totalBatches"].int) batches complete · \(job["processed"].int) rows processed")
                     .font(.subheadline).monospacedDigit()
             } else if job["total"].int > 0 {
                 Text("\(job["processed"].int) of \(job["total"].int) records").font(.subheadline).monospacedDigit()
             }
-            if !error.isEmpty && (!latest || error != connectionError) { Text(error).font(.subheadline) }
+            if !error.isEmpty && (!latest || error != connectionError) { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
             if waiting {
                 Text("Budget will retry automatically at \(settingsDate(job["retryAt"])).").font(.subheadline)
             }
             if store.isOwner && ["paused", "failed"].contains(status) {
-                Button("Resume Sync") { Task { await resume(job.id) } }.buttonStyle(.borderless).disabled(resuming)
+                Button("Resume Sync") { Task { await resume(job.id) } }.buttonStyle(.bordered).controlSize(.large).disabled(resuming)
             }
         }.padding(.vertical, 4)
     }
@@ -120,7 +132,7 @@ private struct SimpleFINConnection: View {
                 if let last = lastSync {
                     LabeledContent("Last Sync", value: last.formatted(date: .abbreviated, time: .shortened))
                 }
-                if !current["error"].string.isEmpty { Text(current["error"].string).foregroundStyle(.secondary) }
+                if !current["error"].string.isEmpty { Label(current["error"].string, systemImage: "exclamationmark.triangle").foregroundStyle(Color.budgetNegative) }
                 if store.isOwner {
                     if !current["selected"].array.isEmpty {
                         if current["syncHoursUtc"].array.count == 2 {
@@ -164,13 +176,13 @@ private struct SimpleFINConnection: View {
             }
             if busy { ProgressView() }
             if let issue {
-                Text(issue).foregroundStyle(.secondary)
-                Button("Check Status") { Task { await load() } }
+                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(Color.budgetNegative)
+                Button("Check Status", systemImage: "arrow.clockwise") { Task { await load() } }
             }
         } header: {
             Label("SimpleFIN", systemImage: "building.columns")
         } footer: {
-            if !current["connected"].bool && store.isOwner {
+            if !current.isNull && !current["connected"].bool && store.isOwner {
                 Text("SimpleFIN bills you separately ($1.50/month). Choose accounts after connecting.")
                 if store.server.isHosted {
                     Text("Managed bank sync (unavailable) · $5/year for up to 2 bank logins across your subscription. Each extra login adds $5/year. Multiple accounts under one login count once.")

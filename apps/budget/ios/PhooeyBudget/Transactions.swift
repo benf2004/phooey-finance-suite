@@ -168,7 +168,7 @@ struct TransactionRow: View {
                     } else {
                         ViewThatFits(in: .horizontal) {
                             Text(metadata).fixedSize()
-                            Text(account).lineLimit(2)
+                            Text(metadata).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -259,7 +259,7 @@ struct TransactionDetail: View {
                 Text(row["payee"].string).font(.title3.weight(.semibold)).foregroundStyle(Color.budgetInk)
             }
             SignedAmount(amount: amount, currency: unit, neutral: row.ledgerType == "transfer")
-                .font(.largeTitle.bold())
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
             Text("\(row.ledgerType.capitalized) · \(dayLabel(row["date"].string))")
                 .font(.subheadline).foregroundStyle(Color.budgetMuted)
             if !status.isEmpty {
@@ -273,7 +273,7 @@ struct TransactionDetail: View {
     }
     private func detailField(_ title: String, value: String) -> some View {
         LabeledContent(title) {
-            Text(value).foregroundStyle(Color.budgetMuted)
+            Text(value).foregroundStyle(Color.budgetInk).multilineTextAlignment(.trailing)
         }
     }
     var body: some View {
@@ -725,8 +725,8 @@ struct TransactionRegister: View {
             return width > 920 ? (width - 860) / 2 : nil
         } action: { readingInset = $0 }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle(size.isAccessibilitySize ? "Activity" : "Transactions")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle("Transactions")
+        .navigationBarTitleDisplayMode(size.isAccessibilitySize ? .inline : .large)
         .searchable(
             text: $search, placement: .navigationBarDrawer(displayMode: .always),
             prompt: size.isAccessibilitySize ? "Search" : "Payee, category, note or tag")

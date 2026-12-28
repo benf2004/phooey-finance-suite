@@ -239,9 +239,20 @@ private struct MainTabs: View {
                         ) { leaving = true }
                         .disabled(store.busy)
                     } label: {
-                        Label(
-                            "Household", systemImage: "person.crop.circle")
+                        if store.session["households"].array.count > 1 {
+                            HStack(spacing: 6) {
+                                Image(systemName: "house.circle.fill").foregroundStyle(.tint)
+                                Text(store.data["settings"]["name"].string)
+                                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: 140)
+                                Image(systemName: "chevron.down").font(.caption.bold())
+                            }
+                        } else {
+                            Label("Household", systemImage: "person.crop.circle")
+                        }
                     }
+                    .accessibilityLabel("Household")
+                    .accessibilityValue(store.data["settings"]["name"].string)
+                    .accessibilityHint("Settings, sync and sign out")
                 }
                 if store.canEdit {
                     if #available(iOS 26, *) {
@@ -269,7 +280,7 @@ private struct MainTabs: View {
                         if !store.entries.isEmpty {
                             Text("\(store.entries.count) waiting")
                         } else {
-                            Text(store.updated, style: .relative)
+                            Text("Updated \(store.updated, style: .relative) ago")
                         }
                         Image(systemName: "chevron.right")
                     }.padding(.horizontal).frame(minHeight: 44).font(.subheadline.weight(.medium)).background(.bar)

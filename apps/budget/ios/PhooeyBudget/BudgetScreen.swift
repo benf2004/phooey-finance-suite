@@ -462,7 +462,7 @@ private struct PlanOverview: View {
             metric("Moved", totals["moved"].int, .center, horizontal)
         }
         if horizontal { Spacer(minLength: 10) }
-        let tint = spent < 0 ? Color.budgetPositive : spent == 0 ? Color.budgetInk : Color.budgetNegative
+        let tint = spent < 0 ? Color.budgetPositive : left < 0 ? Color.budgetNegative : Color.budgetInk
         metric(spent < 0 ? "Refunded" : "Spent", abs(spent), .trailing, horizontal, color: tint)
     }
 
