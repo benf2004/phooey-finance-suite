@@ -1,4 +1,17 @@
-import { probeShard,maintenance, workspaceFiles } from "../../../packages/shards/storage";
+import { background } from "../../../packages/merchant-icons/scan";
+import {
+  enabled,
+  initialize,
+  matches,
+  serve,
+  work,
+} from "../../../packages/merchant-icons/catalog";
+import { scanBudget } from "./server/merchant-icons";
+import {
+  probeShard,
+  maintenance,
+  workspaceFiles,
+} from "../../../packages/shards/storage";
 import { dispatchDue, runDue } from "./server/scheduler";
 import { autoSync } from "./server/bank";
 import { transferScanReady } from "./server/jobs-common";
@@ -115,6 +128,8 @@ async function removeHousehold(env: Env, h: Access, retry = false) {
   ]);
   const tables = [
     ...financialTables,
+    "merchant_dirty",
+    "merchant_scan",
     "budget_cleanup",
     "budget_limits",
     "budget_sessions",
@@ -149,7 +164,12 @@ async function removeHousehold(env: Env, h: Access, retry = false) {
     .bind(h.id)
     .run();
 }
-async function route(req: Request, env: Env, prefix: string) {
+async function route(
+  req: Request,
+  env: Env,
+  prefix: string,
+  execution?: ExecutionContext,
+) {
   const url = new URL(req.url),
     path = url.pathname.slice(prefix.length + 4);
   const method = req.method,
@@ -204,7 +224,10 @@ async function route(req: Request, env: Env, prefix: string) {
   if (read && path === "/session")
     return Response.json({
       ...(await session(env, actor)),
-      logoDevKey: logoKey(env.LOGO_DEV_PUBLISHABLE_KEY),
+      merchantIcons: enabled(env),
+      logoDevKey: enabled(env)
+        ? undefined
+        : logoKey(env.LOGO_DEV_PUBLISHABLE_KEY),
     });
   const parts = /^\/households\/([a-zA-Z0-9_-]{1,64})(\/.*)?$/.exec(path);
   check(parts, 404, "Not found.");
@@ -212,10 +235,26 @@ async function route(req: Request, env: Env, prefix: string) {
   const [h] = await accessList(env, actor.id, id);
   check(h, 404, "Household unavailable.");
   const ctx = await context(env, h, actor.id);
+  if (method === "POST" && rest === "/merchant-icons") {
+    const { names } = z
+      .object({ names: z.array(z.string().max(200)).max(80) })
+      .parse(await body(req, 65536));
+    if (!enabled(env)) return Response.json({ icons: names.map(() => null) });
+    await initialize(env.MERCHANT_DB!);
+    return Response.json({ icons: await matches(env.MERCHANT_DB!, names) });
+  }
+  if (read && rest.startsWith("/merchant-icons/"))
+    return serve(
+      env,
+      rest.slice("/merchant-icons/".length),
+      url.searchParams.has("json"),
+    );
   if (rest === "/notifications") return preferences(req, env, ctx);
   if (rest === "/connections") return connections(req, env, ctx, prefix);
   const owner = h.role === "owner";
   if (read && rest === "/data") {
+    if (owner && enabled(env))
+      execution?.waitUntil(scanBudget(env, ctx.db, h.id));
     // Web and native clients both check the household on open and focus.
     // A queue outage must never prevent the owner from reading the ledger.
     if (owner) await autoSync(ctx, "visit").catch(() => console.error("budget.sync.check.failed"));
@@ -341,6 +380,7 @@ async function route(req: Request, env: Env, prefix: string) {
       key,
       fingerprint,
     );
+    if (enabled(env)) execution?.waitUntil(scanBudget(env, ctx.db, h.id));
     if (h.label !== data.settings.name)
       await registry(env)
         .prepare(
@@ -381,8 +421,13 @@ async function route(req: Request, env: Env, prefix: string) {
   }
   throw new HttpError(404, "Not found.");
 }
-export async function handle(req: Request, env: Env, prefix = "") {
-  if(env.PHOOEY_MAINTENANCE==="true")return maintenance();
+export async function handle(
+  req: Request,
+  env: Env,
+  prefix = "",
+  execution?: ExecutionContext,
+) {
+  if (env.PHOOEY_MAINTENANCE === "true") return maintenance();
   const url = new URL(req.url);
   if (hosted(env) && url.origin === "https://budget-internal.invalid") {
     const id = url.pathname.split("/")[2];
@@ -429,7 +474,7 @@ export async function handle(req: Request, env: Env, prefix = "") {
         endpoint === "/mcp"
           ? await mcp(req, env, prefix)
           : await oauth(req, env, prefix);
-    } else response = await route(req, env, prefix);
+    } else response = await route(req, env, prefix, execution);
   } catch (e) {
     response =
       e instanceof HttpError
@@ -444,7 +489,11 @@ export async function handle(req: Request, env: Env, prefix = "") {
               { status: 503 },
             );
   }
-  response.headers.set("Cache-Control", "private, no-store");
+  if (
+    !endpoint.includes("/merchant-icons/") ||
+    response.headers.get("Content-Type") !== "image/webp"
+  )
+    response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("X-Content-Type-Options", "nosniff");
   return response;
 }
@@ -485,6 +534,7 @@ AND max(updated,lease_until) < unixepoch()-3600 LIMIT 1`,
       )
       .first();
     if (overdue) console.error("budget.sync.overdue");
+    await scanBudget(env, ctx.db, id);
   }
 }
 export async function scheduled(env: Env, scheduledTime?: number) {
@@ -562,6 +612,12 @@ export async function queue(batch: MessageBatch<Message>, env: Env) {
   for (const message of batch.messages) {
     try {
       if ("kind" in message.body) {
+        if (message.body.kind === "merchants") {
+          const h = await ownerAccess(env, message.body.householdId);
+          if (h) await scanBudget(env, await getDatabase(env, h), h.id);
+          message.ack();
+          continue;
+        }
         if (message.body.kind !== "maintenance") throw Error("Unknown Budget message");
         await runDue(env, message.body, maintainHousehold);
         message.ack();
@@ -569,7 +625,11 @@ export async function queue(batch: MessageBatch<Message>, env: Env) {
       }
       const { householdId, jobId } = message.body;
       const h = await ownerAccess(env, householdId);
-      if (h) await processJob(jobId, await context(env, h, "job:" + jobId));
+      if (h) {
+        const ctx = await context(env, h, "job:" + jobId);
+        await processJob(jobId, ctx);
+        await scanBudget(env, ctx.db, h.id);
+      }
       message.ack();
     } catch {
       message.retry({ delaySeconds: 60 });
@@ -577,7 +637,10 @@ export async function queue(batch: MessageBatch<Message>, env: Env) {
   }
 }
 export default {
-  fetch: (req, env) => handle(req, env),
-  scheduled: (event, env) => scheduled(env, event.scheduledTime),
+  fetch: (req, env, ctx) => handle(req, env, "", ctx),
+  scheduled: (event, env) =>
+    event.cron === "*/5 * * * *"
+      ? background(() => work(env))
+      : scheduled(env, event.scheduledTime),
   queue,
 } satisfies ExportedHandler<Env, Message>;

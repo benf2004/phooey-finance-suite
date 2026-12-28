@@ -13,6 +13,9 @@ type SuiteEnv = SelfHostedEnv & {
 function budget(env: SuiteEnv): BudgetEnv {
   return {
     DB: env.BUDGET_DB,
+    MERCHANT_DB: env.MERCHANT_DB,
+    MERCHANT_ICONS: env.MERCHANT_ICONS,
+    IMAGES: env.IMAGES,
     LOGO_DEV_PUBLISHABLE_KEY: env.LOGO_DEV_PUBLISHABLE_KEY,
     FILES: env.BUDGET_FILES,
     JOBS: env.BUDGET_JOBS,
@@ -50,7 +53,7 @@ export default {
     };
     if (discovery[url.pathname]) {
       url.pathname = discovery[url.pathname];
-      return handle(new Request(url, req), budget(env), "/budget");
+      return handle(new Request(url, req), budget(env), "/budget", ctx);
     }
     if (url.pathname.startsWith("/budget/")) {
       const request = new Request(req);
@@ -64,7 +67,7 @@ export default {
       request.headers.set("cookie", cookies.join("; "));
       if (url.pathname !== "/budget/mcp")
         request.headers.delete("Authorization");
-      return handle(request, budget(env), "/budget");
+      return handle(request, budget(env), "/budget", ctx);
     }
     return finance.fetch(req, business(env), ctx);
   },

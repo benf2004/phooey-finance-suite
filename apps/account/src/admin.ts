@@ -1,3 +1,4 @@
+import { merchantAdmin } from "./admin-merchants";
 import { capacityError, headroom, isSharded, newWorkspace } from "./shards";
 import { z } from "zod";
 import { AppError, assert, hash, id, now } from "../../finance/src/server/util";
@@ -323,6 +324,7 @@ export async function adminRoute(
   ctx: ExecutionContext,
 ) {
   const url = new URL(request.url);
+  if (url.searchParams.has("merchants")) return merchantAdmin(env, request);
   if (request.method === "GET" && url.searchParams.has("delete"))
     return deleteReview(
       env,
@@ -466,7 +468,7 @@ export async function adminRoute(
     : ["finance"];
   return page(
     "Hosted accounts",
-    `<div class="admin-directory"><div class="admin-toolbar"><p>Manage access to Budget, Finance and Invoicer.</p><div class="actions"><a href="/cloud/open">Open dashboard</a><a href="/cloud/account">Your account</a></div></div>
+    `<div class="admin-directory"><div class="admin-toolbar"><p>Manage access to Budget, Finance and Invoicer.</p><div class="actions">${env.MERCHANT_DB ? '<a href="/admin?merchants">Merchants</a>' : ""}<a href="/cloud/open">Open dashboard</a><a href="/cloud/account">Your account</a></div></div>
     <dl class="admin-stats"><div><dt>Total accounts</dt><dd>${counts?.accounts ?? 0}</dd></div><div><dt>Free accounts</dt><dd>${counts?.free ?? 0}</dd></div>${room ? `<div><dt>Budget places</dt><dd>${room.budget}</dd></div><div><dt>Finance with Invoicer</dt><dd>${room.finance}</dd></div><div><dt>Bundle places</dt><dd>${room.bundle}</dd></div>` : `<div><dt>Available workspaces</dt><dd>${counts?.available ?? 0}</dd></div>`}</dl>
     <section class="admin-grant"><h2>Grant a free trial</h2>
     <p>Enter an existing or new account email. Trials start now and end automatically. Grants can extend a trial without shortening it or changing billing.</p>

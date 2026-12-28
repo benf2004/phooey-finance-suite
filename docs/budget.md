@@ -50,6 +50,8 @@ Open `wrangler.suite.jsonc` alongside your working `wrangler.self-hosted.jsonc`.
 
 ### 2. Give Budget separate storage
 
+Carry over the [merchant directory](payees.md#merchant-icons) bindings if your Finance Worker already has them. Otherwise create `phooey-suite-merchants` and `phooey-suite-merchant-icons` using the [suite storage instructions](self-hosted.md) and fill in the `MERCHANT_DB` ID. Budget and Finance share this icon cache.
+
 Run one command at a time. Keep the new R2 bucket private.
 
 ```sh
@@ -70,7 +72,7 @@ npm run build:suite
 npx wrangler deploy --dry-run --config wrangler.suite.jsonc
 ```
 
-Look for **three databases, two buckets and two queues**. Compare the names with your settings. Stop if anything is missing or unexpected.
+Look for **four databases, three buckets and two queues**. Compare the names with your settings. Stop if anything is missing or unexpected.
 
 ### 4. Update the live site
 

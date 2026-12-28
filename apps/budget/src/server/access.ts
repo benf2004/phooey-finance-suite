@@ -1,13 +1,21 @@
+import type { MerchantBindings } from "../../../../packages/merchant-icons/catalog";
 import { revokeBrowserSession } from "../../../../packages/shared/web-sessions";
 import {openCell,type ShardBindings} from "../../../../packages/shards/storage";
 import { z } from "zod";
 import type { Member, Role, Session } from "../model";
 import { body, check, hash, now, token } from "./helpers";
 import { verify } from "./storage";
-export type Maintenance = { kind: "maintenance"; householdId: string; token: string };
-export type Message = Maintenance | { householdId: string; jobId: string };
-export interface Env extends ShardBindings {
-  LOGO_DEV_PUBLISHABLE_KEY?:string;
+export type Maintenance = {
+  kind: "maintenance";
+  householdId: string;
+  token: string;
+};
+export type Message =
+  | Maintenance
+  | { kind: "merchants"; householdId: string }
+  | { householdId: string; jobId: string };
+export interface Env extends ShardBindings, MerchantBindings {
+  LOGO_DEV_PUBLISHABLE_KEY?: string;
   DB?: D1Database;
   CONTROL?: D1Database;
   FILES: R2Bucket;

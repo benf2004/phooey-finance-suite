@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        BC1000000000000000000002 /* MerchantIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1000000000000000000001; };
 		0A3E1B106E5431F5F6F030CA /* PhooeyFinanceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F87B2711DCDD715579FBB9B /* PhooeyFinanceApp.swift */; };
 		AD7A2808EB0FB419BE391EF6 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DC9CC520F15CA8D56E78C542 /* Foundation.framework */; };
 		FF03C080A540000000000001 /* FinanceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF03C0C0A540000000000001; };
@@ -15,6 +16,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        BC1000000000000000000001 /* MerchantIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../../packages/shared/ios/MerchantIcon.swift; sourceTree = SOURCE_ROOT; };
 		FFD000000000000000000001 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = SOURCE_ROOT; };
 		4895948EE51A874EED456395 /* PhooeyFinance.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhooeyFinance.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		993ADBEA0AC8FDD9E69D1D37 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -59,7 +61,8 @@
 			children = (
 				9F87B2711DCDD715579FBB9B /* PhooeyFinanceApp.swift */,
 				FF03C0C0A540000000000002 /* Invoices.swift */,
-				FF03C0C0A540000000000001 /* FinanceViews.swift */,
+				BC1000000000000000000001 /* MerchantIcon.swift */,
+                FF03C0C0A540000000000001 /* FinanceViews.swift */,
 				993ADBEA0AC8FDD9E69D1D37 /* Info.plist */,
 				FF03C0C0A540000000000003 /* Assets.xcassets */,
 			);
@@ -148,6 +151,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+                BC1000000000000000000002 /* MerchantIcon.swift in Sources */,
 				0A3E1B106E5431F5F6F030CA /* PhooeyFinanceApp.swift in Sources */,
 				FF03C080A540000000000002 /* Invoices.swift in Sources */,
 				FF03C080A540000000000001 /* FinanceViews.swift in Sources */,

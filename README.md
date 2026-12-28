@@ -150,4 +150,4 @@ MoneyMatter also shaped our icon picker and provided the starting point for our 
 
 ### Logo.dev
 
-[Logo.dev](https://www.logo.dev/) supplies the business logos shown in Budget and Finance.
+Budget and Finance use [merchant website icons](docs/payees.md#merchant-icons) first. [Logo.dev](https://www.logo.dev/) optionally finds websites and supplies fallback logos.

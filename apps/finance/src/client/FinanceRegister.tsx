@@ -2,7 +2,6 @@ import {
   transactionCategories,
   isTaxCategory,
 } from "../shared/transaction-tax";
-import { extractedMerchant } from "../shared/payees";
 import { useState } from "react";
 import {
   ArrowDown,
@@ -332,13 +331,7 @@ export function Register({
                         aria-label={name}
                         aria-haspopup="dialog"
                       >
-                        <PayeeIcon
-                          name={name}
-                          search={
-                            !!t.merchant.trim() ||
-                            extractedMerchant(t.description)
-                          }
-                        />
+                        <PayeeIcon name={name} />
                         <span className="payee-text">{name}</span>
                         {!!t.pending && (
                           <Clock3 size={13} aria-label="Pending" />

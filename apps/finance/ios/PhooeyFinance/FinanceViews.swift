@@ -42,7 +42,7 @@ struct CashGroup: Decodable {
 struct CashReport: Decodable { let groups: [String: CashGroup] }
 struct LedgerEntry: Decodable, Identifiable {
   let id: String, posted: String, description: String, currency: String, amount: Int
-  let category_name: String?, account_name: String?
+  let category_name: String?, account_name: String?, merchant: String?, type: String?
 }
 enum ReviewPeriod: String, CaseIterable, Identifiable {
   case year = "Year to date"
@@ -231,6 +231,18 @@ struct TransactionsScreen: View {
             LabeledContent("Category", value: entry.category_name ?? "Uncategorized")
           }.navigationTitle(entry.description)
         } label: {
+          HStack(spacing: 12) {
+          if session.merchantIcons && entry.type != "transfer" && !session.iconScope.isEmpty {
+            let label = entry.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? entry.description
+            MerchantIcon(label: label, scope: session.iconScope, size: 36) {
+              struct Lookup: Decodable { let icons: [String?] }
+              let data = try await session.data("api/merchant-icons", method: "POST",
+                body: JSONEncoder().encode(["names": [label]]))
+              return try JSONDecoder().decode(Lookup.self, from: data).icons.first ?? nil
+            } fetch: { id in
+              try await session.data("api/merchant-icons/" + id)
+            }
+          }
           VStack(alignment: .leading, spacing: 6) {
             Text(entry.description).font(.headline)
             ViewThatFits(in: .horizontal) {
@@ -245,6 +257,7 @@ struct TransactionsScreen: View {
               }
             }.font(.subheadline)
           }.accessibilityElement(children: .combine)
+          }
         }
       }
       if let message {

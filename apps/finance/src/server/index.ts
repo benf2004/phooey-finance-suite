@@ -1,3 +1,10 @@
+import {
+  enabled,
+  serve,
+  work,
+} from "../../../../packages/merchant-icons/catalog";
+import { background } from "../../../../packages/merchant-icons/scan";
+import { scanFinance, merchantJob, financeIcons } from "./merchant-icons";
 import { transactionTaxSchema } from "../shared/transaction-tax";
 import { logoKey } from "../../../../packages/shared/logo-key";
 import { deleteAccount } from "./accounts";
@@ -76,7 +83,8 @@ app.use("*", async (c, next) => {
   await next();
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
-  c.header("Cache-Control", "no-store");
+  if (!c.req.path.startsWith("/api/merchant-icons/") || !c.res.ok)
+    c.header("Cache-Control", "no-store");
 });
 app.onError((e, c) => {
   const status =
@@ -130,17 +138,39 @@ app.use("/api/*", async (c, next) => {
   c.set("principal", p);
   c.set("ledger", new Ledger(c.env.DB, p.actor));
   await next();
+  if (
+    enabled(c.env) &&
+    c.res.ok &&
+    (c.req.path === "/api/session" ||
+      (!["GET", "HEAD"].includes(c.req.method) &&
+        !c.req.path.startsWith("/api/merchant-icons")))
+  )
+    c.executionCtx.waitUntil(scanFinance(c.env));
   if (c.res.ok && (
     c.req.path === "/api/session" ||
     (["POST", "PUT", "PATCH"].includes(c.req.method) &&
       /^\/api\/(transactions(?:\/[^/]+)?|restore|accounts\/[^/]+|sync\/accounts)$/.test(c.req.path))
   )) c.executionCtx.waitUntil(checkTransfers(c.env));
 });
+app.post("/api/merchant-icons", async (c) => {
+  const { names } = z
+    .object({ names: z.array(z.string().max(200)).max(80) })
+    .parse(await readJSON(c.req.raw, 65536));
+  return c.json({ icons: await financeIcons(c.env, names) });
+});
+app.get("/api/merchant-icons/:id", (c) =>
+  serve(c.env, c.req.param("id"), false, async (domain) =>
+    (await readPayees(c.env.DB)).rows.some((p) => p.domain === domain),
+  ),
+);
 app.get("/api/session", async (c) =>
   c.json({
     username: c.env.ADMIN_USERNAME || "Admin",
     keyAuth: !!c.env.ADMIN_KEY,
-    logoDevKey: logoKey(c.env.LOGO_DEV_PUBLISHABLE_KEY),
+    merchantIcons: enabled(c.env),
+    logoDevKey: enabled(c.env)
+      ? undefined
+      : logoKey(c.env.LOGO_DEV_PUBLISHABLE_KEY),
     invoicerUrl: c.env.invoicerUrl,
     budgetUrl: c.env.budgetUrl,
     accountUrl: c.env.accountUrl,
@@ -806,6 +836,7 @@ export async function recoverJobs(env: AppEnv) {
   ).results;
   for (const job of recovery) await env.JOBS.send({ jobId: job.id });
   await checkTransfers(env);
+  await scanFinance(env);
 }
 
 export default {
@@ -837,6 +868,10 @@ export default {
     return app.fetch(request, env, ctx);
   },
   async scheduled(_event: ScheduledController, env: AppEnv) {
+    if (_event.cron === "*/5 * * * *") {
+      await background(() => work(env));
+      return;
+    }
     const connected = await env.DB.prepare(
       "SELECT id FROM connections WHERE selection_ready=1 AND json_array_length(selected_accounts)>0 AND (initial_sync_start IS NOT NULL OR last_success IS NOT NULL OR resume_from IS NOT NULL) LIMIT 1",
     ).first();
@@ -851,6 +886,11 @@ export default {
   },
   async queue(batch: MessageBatch<{ jobId: string }>, env: AppEnv) {
     for (const message of batch.messages) {
+      if (message.body.jobId === merchantJob) {
+        await scanFinance(env);
+        message.ack();
+        continue;
+      }
       if (message.body.jobId === transferMessage) {
         try {
           await runTransferScan(env);
@@ -881,7 +921,10 @@ export default {
         else if (job.kind === "cleanup")
           await cleanupFiles(env, job.id, payload);
         else if (job.kind === "export") await exportChunk(env, job.id, payload);
-        if (job.kind === "sync" || job.kind === "import") await checkTransfers(env);
+        if (job.kind === "sync" || job.kind === "import") {
+          await checkTransfers(env);
+          await scanFinance(env);
+        }
         message.ack();
       } catch (e) {
         const current = await env.DB.prepare(

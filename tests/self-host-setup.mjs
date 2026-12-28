@@ -33,11 +33,35 @@ test("the button builds the three-app Worker with all binding names and migratio
     expected[field] = "source/" + expected[field];
   expected.assets.directory = "source/dist/client";
   for (const db of expected.d1_databases)
-    db.migrations_dir = "source/" + db.migrations_dir;
+    if (db.binding !== "MERCHANT_DB")
+      db.migrations_dir = "source/" + db.migrations_dir;
   assert.deepEqual(config, expected);
   const { scripts } = JSON.parse(readFileSync("deployment/suite/package.json"));
   for (const db of config.d1_databases)
-    assert(scripts.deploy.includes("migrate -- " + db.binding + " --remote"));
+    assert.equal(
+      scripts.deploy.includes("migrate -- " + db.binding + " --remote"),
+      db.binding !== "MERCHANT_DB",
+    );
+});
+test("only Finance, Budget and the portal share the independent icon catalog", () => {
+  const merchantDatabaseId = randomUUID();
+  const configs = configurations({ ...site, merchantDatabaseId }, state);
+  for (const [role, cfg] of Object.entries(configs)) {
+    const merchants = cfg.d1_databases?.find(
+      (d) => d.binding === "MERCHANT_DB",
+    );
+    assert.equal(
+      merchants?.database_id,
+      role === "invoicer" || role === "mail" ? undefined : merchantDatabaseId,
+    );
+    assert(!JSON.stringify(cfg).includes("LOGO_DEV_SECRET_KEY"));
+  }
+  assert.throws(() =>
+    configurations(
+      { ...site, merchantDatabaseId: site.databases.control },
+      state,
+    ),
+  );
 });
 test("only the gateway is public and the PKCE client is registered only on the operator's origin", () => {
   const configs = configurations(site, state);
