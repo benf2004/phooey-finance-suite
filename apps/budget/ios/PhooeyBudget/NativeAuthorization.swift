@@ -8,7 +8,8 @@ enum NativeAuthorization {
     private static let failed = BudgetFailure("Couldn’t finish sign-in. Try again or use another method.")
 
     static func authorize(
-        _ method: BudgetProvider, _ options: JSON, _ second: Bool, controller: AuthorizationController
+        _ method: BudgetProvider, _ options: JSON, _ second: Bool, controller: AuthorizationController,
+        signup: Bool = false
     ) async throws -> JSON {
         if method == .passkey {
             return try await passkey(options, second: second, controller: controller)
@@ -19,6 +20,7 @@ enum NativeAuthorization {
             return ["identityToken": .string(try await google(options, nonce: nonce))]
         }
         let request = ASAuthorizationAppleIDProvider().createRequest()
+        if signup { request.requestedScopes = [.email] }
         request.nonce = nonce
         guard case .appleID(let credential) = try await controller.performRequest(request),
             let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) })

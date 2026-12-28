@@ -15,7 +15,7 @@ extension HostedSignIn.Step {
         case .signIn: "Welcome back"
         case .signUp: "Create an account"
         case .verifySignup, .verifyReset, .verifyEmail: "Check your email"
-        case .create: "Your details"
+        case .create, .providerProfile: "Your details"
         case .recover: "Forgot password?"
         case .reset: "Reset password"
         case .authenticator: "Authenticator code"
@@ -26,7 +26,7 @@ extension HostedSignIn.Step {
         case .signIn: "Sign In"
         case .recover, .signUp: "Send Code"
         case .verifyReset, .verifySignup, .verifyEmail, .authenticator: "Verify Code"
-        case .create: "Create Account"
+        case .create, .providerProfile: "Create Account"
         case .reset: "Reset Password"
         }
     }
@@ -106,7 +106,7 @@ struct Welcome: View {
                             .font(.subheadline).foregroundStyle(Color.budgetMuted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if stage == .create {
+                    if stage.needsName {
                         Text(
                             "By creating an account, you confirm you’re at least 18 and agree to the [Terms](https://legal.phooey.foo/terms/). Read our [Privacy Policy](https://legal.phooey.foo/privacy/)."
                         )
@@ -166,7 +166,9 @@ struct Welcome: View {
             .accessibilityElement(children: .ignore).accessibilityLabel("phooey! budget")
             Text(keyOnly ? "Verify with a security key" : stage.heading).font(.largeTitle.bold()).foregroundStyle(Color.budgetInk)
                 .accessibilityAddTraits(.isHeader)
-            if stage != .authenticator && (stage.needsCode || stage == .create || stage == .reset) {
+            if stage == .providerProfile, let address = auth?.providerEmail {
+                Text(address)
+            } else if stage != .authenticator && (stage.needsCode || stage == .create || stage == .reset) {
                 Text(email)
             } else if stage == .signIn, store.invitation != nil {
                 Text("Use the invited email address.")
@@ -200,13 +202,15 @@ struct Welcome: View {
                         .accessibilityIdentifier("verificationCode")
                 }
             }
-            if stage == .create {
+            if stage.needsName {
                 AuthField("Name", icon: "person") {
                     let prompt = Text(verbatim: textSize.isAccessibilitySize ? "Required" : "Name")
                         .foregroundColor(.budgetMuted)
                     TextField("Name", text: $name, prompt: prompt)
                         .textContentType(.name)
-                        .focused($field, equals: .name).submitLabel(.next).onSubmit { field = .password }
+                        .focused($field, equals: .name).submitLabel(stage.needsPassword ? .next : .done)
+                        .onSubmit { field = stage.needsPassword ? .password : nil }
+                        .accessibilityIdentifier("signupName")
                 }
             }
             if stage.needsPassword {
@@ -255,7 +259,11 @@ struct Welcome: View {
                 }
                 .accessibilityIdentifier("joinInvitation")
             }
-            Button("Back to Sign In") { reset(to: .signIn) }.frame(minHeight: 44)
+            if stage == .providerProfile {
+                Button("Back to Sign Up") { reset(to: .signUp) }.frame(minHeight: 44)
+            } else {
+                Button("Back to Sign In") { reset(to: .signIn) }.frame(minHeight: 44)
+            }
         }
     }
 
@@ -295,9 +303,13 @@ struct Welcome: View {
             if ProcessInfo.processInfo.arguments.contains("-holdProvider") {
                 try await Task.sleep(for: .seconds(30))
             }
+            if stage == .signUp && ProcessInfo.processInfo.arguments.contains("-newProvider") {
+                return ["identityToken": "testToken"]
+            }
             throw CancellationError()
         #else
-            return try await NativeAuthorization.authorize(method, options, second, controller: controller)
+            return try await NativeAuthorization.authorize(
+                method, options, second, controller: controller, signup: stage == .signUp)
         #endif
     }
 
@@ -311,7 +323,8 @@ struct Welcome: View {
             client = HostedSignIn(http: store.http)
         }
         auth = client
-        run(provider: method) { try await apply(client.provider(method, authorize: authorize)) }
+        let signup = stage == .signUp
+        run(provider: method) { try await apply(client.provider(method, signup: signup, authorize: authorize)) }
     }
 
     private func submit(_ step: HostedSignIn.Step) {

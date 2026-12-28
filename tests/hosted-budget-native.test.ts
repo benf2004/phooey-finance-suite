@@ -41,9 +41,11 @@ async function native() {
   const melody = vi.fn(async (req: Request) => {
     expect(req.url).toBe("https://finance-internal.invalid/account");
     expect(req.redirect).toBe("manual");
-    const info = (await req.json()) as { subject: string };
+    const info = (await req.json()) as { subject: string; action: string };
     expect(info).toEqual({
-      action: "provider-login",
+      ...(info.action === "provider-signup"
+        ? { action: "provider-signup", email: "new@example.test" }
+        : { action: "provider-login" }),
       provider: expect.stringMatching(/^(apple|google)$/),
       subject: info.subject,
     });
@@ -96,9 +98,10 @@ async function native() {
     })
       .setProtectedHeader({ alg: "RS256", kid: "test" })
       .sign(signingKey);
-    return (entry = nonce) =>
+    return (entry = nonce, signup = false) =>
       post("budget/" + name + "/finish", entry + "; " + cookie(options), {
         identityToken,
+        ...(signup ? { signup: true } : {}),
       });
   };
   const enroll = async (role: "primary" | "second") => {
@@ -118,7 +121,7 @@ async function native() {
     sql.exec("DELETE FROM sessions");
     return key;
   };
-  const exchange = async (res: Response) => {
+  const exchange = async (res: Response, customer = "owner") => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ next: portal + "/cloud/budget" });
     const handoff = await request(portal + "/cloud/budget", {
@@ -143,7 +146,7 @@ async function native() {
     expect((await redeem()).status).toBe(400);
     expect(
       sql.prepare("SELECT customer FROM sessions WHERE audience=?").all(budget),
-    ).toEqual([{ customer: "owner" }]);
+    ).toEqual([{ customer }]);
   };
   return { env, sql, request, nonce, provider, melody, post, enroll, exchange };
 }
@@ -166,6 +169,146 @@ it.each(["apple", "google"] as const)(
     expect(melody).toHaveBeenCalledTimes(1);
   },
 );
+const newIdentity = {
+  sub: "first-time",
+  email: "New@example.test",
+  email_verified: true,
+};
+const signupPath = "budget/signup";
+const profile = { displayName: "Rain" };
+it.each(["apple", "google"] as const)(
+  "creates a new %s identity after profile confirmation and exchanges the original Budget proof",
+  async (name) => {
+    const { provider, melody, post, nonce, sql, exchange } = await native();
+    const start = await provider(name, {
+      ...newIdentity,
+      email_verified: name === "apple" ? "true" : true,
+    });
+    const pending = await start(nonce, true);
+    expect(await pending.json()).toEqual({
+      next: "/cloud/security/budget/signup",
+      email: "new@example.test",
+    });
+    expect(melody).not.toHaveBeenCalled();
+    expect(sql.prepare("SELECT id FROM customers").all()).toEqual([
+      { id: "owner" },
+    ]);
+    expect(sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+    const cookies = nonce + "; " + cookie(pending);
+    for (const invalid of [
+      { displayName: " " },
+      { ...profile, email: "owner@example.test" },
+    ])
+      expect((await post(signupPath, cookies, invalid)).status).toBe(400);
+    const result = await post(signupPath, cookies, profile);
+    expect(result.status).toBe(200);
+    expect(melody).toHaveBeenCalledTimes(1);
+    const row = sql
+      .prepare("SELECT id,display_name,email FROM customers WHERE subject=?")
+      .get(socialAccounts[name].issuer + "|first-time")!;
+    expect(row).toMatchObject({
+      display_name: "Rain",
+      email: "new@example.test",
+    });
+    expect((await post(signupPath, cookies, profile)).status).toBe(400);
+    const returning = await (await provider(name, { sub: newIdentity.sub }))();
+    expect(await returning.json()).toEqual({ next: portal + "/cloud/budget" });
+    expect(
+      sql
+        .prepare("SELECT id FROM customers WHERE email='new@example.test'")
+        .all(),
+    ).toEqual([{ id: row.id }]);
+    await exchange(result, String(row.id));
+  },
+);
+
+it("requires explicit signup and a unique verified email for a new provider subject", async () => {
+  const { provider, nonce, melody, sql } = await native();
+  expect((await (await provider("google", newIdentity))()).status).toBe(403);
+  for (const change of [
+    { email_verified: false },
+    { email_verified: "false" },
+    { email: "invalid" },
+    { email: undefined },
+  ]) {
+    const finish = await provider("apple", { ...newIdentity, ...change });
+    expect((await finish(nonce, true)).status).toBe(403);
+  }
+  sql
+    .prepare("INSERT INTO login_identity_emails VALUES (?,?)")
+    .run(socialAccounts.apple.issuer + "|linked", "private@example.test");
+  for (const email of ["Owner@example.test", "PRIVATE@example.test"]) {
+    const finish = await provider("google", { ...newIdentity, email });
+    expect((await finish(nonce, true)).status).toBe(409);
+  }
+  sql
+    .prepare(
+      "INSERT INTO retired_budget_login_subjects(subject,personal) VALUES (?, 'owner')",
+    )
+    .run(socialAccounts.apple.issuer + "|first-time");
+  expect(
+    (await (await provider("apple", newIdentity))(nonce, true)).status,
+  ).toBe(403);
+  expect(melody).not.toHaveBeenCalled();
+  expect(sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+});
+
+it("blocks an email claimed while the native profile form was open", async () => {
+  const { provider, post, nonce, sql } = await native();
+  const pending = await (await provider("apple", newIdentity))(nonce, true);
+  sql
+    .prepare("INSERT INTO login_identity_emails VALUES (?,?)")
+    .run(socialAccounts.google.issuer + "|linked", "NEW@example.test");
+  const result = await post(
+    signupPath,
+    nonce + "; " + cookie(pending),
+    profile,
+  );
+  expect(result.status).toBe(409);
+  expect(sql.prepare("SELECT id FROM customers").all()).toEqual([
+    { id: "owner" },
+  ]);
+  expect(sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+});
+
+it("rejects a different Budget start, expiry, and unavailable private profiles", async () => {
+  const { provider, post, nonce, melody, sql } = await native();
+  const pending = async () =>
+    cookie(await (await provider("google", newIdentity))(nonce, true));
+  expect((await post(signupPath, await pending(), profile)).status).toBe(403);
+  const expired = await pending();
+  sql.exec(
+    "UPDATE challenges SET expires=0 WHERE audience='budget-ios-signup'",
+  );
+  expect((await post(signupPath, nonce + "; " + expired, profile)).status).toBe(
+    400,
+  );
+  expect(melody).not.toHaveBeenCalled();
+  melody.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  expect(
+    (await post(signupPath, nonce + "; " + (await pending()), profile)).status,
+  ).toBe(403);
+  const stale = await pending();
+  sql.exec(
+    "DELETE FROM challenges WHERE audience LIKE 'budget-native-start:%'",
+  );
+  expect((await post(signupPath, nonce + "; " + stale, profile)).status).toBe(
+    400,
+  );
+  expect(sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+  expect(sql.prepare("SELECT id FROM customers").all()).toEqual([
+    { id: "owner" },
+  ]);
+});
+
+it("keeps existing linked logins on the second-factor path during signup", async () => {
+  const { provider, nonce, enroll, sql } = await native();
+  await enroll("second");
+  const result = await (await provider("apple"))(nonce, true);
+  expect(await result.json()).toEqual({ next: "/cloud/security/verify" });
+  expect(sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+});
+
 it("requires an app start, a matching attempt and a verified provider token", async () => {
   const { provider, post, melody, sql } = await native();
   expect((await post("budget/apple/options")).status).toBe(400);

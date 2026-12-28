@@ -64,6 +64,32 @@
             XCTAssertFalse(app.buttons["signIn.google"].exists)
         }
 
+        @MainActor func testCreateAccountWithAppleAndGoogle() {
+            for method in ["apple", "google"] {
+                let app = launch(["-newProvider"])
+                app.buttons["Sign up"].tap()
+                app.buttons["signIn." + method].tap()
+                let name = app.textFields["signupName"]
+                XCTAssertTrue(name.waitForExistence(timeout: 5))
+                if method == "apple" {
+                    app.buttons["Back to Sign Up"].tap()
+                    XCTAssertTrue(app.buttons["joinInvitation"].waitForExistence(timeout: 5))
+                    app.buttons["signIn.apple"].tap()
+                    XCTAssertTrue(name.waitForExistence(timeout: 5))
+                }
+                XCTAssertTrue(app.staticTexts["provider@example.test"].exists)
+                XCTAssertFalse(app.textFields["verificationCode"].exists)
+                XCTAssertFalse(app.secureTextFields["signInPassword"].exists)
+                XCTAssertEqual(app.buttons["signInSubmit"].label, "Create Account")
+                capture(app, "SignupDetails-" + method)
+                name.tap()
+                name.typeText("Rain\n")
+                app.buttons["signInSubmit"].tap()
+                XCTAssertTrue(app.buttons["Household"].firstMatch.waitForExistence(timeout: 10))
+                app.terminate()
+            }
+        }
+
         @MainActor func testWelcomeAndSignUp() {
             let app = launch()
             for method in ["apple", "google", "passkey"] {

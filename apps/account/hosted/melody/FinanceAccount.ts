@@ -60,13 +60,25 @@ export async function financeAccount(c: Context<typeConfig.Context>) {
     const { DB, KV } = c.env
     // The private gateway has verified the provider signature, audience and nonce.
     // Login checks never provision a profile or search by email.
-    if (action === 'provider-login') {
+    if (action === 'provider-login' || action === 'provider-signup') {
       const { subject, provider } = body
       if (typeof subject !== 'string' || !subject || subject.length > 255 ||
           (provider !== 'apple' && provider !== 'google')) return stale()
-      const profile = provider === 'apple'
+      let profile = provider === 'apple'
         ? await userModel.getAppleUserByAppleId(DB, subject)
         : await userModel.getGoogleUserByGoogleId(DB, subject)
+      if (action === 'provider-signup') {
+        if (!email || (profile && address(profile.email) !== email)) return stale()
+        if (!profile) {
+          profile = await userModel.create(DB, {
+            authId: crypto.randomUUID(), email, emailVerified: 1, password: null,
+            otpSecret: cryptoUtil.genOtpSecret(), orgSlug: '', locale: 'en',
+            socialAccountId: subject,
+            socialAccountType: provider === 'apple' ? userModel.SocialAccountType.Apple : userModel.SocialAccountType.Google,
+            firstName: null, lastName: null,
+          })
+        }
+      }
       if (!profile?.isActive || !profile.emailVerified || !profile.email || profile.socialAccountId !== subject) return stale()
       return c.json({ subject })
     }
