@@ -151,6 +151,7 @@ it("checks Apple's status, preserves the trial and never transfers a restore", a
       expect(url).toBe(
         "https://api.storekit-sandbox.apple.com/inApps/v1/subscriptions/123",
       );
+      expect(init?.redirect).toBe("manual");
       expect(new Headers(init?.headers).get("Authorization")).toMatch(
         /^Bearer /,
       );
@@ -175,6 +176,16 @@ it("checks Apple's status, preserves the trial and never transfers a restore", a
         ],
       });
     });
+  fetch.mockResolvedValueOnce(Response.redirect("https://example.invalid/"));
+  await expect(syncApple(env, "123", "owner")).rejects.toThrow(
+    "verify your purchase",
+  );
+  fetch.mockRejectedValueOnce(new TypeError("Network unavailable"));
+  await expect(syncApple(env, "123", "owner")).rejects.toThrow(
+    "verify your purchase",
+  );
+  expect(current().apple_until).toBe(0);
+  fetch.mockClear();
   await expect(syncApple(env, "123", "another")).rejects.toThrow(
     "original account",
   );

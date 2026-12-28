@@ -122,14 +122,16 @@ export async function syncApple(
     environment === "Sandbox"
       ? "api.storekit-sandbox.apple.com"
       : "api.storekit.apple.com";
+  // Workers rejects redirect: "error". Never forward the bearer token to
+  // another URL. A manual 3xx fails the same check as any other non-2xx.
   const response = await fetch(
     "https://" + host + "/inApps/v1/subscriptions/" + original,
-    { headers: { Authorization: "Bearer " + token }, redirect: "error" },
-  );
+    { headers: { Authorization: "Bearer " + token }, redirect: "manual" },
+  ).catch(() => null);
   assert(
-    response.ok,
+    response?.ok,
     502,
-    "Could not confirm the App Store purchase. Try restoring purchases.",
+    "Could not verify your purchase with Apple. Try Restore Purchases before subscribing again.",
   );
   const status = z
     .object({
