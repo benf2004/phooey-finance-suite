@@ -69,6 +69,13 @@ for (const file of [
   });
 }
 
+test("the Terms direct readers to checkout without quoting fixed prices", async () => {
+  const html = await readFile(new URL("terms/index.html", dist), "utf8");
+  assert.doesNotMatch(html, /(?:[$€£]|\bUSD)\s*\d|\d\s*(?:USD|dollars?)\b/i);
+  assert.match(html, /vary by platform/);
+  assert.match(html, /at checkout/i);
+});
+
 test("the Terms explain the limits of legal advice and tax estimates", async () => {
   const html = await readFile(new URL("terms/index.html", dist), "utf8");
   assert.match(html, /href="#advice"/);

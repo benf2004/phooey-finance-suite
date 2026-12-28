@@ -12,7 +12,7 @@ const pages = [
   [
     "terms",
     "Terms of Service",
-    "Review membership, pricing, automatic renewal, cancellation and refunds.",
+    "Review membership, billing, automatic renewal, cancellation and refunds.",
   ],
   [
     "contact",
