@@ -1,4 +1,5 @@
 #if DEBUG && targetEnvironment(simulator)
+    import UIKit
     import XCTest
 
     final class AuthenticationUITests: XCTestCase {
@@ -62,6 +63,47 @@
             XCTAssertTrue(app.textFields["verificationCode"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["signIn.apple"].exists)
             XCTAssertFalse(app.buttons["signIn.google"].exists)
+        }
+
+        @MainActor private func startEmailVerification() -> XCUIApplication {
+            let app = launch()
+            app.buttons["Sign up"].tap()
+            let email = app.textFields["signInEmail"]
+            email.tap()
+            email.typeText("rain@example.test")
+            app.buttons["signInSubmit"].tap()
+            let code = app.textFields["verificationCode"]
+            XCTAssertTrue(code.waitForExistence(timeout: 5))
+            return app
+        }
+
+        @MainActor func testSignUpVerificationCode() {
+            let app = startEmailVerification()
+            let code = app.textFields["verificationCode"]
+            capture(app, "Check your email")
+            code.tap()
+            code.typeText("01")
+            capture(app, "Partial code")
+            code.typeText(XCUIKeyboardKey.delete.rawValue)
+            XCTAssertEqual(code.value as? String, "0")
+            code.typeText("193456")
+            XCTAssertEqual(code.value as? String, "019345")
+            code.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.5)).tap()
+            code.typeText("2")
+            XCTAssertEqual(code.value as? String, "012345")
+            app.buttons["signInSubmit"].tap()
+            XCTAssertTrue(app.textFields["signupName"].waitForExistence(timeout: 5))
+        }
+
+        @MainActor func testPasteVerificationCode() {
+            let app = startEmailVerification()
+            let code = app.textFields["verificationCode"]
+            UIPasteboard.general.setItems([["public.utf8-plain-text": "Code 012-345"]], options: [.localOnly: true])
+            code.tap()
+            code.typeText("9")
+            code.press(forDuration: 1)
+            app.menuItems["Paste"].tap()
+            XCTAssertEqual(code.value as? String, "012345")
         }
 
         @MainActor func testCreateAccountWithAppleAndGoogle() {
