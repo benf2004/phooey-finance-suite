@@ -772,26 +772,33 @@ private struct FundingEstimate: View {
 
     var body: some View {
         Section {
-            if let issue {
-                Text(issue).foregroundStyle(.secondary)
-            } else if !summary.isNull {
-                LabeledContent("Protected through", value: dayLabel(summary["through"].string))
-                if summary["shortfall"].int > 0 {
-                    PlanValue("Shortfall", summary["shortfall"].int).foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 12) {
+                if let issue {
+                    Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                } else if !summary.isNull {
+                    LabeledContent("Protected through", value: dayLabel(summary["through"].string))
+                        .accessibilityIdentifier("plan.protectedThrough")
+                    Divider()
+                    if summary["shortfall"].int > 0 {
+                        PlanValue("Shortfall", summary["shortfall"].int).foregroundStyle(.red)
+                    } else {
+                        PlanValue("Available to set aside", summary["available"].int)
+                    }
                 } else {
-                    PlanValue("Available to set aside", summary["available"].int)
+                    ProgressView("Estimating available cash…")
                 }
-            } else {
-                ProgressView()
             }
-        }
-        .task(id: candidate) {
-            issue = nil
-            summary = .null
-            do {
-                try await Task.sleep(for: .milliseconds(200))
-                summary = try store.previewPlan(candidate)["envelope"]
-            } catch is CancellationError {} catch { issue = error.localizedDescription }
+            .padding(.vertical, 4)
+            .task(id: candidate) {
+                issue = nil
+                summary = .null
+                do {
+                    try await Task.sleep(for: .milliseconds(200))
+                    let estimate = try store.previewPlan(candidate)["envelope"]
+                    guard !estimate.isNull else { throw BudgetFailure("The funding estimate is unavailable.") }
+                    summary = estimate
+                } catch is CancellationError {} catch { issue = error.localizedDescription }
+            }
         }
     }
 }

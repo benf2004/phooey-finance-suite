@@ -41,7 +41,8 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["Cancel"])
         tap(app.buttons["plan.funding"])
         XCTAssertTrue(app.navigationBars["Funding"].waitForExistence(timeout: 6))
-        _ = app.staticTexts["Protected through"].firstMatch.waitForExistence(timeout: 3)
+        let estimate = app.descendants(matching: .any)["plan.protectedThrough"].firstMatch
+        XCTAssertTrue(estimate.waitForExistence(timeout: 6))
         capture("Funding")
         let days = app.textFields["plan.days"].firstMatch
         tap(days)
