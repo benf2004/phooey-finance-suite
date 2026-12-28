@@ -44,16 +44,14 @@ export function scanBudget(env: Env, db: D1Database, householdId: string) {
             settings?.ignored ? JSON.parse(settings.ignored).map(aliasKey) : [],
           );
           return {
-            domains: rows
-              .filter((p) => !p.logo && p.domain)
-              .map((p) => p.domain!),
-            saved: rows.filter((p) => !p.logo && !p.domain).map((p) => p.name),
+            domains: rows.filter((p) => p.domain).map((p) => p.domain!),
+            saved: rows.filter((p) => !p.domain).map((p) => p.name),
             resolve: ({ label, ref }) => {
               if (!label || ignored.has(aliasKey(label))) return "";
               const match = resolvePayee(rows, label, "budget");
               if (match.ambiguous) return "";
               const payee = rows.find((p) => p.id === ref) || match.payee;
-              return payee?.logo || payee?.domain ? "" : payee?.name || label;
+              return payee?.domain ? "" : payee?.name || label;
             },
           };
         },
@@ -89,13 +87,11 @@ export async function budgetIcons(env: Env, db: D1Database, names: string[]) {
     catalog,
     names.map((name, i) => {
       const p = entries[i];
-      return p?.domain || p?.logo ? "" : p?.name || name;
+      return p?.domain ? "" : p?.name || name;
     }),
   );
   const domains = [
-    ...new Set(
-      entries.flatMap((p) => (p?.domain && !p.logo ? [p.domain] : [])),
-    ),
+    ...new Set(entries.flatMap((p) => (p?.domain ? [p.domain] : []))),
   ];
   if (domains.length) {
     const { results } = await catalog
@@ -106,7 +102,7 @@ export async function budgetIcons(env: Env, db: D1Database, names: string[]) {
       .all<{ domain: string; asset: string | null }>();
     const assets = new Map(results.map((row) => [row.domain, row.asset]));
     entries.forEach((p, i) => {
-      if (p?.domain && !p.logo) icons[i] = assets.get(p.domain) ?? null;
+      if (p?.domain) icons[i] = assets.get(p.domain) ?? null;
     });
   }
   return icons;
@@ -118,7 +114,7 @@ export async function hasBudgetDomain(db: D1Database, domain: string) {
       .prepare(
         "SELECT 1 FROM budget_records WHERE ledger=" +
           activeLedger +
-          " AND collection='payees' AND body->>'domain'=? AND body->>'logo' IS NULL LIMIT 1",
+          " AND collection='payees' AND body->>'domain'=? LIMIT 1",
       )
       .bind(domain)
       .first(),

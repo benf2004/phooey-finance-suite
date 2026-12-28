@@ -446,8 +446,7 @@ private struct PayeeEditor: View {
                         choices: Ledger.categories(store.data["categories"].array, date: store.today))
                     LedgerField("Tags", $tags, hint: "Separate with commas")
                     LedgerField("Location", $item.ledgerString("location"))
-                    LedgerField("Website", $item.ledgerString("domain"), hint: "Paste URL", keyboard: .URL)
-                    LedgerField("Logo URL", $item.ledgerString("logo"), hint: "https://", keyboard: .URL)
+                    LedgerField("Website", $item.ledgerString("domain"), hint: "example.com or paste a URL", keyboard: .URL)
                 }
             }.disabled(!store.online || !store.canEdit)
 

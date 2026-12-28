@@ -263,16 +263,14 @@ function PayeeDetails({
           )}
         />
         {review}
-        <Field
-          label="Website for icon"
-          hint="Paste a URL or leave blank for automatic matching."
-        >
+        <Field label="Website">
           <input
+            inputMode="url"
             autoCapitalize="none"
             spellCheck="false"
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
-            placeholder="example.com"
+            placeholder="example.com or paste a URL"
           />
         </Field>
         <div className="pf-caption">

@@ -231,21 +231,11 @@ function PayeeDetails({
           <details className="dialog-fold">
             <summary>
               <Tags aria-hidden="true" color="#8851dd" />
-              Tags, location &amp; icon
+              Tags, location &amp; website
             </summary>
             <div className="stack">
+              <TagField value={tags} onChange={tag} label="Default tags" />
               <div className="pair">
-                <label>
-                  Website for icon
-                  <input
-                    placeholder="example.com or URL"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={p.domain ?? ""}
-                    onChange={(e) => set({ ...p, domain: e.target.value })}
-                  />
-                </label>
-                <TagField value={tags} onChange={tag} label="Default tags" />
                 <label>
                   Location
                   <input
@@ -256,22 +246,17 @@ function PayeeDetails({
                   />
                 </label>
                 <label>
-                  Logo URL
+                  Website
                   <input
-                    type="url"
-                    placeholder="https://"
-                    value={p.logo ?? ""}
-                    onChange={(e) =>
-                      set({ ...p, logo: e.target.value || undefined })
-                    }
+                    inputMode="url"
+                    placeholder="example.com or paste a URL"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={p.domain ?? ""}
+                    onChange={(e) => set({ ...p, domain: e.target.value })}
                   />
                 </label>
               </div>
-              {p.logo && /^https?:\/\//i.test(p.logo) && (
-                <a href={p.logo} rel="noopener noreferrer" target="_blank">
-                  View logo
-                </a>
-              )}
             </div>
           </details>
         </fieldset>

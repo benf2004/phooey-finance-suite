@@ -359,7 +359,7 @@ private struct FinancePayeeEditor: View {
                             ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
                         }.pickerStyle(.navigationLink)
                         NamedField("Tags, separated by commas", text: $tags)
-                        NamedField("Website or URL", text: $item.domain)
+                        NamedField("Website", text: $item.domain)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                 }

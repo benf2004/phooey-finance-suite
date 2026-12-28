@@ -1,5 +1,9 @@
 import { dispatchHistory } from "../packages/merchant-icons/history";
-import { merchantUpgrade } from "../scripts/merchant-shard-upgrade.mts";
+import { readFileSync } from "node:fs";
+import {
+  budgetIconRescan,
+  merchantUpgrade,
+} from "../scripts/merchant-shard-upgrade.mts";
 import { template } from "../scripts/shard-schema.mts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { app, gatewayFixture, sqlite } from "./fixtures/hosted";
@@ -217,6 +221,7 @@ it("resumes history, captures edits behind the cursor and deduplicates across bo
   expect(labels).toEqual([
     "Another Market",
     name,
+    "Custom Cafe",
     "Future Bistro",
     "Hidden Valley Grocers",
     "Rare Bakery",
@@ -229,6 +234,89 @@ it("resumes history, captures edits behind the cursor and deduplicates across bo
   f.raw.close();
   b.raw.close();
 });
+it("rechecks previously skipped Budget payees without fetching or deleting old logo URLs", async () => {
+  const b = sqlite("apps/budget/migrations");
+  const budget = { ...env, DB: b, JOBS: { send } } as unknown as Env;
+  const saved = JSON.stringify({
+    id: "shop",
+    name,
+    aliases: ["Bank label"],
+    logo: "https://legacy.example.org/private.png",
+  });
+  b.raw.exec(
+    "INSERT INTO budget_identity(singleton,household) VALUES(1,'local')",
+  );
+  b.raw
+    .prepare(
+      "INSERT INTO budget_records(collection,record_id,body) VALUES('payees','shop',?)",
+    )
+    .run(saved);
+  b.raw.exec("INSERT INTO merchant_scan VALUES(1,NULL,8)");
+  b.raw.exec(
+    readFileSync(
+      "apps/budget/migrations/0010_payee_icon_discovery.sql",
+      "utf8",
+    ),
+  );
+  expect(
+    b.raw.prepare("SELECT cursor,version FROM merchant_scan").get(),
+  ).toEqual({ cursor: "", version: 9 });
+  await scanBudget(budget, budget.DB!, "local");
+  expect(
+    db.raw.prepare("SELECT name FROM merchants WHERE state='search'").all(),
+  ).toEqual([{ name }]);
+  const { id } = db.raw
+    .prepare("SELECT id FROM merchants WHERE name=?")
+    .get(name)!;
+  await review(d1, String(id), 1, "approve", domain);
+  network.mockImplementationOnce(missing).mockImplementationOnce(logo);
+  await work(env);
+  const icons = await budgetIcons(budget, budget.DB!, [name, "Bank label"]);
+  expect(icons[0]).toBeTruthy();
+  expect(icons[1]).toBe(icons[0]);
+  expect(
+    network.mock.calls.map(([url]) => String(url)).join(" "),
+  ).not.toContain("legacy.example.org");
+  expect(
+    b.raw
+      .prepare("SELECT body FROM budget_records WHERE record_id='shop'")
+      .get()?.body,
+  ).toBe(saved);
+  b.raw.close();
+});
+
+it("restarts only affected Budget shard cells and invalidates in-flight scans", () => {
+  const cells = ["a".repeat(16), "b".repeat(16)];
+  for (const cell of cells) {
+    const ns = "px_" + cell + "_";
+    for (const sql of template("budget").namespace(cell)) db.raw.exec(sql);
+    db.raw
+      .prepare(
+        "INSERT INTO " +
+          ns +
+          "budget_records(collection,record_id,body) VALUES('payees','shop',?)",
+      )
+      .run(
+        JSON.stringify(
+          cell === cells[0]
+            ? { logo: "https://legacy.example.org/icon.png" }
+            : { domain },
+        ),
+      );
+    db.raw.exec("INSERT INTO " + ns + "merchant_scan VALUES(1,'partial',2)");
+  }
+  db.raw.exec(budgetIconRescan(cells));
+  const states = cells.map((cell) =>
+    db.raw
+      .prepare("SELECT cursor,version FROM px_" + cell + "_merchant_scan")
+      .get(),
+  );
+  expect(states).toEqual([
+    { cursor: "", version: 3 },
+    { cursor: "partial", version: 2 },
+  ]);
+});
+
 it("keeps Budget domains and aliases local and checks the active household before serving", async () => {
   const b = sqlite("apps/budget/migrations");
   const budget = { ...env, DB: b, JOBS: { send } } as unknown as Env;
@@ -245,6 +333,7 @@ it("keeps Budget domains and aliases local and checks the active household befor
       id: "one",
       name,
       domain,
+      logo: "https://legacy.example.org/logo.png",
       aliases: ["Unlisted Cafe"],
       aliasModes: { "Unlisted Cafe": "contains" },
     }),
