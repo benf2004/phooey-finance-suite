@@ -66,11 +66,44 @@ describe('Finance account service', () => {
     for (const input of [signup, signup, login]) {
       expect(await (await post(input)).json()).toEqual({ subject: signup.subject })
     }
-    expect((await post({ ...signup, email: 'another@example.test' })).status).toBe(409)
+    if (provider === 'Google') {
+      expect((await post({ ...signup, email: 'another@example.test' })).status).toBe(409)
+    }
     expect(db.prepare('SELECT email,emailVerified,password,socialAccountType,socialAccountId FROM "user"').all())
       .toEqual([{ email, emailVerified: 1, password: null, socialAccountType: provider, socialAccountId: signup.subject }])
     db.exec('UPDATE "user" SET isActive=0')
     expect((await post(signup)).status).toBe(409)
+  })
+
+  it.each([
+    ['prior@privaterelay.appleid.com', 1],
+    ['prior@example.test', 1],
+    [email, 0],
+    [null, 0],
+  ] as const)('refreshes the same Apple subject during signup (previous email %s, verified %i)', async (prior, verified) => {
+    db.prepare(`INSERT INTO "user" (authId,email,emailVerified,socialAccountType,socialAccountId)
+      VALUES (?, ?, ?, 'Apple', 'returning')`).run(authId, prior, verified)
+    db.prepare(`INSERT INTO "user" (authId,email,emailVerified,password)
+      VALUES ('separate', ?, 0, 'unchanged')`).run(email)
+    const signup = { action: 'provider-signup', provider: 'apple', subject: 'returning', email }
+    expect((await post({ ...signup, email: '' })).status).toBe(409)
+    await post({ ...signup, action: 'provider-login' })
+    const get = () => db.prepare('SELECT email,emailVerified FROM "user" WHERE authId=?').get(authId)
+    expect(get()).toEqual({ email: prior, emailVerified: verified })
+    for (const attempt of [signup, signup, { ...signup, action: 'provider-login' }]) {
+      expect(await (await post(attempt)).json()).toEqual({ subject: 'returning' })
+    }
+    expect(get()).toEqual({ email, emailVerified: 1 })
+    expect(db.prepare('SELECT authId,password,emailVerified FROM "user" WHERE authId<>?').all(authId))
+      .toEqual([{ authId: 'separate', password: 'unchanged', emailVerified: 0 }])
+  })
+
+  it.each(['isActive=0', "linkedAuthId='other'", "password='existing'"])('blocks Apple profile refresh with %s', async change => {
+    db.prepare(`INSERT INTO "user" (authId,email,emailVerified,socialAccountType,socialAccountId)
+      VALUES (?, 'prior@example.test', 1, 'Apple', 'returning')`).run(authId)
+    db.exec('UPDATE "user" SET ' + change)
+    expect((await post({ action: 'provider-signup', provider: 'apple', subject: 'returning', email })).status).toBe(409)
+    expect(db.prepare('SELECT email FROM "user"').all()).toEqual([{ email: 'prior@example.test' }])
   })
 
   it('notifies the owner after a social method changes without emailing credentials', async () => {
