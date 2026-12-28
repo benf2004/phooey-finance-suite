@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { customer, startIdentity } from "../apps/account/src/control";
+import { challenge, customer, startIdentity } from "../apps/account/src/control";
 import { app, fixture, market } from "./fixtures/hosted";
 
 const email = "new@example.test";
@@ -70,6 +70,8 @@ async function signupProxy(path = "/cloud/signup", link = false) {
     });
   return {
     sent,
+    env,
+    loginCookie: headers.Cookie,
     request,
     post,
     callback,
@@ -81,6 +83,33 @@ async function signupProxy(path = "/cloud/signup", link = false) {
 }
 
 const send = { action: "send" };
+
+it("only routes email before verification during a live native Budget login", async () => {
+  const fields = { action: "continue", email: "  New@EXAMPLE.test ", financeExisting: true };
+  for (const next of ["/invoicer/", "/cloud/budget"]) {
+    const f = await signupProxy("/cloud/start?next=" + next);
+    f.env.BUDGET_ORIGIN = "https://budget.phooey.foo";
+    const audience = "budget-native-start:" + f.env.BUDGET_ORIGIN;
+    const nonce = await challenge(f.env, audience, {});
+    const headers = { Cookie: f.loginCookie + "; __Host-phooey_budget_nonce=" + nonce };
+    expect((await f.post(fields)).status).toBe(410);
+    if (next !== "/cloud/budget") {
+      expect((await f.post(fields, headers)).status).toBe(410);
+      expect(f.sent).toHaveLength(0);
+      continue;
+    }
+    expect((await f.post(fields, headers)).status).toBe(200);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0].headers.has("cookie")).toBe(false);
+    const forwarded = await f.sent[0].json();
+    expect(forwarded).toMatchObject({ action: "continue", email });
+    expect(forwarded).not.toHaveProperty("financeExisting");
+    f.sql.prepare("UPDATE challenges SET expires=0 WHERE audience=?").run(audience);
+    expect((await f.post(fields, headers)).status).toBe(400);
+    expect(f.sent).toHaveLength(1);
+  }
+});
+
 const verify = {
   action: "verify",
   challenge: "challenge",

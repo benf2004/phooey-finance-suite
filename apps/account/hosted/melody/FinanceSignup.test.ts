@@ -73,8 +73,8 @@ const exchange = (code: string) => app.request(OauthRoute.Token, {
   }).toString(),
 }, mock(db))
 
-async function begin() {
-  const result = await send({ email: '  New@Example.test ' })
+async function begin(action = 'send') {
+  const result = await send({ action, email: '  New@Example.test ' })
   expect(result.status).toBe(200)
   expect(result.headers.get('Cache-Control')).toBe('no-store')
   const data = await result.json() as { challenge: string }
@@ -212,6 +212,20 @@ describe('Finance email signup', () => {
     expect((await signup({ ...profile, password, emailVerified: true })).ok).toBe(false)
     expect(await (await verify({ ...form, mfaCode: wrongCode(form.mfaCode) })).text()).toBe(RequestError.WrongCode)
     expect(user()).toBeUndefined()
+  })
+
+  it('routes Budget password users without sending signup mail or authorizing a session', async () => {
+    const { form } = await begin('continue')
+    expect((await signup(await verifiedForm(form))).ok).toBe(true)
+    vi.mocked(fetch).mockClear()
+    for (let i = 0; i < 9; i++) {
+      const result = await signup({ action: 'continue' })
+      expect(result.headers.get('Cache-Control')).toBe('no-store')
+      expect(await result.json()).toEqual({ signIn: true })
+    }
+    expect((await signup({ action: 'continue' })).status).toBe(429)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(db.prepare('SELECT count(*) AS n FROM finance_signup WHERE proof IS NULL').get()).toEqual({ n: 9 })
   })
 
   it('creates one verified account after confirmation, returns both names and allows normal sign-in', async () => {

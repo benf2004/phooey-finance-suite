@@ -3,7 +3,7 @@ import Foundation
 import Network
 
 /// A connection is an HTTPS origin and, for the combined suite, a fixed mount point.
-/// No endpoint is taken from an API response or a pasted invitation.
+/// No endpoint is taken from an API response.
 struct BudgetServer: Equatable, Sendable, Codable {
     let origin: String
     let mount: String

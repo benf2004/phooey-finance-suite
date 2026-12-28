@@ -2,6 +2,10 @@ import Foundation
 import Network
 import Observation
 
+enum BudgetEntry {
+    case newAccount, restore, signIn
+}
+
 @MainActor @Observable final class BudgetStore {
     private(set) var data: JSON = .null
     private(set) var result: JSON = .null
@@ -36,7 +40,13 @@ import Observation
     private(set) var restored = false
     private(set) var purchases = BudgetPurchases()
     var error: String?
-    var invitation: String?
+    private(set) var openingTrial = false
+    private(set) var pendingRestore = false
+
+    func takeRestoreRequest() -> Bool {
+        defer { pendingRestore = false }
+        return pendingRestore
+    }
     var day = isoDay(.now) {
         didSet {
             guard oldValue != day, !data.isNull else { return }
@@ -179,6 +189,7 @@ import Observation
         clearSelection()
         authenticated = false
         purchases = BudgetPurchases()
+        pendingRestore = false
         credential = nil
         session = .null
         vault.clear()
@@ -187,7 +198,6 @@ import Observation
     private func authorize(_ key: Credential) {
         server = key.server
         credential = key
-        if !server.isHosted { invitation = nil }
         authenticated = true
         waitingForRenewal = key.expires <= .now && key.canRenew
         expiry?.cancel()
@@ -238,7 +248,7 @@ import Observation
     }
     /// The password or installation key never leaves the authentication client.
     /// Persist the session and any device key only after verifying the user.
-    func signIn(_ value: Credential) async throws {
+    func signIn(_ value: Credential, entry: BudgetEntry = .signIn) async throws {
         try Task.checkCancellation()
         guard !busy, !signedIn, value.validToken else {
             throw BudgetFailure("Sign-in expired. Start again.")
@@ -252,10 +262,23 @@ import Observation
         try validate(next, for: key)
         key.user = next["userId"].string
         try vault.save(key)
+        let hostedEntry = key.server.isHosted ? entry : .signIn
+        openingTrial = hostedEntry == .newAccount && next["households"].array.isEmpty
+        defer { openingTrial = false }
         authorize(key)
         online = true
         do {
             try await loadAccess(verified: next)
+            if openingTrial {
+                // Returning users can also have zero households. Only a new
+                // account may start automatically, subject to server eligibility.
+                let status = try await plan()
+                guard status["eligible"].bool else { return }
+                _ = try await plan(["action": "start"])
+                try await loadAccess()
+            } else if hostedEntry == .restore {
+                pendingRestore = true
+            }
         } catch let error as URLError where showsConnectionRecovery(error) {
             // The signed-in root presents a persistent retry action.
         } catch {
@@ -268,7 +291,6 @@ import Observation
         let user = key?.user ?? session["userId"].string
         let previous = local
         lock()
-        invitation = nil
         online = true
         if !user.isEmpty {
             do { try previous.prune(user, keeping: []) } catch { self.error = error.localizedDescription }
@@ -283,42 +305,6 @@ import Observation
             if key.validToken { _ = try? await perform("/api/logout", key, "POST", nil) }
         }
     }
-    func receive(_ input: String) {
-        guard server.isHosted else {
-            error = "Sign out of this server before using a Phooey invitation."
-            return
-        }
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        var raw = text
-        if let url = URL(string: text), url.scheme != nil {
-            guard
-                url.user == nil, url.password == nil, url.port == nil, ["", "/"].contains(url.path),
-                (url.scheme == "https" && url.host == "budget.phooey.foo")
-                    || (url.scheme == "phooeybudget" && url.host == "invite")
-            else {
-                error = "Enter a hosted Phooey invitation. For a self-hosted server, open its link to get a member key."
-                return
-            }
-            raw = (url.fragment ?? url.query ?? "").replacingOccurrences(of: "invite=", with: "")
-        }
-        guard raw.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else {
-            error = "Paste a valid household invitation link."
-            return
-        }
-        invitation = raw
-    }
-    func respond(to token: String, accept: Bool) async {
-        guard !busy, authenticated, server.isHosted else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let answer = try await request(
-                accept ? "/api/accept" : "/api/decline", method: "POST", body: ["token": .string(token)])
-            invitation = nil
-            try await loadAccess(preferred: answer["householdId"].string)
-        } catch { self.error = error.localizedDescription }
-    }
-
     func request(_ path: String, method: String = "GET", body: JSON? = nil) async throws -> JSON {
         try await send(path, method, try body?.encoded())
     }

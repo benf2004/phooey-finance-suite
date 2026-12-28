@@ -34,7 +34,7 @@ const keys = {
   ),
 };
 
-async function requireNativeStart(env: HostedEnv, budget: string) {
+export async function requireNativeStart(env: HostedEnv, budget: string) {
   assert(
     await env.CONTROL.prepare(
       "SELECT 1 FROM challenges WHERE digest=? AND audience=? AND expires>?",

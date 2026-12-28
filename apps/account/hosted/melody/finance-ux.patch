@@ -30,7 +30,7 @@ index 445a925..2f95310 100644
    const reqBody = await c.req.json()
    if (typeof reqBody?.email !== 'string') throw new errorConfig.Forbidden('isEmail')
 -  if (reqBody.action !== undefined && reqBody.action !== 'send') {
-+  if (reqBody.action !== undefined && !['send', 'verify'].includes(reqBody.action)) {
++  if (reqBody.action !== undefined && !['send', 'continue', 'verify'].includes(reqBody.action)) {
      throw new errorConfig.Forbidden(messageConfig.RequestError.WrongCode)
    }
    const parsedBody = {
@@ -50,7 +50,7 @@ index 445a925..2f95310 100644
 -    return sendSignupCode(c, bodyDto.email, request)
 +    return reqBody.action === 'verify'
 +      ? verifySignupCode(c, bodyDto.email, request, reqBody)
-+      : sendSignupCode(c, bodyDto.email, request)
++      : sendSignupCode(c, bodyDto.email, request, reqBody.action === 'continue')
    }
  
    await signUpHook.preSignUp()

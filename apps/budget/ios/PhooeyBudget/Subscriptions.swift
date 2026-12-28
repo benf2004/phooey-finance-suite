@@ -12,12 +12,52 @@ func planDate(_ value: JSON) -> String {
     Date(timeIntervalSince1970: Double(value.int)).formatted(date: .abbreviated, time: .omitted)
 }
 
+struct TrialReminder: View {
+    @Environment(BudgetStore.self) private var store
+    @State private var deadline: Int?
+    @State private var checked: String?
+
+    static func upcomingDeadline(_ status: JSON, now: Int) -> Int? {
+        let end = status["trialUntil"].int
+        guard status["provider"].string.isEmpty, status["canBuy"].bool,
+            ["budget", "bundle"].contains(status["trialPlan"].string),
+            end > now, end <= now + 3 * 86400 else { return nil }
+        return end
+    }
+
+    var body: some View {
+        let key = "\(store.scope)-\(store.today)-\(store.purchases.revision)"
+        VStack {
+            if let deadline, checked == key {
+                NavigationLink {
+                    PhooeyAccount()
+                } label: {
+                    HStack {
+                        Text("Your free trial ends " + planDate(.int(deadline)) + ".")
+                            .foregroundStyle(Color.budgetInk)
+                        Spacer()
+                        Text("View plan")
+                    }
+                    .font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("trialReminder")
+            }
+        }
+        .task(id: key) {
+            guard checked != key, store.online, let status = try? await store.plan(),
+                !Task.isCancelled else { return }
+            deadline = Self.upcomingDeadline(status, now: Int(Date.now.timeIntervalSince1970))
+            checked = key
+        }
+    }
+}
+
 struct PhooeyAccount: View {
-    var join: (() -> Void)?
+    var landing = false
     @Environment(BudgetStore.self) private var store
     @State private var status: JSON = .null
     @State private var budgetProduct: Product?
-    @State private var selection: Product?
+    @State private var reviewPrice: String?
     @State private var manage = false
     @State private var working = false
     @State private var message: String?
@@ -43,7 +83,6 @@ struct PhooeyAccount: View {
         return flag != false && !status["sponsored"].bool
     }
     private var issue: String? { billingEnabled ? store.purchases.issue : nil }
-    private var landing: Bool { join != nil }
 
     var body: some View {
         GeometryReader { viewport in
@@ -59,13 +98,10 @@ struct PhooeyAccount: View {
                         .dynamicTypeSize(...DynamicTypeSize.xLarge)
                         .accessibilityElement(children: .ignore).accessibilityLabel("Phooey Budget")
                         .accessibilityAddTraits(.isHeader)
-                        .padding(.bottom, 16)
+                        .padding(.bottom, 4)
                     }
                     content
-                    if let join {
-                        Button("Use invite link", action: join).frame(minHeight: 44)
-                        Spacer(minLength: 0)
-                    }
+                    if landing { Spacer(minLength: 0) }
                     footer
                 }
                 .padding(.vertical, landing ? 8 : 16)
@@ -81,9 +117,11 @@ struct PhooeyAccount: View {
         .navigationTitle(landing ? "" : "Phooey Account")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(landing ? .hidden : .automatic, for: .navigationBar)
-        .task { refresh() }
+        .task { run(restore: store.takeRestoreRequest()) {} }
         .onChange(of: store.purchases.revision) { if !working { refresh() } }
-        .onChange(of: phase) { if phase == .active && !busy && !security && !manage { refresh() } }
+        .onChange(of: phase) {
+            if phase == .active && !busy && !security && !manage { refresh() }
+        }
         .manageSubscriptionsSheet(isPresented: $manage)
         .onChange(of: manage) {
             if !manage {
@@ -106,18 +144,20 @@ struct PhooeyAccount: View {
         }
         .alert(
             "Subscribe to Budget?",
-            isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } }),
-            presenting: selection
-        ) { product in
-            Button("Subscribe") { purchase(product) }
+            isPresented: Binding(get: { reviewPrice != nil }, set: { if !$0 { reviewPrice = nil } }),
+            presenting: reviewPrice
+        ) { price in
+            Button("Subscribe") {
+                if let product = budgetProduct, product.displayPrice == price { purchase(product) }
+            }
             Button(trial ? "Continue Trial" : "Cancel", role: .cancel) {}
-        } message: { product in
-            Text(purchaseExplanation(product))
+        } message: { price in
+            Text(purchaseExplanation(price))
         }
     }
-    private func purchaseExplanation(_ product: Product) -> String {
+    private func purchaseExplanation(_ price: String) -> String {
         let intro =
-            "Your annual subscription starts today at " + product.displayPrice
+            "Your annual subscription starts today at " + price
             + ". It renews each year until canceled."
         guard trial else { return intro }
         let date = planDate(status["trialUntil"])
@@ -137,13 +177,16 @@ struct PhooeyAccount: View {
             Text("Your plan owner manages billing.").budgetSurface()
         } else if !status.isNull {
             access
+            if status["eligible"].bool || (provider.isEmpty && !trial && status["canBuy"].bool) {
+                serviceDescription
+            }
             if status["eligible"].bool {
                 trialButton
             } else if !billingEnabled && provider.isEmpty && !trial {
                 VStack(spacing: 8) {
                     Text("No active subscription").font(.headline)
                     Text(landing
-                         ? "Sign in with an account that has access or join a household."
+                         ? "Sign in with an account that has access."
                          : "You don’t have a personal plan on this account.")
                         .font(.subheadline).foregroundStyle(Color.budgetMuted)
                     if landing {
@@ -188,6 +231,15 @@ struct PhooeyAccount: View {
         }.frame(maxWidth: .infinity).budgetSurface()
     }
 
+    private var serviceDescription: some View {
+        Text("Set spending limits and track expenses in one shared household budget.")
+            .font(.body).foregroundStyle(Color.budgetMuted)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 335)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 4)
+    }
+
     private var trialButton: some View {
         VStack(spacing: 9) {
             Button {
@@ -221,7 +273,7 @@ struct PhooeyAccount: View {
                     Button("Turn Off Renewal", role: .destructive) { confirmCancel = true }
                 }
                 if current == "Finance" {
-                    Text("Upgrade through your billing provider to add Budget, or join an invited household.")
+                    Text("Upgrade through your billing provider to add Budget.")
                 }
                 if landing {
                     Button("Refresh Household") { run { await store.refresh() } }
@@ -246,25 +298,43 @@ struct PhooeyAccount: View {
         }
     }
 
-    @ViewBuilder private var budgetOffer: some View {
+    private var offerPrice: String? {
         #if BUDGET_UI_TESTS
-            annualPlan(price: "$11.99") {}
+            "$11.99"
         #else
-            if let budgetProduct {
-                annualPlan(price: budgetProduct.displayPrice) { selection = budgetProduct }
-            }
+            budgetProduct?.displayPrice
         #endif
+    }
+
+    @ViewBuilder private var budgetOffer: some View {
+        if let price = offerPrice {
+            annualPlan(price: price) {
+                reviewPrice = price
+            }
+        }
     }
 
     private func annualPlan(price: String, choose: @escaping () -> Void) -> some View {
         VStack(spacing: 12) {
+            if status["eligible"].bool {
+                HStack(spacing: 12) {
+                    if !type.isAccessibilitySize { Rectangle().frame(height: 1).opacity(0.24) }
+                    Text("Or subscribe today")
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .layoutPriority(1)
+                        .accessibilityAddTraits(.isHeader)
+                    if !type.isAccessibilitySize { Rectangle().frame(height: 1).opacity(0.24) }
+                }
+                .foregroundStyle(Color.budgetMuted)
+            }
             AnnualPlanButton(price: price, choose: choose)
                 .padding(.horizontal, 18)
                 .background(Color.budgetCard, in: RoundedRectangle(cornerRadius: 16))
             Text("Billed today. Renews yearly until canceled.")
                 .multilineTextAlignment(.center).font(.footnote).foregroundStyle(Color.budgetMuted)
         }
-        .padding(.top, 16)
+        .padding(.top, 4)
         .disabled(busy)
     }
 
@@ -274,7 +344,11 @@ struct PhooeyAccount: View {
             let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 20))
             row {
                 if billingEnabled && !status.isNull {
-                    Button("Restore Purchases") { restore() }.frame(minHeight: 44).disabled(busy)
+                    Button {
+                        run(restore: true) {}
+                    } label: {
+                        Text("Restore Purchases").frame(minHeight: 44).contentShape(Rectangle())
+                    }.disabled(busy)
                 }
                 Link("Terms", destination: URL(string: "https://legal.phooey.foo/terms/")!)
                     .frame(minWidth: 44, minHeight: 44).accessibilityLabel("Terms of Use")
@@ -286,8 +360,16 @@ struct PhooeyAccount: View {
     }
     @Environment(\.dynamicTypeSize) private var type
 
+    private func loadOffer() async {
+        #if !BUDGET_UI_TESTS
+            guard AppStore.canMakePayments else { budgetProduct = nil; return }
+            budgetProduct = try? await Product.products(for: [BudgetPurchases.budget])
+                .first { $0.id == BudgetPurchases.budget }
+        #endif
+    }
+
     private func refresh() { run {} }
-    private func run(_ action: @escaping @MainActor () async throws -> Void) {
+    private func run(restore: Bool = false, _ action: @escaping @MainActor () async throws -> Void) {
         guard !working else { return }
         working = true
         message = nil
@@ -297,24 +379,34 @@ struct PhooeyAccount: View {
             do {
                 try await action()
                 guard store.purchases === purchases else { return }
-                var next = try await store.plan()
-                #if !BUDGET_UI_TESTS
-                    if next["canBuy"].bool && issue == nil && status.isNull {
-                        // A transaction from another account must not hide an eligible trial.
-                        status = next
-                        if try await purchases.recover(store) { next = try await store.plan() }
+                let initial = status.isNull
+                status = try await store.plan()
+                if !billingEnabled {
+                    if restore {
+                        message = "App Store subscriptions aren’t available for this account."
                     }
-                #endif
-                status = next
-                #if !BUDGET_UI_TESTS
-                    if status["canBuy"].bool && issue == nil {
-                        budgetProduct = try await Product.products(for: [BudgetPurchases.budget])
-                            .first { $0.id == BudgetPurchases.budget }
-                        if budgetProduct == nil {
-                            message = "The App Store couldn’t load Budget. Refresh to try again."
+                    return
+                }
+                if restore || (initial && status["canBuy"].bool && issue == nil) {
+                    #if BUDGET_UI_TESTS
+                        if restore { message = "No active App Store subscription was found." }
+                    #else
+                        if restore { try await AppStore.sync() }
+                        guard store.purchases === purchases else { return }
+                        if try await purchases.recover(store) {
+                            guard store.purchases === purchases else { return }
+                            status = try await store.plan()
+                        } else if restore {
+                            message = "No active App Store subscription was found."
                         }
+                    #endif
+                }
+                if status["canBuy"].bool && issue == nil {
+                    await loadOffer()
+                    if offerPrice == nil {
+                        message = "The App Store couldn’t load Budget. Refresh to try again."
                     }
-                #endif
+                }
             } catch is CancellationError {
                 if store.purchases === purchases && status.isNull {
                     message = "Your account changed. Refresh to check your plan."
@@ -327,15 +419,6 @@ struct PhooeyAccount: View {
         run {
             if try await !store.purchases.recover(store) {
                 message = "No active purchase found. Use Restore Purchases to check with Apple."
-            }
-        }
-    }
-
-    private func restore() {
-        run {
-            try await AppStore.sync()
-            if try await !store.purchases.recover(store) {
-                message = "No active App Store subscription was found."
             }
         }
     }

@@ -7,16 +7,17 @@ import SwiftUI
 enum NativeAuthorization {
     private static let failed = BudgetFailure("Couldn’t finish sign-in. Try again or use another method.")
 
-    static func appleRequest(nonce: String) -> ASAuthorizationAppleIDRequest {
+    static func appleRequest(nonce: String, signup: Bool = false) -> ASAuthorizationAppleIDRequest {
         // Sign In may be the first Apple consent, before signup or linking.
         let request = ASAuthorizationAppleIDProvider().createRequest()
-        request.requestedScopes = [.email]
+        request.requestedScopes = signup ? [.email, .fullName] : [.email]
         request.nonce = nonce
         return request
     }
 
     static func authorize(
-        _ method: BudgetProvider, _ options: JSON, _ second: Bool, controller: AuthorizationController
+        _ method: BudgetProvider, _ options: JSON, _ second: Bool, controller: AuthorizationController,
+        signupName: ((String) -> Void)? = nil
     ) async throws -> JSON {
         if method == .passkey {
             return try await passkey(options, second: second, controller: controller)
@@ -24,16 +25,17 @@ enum NativeAuthorization {
         let nonce = options["nonce"].string
         guard !nonce.isEmpty else { throw failed }
         if method == .google {
-            return ["identityToken": .string(try await google(options, nonce: nonce))]
+            return ["identityToken": .string(try await google(options, nonce: nonce, signupName: signupName))]
         }
-        let request = appleRequest(nonce: nonce)
+        let request = appleRequest(nonce: nonce, signup: signupName != nil)
         guard case .appleID(let credential) = try await controller.performRequest(request),
             let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) })
         else { throw failed }
+        if let name = credential.fullName { signupName?(name.formatted()) }
         return ["identityToken": .string(token)]
     }
 
-    private static func google(_ options: JSON, nonce: String) async throws -> String {
+    private static func google(_ options: JSON, nonce: String, signupName: ((String) -> Void)?) async throws -> String {
         let server = options["serverClientID"].string
         guard let client = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
             client == options["clientID"].string, !server.isEmpty
@@ -49,6 +51,7 @@ enum NativeAuthorization {
         do {
             let result = try await sdk.signIn(withPresenting: presenter, hint: nil, additionalScopes: nil, nonce: nonce)
             guard let token = result.user.idToken?.tokenString else { throw failed }
+            if let name = result.user.profile?.name { signupName?(name) }
             return token
         } catch let error as NSError where error.domain == kGIDSignInErrorDomain
             && error.code == GIDSignInError.canceled.rawValue {

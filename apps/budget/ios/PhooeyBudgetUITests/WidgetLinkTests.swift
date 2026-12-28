@@ -7,7 +7,7 @@ final class WidgetLinkTests: XCTestCase {
         let link = try XCTUnwrap(URL(string: "phooeybudget://widget/settings"))
         app.launchArguments = ["-signedOut"]
         app.open(link)
-        XCTAssertTrue(app.textFields["signInEmail"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Continue with Email"].waitForExistence(timeout: 12))
         XCTAssertFalse(app.switches["widgets.enable"].exists)
         app.terminate()
         app.launchArguments = []

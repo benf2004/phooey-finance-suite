@@ -35,7 +35,6 @@ struct AccountSecurity: View {
             Group {
                 if info.isNull {
                     Welcome(
-                        join: .constant(false),
                         confirmAccount: { cookie in
                             session = cookie
                             try await reload()

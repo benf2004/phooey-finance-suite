@@ -22,23 +22,24 @@ struct PhooeyBudgetApp: App {
 private struct BudgetRoot: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.scenePhase) private var phase
-    @State private var join = false
     @State private var widgetRoute: WidgetRoute?
-    @State private var invitationText = ""
 
     var body: some View {
-        @Bindable var store = store
         Group {
             if !store.restored {
                 ProgressView()
             } else if !store.signedIn {
-                Welcome(join: $join)
+                NavigationStack {
+                    Welcome()
+                }
+            } else if store.openingTrial {
+                ProgressView("Opening Budget…")
             } else if store.data.isNull || store.waitingForRenewal {
                 NavigationStack {
                     Group {
                         if store.server.isHosted && store.online && !store.waitingForRenewal
                             && !store.session["userId"].string.isEmpty && store.session["households"].array.isEmpty {
-                            PhooeyAccount(join: { join = true })
+                            PhooeyAccount(landing: true)
                                 .id(store.session["userId"].string)
                         } else if store.busy {
                             ProgressView("Opening Budget…").foregroundStyle(Color.budgetMuted)
@@ -50,9 +51,6 @@ private struct BudgetRoot: View {
                             } actions: {
                                 Button("Try Again") { Task { await store.refresh() } }
                                     .buttonStyle(.borderedProminent).controlSize(.large)
-                                if store.server.isHosted {
-                                    Button("Use Invite Link") { join = true }.controlSize(.large)
-                                }
                                 Button("Sign Out") { Task { await store.signOut() } }
                             }
                         } else {
@@ -60,12 +58,9 @@ private struct BudgetRoot: View {
                                 Label("Couldn’t Open Budget", systemImage: "arrow.clockwise")
                             } description: {
                                 if store.session["ownUnavailable"].bool {
-                                    Text("Check your plan or use an invitation to join a household.")
+                                    Text("Check your plan and try again.")
                                 }
                             } actions: {
-                                if store.server.isHosted {
-                                    Button("Use Invite Link") { join = true }.buttonStyle(.borderedProminent)
-                                }
                                 Button("Refresh") { Task { await store.refresh() } }
                                 Button("Sign Out") { Task { await store.signOut() } }
                             }
@@ -75,7 +70,7 @@ private struct BudgetRoot: View {
                     .background(Color.budgetCanvas)
                 }
             } else {
-                MainTabs(join: $join, widgetRoute: $widgetRoute).id(store.scope)
+                MainTabs(widgetRoute: $widgetRoute).id(store.scope)
             }
         }
         .overlay {
@@ -112,51 +107,7 @@ private struct BudgetRoot: View {
             if let route = WidgetRoute(url: url) {
                 store.checkExpiry()
                 if store.authenticated || !store.restored { widgetRoute = route }
-            } else if store.server.isHosted && (url.host == "invite" || url.host == "budget.phooey.foo") {
-                store.receive(url.absoluteString)
             }
-        }
-        .sheet(isPresented: $join) {
-            NavigationStack {
-                Form {
-                    Section {
-                        TextField("Invitation link", text: $invitationText, axis: .vertical)
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    } footer: {
-                        Text("Sign in with the invited email.")
-                    }
-                }
-                .navigationTitle("Join a Household").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
-                            invitationText = ""
-                            join = false
-                        }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Continue") {
-                            join = false
-                            store.receive(invitationText)
-                            invitationText = ""
-                        }.disabled(invitationText.isEmpty)
-                    }
-                }
-            }.presentationDetents([.medium, .large])
-        }
-        .alert(
-            "Household Invitation",
-            isPresented: Binding(
-                get: { store.authenticated && store.invitation != nil && !store.busy && store.error == nil && !join },
-                set: { _ in })
-        ) {
-            if let token = store.invitation {
-                Button("Join Household") { Task { await store.respond(to: token, accept: true) } }
-                Button("Decline", role: .destructive) { Task { await store.respond(to: token, accept: false) } }
-            }
-            Button("Later", role: .cancel) { store.invitation = nil }
-        } message: {
-            Text("All members can see the household’s financial history. Only join if you know the sender.")
         }
         .alert("Budget", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
@@ -170,14 +121,13 @@ enum SectionTab: String, Hashable {
     case home, accounts, budget, insights
 }
 private enum AppSheet: String, Identifiable {
-    case record, profile, queue, account, widgets
+    case record, profile, queue, account, widgets, plan
     var id: String { rawValue }
 }
 
 private struct MainTabs: View {
     @Environment(BudgetStore.self) private var store
     @AppStorage("budgetPreferenceRevision") private var revision = 0
-    @Binding var join: Bool
     @Binding var widgetRoute: WidgetRoute?
     @State private var widgetVisits: [SectionTab: Int] = [:]
     @State private var tab = SectionTab.home
@@ -201,11 +151,14 @@ private struct MainTabs: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: store.pendingRestore, initial: true) {
+            if store.pendingRestore { sheet = .plan }
+        }
         .onChange(of: widgetRoute, initial: true) {
             guard let route = widgetRoute else { return }
             widgetRoute = nil
             // A deep link must never replace an editor with unsaved changes.
-            guard store.authenticated, !store.data.isNull, sheet == nil, !join,
+            guard store.authenticated, !store.data.isNull, sheet == nil,
                 !UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                     .contains(where: { $0.keyWindow?.rootViewController?.presentedViewController != nil })
             else { return }
@@ -222,6 +175,7 @@ private struct MainTabs: View {
         .environment(\.defaultMinListRowHeight, preferenceValue(store, "density") == "compact" ? 44 : 50)
         .sheet(item: $sheet) { item in
             switch item {
+            case .plan: modal { PhooeyAccount() }
             case .account: AccountEditor()
             case .record: TransactionEditor()
             case .profile: modal { HouseholdSettings() }
@@ -263,9 +217,6 @@ private struct MainTabs: View {
                         Section(store.data["settings"]["name"].string) {
                             Button("Household Settings", systemImage: "gearshape") { sheet = .profile }
                             Button("Sync Queue", systemImage: "arrow.triangle.2.circlepath") { sheet = .queue }
-                            if store.server.isHosted {
-                                Button("Join a Household", systemImage: "person.badge.plus") { join = true }
-                            }
                         }
                         if store.session["households"].array.count > 1 {
                             Section("Switch Household") {

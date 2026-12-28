@@ -24,7 +24,8 @@ extension HostedSignIn.Step {
     fileprivate var action: String {
         switch self {
         case .signIn: "Sign In"
-        case .recover, .signUp: "Send Code"
+        case .signUp: "Continue"
+        case .recover: "Send Code"
         case .verifyReset, .verifySignup, .verifyEmail, .authenticator: "Verify Code"
         case .create, .providerProfile: "Create Account"
         case .reset: "Reset Password"
@@ -33,9 +34,15 @@ extension HostedSignIn.Step {
 }
 
 struct Welcome: View {
-    @Binding var join: Bool
     var confirmAccount: ((String) async throws -> Void)? = nil
+    @State private var restoring = false
+    @State private var emailForm = false
+    private var choosingMethod: Bool { stage == .signIn && !emailForm }
+    private var allowsSignup: Bool { confirmAccount == nil && !restoring }
+    private var landing: Bool { allowsSignup && choosingMethod }
+
     @Environment(\.authorizationController) private var controller
+    @Environment(\.colorScheme) private var scheme
     private var keyOnly: Bool { stage == .authenticator && auth?.allowsCode == false }
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(BudgetStore.self) private var store
@@ -47,7 +54,7 @@ struct Welcome: View {
         let message: String
         var requiresLink = false
     }
-    @State private var stage = HostedSignIn.Step.signIn
+    @State private var stage: HostedSignIn.Step = .signIn
     @State private var email = ""
     @State private var password = ""
     @State private var name = ""
@@ -66,12 +73,25 @@ struct Welcome: View {
             welcome(compact: geometry.size.width < 390 || geometry.size.height < 730)
         }
         .background(Color.budgetCanvas)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if !choosingMethod {
+                    Button("Back", systemImage: "chevron.left", action: back)
+                        .disabled(busy)
+                } else if restoring {
+                    Button("Cancel") {
+                        cancel()
+                        restoring = false
+                    }.disabled(store.busy)
+                }
+            }
+        }
         .alert(item: $providerIssue) { issue in
             if issue.requiresLink {
                 return Alert(
                     title: Text("This email already has a Phooey account"),
                     message: Text(issue.message),
-                    primaryButton: .default(Text("Sign In")) { reset(to: .signIn) },
+                    primaryButton: .default(Text("Sign In")) { showPassword() },
                     secondaryButton: .cancel(Text("Cancel")))
             }
             return Alert(title: Text(issue.id.failureTitle), message: Text(issue.message), dismissButton: .default(Text("OK")))
@@ -93,66 +113,15 @@ struct Welcome: View {
     private func welcome(compact: Bool) -> some View {
         ScrollView {
             VStack(spacing: compact ? 10 : 20) {
-                header
-                if !stage.providers.isEmpty {
-                    VStack(spacing: compact ? 8 : 10) {
-                        ForEach(stage.providers, id: \.self) { method in
-                            providerButton(method, compact: compact)
-                        }
-                    }
-                    HStack(spacing: 12) {
-                        line
-                        Text("or").font(.subheadline).foregroundStyle(Color.budgetMuted).fixedSize()
-                        line
-                    }.accessibilityHidden(true)
+                if landing {
+                    introduction
+                } else {
+                    header
                 }
-                VStack(spacing: compact ? 8 : 12) {
-                    if !keyOnly { fields }
-                    if let issue { authMessage(issue, error: true) }
-                    if let notice { authMessage(notice) }
-                    if stage == .create || stage == .reset {
-                        Text("8+ characters, upper and lowercase, a number and a symbol.")
-                            .font(.subheadline).foregroundStyle(Color.budgetMuted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if stage.needsName {
-                        Text(
-                            "By creating an account, you confirm you’re at least 18 and agree to the [Terms](https://legal.phooey.foo/terms/). Read our [Privacy Policy](https://legal.phooey.foo/privacy/)."
-                        )
-                        .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if busy && activeProvider == nil {
-                        HStack {
-                            ProgressView()
-                            Button("Cancel") { cancel() }.frame(minHeight: 44)
-                        }
-                    } else {
-                        if !keyOnly {
-                            authPrimary(
-                                stage == .signIn && store.invitation != nil ? "Sign In to Join" : stage.action,
-                                id: "signInSubmit"
-                            ) { submit(stage) }
-                        }
-                        if stage == .authenticator, let auth, auth.allowsKey {
-                            Button("Use a security key") {
-                                run { try await apply(auth.verifyKey(authorize: authorize)) }
-                            }.frame(minHeight: 44)
-                        }
-                        secondaryActions
-                    }
-                }
-                .disabled(activeProvider != nil)
-                if stage == .signIn && confirmAccount == nil {
-                    Button {
-                        field = nil
-                        password = ""
-                        serverSheet = true
-                    } label: {
-                        Text("Connect to your server").font(.subheadline).foregroundStyle(Color.budgetMuted)
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .disabled(busy)
-                    .accessibilityIdentifier("connectServer")
+                if choosingMethod {
+                    methods
+                } else {
+                    form(compact: compact)
                 }
             }
             .frame(maxWidth: 440).padding(.horizontal, 24).padding(.vertical, compact ? 8 : 24)
@@ -161,26 +130,159 @@ struct Welcome: View {
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
         .clipped()
-        // Reflow from the top when a centered form first becomes scrollable.
         .id(textSize)
+        .id(stage)
+        .id(emailForm)
+    }
+
+    private var introduction: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image("PhooeyMark").resizable().scaledToFit().frame(maxWidth: 138)
+                Text("budget").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .foregroundStyle(Color.budgetAction)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityElement(children: .ignore).accessibilityLabel("Phooey Budget")
+            .padding(.bottom, 8)
+            Text("Plan your spending.").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Text("Track expenses and see what’s left in each category.")
+                .foregroundStyle(Color.budgetMuted).frame(maxWidth: 330)
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private var methods: some View {
+        VStack(spacing: 12) {
+            ForEach(stage.providers.filter { $0 != .passkey }, id: \.self) { method in
+                providerButton(method)
+            }
+            let shape = methodShape
+            Button {
+                reset(to: allowsSignup ? .signUp : .signIn)
+                emailForm = true
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "envelope").font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(minWidth: 24).accessibilityHidden(true)
+                    Text("Continue with Email").font(.headline).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 16).padding(.vertical, textSize.isAccessibilitySize ? 12 : 6)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .foregroundStyle(Color.budgetInk)
+                .background(Color.budgetCard, in: shape)
+                .overlay { shape.strokeBorder(Color.secondary.opacity(0.28)) }
+                .contentShape(shape)
+            }
+            .buttonStyle(.plain).disabled(busy)
+            if stage.providers.contains(.passkey) {
+                providerButton(.passkey)
+            }
+            if let notice { authMessage(notice) }
+            if landing {
+                VStack(spacing: 4) {
+                    Text("New accounts get 30 days free.").font(.subheadline.weight(.semibold))
+                    Text("No card required.").font(.footnote).foregroundStyle(Color.budgetMuted)
+                }.multilineTextAlignment(.center).padding(.top, 6)
+            }
+            if allowsSignup {
+                Text("By continuing, you confirm you’re at least 18 and agree to the [Terms](https://legal.phooey.foo/terms/). Read our [Privacy Policy](https://legal.phooey.foo/privacy/).")
+                    .font(.footnote).multilineTextAlignment(.center)
+                    .foregroundStyle(Color.budgetMuted)
+            }
+            if landing {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 18) { otherOptions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(spacing: 0) { otherOptions }
+                }
+                .font(.footnote).tint(Color.budgetMuted).disabled(busy)
+            }
+        }
+    }
+
+    @ViewBuilder private var otherOptions: some View {
+        Button {
+            reset(to: .signIn)
+            restoring = true
+        } label: {
+            Text("Restore Purchases").frame(minHeight: 44).contentShape(Rectangle())
+        }
+        Button { serverSheet = true } label: {
+            Text("Connect to your server").frame(minHeight: 44).contentShape(Rectangle())
+        }.accessibilityIdentifier("connectServer")
+    }
+
+    private var submitLabel: String {
+        if stage.needsName { return "Create Account & Start Trial" }
+        return stage.action
+    }
+
+    private func form(compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
+            if !keyOnly { fields }
+            if let issue { authMessage(issue, error: true) }
+            if let notice { authMessage(notice) }
+            if stage == .create || stage == .reset {
+                Text("8+ characters, upper and lowercase, a number and a symbol.")
+                    .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if busy && activeProvider == nil {
+                HStack {
+                    ProgressView()
+                    Button("Cancel") { cancel() }.frame(minHeight: 44)
+                }
+            } else {
+                if !keyOnly {
+                    authPrimary(
+                        submitLabel,
+                        id: "signInSubmit"
+                    ) { submit(stage) }
+                }
+                if stage == .authenticator, let auth, auth.allowsKey {
+                    Button("Use a security key") {
+                        run { try await apply(auth.verifyKey(authorize: authorize)) }
+                    }.frame(minHeight: 44)
+                }
+                secondaryActions
+            }
+        }
+        .disabled(activeProvider != nil)
+    }
+
+    private var heading: String {
+        if keyOnly { return "Verify with a security key" }
+        if choosingMethod {
+            if restoring { return "Restore purchases" }
+            return "Sign in to Budget"
+        }
+        switch stage {
+        case .signIn: return "Sign in with email"
+        case .signUp: return "Enter your email"
+        case .providerProfile: return "What’s your name?"
+        case .create: return "Finish signing up"
+        default: return stage.heading
+        }
     }
 
     private var header: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .center, spacing: 6) {
-                Image("PhooeyMark").resizable().scaledToFit().frame(width: 100)
-                Text("budget").font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(.tint)
+        VStack(spacing: 8) {
+            if !choosingMethod {
+                Image("PhooeyMark").resizable().scaledToFit().frame(width: 122)
+                    .accessibilityLabel("Phooey!")
+                    .accessibilityIdentifier("authWordmark")
+                    .padding(.bottom, 8)
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityElement(children: .ignore).accessibilityLabel("phooey! budget")
-            Text(keyOnly ? "Verify with a security key" : stage.heading).font(.largeTitle.bold()).foregroundStyle(Color.budgetInk)
+            Text(heading).font(.title.bold()).foregroundStyle(Color.budgetInk)
                 .accessibilityAddTraits(.isHeader)
-            if stage == .providerProfile, let address = auth?.providerEmail {
-                Text(address)
+            if stage == .providerProfile {
+                if let address = auth?.providerEmail { Text(address) }
+                Text("This is the name your household will see.")
             } else if stage != .authenticator && (stage.needsCode || stage == .create || stage == .reset) {
                 Text(email)
-            } else if stage == .signIn, store.invitation != nil {
-                Text("Use the invited email address.")
+            } else if restoring && stage == .signIn {
+                Text("Sign in with the Phooey account you used to subscribe.")
             }
         }
         .foregroundStyle(Color.budgetMuted).multilineTextAlignment(.center)
@@ -195,7 +297,7 @@ struct Welcome: View {
                     TextField("Email", text: $email, prompt: prompt)
                         .textContentType(.username).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().focused($field, equals: .email)
-                        .submitLabel(stage == .signIn ? .next : .send)
+                        .submitLabel(stage == .recover ? .send : .next)
                         .onSubmit { if stage == .signIn { field = .password } else { submit(stage) } }
                         .accessibilityIdentifier("signInEmail")
                         .accessibilityHint("Use your Phooey account email.")
@@ -208,6 +310,13 @@ struct Welcome: View {
                     TextField("Six-digit code", text: $code, prompt: prompt)
                         .keyboardType(.numberPad).textContentType(.oneTimeCode).monospacedDigit()
                         .focused($field, equals: .code).onSubmit { submit(stage) }
+                        .onChange(of: code) { old, value in
+                            // Settle the sheet before the user taps Verify Code.
+                            // Keep verification explicit, including for AutoFill.
+                            if old.count < 6, value.range(of: "^[0-9]{6}$", options: .regularExpression) != nil {
+                                field = nil
+                            }
+                        }
                         .accessibilityIdentifier("verificationCode")
                 }
             }
@@ -240,53 +349,41 @@ struct Welcome: View {
 
     @ViewBuilder private var secondaryActions: some View {
         if stage == .signIn {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 18) { links }.fixedSize(horizontal: true, vertical: false)
-                VStack(spacing: 0) { links }
-            }.font(.subheadline.weight(.medium))
-        } else {
-            if stage.needsCode && stage != .authenticator {
-                Button("Resend Code") {
-                    if stage == .verifyEmail {
-                        run {
-                            try await auth?.resendEmail()
-                            code = ""
-                            notice = "New code sent."
-                        }
-                    } else {
-                        submit(stage == .verifyReset ? .recover : .signUp)
+            Button { reset(to: .recover) } label: {
+                Text("Forgot Password?").frame(minHeight: 44).contentShape(Rectangle())
+            }
+        } else if stage.needsCode && stage != .authenticator {
+            Button {
+                if stage == .verifyEmail {
+                    run {
+                        try await auth?.resendEmail()
+                        code = ""
+                        notice = "New code sent."
                     }
-                }.frame(minHeight: 44)
-            }
-            if stage == .signUp {
-                Button {
-                    field = nil
-                    reset(to: .signIn)
-                    join = true
-                } label: {
-                    Text("Use an invitation link").frame(minHeight: 44).contentShape(Rectangle())
+                } else {
+                    submit(stage == .verifyReset ? .recover : .signUp)
                 }
-                .accessibilityIdentifier("joinInvitation")
-            }
-            if stage == .providerProfile {
-                Button("Back to Sign Up") { reset(to: .signUp) }.frame(minHeight: 44)
-            } else {
-                Button("Back to Sign In") { reset(to: .signIn) }.frame(minHeight: 44)
+            } label: {
+                Text("Resend Code").frame(minHeight: 44).contentShape(Rectangle())
             }
         }
     }
 
-    @ViewBuilder private var links: some View {
-        Button {
-            reset(to: .recover)
-        } label: {
-            Text("Forgot Password?").frame(minHeight: 44).contentShape(Rectangle())
-        }
-        if confirmAccount == nil { Button {
+    private func showPassword() {
+        reset(to: .signIn)
+        emailForm = true
+    }
+
+    private func back() {
+        switch stage {
+        case .signUp, .providerProfile: reset(to: .signIn)
+        case .signIn where allowsSignup, .verifySignup, .create:
             reset(to: .signUp)
-        } label: {
-            Text("Sign up").bold().frame(minHeight: 44).contentShape(Rectangle())
-        } }
+            emailForm = true
+        case .recover: showPassword()
+        case .verifyReset, .reset: reset(to: .recover)
+        default: reset(to: .signIn)
+        }
     }
 
     private func reset(to step: HostedSignIn.Step) {
@@ -297,6 +394,7 @@ struct Welcome: View {
         issue = nil
         notice = nil
         auth = nil
+        emailForm = false
         stage = step
     }
 
@@ -312,13 +410,17 @@ struct Welcome: View {
             if ProcessInfo.processInfo.arguments.contains("-holdProvider") {
                 try await Task.sleep(for: .seconds(30))
             }
-            if ProcessInfo.processInfo.arguments.contains("-linkRequired")
-                || (stage == .signUp && ProcessInfo.processInfo.arguments.contains("-newProvider")) {
+            if ProcessInfo.processInfo.arguments.contains("-existingProvider")
+                || ProcessInfo.processInfo.arguments.contains("-linkRequired")
+                || (allowsSignup && ProcessInfo.processInfo.arguments.contains("-newProvider")) {
+                if ProcessInfo.processInfo.arguments.contains("-providerName") { name = "Rain" }
                 return ["identityToken": "testToken"]
             }
             throw CancellationError()
         #else
-            return try await NativeAuthorization.authorize(method, options, second, controller: controller)
+            let receiveName: ((String) -> Void)? = allowsSignup && !second && method != .passkey ? { name = $0 } : nil
+            return try await NativeAuthorization.authorize(
+                method, options, second, controller: controller, signupName: receiveName)
         #endif
     }
 
@@ -332,8 +434,19 @@ struct Welcome: View {
             client = HostedSignIn(http: store.http, accountOnly: confirmAccount != nil)
         }
         auth = client
-        let signup = stage == .signUp
-        run(provider: method) { try await apply(client.provider(method, signup: signup, authorize: authorize)) }
+        let signup = allowsSignup && method != .passkey
+        name = ""
+        run(provider: method) {
+            let result = try await client.provider(method, signup: signup, authorize: authorize)
+            try Task.checkCancellation()
+            // The verified provider challenge is the only authority for identity.
+            // A supplied name is used only to finish a new account's profile.
+            if case .next(.providerProfile) = result, let display = HostedSignIn.displayName(name) {
+                try await apply(client.submit(.providerProfile, address: "", name: display))
+            } else {
+                try await apply(result)
+            }
+        }
     }
 
     private func submit(_ step: HostedSignIn.Step) {
@@ -353,10 +466,14 @@ struct Welcome: View {
         case .next(let next):
             if stage == next { notice = "New code sent." }
             stage = next
+            if next == .signIn { field = .password }
         case .confirmedAccount(let cookie): try await confirmAccount?(cookie)
-        case .session(let value): try await store.signIn(value)
+        case .session(let value):
+            let entry: BudgetEntry = restoring ? .restore
+                : auth?.createdAccount == true ? .newAccount : .signIn
+            try await store.signIn(value, entry: entry)
         case .returnToLogin(let text):
-            reset(to: .signIn)
+            showPassword()
             notice = text
         }
     }
@@ -381,7 +498,7 @@ struct Welcome: View {
                 guard !Task.isCancelled else { return }
                 let method = conflict.provider
                 // The provider challenge is spent, including a conflict at profile completion.
-                reset(to: stage == .providerProfile ? .signUp : stage)
+                reset(to: .signIn)
                 providerIssue = ProviderIssue(
                     id: method,
                     message: "Sign in with your usual method. Then open Profile and Security and choose Link "
@@ -553,13 +670,15 @@ private func authPrimary(_ title: String, id: String, perform: @escaping () -> V
 }
 
 extension Welcome {
-    private var line: some View {
-        Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 1)
+    private var methodShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: textSize.isAccessibilitySize ? 24 : 32, style: .continuous)
     }
 
-    private func providerButton(_ method: BudgetProvider, compact: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: textSize.isAccessibilitySize ? 24 : 32, style: .continuous)
+    private func providerButton(_ method: BudgetProvider) -> some View {
+        let shape = methodShape
         let working = activeProvider == method
+        let appleBackground = scheme == .dark ? Color.white : Color.black
+        let appleLabel = scheme == .dark ? Color.black : Color.white
         return Button {
             if working { cancel(returningTo: stage) } else { provider(method) }
         } label: {
@@ -581,15 +700,15 @@ extension Welcome {
             .overlay {
                 if working {
                     HStack(spacing: 10) {
-                        ProgressView().tint(method == .apple ? Color(uiColor: .systemBackground) : .primary)
+                        ProgressView().tint(method == .apple ? appleLabel : .primary)
                         Text("Cancel").font(.headline)
                     }
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, textSize.isAccessibilitySize ? 12 : 6)
-            .frame(maxWidth: .infinity, minHeight: compact ? 46 : 52)
-            .foregroundStyle(method == .apple ? Color(uiColor: .systemBackground) : Color.budgetInk)
-            .background(method == .apple ? Color.primary : Color.budgetCard, in: shape)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(method == .apple ? appleLabel : Color.budgetInk)
+            .background(method == .apple ? appleBackground : Color.budgetCard, in: shape)
             .overlay { shape.strokeBorder(Color.secondary.opacity(0.28), lineWidth: method == .apple ? 0 : 1) }
             .contentShape(shape)
         }

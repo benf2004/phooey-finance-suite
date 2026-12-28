@@ -5,13 +5,53 @@ import XCTest
 @testable import PhooeyBudget
 
 final class AuthenticationTests: XCTestCase {
+    @MainActor func testReminderOnlyForExpiringUnpaidBudgetTrials() {
+        let now = 1_000_000
+        var status: JSON = ["trialUntil": .int(now + 3 * 86400), "trialPlan": "budget", "canBuy": true]
+        XCTAssertEqual(TrialReminder.upcomingDeadline(status, now: now), now + 3 * 86400)
+        XCTAssertNil(TrialReminder.upcomingDeadline(status, now: now - 1))
+        XCTAssertNil(TrialReminder.upcomingDeadline(status, now: now + 3 * 86400))
+        status["trialPlan"] = "finance"
+        XCTAssertNil(TrialReminder.upcomingDeadline(status, now: now))
+        status["trialPlan"] = "bundle"
+        status["provider"] = "Apple"
+        XCTAssertNil(TrialReminder.upcomingDeadline(status, now: now))
+    }
+
     @MainActor func testAppleRequestAlwaysAsksForEmailAndBindsTheChallenge() {
         let request = NativeAuthorization.appleRequest(nonce: "sign-in-challenge")
         XCTAssertEqual(request.requestedScopes, [.email])
         XCTAssertEqual(request.nonce, "sign-in-challenge")
+        let signup = NativeAuthorization.appleRequest(nonce: "signup-challenge", signup: true)
+        XCTAssertEqual(signup.requestedScopes, [.email, .fullName])
+        XCTAssertEqual(signup.nonce, "signup-challenge")
     }
 
     #if targetEnvironment(simulator)
+        @MainActor func testAutomaticTrialRequiresNewEligibleAccountWithoutHousehold() async throws {
+            for (entry, empty, eligible, actions) in [
+                (BudgetEntry.newAccount, true, true, ["status", "start"]),
+                (.newAccount, false, true, []),
+                (.newAccount, true, false, ["status"]),
+                (.signIn, true, true, []),
+                (.signIn, false, true, []),
+                (.restore, false, true, []),
+                (.restore, true, true, [])
+            ] {
+                let backend = AuthenticationFixture()
+                backend.needsHousehold = empty
+                backend.trialEligible = eligible
+                let store = BudgetStore(local: backend.folder, vault: backend, monitor: nil, http: backend.client)
+                try await store.signIn(googleCredential(backend), entry: entry)
+                XCTAssertEqual(backend.planActions, actions)
+                XCTAssertEqual(store.data.isNull, empty && !actions.contains("start"))
+                XCTAssertFalse(store.openingTrial)
+                XCTAssertEqual(store.takeRestoreRequest(), entry == .restore)
+                XCTAssertFalse(store.takeRestoreRequest())
+                XCTAssertNil(store.error)
+            }
+        }
+
         @MainActor func testConfirmedEmailConflictOnSignupAndProfileCompletion() async throws {
             for method in [BudgetProvider.apple, .google] {
                 for late in [false, true] {
@@ -61,19 +101,6 @@ final class AuthenticationTests: XCTestCase {
             XCTAssertThrowsError(try engine.call(name, [])) { error in
                 XCTAssertEqual(error.localizedDescription, "Unknown Budget operation.")
             }
-        }
-    }
-
-    @MainActor func testHostedInvitationRoutesRemainAvailableWithoutSigningUp() {
-        let store = BudgetStore(monitor: nil)
-        let token = String(repeating: "f", count: 64)
-        store.receive("https://unrelated.example.test/#invite=" + token)
-        XCTAssertNil(store.invitation)
-        for prefix in ["phooeybudget://invite?invite=", "https://budget.phooey.foo/#invite="] {
-            store.invitation = nil
-            store.receive(prefix + token)
-            XCTAssertEqual(store.invitation, token)
-            XCTAssertFalse(store.authenticated)
         }
     }
 
@@ -251,6 +278,41 @@ final class AuthenticationTests: XCTestCase {
             }
         }
 
+        @MainActor func testUnifiedLoginDoesNotTreatReturningAccountsAsNew() async throws {
+            let backend = AuthenticationFixture()
+            backend.returningProvider = true
+            backend.returningEmail = true
+            let client = HostedSignIn(http: backend.client)
+            guard case .next(.authenticator) = try await client.provider(.apple, signup: true, authorize: { _, _, _ in
+                ["identityToken": "testToken"]
+            }), case .session = try await client.submit(.authenticator, address: "", code: "012345")
+            else { return XCTFail() }
+            XCTAssertFalse(client.createdAccount)
+            let email = "rain@example.test"
+            let existing = HostedSignIn(http: backend.client)
+            guard case .next(.signIn) = try await existing.submit(.signUp, address: "  " + email + "  ")
+            else { return XCTFail() }
+            XCTAssertEqual(backend.signupCodesSent, 0)
+            XCTAssertFalse(backend.requests.contains("/identity/v1/authorize-password"))
+            guard case .next(.authenticator) = try await existing.submit(.signIn, address: email, password: "Example9!"),
+                case .session = try await existing.submit(.authenticator, address: "", code: "012345")
+            else { return XCTFail() }
+            XCTAssertFalse(existing.createdAccount)
+        }
+
+        @MainActor func testAccountCreatedDuringEmailVerificationStillRequiresSignIn() async throws {
+            let backend = AuthenticationFixture()
+            let existing = HostedSignIn(http: backend.client)
+            let email = "rain@example.test"
+            guard case .next(.verifySignup) = try await existing.submit(.signUp, address: email)
+            else { return XCTFail() }
+            XCTAssertEqual(backend.signupCodesSent, 1)
+            backend.returningEmail = true
+            guard case .returnToLogin = try await existing.submit(.verifySignup, address: email, code: "012345")
+            else { return XCTFail() }
+            XCTAssertFalse(existing.createdAccount)
+        }
+
         @MainActor func testNewSocialAccountUsesVerifiedAddressAndOriginalBudgetProof() async throws {
             for method in [BudgetProvider.apple, .google] {
                 let backend = AuthenticationFixture()
@@ -267,6 +329,7 @@ final class AuthenticationTests: XCTestCase {
                 let completed = try await client.submit(.providerProfile, address: "ignored@example.test", name: " Rain ")
                 guard case .session(let credential) = completed else { return XCTFail() }
                 XCTAssertTrue(credential.canRenew)
+                XCTAssertTrue(client.createdAccount)
                 XCTAssertEqual(backend.requests.suffix(4), [
                     "/cloud/security/budget/signup", "/cloud/budget", "/auth/accept", "/auth/mobile/exchange",
                 ])
@@ -471,6 +534,7 @@ final class AuthenticationTests: XCTestCase {
                 case .next(.create) = try await signup.submit(.verifySignup, address: email, code: "012345"),
                 case .session = try await signup.submit(.create, address: email, password: "Example9!", name: "Rain")
             else { return XCTFail() }
+            XCTAssertTrue(signup.createdAccount)
             let recovery = HostedSignIn(http: backend.client)
             guard case .next(.verifyReset) = try await recovery.submit(.recover, address: email),
                 case .next(.reset) = try await recovery.submit(.verifyReset, address: email, code: "012345"),
@@ -497,9 +561,7 @@ final class AuthenticationTests: XCTestCase {
                 XCTFail()
             } catch { XCTAssertTrue(error is BudgetFailure) }
             let key = try await backend.client.connect(suite, key: "exampleonly")
-            store.receive(String(repeating: "a", count: 64))
             try await store.signIn(key)
-            XCTAssertNil(store.invitation)
             XCTAssertNil(store.error)
             XCTAssertFalse(store.data.isNull)
             XCTAssertEqual(backend.load()?.server, suite)

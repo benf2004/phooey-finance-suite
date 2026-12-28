@@ -33,7 +33,7 @@ enum BudgetProvider: String, CaseIterable {
 }
 
 /// Every hosted sign-in uses a fresh Budget state and verifier.
-/// Neither the invitation nor the Budget session travels in a callback.
+/// The Budget session never travels in a callback.
 struct MobileAuthorization {
     private let verifier: String
     let state: String
