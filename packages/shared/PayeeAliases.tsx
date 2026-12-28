@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ArrowRight, CircleHelp, Plus, X } from "lucide-react";
+import { useState, useId, useRef, useLayoutEffect } from "react";
+import { ArrowRight, CircleHelp, Link2, Plus, X } from "lucide-react";
 import { Select } from "./Select";
 import {
   aliasKey,
@@ -34,14 +34,15 @@ export function withAliases<T extends AliasPayee>(
 }
 
 export function linkNames(item: AliasPayee, names: string[]): AliasRow[] {
-  const rows = aliasRows(item);
+  const rows: AliasRow[] = [];
   const linked = new Set([item.name, ...item.aliases].map(aliasKey));
   for (const text of names) {
     if (!text.trim() || linked.has(aliasKey(text))) continue;
     rows.push({ text, mode: "contains" });
     linked.add(aliasKey(text));
   }
-  return rows;
+  // Keep newly linked names and the live example visible above existing aliases.
+  return [...rows, ...aliasRows(item)];
 }
 
 export function Mapping({
@@ -65,6 +66,176 @@ export function Mapping({
     </div>
   );
 }
+export function PayeeTarget<T extends AliasPayee & { id: string }>({
+  options,
+  target,
+  change,
+}: {
+  options: T[];
+  target?: T;
+  change: (payee?: T) => void;
+}) {
+  if (!options.length) return null;
+  return (
+    <Select
+      aria-label="Link to existing payee"
+      searchLabel="Search payees"
+      className="pa-target"
+      value={target?.id ?? ""}
+      onChange={(id) => change(options.find((p) => p.id === id))}
+      options={[
+        {
+          value: "",
+          label: target ? "Create a new payee" : "Link to existing payee",
+          icon: target ? Plus : Link2,
+        },
+        ...options
+          .map((row) => ({
+            value: row.id,
+            label: row.name,
+            keywords: row.aliases.join(" "),
+          }))
+          .sort((a, b) => a.label.localeCompare(b.label)),
+      ]}
+    />
+  );
+}
+
+function AliasHelp({ legacy }: { legacy?: string }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const anchor = trigger.current!,
+      popup = panel.current!;
+    const viewport = window.visualViewport;
+    function place() {
+      const rect = anchor.getBoundingClientRect();
+      const x = viewport?.offsetLeft ?? 0,
+        y = viewport?.offsetTop ?? 0;
+      const right = x + (viewport?.width ?? innerWidth),
+        bottom = y + (viewport?.height ?? innerHeight);
+      const below = bottom - rect.bottom - 16,
+        above = rect.top - y - 16;
+      const flip = below < popup.scrollHeight && above > below;
+      popup.style.maxHeight = Math.max(0, flip ? above : below) + "px";
+      popup.style.left =
+        Math.max(
+          x + 12,
+          Math.min(rect.left - 16, right - popup.offsetWidth - 12),
+        ) + "px";
+      popup.style.top =
+        (flip ? rect.top - popup.offsetHeight - 4 : rect.bottom + 4) + "px";
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        e.preventDefault();
+        setOpen(false);
+        anchor.focus({ preventScroll: true });
+      }
+    }
+    function outside(e: Event) {
+      if (
+        !popup.contains(e.target as Node) &&
+        !anchor.contains(e.target as Node)
+      )
+        setOpen(false);
+    }
+    popup.showPopover?.();
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(anchor);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    viewport?.addEventListener("resize", place);
+    document.addEventListener("keydown", escape, true);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      viewport?.removeEventListener("resize", place);
+      document.removeEventListener("keydown", escape, true);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [open]);
+  return (
+    <>
+      <button
+        type="button"
+        className="pa-action"
+        aria-label="How aliases work"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        ref={trigger}
+        onClick={() => setOpen(!open)}
+      >
+        <CircleHelp size={17} />
+      </button>
+      {open && (
+        <div
+          className="pa-help"
+          role="dialog"
+          aria-label="How aliases work"
+          id={id}
+          popover="manual"
+          ref={panel}
+        >
+          <div className="pa-head">
+            <strong>How aliases work</strong>
+            <button
+              className="pa-action"
+              type="button"
+              aria-label="Close alias help"
+              onClick={() => {
+                setOpen(false);
+                trigger.current?.focus();
+              }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <p>
+            Match the highlighted text to show <b>Robinhood</b>.
+          </p>
+          <dl>
+            <dt>Contains</dt>
+            <dd>
+              ACH <mark>ROBINHOOD CCB</mark> 123
+            </dd>
+            <dt>Starts with</dt>
+            <dd>
+              <mark>ROBINHOOD CCB</mark> 123
+            </dd>
+            <dt>Exact match</dt>
+            <dd>
+              <mark>ROBINHOOD CCB</mark>
+            </dd>
+          </dl>
+          {legacy && (
+            <p>
+              <b>{legacy}</b> keeps the old match{" "}
+              {legacy === "Bank prefix"
+                ? "at a word boundary"
+                : "after bank formatting is removed"}
+              .
+            </p>
+          )}
+          <p>
+            Case and extra spaces don’t matter. Exact matches win, then
+            prefixes, then contains.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function PayeeAliases({
   name,
   rows,
@@ -79,7 +250,6 @@ export function PayeeAliases({
   others?: AliasPayee[];
 }) {
   const [active, setActive] = useState(0);
-  const [help, toggle] = useState(false);
   const example = rows[active]?.text.trim()
     ? rows[active]
     : rows.find((r) => r.text.trim());
@@ -117,16 +287,15 @@ export function PayeeAliases({
     <section className="pa-aliases" aria-label="Bank aliases">
       <div className="pa-head">
         <strong>Bank aliases</strong>
-        <button
-          className="pa-action"
-          type="button"
-          aria-expanded={help}
-          aria-label="How aliases work"
-          title="How aliases work"
-          onClick={() => toggle(!help)}
-        >
-          <CircleHelp size={17} />
-        </button>
+        <AliasHelp
+          legacy={
+            rows.some((row) => !row.mode)
+              ? budget
+                ? "Bank prefix"
+                : "Bank match"
+              : undefined
+          }
+        />
         <button
           type="button"
           className="pa-action"
@@ -141,26 +310,6 @@ export function PayeeAliases({
         </button>
       </div>
       <p>Other names your bank uses for this payee.</p>
-      {help && (
-        <div className="pa-help">
-          <p>
-            <b>Contains</b> matches anywhere. <b>Starts with</b> allows extra
-            text at the end. <b>Exact match</b> needs the whole name.
-          </p>
-          <p>
-            Case and extra spaces don’t matter. Exact wins, then starts with,
-            then contains. Longer matches break ties.
-          </p>
-          {rows.some((row) => !row.mode) && (
-            <p>
-              {budget
-                ? "Bank prefix keeps the old match at a word boundary."
-                : "Cleaned name keeps the old match after bank formatting is removed."}
-            </p>
-          )}
-          <p>Use a rule for conditions like account or amount.</p>
-        </div>
-      )}
       {rows.map((row, i) => {
         const update = (patch: Partial<AliasRow>) => {
           setActive(i);
@@ -174,7 +323,7 @@ export function PayeeAliases({
               options={[
                 !row.mode && {
                   value: "legacy",
-                  label: budget ? "Bank prefix" : "Cleaned name",
+                  label: budget ? "Bank prefix" : "Bank match",
                 },
                 { value: "contains", label: "Contains" },
                 { value: "starts", label: "Starts with" },
@@ -236,6 +385,20 @@ export type PastMatch = {
   after: string;
   detail?: string;
 };
+// Undefined follows the current preview. An explicit empty selection means
+// future only, even if a new preview arrives after the user edits an alias.
+export function useHistorySelection(limit: number) {
+  const [selection, set] = useState<string[]>();
+  return (rows: { id: string }[]) => {
+    const picked = selection && new Set(selection);
+    const ids = rows
+      .filter((row) => !picked || picked.has(row.id))
+      .slice(0, limit)
+      .map((row) => row.id);
+    return { ids, pick: set };
+  };
+}
+
 export function HistoryChoices({
   rows,
   selected,
@@ -258,35 +421,46 @@ export function HistoryChoices({
   const n = rows.filter((row) => picked.has(row.id)).length;
   return (
     <div className="pa-history">
-      <button
-        type="button"
-        className="pa-action"
-        aria-expanded={open}
-        onClick={() => show(!open)}
-      >
-        {open ? "Hide" : "Review"} {rows.length} past{" "}
-        {rows.length === 1 ? "match" : "matches"}
-      </button>
+      <div className="pa-head">
+        <button
+          type="button"
+          className="pa-action"
+          aria-expanded={open}
+          onClick={() => show(!open)}
+        >
+          {open ? "Hide" : "Review"} {rows.length} past{" "}
+          {rows.length === 1 ? "match" : "matches"}
+        </button>
+        <button
+          type="button"
+          className="pa-action"
+          onClick={() => change(n ? [] : rows.slice(0, limit).map((r) => r.id))}
+        >
+          {n
+            ? "Future only"
+            : rows.length > limit
+              ? `Include ${limit}`
+              : "Include all"}
+        </button>
+      </div>
       <p aria-live="polite">
         {n
-          ? `Also rename ${n} past transaction${n === 1 ? "" : "s"}. Categories and amounts stay the same.`
+          ? `Updating ${n === rows.length && n > 1 ? "all " : ""}${n} past transaction${n === 1 ? "" : "s"}. Categories and amounts stay the same.`
           : "Future transactions only. No past names selected."}
+        {rows.length > limit &&
+          ` Choose up to ${limit.toLocaleString()} per save.`}
       </p>
       {open && (
         <>
-          <button
-            type="button"
-            className="pa-action"
-            onClick={() =>
-              change(n ? [] : rows.slice(0, limit).map((r) => r.id))
-            }
-          >
-            {n
-              ? "Clear selection"
-              : rows.length > limit
-                ? `Select first ${limit}`
-                : "Select all"}
-          </button>
+          {n > 0 && n < Math.min(rows.length, limit) && (
+            <button
+              className="pa-action"
+              type="button"
+              onClick={() => change(rows.slice(0, limit).map((row) => row.id))}
+            >
+              {rows.length > limit ? `Select first ${limit}` : "Select all"}
+            </button>
+          )}
           <div className="pa-past">
             {rows.map((row) => (
               <label key={row.id}>

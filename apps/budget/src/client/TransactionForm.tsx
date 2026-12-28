@@ -4,6 +4,7 @@ import {
 } from "../../../../packages/shared/payee-matching";
 import {
   HistoryChoices,
+  useHistorySelection,
   RememberName,
   linkNames,
   withAliases,
@@ -278,7 +279,7 @@ export function TransactionForm({
   );
   const [remember, setRemember] = useState(false);
   const [mode, setMode] = useState<AliasMode>("contains");
-  const [ids, selectHistory] = useState<string[]>([]);
+
   const [payeeId] = useState(() => crypto.randomUUID());
   const renamed = draft.payee.trim();
   const raw = t?.rawPayee || t?.payee || "";
@@ -302,7 +303,7 @@ export function TransactionForm({
     if (!offer || !remember) return;
     const p = target ?? { id: payeeId, name: renamed, aliases: [] };
     const rows = linkNames(p, [raw]);
-    rows[rows.length - 1].mode = mode;
+    rows[0].mode = mode;
     return withAliases(p, rows);
   }, [offer, remember, renamed, raw, mode, target, payeeId]);
   const matchesToRename = useMemo(
@@ -319,6 +320,8 @@ export function TransactionForm({
         : [],
     [data, remembered, t?.id],
   );
+  const selectionFor = useHistorySelection(5000);
+  const { ids, pick: selectHistory } = selectionFor(matchesToRename);
   const selected = selectedAdditions(additions, draft).filter(
     (a) => a.kind !== "payee" || !remembered,
   );
@@ -1086,7 +1089,7 @@ export function TransactionForm({
                   onChange={(payee) => {
                     set({ payee });
                     setRemember(false);
-                    selectHistory([]);
+                    selectHistory(undefined);
                   }}
                   payees={catalog.payees}
                   onCreate={
@@ -1103,12 +1106,10 @@ export function TransactionForm({
                   enabled={remember}
                   onChange={(value) => {
                     setRemember(value);
-                    selectHistory([]);
                   }}
                   mode={mode}
                   setMode={(value) => {
                     setMode(value);
-                    selectHistory([]);
                   }}
                 />
               )}

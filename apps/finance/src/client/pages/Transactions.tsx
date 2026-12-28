@@ -194,7 +194,13 @@ export function TransactionEditor({
       ? preferred.trim()
       : undefined;
   const raw = saved?.merchant || saved?.description || "";
-  const { allowed, props, rememberPayee, review } = useRememberName(
+  const {
+    allowed,
+    props,
+    rememberPayee,
+    review,
+    blocked: checkingPayee,
+  } = useRememberName(
     raw,
     payee ?? "",
     !!payee && !!saved && !linked,
@@ -251,6 +257,7 @@ export function TransactionEditor({
         JSON.stringify(draft[key]) !== JSON.stringify(base[key]),
     );
   const locked =
+    checkingPayee ||
     transferBusy ||
     !!(transactionId && (details.loading || details.error || conflict));
   function update(changes: Partial<TransactionInput>) {

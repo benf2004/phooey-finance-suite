@@ -100,18 +100,63 @@ struct AliasEditor: View {
                 focus = row.id
             }
             .disabled(aliases.count >= limit)
-            DisclosureGroup("How aliases work") {
-                Text("“Contains” finds the words anywhere. “Starts with” checks the beginning. “Exact match” checks the whole name. Capitalization and extra spaces don’t matter.")
-                Text("An exact match wins, then a prefix, then a contains match. Longer aliases win within each group. Rules run after aliases.")
-                if aliases.contains(where: { $0.mode == nil }) {
-                    Text(legacy == "Bank prefix" ? "Bank prefix keeps the original whole-word prefix match." : "Bank match keeps the original match after the bank name is cleaned up.")
-                }
-            }.font(.subheadline)
         } header: {
-            Text("Aliases · Names your bank uses")
-        } footer: {
-            Text("The original bank name stays on the transaction.")
+            HStack(spacing: 4) {
+                Text("Aliases")
+                AliasHelp(legacy: aliases.contains(where: { $0.mode == nil }) ? legacy : nil)
+            }
         }
+    }
+}
+
+private struct AliasHelp: View {
+    let legacy: String?
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var open = false
+
+    var body: some View {
+        Button("How aliases work", systemImage: "info.circle") { open = true }
+            .labelStyle(.iconOnly)
+            .font(.body)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .popover(isPresented: $open) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("How aliases work").font(.headline)
+                            Spacer()
+                            Button("Done") { open = false }.foregroundStyle(.tint).frame(minHeight: 44)
+                        }
+                        Text("An alias is a name your bank uses for a payee. The original stays on the transaction.")
+                        PayeeExample(original: "ACH ROBINHOOD CCB 123", name: "Robinhood")
+                        Divider()
+                        example("Contains", prefix: "ACH ", suffix: " 123")
+                        example("Starts with", prefix: "", suffix: " 123")
+                        example("Exact match", prefix: "", suffix: "")
+                        if let legacy {
+                            Text(legacy == "Bank prefix" ? "Bank prefix keeps the original whole-word prefix match." : "Bank match keeps the original match after bank name cleanup.")
+                        }
+                        Text("Case and extra spaces don’t matter. Exact wins, then starts with, then contains. Longer aliases break ties. Rules run next.")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
+                    .textCase(nil)
+                    .foregroundStyle(Color.primary, Color.secondary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(idealWidth: 335, idealHeight: 470)
+                .presentationCompactAdaptation(size.isAccessibilitySize ? .sheet : .popover)
+            }
+    }
+
+    private func example(_ mode: String, prefix: String, suffix: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(mode).fontWeight(.medium)
+            Text("\(prefix)\(Text("ROBINHOOD CCB").bold().foregroundStyle(Color.accentColor))\(suffix)")
+        }.accessibilityElement(children: .combine)
     }
 }
 
@@ -122,11 +167,55 @@ struct PayeeHistoryItem: Identifiable {
     var detail: String
 }
 
+// Track the user's choices independently of the current result set. A name can
+// stop matching while typing, then return on the next preview.
+struct HistorySelection {
+    let limit: Int
+    private(set) var ids = Set<String>()
+    private var includeNew = true
+    private var included = Set<String>()
+    private var excluded = Set<String>()
+
+    init(limit: Int) { self.limit = limit }
+
+    mutating func refresh(_ candidates: [String]) {
+        ids = Set(candidates.lazy.filter(included.contains).prefix(limit))
+        if includeNew {
+            for id in candidates {
+                if ids.count == limit { break }
+                if !excluded.contains(id) { ids.insert(id) }
+            }
+        }
+    }
+
+    mutating func selectAll(_ candidates: [String]) {
+        self = HistorySelection(limit: limit)
+        refresh(candidates)
+    }
+
+    mutating func clear() {
+        self = HistorySelection(limit: limit)
+        includeNew = false
+    }
+
+    mutating func toggle(_ id: String) {
+        if ids.remove(id) != nil {
+            included.remove(id)
+            excluded.insert(id)
+            if ids.isEmpty { includeNew = false }
+        } else if ids.count < limit {
+            excluded.remove(id)
+            included.insert(id)
+            ids.insert(id)
+        }
+    }
+}
+
 struct PayeeHistory: View {
     var matches: [PayeeHistoryItem]
-    @Binding var selected: Set<String>
-    var limit: Int
+    @Binding var selection: HistorySelection
     var applyingRule = false
+    private var selected: Set<String> { selection.ids }
     var body: some View {
         Section {
             if matches.isEmpty {
@@ -134,13 +223,14 @@ struct PayeeHistory: View {
             } else {
                 NavigationLink {
                     List {
-                        Button(selected.isEmpty ? "Select \(min(matches.count, limit))" : "Deselect All") {
-                            selected = selected.isEmpty ? Set(matches.prefix(limit).map(\.id)) : []
+                        Button(selected.isEmpty ? "Select \(min(matches.count, selection.limit))" : "Deselect All") {
+                            if selected.isEmpty { selection.selectAll(matches.map(\.id)) }
+                            else { selection.clear() }
                         }
-                        if matches.count > limit { Text("Choose up to \(limit) transactions.") }
+                        if matches.count > selection.limit { Text("Choose up to \(selection.limit) transactions.") }
                         ForEach(matches) { row in
                             Button {
-                                if !selected.insert(row.id).inserted { selected.remove(row.id) }
+                                selection.toggle(row.id)
                             } label: {
                                 HStack {
                                     Image(systemName: selected.contains(row.id) ? "checkmark.circle.fill" : "circle")
@@ -153,23 +243,35 @@ struct PayeeHistory: View {
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                             }.accessibilityAddTraits(selected.contains(row.id) ? .isSelected : [])
-                                .disabled(!selected.contains(row.id) && selected.count >= limit)
+                                .disabled(!selected.contains(row.id) && selected.count >= selection.limit)
                         }
                     }
                     .navigationTitle("Selected (\(selected.count))").navigationBarTitleDisplayMode(.inline)
                 } label: {
                     LabeledContent("Review Matches", value: "\(selected.count) of \(matches.count)")
                 }
-                if !selected.isEmpty && !applyingRule { Button("Future Only") { selected = [] } }
+                if !applyingRule {
+                    Toggle("Future Only", isOn: Binding(
+                        get: { selected.isEmpty },
+                        set: { future in
+                            if future { selection.clear() }
+                            else { selection.selectAll(matches.map(\.id)) }
+                        }))
+                }
             }
         } header: {
             Text("Past transactions")
         } footer: {
-            if applyingRule { Text("Only the selected transactions will change.") }
-            else { Text(selected.isEmpty ? "Only future transactions will use these changes." : "Saving updates the selected transactions too.") }
+            if matches.count > selection.limit {
+                Text("Up to \(selection.limit) of the \(matches.count) matches can change at once.")
+            } else if applyingRule { Text("Only the selected transactions will change.") }
+            else if !matches.isEmpty {
+                Text(selected.isEmpty ? "Past transactions will stay as they are." : "Saving updates the selected transactions too.")
+            }
         }
     }
 }
+
 
 struct PayeeRecord: Identifiable {
     var id: String

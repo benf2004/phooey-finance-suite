@@ -243,7 +243,7 @@ private struct SavedPayeeChoices: View {
             if !search.isEmpty && filtered.isEmpty { ContentUnavailableView.search(text: search) }
         }
         .navigationTitle("Saved Payees").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Payee or alias")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Payee or alias")
     }
 }
 
@@ -259,7 +259,7 @@ private struct FinancePayeeEditor: View {
     @ViewState private var rows: [PayeeAlias]
     @ViewState private var tags: String
     @ViewState private var remember: Bool
-    @ViewState private var selected = Set<String>()
+    @ViewState private var selection = HistorySelection(limit: 500)
     @ViewState private var preview: Preview?
     @ViewState private var checkedQuery: Data?
     @ViewState private var error: String?
@@ -323,7 +323,11 @@ private struct FinancePayeeEditor: View {
                             SavedPayeeChoices(payees: merging.isEmpty ? catalog.payees : merging,
                                               allowNew: merging.isEmpty) { target = $0?.id ?? "" }
                         } label: {
-                            LabeledContent(merging.isEmpty ? "Link to" : "Keep", value: target.isEmpty ? "New payee" : item.name)
+                            if target.isEmpty {
+                                Label("Link to a Saved Payee", systemImage: "magnifyingglass")
+                            } else {
+                                LabeledContent(merging.isEmpty ? "Linked to" : "Keep", value: item.name)
+                            }
                         }
                         .onChange(of: target) {
                             item = catalog.payees.first { $0.id == target } ?? Payee()
@@ -332,8 +336,7 @@ private struct FinancePayeeEditor: View {
                             tags = item.tags.joined(separator: ", ")
                         }
                     }
-                    NamedField("Preferred name", text: $item.name)
-                        .disabled(!observed.isEmpty && !target.isEmpty)
+                    if observed.isEmpty || target.isEmpty { NamedField("Preferred name", text: $item.name) }
                     if item.name.isEmpty, let first = observed.first { Button("Use \(first)") { item.name = first } }
                     if entry != nil { Toggle("Remember This Payee", isOn: $remember) }
                 } footer: {
@@ -342,13 +345,13 @@ private struct FinancePayeeEditor: View {
                 }
                 if remember {
                     AliasEditor(name: item.name, aliases: $rows, legacy: "Bank match", limit: 100)
-                    if let preview {
+                    if let preview, checkedQuery == query {
                         if let conflicts = preview.conflicts, !conflicts.isEmpty {
                             Label("Skipped conflicting names · " + conflicts.joined(separator: ", "),
                                   systemImage: "exclamationmark.triangle")
                         }
                         let matches = preview.matches.filter { $0.id != entry?.id }.map { $0.item(effect: item.name) }
-                        PayeeHistory(matches: matches, selected: $selected, limit: 500)
+                        PayeeHistory(matches: matches, selection: $selection)
                     } else if query != nil && error == nil { ProgressView("Checking past transactions") }
                     Section("Defaults") {
                         Picker("Category", selection: $item.category_id) {
@@ -378,14 +381,15 @@ private struct FinancePayeeEditor: View {
             .task(id: query) {
                 if checkedQuery == query && preview != nil { return }
                 preview = nil
-                selected = []
                 error = nil
                 guard let body = query else { return }
                 do {
                     try await Task.sleep(for: .milliseconds(350))
                     let result = try await session.data("api/payees/preview", method: "POST", body: body)
                     guard !Task.isCancelled, query == body else { return }
-                    preview = try JSONDecoder().decode(Preview.self, from: result)
+                    let next = try JSONDecoder().decode(Preview.self, from: result)
+                    selection.refresh(next.matches.filter { $0.id != entry?.id }.map(\.id))
+                    preview = next
                     checkedQuery = body
                 } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
@@ -399,8 +403,8 @@ private struct FinancePayeeEditor: View {
             do {
                 var change = fields
                 if remember {
-                    guard let preview else { return }
-                    change["items"] = preview.matches.filter { selected.contains($0.id) }.map(\.ref)
+                    guard let preview, query == checkedQuery else { return }
+                    change["items"] = preview.matches.filter { selection.ids.contains($0.id) }.map(\.ref)
                 }
                 let response: Data
                 if let entry {
@@ -637,7 +641,7 @@ private struct RulePreview: View {
     let catalog: Catalog
     let rule: Rule
     @ViewState private var result: Preview?
-    @ViewState private var selected = Set<String>()
+    @ViewState private var selection = HistorySelection(limit: 500)
     @ViewState private var error: String?
     @ViewState private var busy = false
 
@@ -649,19 +653,23 @@ private struct RulePreview: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 if let result {
                     if result.limited == true { Text("Only the latest 5,000 eligible transactions were checked.") }
-                    PayeeHistory(matches: result.matches.map { $0.item(effect: effect) }, selected: $selected,
-                                 limit: 500, applyingRule: true)
+                    PayeeHistory(matches: result.matches.map { $0.item(effect: effect) },
+                                 selection: $selection, applyingRule: true)
                 } else if error == nil { ProgressView("Checking past transactions") }
             }
             .navigationTitle("Preview Matches").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply() }.disabled(selected.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply() }.disabled(result == nil || selection.ids.isEmpty) }
             }.disabled(busy)
             .task {
                 do {
+                    guard result == nil else { return }
                     let response = try await session.write("api/rules/preview", rule.change)
-                    result = try JSONDecoder().decode(Preview.self, from: response)
+                    guard !Task.isCancelled else { return }
+                    let next = try JSONDecoder().decode(Preview.self, from: response)
+                    selection.refresh(next.matches.map(\.id))
+                    result = next
                 } catch { self.error = error.localizedDescription }
             }
         }.interactiveDismissDisabled(busy)
@@ -673,7 +681,7 @@ private struct RulePreview: View {
         Task {
             defer { busy = false }
             do {
-                let items = result.matches.filter { selected.contains($0.id) }.map(\.ref)
+                let items = result.matches.filter { selection.ids.contains($0.id) }.map(\.ref)
                 let response = try await session.write("api/rules/" + rule.id + "/apply", ["items": items])
                 let saved = try JSONDecoder().decode(Outcome.self, from: response)
                 session.lastHistoryEdit = saved.undoId

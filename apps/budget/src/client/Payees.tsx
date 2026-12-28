@@ -1,6 +1,8 @@
 import { PayeeDirectory } from "../../../../packages/shared/PayeeDirectory";
 import {
   HistoryChoices,
+  PayeeTarget,
+  useHistorySelection,
   PayeeAliases,
   linkNames,
   withAliases,
@@ -59,14 +61,33 @@ import { CategoryIcon, IconBadge, avatarColor } from "./CategoryIcon";
 import { tagNames, TagField, tone, HistoryControls } from "./LedgerFields";
 import "./payee-dialog.css";
 
-function PayeeForm({
-  item,
-  names = [],
-  history,
-}: {
+type PayeeFormProps = {
   item?: Payee;
   names?: string[];
   history: Transaction[];
+};
+function PayeeForm(props: PayeeFormProps) {
+  const [item, choose] = useState(props.item);
+  const selectionFor = useHistorySelection(5000);
+  return (
+    <PayeeDetails
+      {...props}
+      selectionFor={selectionFor}
+      key={item?.id ?? "new"}
+      item={item}
+      choose={choose}
+    />
+  );
+}
+function PayeeDetails({
+  selectionFor,
+  choose,
+  item,
+  names = [],
+  history,
+}: PayeeFormProps & {
+  choose: (p?: Payee) => void;
+  selectionFor: ReturnType<typeof useHistorySelection>;
 }) {
   const { data, save, close, edit, go } = useBudget();
   const [initial] = useState<Payee>(
@@ -80,7 +101,7 @@ function PayeeForm({
   const [p, set] = useState(initial);
   const [aliases, alias] = useState(() => linkNames(initial, names));
   const [tags, tag] = useState(p.tags?.join(", ") ?? "");
-  const [ids, pick] = useState<string[]>([]);
+  const linking = names.length > 0 && !!item;
   const value = withAliases({ ...p, tags: parseTags(tags) }, aliases);
   const past = useMemo(
     () =>
@@ -97,6 +118,7 @@ function PayeeForm({
       })),
     [data, p, aliases],
   );
+  const { ids, pick } = selectionFor(past);
   const [merge, target] = useState("");
   const [confirm, show] = useState(false);
   if (confirm)
@@ -119,7 +141,9 @@ function PayeeForm({
         !edit
           ? p.name
           : names.length && item
-            ? "Link bank names"
+            ? names.length === 1
+              ? "Link bank name"
+              : "Link bank names"
             : item
               ? "Edit payee"
               : names.length
@@ -138,34 +162,45 @@ function PayeeForm({
     >
       {edit ? (
         <fieldset className="stack">
-          <div className="pair">
-            <label>
-              Name
-              <input
-                data-focus
-                required
-                maxLength={100}
-                value={p.name}
-                onChange={(e) => {
-                  const name = e.target.value;
-                  if (
-                    aliasKey(p.name) === aliasKey(initial.name) &&
-                    initial.name &&
-                    aliasKey(name) !== aliasKey(initial.name) &&
-                    !aliases.some(
-                      (a) => aliasKey(a.text) === aliasKey(initial.name),
-                    )
-                  ) {
-                    alias([
-                      ...aliases,
-                      { text: initial.name, mode: item ? "exact" : "contains" },
-                    ]);
-                  }
-                  pick([]);
-                  set({ ...p, name });
-                }}
-              />
-            </label>
+          {!!names.length && (
+            <PayeeTarget
+              options={data.payees ?? []}
+              target={item}
+              change={choose}
+            />
+          )}
+          <div className={linking ? "stack" : "pair"}>
+            {!linking && (
+              <label>
+                Name
+                <input
+                  data-focus
+                  required
+                  maxLength={100}
+                  value={p.name}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    if (
+                      aliasKey(p.name) === aliasKey(initial.name) &&
+                      initial.name &&
+                      aliasKey(name) !== aliasKey(initial.name) &&
+                      !aliases.some(
+                        (a) => aliasKey(a.text) === aliasKey(initial.name),
+                      )
+                    ) {
+                      alias([
+                        ...aliases,
+                        {
+                          text: initial.name,
+                          mode: item ? "exact" : "contains",
+                        },
+                      ]);
+                    }
+                    set({ ...p, name });
+                  }}
+                />
+              </label>
+            )}
             <label>
               Default category
               <CategoryPicker
@@ -184,10 +219,7 @@ function PayeeForm({
             budget
             name={p.name}
             rows={aliases}
-            change={(a) => {
-              alias(a);
-              pick([]);
-            }}
+            change={alias}
             others={data.payees?.filter((other) => other.id !== p.id)}
           />
           <HistoryChoices
@@ -297,7 +329,7 @@ function PayeeForm({
           </div>
         </details>
       )}
-      {edit && item && (data.payees?.length ?? 0) > 1 && (
+      {edit && item && !linking && (data.payees?.length ?? 0) > 1 && (
         <details className="dialog-fold">
           <summary>
             <Merge aria-hidden="true" />

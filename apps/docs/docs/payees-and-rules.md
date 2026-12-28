@@ -13,9 +13,9 @@
 Open **Payees** in Finance or **Organize → Payees** in Budget. A transaction can have a payee name without a saved payee.
 
 1. Choose **Unrecognized**. Frequently used names appear first.
-2. Open a name and enter the name you prefer. To link several names to one payee, select them together and choose the destination.
+2. Open a name and enter the name you prefer. Choose **Link to existing payee** to search saved names and aliases. You can also select several bank names together.
 3. Check the example under **Bank aliases**. Keep just the part that identifies the business. For example, remove a changing reference number.
-4. Save for future transactions, or review past matches and select the ones to update. Renaming past transactions leaves their amounts, categories, notes and tags alone.
+4. Past matches start selected. Review the count, uncheck any exceptions or choose **Future only**. Budget can update 5,000 matches per save and Finance can update 500. Renaming past transactions leaves their amounts, categories, notes and tags alone.
 
 To fix one purchase, edit its payee in **Transactions**. Leave **Remember this payee** off. Turn it on to recognize that bank name again when the option appears.
 
@@ -29,7 +29,7 @@ To fix one purchase, edit its payee in **Transactions**. Leave **Remember this p
 
 New aliases ignore capitalization and repeated spaces. Exact matches take priority over starts with, then contains. A longer alias wins within a match type. If a new match is still tied between two payees, use a more precise alias.
 
-Older aliases keep their original behavior until you change their match type. Budget’s **Bank prefix** checks for a word boundary. Finance’s **Cleaned name** compares names after removing common bank formatting.
+Older aliases keep their original behavior until you change their match type. Budget’s **Bank prefix** checks for a word boundary. Finance’s **Bank match** compares names after removing common bank formatting.
 
 ## When to use a rule
 

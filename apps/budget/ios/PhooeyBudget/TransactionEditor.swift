@@ -29,7 +29,11 @@ struct TransactionEditor: View {
     @State private var categories = [JSON]()
     @State private var addPayee = false
     @State private var aliasMode: String? = "contains"
-    @State private var linked = Set<String>()
+    @State private var preview = BudgetPayeePreview()
+    private var previewQuery: JSON {
+        guard addPayee && canAddPayee else { return .null }
+        return BudgetPayeePreview.query(remembered, store.data["revision"])
+    }
     @State private var newPayeeID = newID()
     @State private var expanded = false
     @State private var showNote = false
@@ -60,7 +64,7 @@ struct TransactionEditor: View {
     }
     private var fields: JSON {
         [draft, .string(amount), .string(received), .string(original), .string(tags), .string(template),
-         .string(refund), .array(parts), .array(payments), .bool(addPayee), .array(linked.sorted().map(JSON.string))]
+         .string(refund), .array(parts), .array(payments), .bool(addPayee)]
     }
     private var changedFields: Bool {
         entry != nil && (fields != initialFields || (kind != originalKind && !transfer))
@@ -80,6 +84,7 @@ struct TransactionEditor: View {
         (minorUnits(value, unit) ?? 0) <= 0
     }
     private var valid: Bool {
+        if !previewQuery.isNull && !preview.ready(previewQuery) { return false }
         guard !account.id.isEmpty, !account["archived"].bool, total > 0 else { return false }
         if chosenLeg != nil {
             return matchRevision == store.data["revision"]
@@ -162,7 +167,7 @@ struct TransactionEditor: View {
             } else if !draft.id.isEmpty {
                 basics
                 if addPayee && canAddPayee {
-                    BudgetPayeeHistory(value: remembered, except: entry?.id ?? "", selected: $linked)
+                    BudgetPayeeHistory(query: previewQuery, preview: $preview)
                 }
                 if store.online && !matchingExisting && chosenLeg == nil && (payments.isEmpty || kind != "expense") { scheduled }
                 if !newTransfer && !matchingExisting {
@@ -175,6 +180,11 @@ struct TransactionEditor: View {
             }
         }
         .presentationBackground(Color.budgetCanvas)
+        .task(id: previewQuery) {
+            if !previewQuery.isNull {
+                await BudgetPayeePreview.load(store, payee: remembered, except: entry?.id ?? "", into: $preview)
+            }
+        }
         .task(id: [account.id, draft["date"].string, toAccount, kind, draft["occurrence"].string,
                     String(store.data["revision"].int)]) {
             matches = []
@@ -519,7 +529,6 @@ struct TransactionEditor: View {
                 .onChange(of: draft["payee"].string) {
                     addPayee = false
                     showingAllPayees = false
-                    linked = []
                     aliasMode = "contains"
                 }
             }
@@ -923,7 +932,8 @@ struct TransactionEditor: View {
         }
         var actions: [JSON] = categories.filter { used.contains($0.id) }.map { ["kind": "category", "value": $0] }
         if addPayee && canAddPayee {
-            actions.append(["kind": "payee", "value": remembered, "ids": .array(linked.map(JSON.string))])
+            guard preview.ready(previewQuery) else { throw BudgetFailure("Wait for the preview to finish.") }
+            actions.append(["kind": "payee", "value": remembered, "ids": .array(preview.selection.ids.map(JSON.string))])
         }
         if !template.ledgerTrim.isEmpty && refund.isEmpty && !transfer && (payments.isEmpty || kind != "expense") {
             actions.append([

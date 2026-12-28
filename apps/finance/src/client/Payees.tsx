@@ -4,6 +4,8 @@ import {
 } from "../../../../packages/shared/PayeeDirectory";
 import {
   PayeeAliases,
+  PayeeTarget,
+  useHistorySelection,
   linkNames,
   withAliases,
 } from "../../../../packages/shared/PayeeAliases";
@@ -105,12 +107,31 @@ export async function rememberPayee(
   return () => undoCategory(tx, savedRevision, prior.id);
 }
 type Editing = { item: Payee; names?: string[]; sources?: Payee[] };
-function EditPayee({
+function EditPayee(props: Editing & { close: () => void }) {
+  const [item, choose] = useState(props.item);
+  const selectionFor = useHistorySelection(500);
+  return (
+    <PayeeDetails
+      {...props}
+      selectionFor={selectionFor}
+      key={item.id}
+      item={item}
+      choose={(p) => choose(p ?? fresh(props.names?.[0]?.slice(0, 200)))}
+    />
+  );
+}
+function PayeeDetails({
+  selectionFor,
+  choose,
   item,
   names = [],
   sources = [],
   close,
-}: Editing & { close: () => void }) {
+}: Editing & {
+  close: () => void;
+  choose: (p?: Payee) => void;
+  selectionFor: ReturnType<typeof useHistorySelection>;
+}) {
   const { categories, refresh, notify, payees = [] } = useWorkspace();
   const [name, setName] = useState(item.name),
     [aliases, setAliases] = useState(() => linkNames(item, names)),
@@ -138,9 +159,13 @@ function EditPayee({
     value,
     merge: merging ? sources.map(ref) : undefined,
   };
-  const { items, review } = usePastNames(name.trim() ? change : undefined);
+  const linking = names.length > 0 && !!item.revision;
+  const { items, review, blocked } = usePastNames(
+    selectionFor,
+    name.trim() ? change : undefined,
+  );
   async function save(remove = false) {
-    if (busy) return;
+    if (busy || (!remove && blocked)) return;
     setBusy(true);
     setError("");
     try {
@@ -172,7 +197,9 @@ function EditPayee({
           ? "Merge payees"
           : item.revision
             ? names.length
-              ? "Link bank names"
+              ? names.length === 1
+                ? "Link bank name"
+                : "Link bank names"
               : "Edit payee"
             : item.name
               ? "Set up payee"
@@ -194,30 +221,39 @@ function EditPayee({
             This payee’s defaults win. The merge cannot be undone.
           </p>
         )}
-        <Field label="Payee name">
-          <input
-            required
-            maxLength={200}
-            value={name}
-            onChange={(e) => {
-              if (
-                item.name &&
-                matchKey(name) === matchKey(item.name) &&
-                matchKey(e.target.value) !== matchKey(item.name) &&
-                !aliases.some((a) => matchKey(a.text) === matchKey(item.name))
-              ) {
-                setAliases([
-                  ...aliases,
-                  {
-                    text: item.name,
-                    mode: item.revision ? "exact" : "contains",
-                  },
-                ]);
-              }
-              setName(e.target.value);
-            }}
+        {!!names.length && (
+          <PayeeTarget
+            options={payees.filter((p) => !p.ignored)}
+            target={linking ? item : undefined}
+            change={choose}
           />
-        </Field>
+        )}
+        {!linking && (
+          <Field label="Payee name">
+            <input
+              required
+              maxLength={200}
+              value={name}
+              onChange={(e) => {
+                if (
+                  item.name &&
+                  matchKey(name) === matchKey(item.name) &&
+                  matchKey(e.target.value) !== matchKey(item.name) &&
+                  !aliases.some((a) => matchKey(a.text) === matchKey(item.name))
+                ) {
+                  setAliases([
+                    ...aliases,
+                    {
+                      text: item.name,
+                      mode: item.revision ? "exact" : "contains",
+                    },
+                  ]);
+                }
+                setName(e.target.value);
+              }}
+            />
+          </Field>
+        )}
         <PayeeAliases
           name={name}
           rows={aliases}
@@ -301,7 +337,7 @@ function EditPayee({
           </div>
         ) : (
           <div className="pf-actions">
-            {!merging && item.revision > 0 && (
+            {!merging && !linking && item.revision > 0 && (
               <Button
                 variant="ghost"
                 type="button"
@@ -311,7 +347,7 @@ function EditPayee({
                 Remove
               </Button>
             )}
-            <Button busy={busy}>
+            <Button busy={busy} disabled={blocked}>
               <Check size={16} />
               {merging
                 ? "Merge payees"

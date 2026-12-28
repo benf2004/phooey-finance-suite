@@ -308,44 +308,53 @@ extension JSON {
     }
 }
 
-struct BudgetPayeeHistory: View {
-    @Environment(BudgetStore.self) private var store
-    let value: JSON
-    var except = ""
-    @Binding var selected: Set<String>
-    @State private var matches = [PayeeHistoryItem]()
-    @State private var error: String?
-    @State private var loaded: JSON?
-    private var query: JSON {
-        [value["id"], value["name"], value["aliases"], value["aliasModes"]]
+// Drive the preview from the editor, since a Form can defer offscreen rows.
+// Saving always waits for results that correspond to the current draft.
+struct BudgetPayeePreview {
+    var selection = HistorySelection(limit: 5000)
+    var matches = [PayeeHistoryItem]()
+    var error: String?
+    var loaded: JSON = .null
+
+    static func query(_ value: JSON, _ revision: JSON) -> JSON {
+        [value["id"], value["name"], value["aliases"], value["aliasModes"], revision]
     }
-    var body: some View {
-        Group {
-            if loaded != query {
-                ProgressView("Checking past transactions")
-            } else if let error {
-                Text(error)
-            } else {
-                PayeeHistory(matches: matches, selected: $selected, limit: 5000)
+
+    func ready(_ request: JSON) -> Bool { loaded == request && error == nil }
+
+    @MainActor static func load(_ store: BudgetStore, payee: JSON, except: String = "",
+                                into state: Binding<BudgetPayeePreview>) async {
+        let request = query(payee, store.data["revision"])
+        if state.wrappedValue.ready(request) || payee["name"].string.ledgerTrim.isEmpty { return }
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let changes = try store.evaluate("previewPayee", [store.data, payee]).array
+            let matches = changes.compactMap { change -> PayeeHistoryItem? in
+                let before = change["before"]
+                if before.id == except { return nil }
+                let amount = store.money(before["amount"].int, store.account(before["accountId"].string)["currency"].string)
+                return PayeeHistoryItem(id: before.id, before: before["payee"].string, after: change["after"]["payee"].string,
+                                        detail: "\(before["date"].string) · \(amount)")
             }
-        }
-        .task(id: query) {
-            if loaded == query { return }
-            selected = []
-            do {
-                try await Task.sleep(for: .milliseconds(250))
-                let changes = try store.evaluate("previewPayee", [store.data, value]).array
-                matches = changes.compactMap { change in
-                    let before = change["before"]
-                    if before.id == except { return nil }
-                    let amount = store.money(before["amount"].int, store.account(before["accountId"].string)["currency"].string)
-                    return PayeeHistoryItem(id: before.id, before: before["payee"].string, after: change["after"]["payee"].string,
-                                            detail: "\(before["date"].string) · \(amount)")
-                }
-                error = nil
-            } catch is CancellationError { return }
-            catch { self.error = error.localizedDescription }
-            loaded = query
+            state.wrappedValue.matches = matches
+            state.wrappedValue.selection.refresh(matches.map(\.id))
+            state.wrappedValue.error = nil
+        } catch is CancellationError { return }
+        catch { state.wrappedValue.error = error.localizedDescription }
+        state.wrappedValue.loaded = request
+    }
+}
+
+struct BudgetPayeeHistory: View {
+    let query: JSON
+    @Binding var preview: BudgetPayeePreview
+    var body: some View {
+        if preview.loaded != query {
+            ProgressView("Checking past transactions")
+        } else if let error = preview.error {
+            Text(error)
+        } else {
+            PayeeHistory(matches: preview.matches, selection: $preview.selection)
         }
     }
 }
@@ -361,7 +370,8 @@ private struct PayeeEditor: View {
     @State private var target = ""
     @State private var confirming = false
     @State private var error: String?
-    @State private var selected = Set<String>()
+    @State private var preview = BudgetPayeePreview()
+    private var previewQuery: JSON { BudgetPayeePreview.query(value, store.data["revision"]) }
     init(initial: JSON) {
         self.initial = initial
         var value = initial
@@ -396,9 +406,10 @@ private struct PayeeEditor: View {
     private var setup: some View {
         Section {
             if !initial["observed"].array.isEmpty {
-                LedgerChooser(title: "Link to", selection: $target, choices: store.data["payees"].array.map {
-                    LedgerOption($0.id, $0["name"].string)
-                }, empty: "New payee")
+                LedgerChooser(title: target.isEmpty ? "Link to a Saved Payee" : "Linked to",
+                              selection: $target, choices: store.data["payees"].array.map {
+                    LedgerOption($0.id, $0["name"].string, $0["aliases"].ledgerText)
+                }, empty: "New payee", symbol: "magnifyingglass", alwaysSearch: true)
                 .onChange(of: target) {
                     item = store.data["payees"].array.first(where: { $0.id == target }) ?? ["id": initial["id"]]
                     aliases = item.payeeAliases
@@ -406,7 +417,7 @@ private struct PayeeEditor: View {
                     tags = item["tags"].ledgerText
                 }
             }
-            TextField("Preferred name", text: $item.ledgerString("name"), axis: .vertical).disabled(!target.isEmpty)
+            if target.isEmpty { TextField("Preferred name", text: $item.ledgerString("name"), axis: .vertical) }
             if item["name"].string.isEmpty, let first = initial["observed"].array.first {
                 Button("Use \(first.string)") { item["name"] = first }
             }
@@ -416,17 +427,18 @@ private struct PayeeEditor: View {
     var body: some View {
         LedgerForm(
             title: existing ? "Payee" : "Set Up Payee",
-            disabled: item["name"].string.ledgerTrim.isEmpty || aliases.hasDuplicate || conflict != nil,
-            draft: [value, .array(selected.sorted().map(JSON.string))],
+            disabled: item["name"].string.ledgerTrim.isEmpty || aliases.hasDuplicate || conflict != nil || !preview.ready(previewQuery),
+            draft: value,
             action: {
-                try await store.save(["kind": "payee", "value": value, "ids": .array(selected.map(JSON.string))])
+                guard preview.ready(previewQuery) else { throw BudgetFailure("Wait for the preview to finish.") }
+                try await store.save(["kind": "payee", "value": value, "ids": .array(preview.selection.ids.map(JSON.string))])
             }
         ) {
             Group {
                 setup
                 AliasEditor(name: item["name"].string, aliases: $aliases, legacy: "Bank prefix", limit: 100)
                 if !item["name"].string.ledgerTrim.isEmpty {
-                    BudgetPayeeHistory(value: value, selected: $selected)
+                    BudgetPayeeHistory(query: previewQuery, preview: $preview)
                 }
                 Section("Defaults") {
                     LedgerChooser(
@@ -467,6 +479,9 @@ private struct PayeeEditor: View {
                     }
                 }
             }
+        }
+        .task(id: previewQuery) {
+            await BudgetPayeePreview.load(store, payee: value, into: $preview)
         }
         .confirmationDialog(
             "Merge \(initial["name"].string) into the selected payee?", isPresented: $confirming,
@@ -817,27 +832,37 @@ private struct RulePreview: View {
     @Environment(BudgetStore.self) private var store
     let rule: JSON
     @State private var changes = [JSON]()
-    @State private var checked = Set<String>()
+    @State private var selection = HistorySelection(limit: 5000)
+    @State private var loading = true
+    private var checked: Set<String> { selection.ids }
     @State private var error: String?
     var body: some View {
         LedgerForm(
-            title: "Preview Matches", label: "Apply", disabled: checked.isEmpty || checked.count > 5000,
+            title: "Preview Matches", label: "Apply", disabled: loading || error != nil || checked.isEmpty,
             action: {
                 try await store.save([
                     "kind": "applyRule", "ruleId": rule["id"], "ids": .array(checked.map(JSON.string)),
                 ])
             }
         ) {
-            if let error { Text(error) }
-            if changes.isEmpty {
+            if loading {
+                ProgressView("Checking past transactions")
+            } else if let error {
+                Text(error)
+            } else if changes.isEmpty {
                 ContentUnavailableView(
                     "No Changes", systemImage: "checkmark.circle",
                     description: Text("No transactions would change."))
             } else {
                 if store.canEdit {
-                    Button(checked.isEmpty ? "Select All" : "Deselect All") {
-                        checked = checked.isEmpty ? Set(changes.map { $0["before"].id }) : []
-                    }.disabled(checked.isEmpty && changes.count > 5000)
+                    LabeledContent("Selected", value: "\(checked.count) of \(changes.count)")
+                    if changes.count > selection.limit {
+                        Text("Up to \(selection.limit) transactions can change at once.")
+                    }
+                    Button(checked.isEmpty ? "Select \(min(changes.count, selection.limit))" : "Deselect All") {
+                        if checked.isEmpty { selection.selectAll(changes.map { $0["before"].id }) }
+                        else { selection.clear() }
+                    }
                 }
                 ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
                     Section {
@@ -846,10 +871,8 @@ private struct RulePreview: View {
                             "Apply change",
                             isOn: Binding(
                                 get: { checked.contains(id) },
-                                set: {
-                                    if $0 { checked.insert(id) } else { checked.remove(id) }
-                                })
-                        ).disabled(!store.canEdit)
+                                set: { if $0 != checked.contains(id) { selection.toggle(id) } })
+                        ).disabled(!store.canEdit || (!checked.contains(id) && checked.count >= selection.limit))
                         ForEach(["before", "after"], id: \.self) { field in
                             VStack(alignment: .leading) {
                                 Text(field.capitalized).font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -867,9 +890,12 @@ private struct RulePreview: View {
             }
         }
         .task(id: store.data["revision"]) {
+            loading = true
+            defer { loading = false }
             do {
                 changes = try store.evaluate("previewRun", [store.data, rule]).array
-                checked = []
+                selection.refresh(changes.map { $0["before"].id })
+                error = nil
             } catch { self.error = error.localizedDescription }
         }
     }

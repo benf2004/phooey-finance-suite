@@ -101,13 +101,18 @@ export function PayeeDirectory<
         <div className="pd-bulk">
           <strong>{selected.length} selected</strong>
           <Select
+            searchLabel="Search payees"
             aria-label={merging ? "Merge into" : "Link to payee"}
             value={target}
             onChange={choose}
             options={[
               { value: "", label: merging ? "Merge into…" : "New payee" },
               ...saved
-                .map((e) => ({ value: e.saved!.id, label: e.name }))
+                .map((e) => ({
+                  value: e.saved!.id,
+                  label: e.name,
+                  keywords: e.saved!.aliases.join(" "),
+                }))
                 .sort((a, b) => a.label.localeCompare(b.label)),
             ]}
           />

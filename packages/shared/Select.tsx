@@ -14,12 +14,14 @@ import "./select.css";
 export type SelectOption = {
   value: string | number;
   label: string;
+  keywords?: string;
   icon?: React.ComponentType<{ size: number }>;
   disabled?: boolean;
 };
 
 type Props = {
   options: readonly (SelectOption | false | null | undefined)[];
+  searchLabel?: string;
   multiple?: {
     values: readonly string[];
     label: string;
@@ -49,6 +51,7 @@ const normalize = (text: string) =>
 
 export function Select({
   options,
+  searchLabel,
   multiple,
   value,
   defaultValue,
@@ -80,10 +83,14 @@ export function Select({
     ) ?? items.find((o) => !o.disabled);
   const current = String(selected?.value ?? "");
   const Icon = multiple ? multiple.icon : selected?.icon;
-  const searchable = items.length >= 8;
+  const searchable = !!searchLabel || items.length >= 8;
   const needle = open && searchable ? normalize(query) : "";
   const matches = needle
-    ? items.filter((o) => normalize(o.label).includes(needle))
+    ? items.filter(
+        (o) =>
+          normalize(o.label).includes(needle) ||
+          normalize(o.keywords ?? "").includes(needle),
+      )
     : items;
   const enabled = matches.filter((o) => !o.disabled);
   const active =
@@ -311,8 +318,8 @@ export function Select({
                   aria-controls={listId}
                   aria-activedescendant={activeId}
                   aria-autocomplete="list"
-                  aria-label="Search options"
-                  placeholder="Search…"
+                  aria-label={searchLabel || "Search options"}
+                  placeholder={searchLabel ? searchLabel + "…" : "Search…"}
                   autoComplete="off"
                   value={query}
                   onChange={(e) => {

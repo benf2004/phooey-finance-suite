@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import {
   HistoryChoices,
+  useHistorySelection,
   linkNames,
   withAliases,
 } from "../../../../packages/shared/PayeeAliases";
@@ -34,7 +35,11 @@ type Preview = {
   conflicts: string[];
 };
 
-export function usePastNames(change?: Change, exclude?: string) {
+export function usePastNames(
+  selectionFor: ReturnType<typeof useHistorySelection>,
+  change?: Change,
+  exclude?: string,
+) {
   // Changing defaults or a website must not clear checked history rows.
   const key =
     change &&
@@ -46,7 +51,6 @@ export function usePastNames(change?: Change, exclude?: string) {
     key: string;
     preview?: Preview;
     error?: string;
-    selected: string[];
   }>();
   useEffect(() => {
     set(undefined);
@@ -55,10 +59,10 @@ export function usePastNames(change?: Change, exclude?: string) {
     const timer = setTimeout(() => {
       post<Preview>("/payees/preview", JSON.parse(key))
         .then((preview) => {
-          if (current) set({ key, preview, selected: [] });
+          if (current) set({ key, preview });
         })
         .catch((e: Error) => {
-          if (current) set({ key, error: e.message, selected: [] });
+          if (current) set({ key, error: e.message });
         });
     }, 350);
     return () => {
@@ -69,7 +73,10 @@ export function usePastNames(change?: Change, exclude?: string) {
   const result = state?.key === key ? state : undefined;
   const matches =
     result?.preview?.matches.filter((r) => r.id !== exclude) ?? [];
-  const items = matches.filter((r) => result?.selected.includes(r.id)).map(ref);
+  const { ids, pick } = selectionFor(matches);
+  const selected = new Set(ids);
+  const items = matches.filter((r) => selected.has(r.id)).map(ref);
+  const blocked = !!change && !result?.preview;
   const review = !change ? null : !result ? (
     <p className="pa-note" role="status">
       Checking past names…
@@ -84,9 +91,9 @@ export function usePastNames(change?: Change, exclude?: string) {
           date: row.posted,
           detail: formatMoney(row.amount, row.currency),
         }))}
-        selected={result.selected}
+        selected={ids}
         limit={500}
-        change={(selected) => set({ ...result, selected })}
+        change={pick}
       />
       {!!result.preview?.conflicts.length && (
         <p className="pa-note">
@@ -96,7 +103,7 @@ export function usePastNames(change?: Change, exclude?: string) {
       )}
     </>
   );
-  return { review, items, error: result?.error };
+  return { review, items, blocked };
 }
 
 export function useRememberName(
@@ -133,9 +140,15 @@ export function useRememberName(
           ),
         }
       : undefined;
-  const { items, review } = usePastNames(change, exclude);
+  const selectionFor = useHistorySelection(500);
+  const { items, review, blocked } = usePastNames(
+    selectionFor,
+    change,
+    exclude,
+  );
   return {
     allowed,
+    blocked,
     rememberPayee: change && { ...change, items },
     review,
     props: { name, raw, enabled, onChange: toggle, mode, setMode },

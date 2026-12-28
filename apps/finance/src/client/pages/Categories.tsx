@@ -648,8 +648,12 @@ function RuleEditor({
               if (requestSignIn) return requestSignIn();
               setBusy(true);
               try {
-                setPreview(await post("/rules/preview", data));
-                pick([]);
+                const result = await post<NonNullable<typeof preview>>(
+                  "/rules/preview",
+                  data,
+                );
+                setPreview(result);
+                pick(result.matches.slice(0, 500).map((row) => row.id));
                 setError(null);
               } catch (e) {
                 setError((e as Error).message);
@@ -671,8 +675,8 @@ function RuleEditor({
               {preview.limited ? "(first 5,000 scanned)" : ""}
             </h3>
             <p className="inline-note">
-              Manually edited and split transactions are excluded. Preview does
-              not change your ledger.
+              Manually edited and split transactions are excluded.{" "}
+              {preview.total > 500 && "Showing the first 500 matches."}
             </p>
             <Button
               type="button"

@@ -25,6 +25,25 @@ final class LedgerTests: XCTestCase {
         }
     }
 
+    func testHistoryPreviewPreservesManualChoicesAcrossEdits() {
+        var selection = HistorySelection(limit: 3)
+        selection.refresh(["one", "two", "three", "four"])
+        XCTAssertEqual(selection.ids, ["one", "two", "three"])
+        selection.toggle("one")
+        selection.toggle("four")
+        selection.refresh([])
+        selection.refresh(["one", "two", "three", "five", "four"])
+        XCTAssertEqual(selection.ids, ["two", "three", "four"])
+        selection.clear()
+        selection.refresh(["new", "two"])
+        XCTAssertTrue(selection.ids.isEmpty)
+        selection.toggle("two")
+        selection.refresh(["new", "two", "more"])
+        XCTAssertEqual(selection.ids, ["two"])
+        selection.selectAll(["two", "more"])
+        XCTAssertEqual(selection.ids, ["two", "more"])
+    }
+
     func testPayeeAliasesPreserveLegacyModesAndSelectHistory() throws {
         var fixture = try Fixture()
         var payee: JSON = ["id": "payee-mobile", "name": "Robinhood", "aliases": ["Legacy Broker"]]
