@@ -491,7 +491,91 @@ export async function testMCP({
     final.rules.find((r) => r.id === "test-rule").categoryId,
     "bakery",
   );
+  const ruleWriter = await categoryToken(["rules:write"]);
+  const { result: unknown } = await call(token, "budget_unrecognized_payees", {
+    search: "Shop 7",
+  });
+  assert(unknown.items.some((row) => row.name === "Shop 7" && row.uses === 1));
+  const payee = {
+    id: "shop-seven",
+    name: "Seven",
+    aliases: ["Shop 7"],
+    aliasModes: { "Shop 7": "exact" },
+  };
+  const { result: previewPayee } = await call(token, "budget_preview_payee", {
+    value: payee,
+  });
+  assert.equal(previewPayee.count, 1);
+  const selected = previewPayee.items[0].before.id;
+  const change = (who, rev, actions) =>
+    call(who, "budget_change", {
+      actions,
+      revision: rev,
+      requestKey: randomUUID(),
+    });
+  const payeeEdit = { kind: "payee", value: payee, ids: [selected] };
+  assert.equal(await change(withoutRules, final.revision, [payeeEdit]), null);
+  assert.equal(await change(ruleWriter, final.revision, [payeeEdit]), null);
+  assert.equal(
+    await change(ruleWriter, final.revision, [
+      { kind: "delete", entity: "transaction", id: selected },
+    ]),
+    null,
+  );
+  const future = await change(ruleWriter, final.revision, [
+    { kind: "payee", value: payee },
+  ]);
+  assert.equal(
+    (await call(token, "budget_preview_payee", { value: payee })).result.count,
+    1,
+  );
+  const linked = await change(replacer, future.revision, [payeeEdit]);
+  assert.equal(
+    (await call(token, "budget_preview_payee", { value: payee })).result.count,
+    0,
+  );
+  const restoredLabels = await change(replacer, linked.revision, [
+    { kind: "undoRows", id: linked.result.edits[0].id },
+  ]);
+  const rule = {
+    id: "rename-seven",
+    match: "",
+    merchant: "Shop 7",
+    categoryId: "",
+    setPayee: "Seven",
+  };
+  const { result: draft } = await call(token, "budget_preview_rule", {
+    value: rule,
+  });
+  assert(
+    draft.items.some(
+      (row) => row.before.id === selected && row.after.payee === "Seven",
+    ),
+  );
+  const created = await change(ruleWriter, restoredLabels.revision, [
+    { kind: "rule", value: rule },
+  ]);
+  const run = { kind: "applyRule", ruleId: rule.id, ids: [selected] };
+  assert.equal(await change(ruleWriter, created.revision, [run]), null);
+  const applied = await change(replacer, created.revision, [run]);
+  const reverted = await change(replacer, applied.revision, [
+    { kind: "undoRows", id: applied.result.edits[0].id },
+  ]);
+  const moved = await change(ruleWriter, reverted.revision, [
+    { kind: "rule", value: { ...rule, paused: true } },
+    { kind: "moveRule", id: rule.id, direction: -1 },
+  ]);
+  const { result: rules } = await call(token, "budget_rules");
+  assert.equal(rules.items[0].id, rule.id);
+  assert(rules.items[0].paused);
+  assert(
+    (
+      await change(ruleWriter, moved.revision, [
+        { kind: "delete", entity: "rule", id: rule.id },
+      ])
+    ).result.applied,
+  );
   console.log(
-    "Budget MCP · category edits and replacement, grouped budgets, funding permissions, PKCE, expiry, pagination, direct 36-row edits and trash, demotion, replay and revocation passed.",
+    "Budget MCP · payee and rule previews, scoped history edits, undo, category edits and replacement, grouped budgets, funding permissions, PKCE, expiry, pagination, direct 36-row edits and trash, demotion, replay and revocation passed.",
   );
 }

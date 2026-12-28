@@ -71,12 +71,17 @@ const entry = entrySchema.extend({
   paymentId: key.optional(),
   payeeId: key.optional(),
   ruleId: key.optional(),
+  ruleFields: z.record(key, key).optional(),
+  payeeEdited: z.boolean().optional(),
   rawPayee: z.string().max(500).optional(),
   edited: z.boolean().optional(),
   review: z.boolean().optional(),
 });
 const schema = z.object({
-  settings: settings.extend({ history: z.array(schedule).optional() }),
+  settings: settings.extend({
+    history: z.array(schedule).optional(),
+    ignoredPayees: z.array(entrySchema.shape.payee).max(5000).optional(),
+  }),
   accounts: z.array(account),
   categories: z.array(category.extend({ id: key })),
   transactions: z.array(entry),

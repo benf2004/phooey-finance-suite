@@ -61,6 +61,24 @@ describe("spreadsheet row creation", () => {
         .type,
     ).toBe("transfer");
   });
+  it("keeps the original merchant when a grid row also supplies a payee", () => {
+    expect(
+      transactionFromGrid(
+        { ...transaction, merchant: "ROBINHOOD CCB", payee: "Robinhood" },
+        [],
+      ),
+    ).toMatchObject({ merchant: "ROBINHOOD CCB", payee: "Robinhood" });
+    expect(
+      ruleFromGrid({
+        name: "Rename",
+        pattern: "ROBINHOOD CCB",
+        category_id: "",
+        set_payee: "Robinhood",
+        priority: "10",
+        enabled: "1",
+      }),
+    ).toMatchObject({ category_id: null, set_payee: "Robinhood" });
+  });
   it("rejects invalid input before making a create request", () => {
     expect(() =>
       transactionFromGrid({ ...transaction, amount: "oops" }, []),

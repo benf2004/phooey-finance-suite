@@ -226,7 +226,7 @@ export function registerPayee(data: Data, t: Transaction) {
     t.source === "manual"
   )
     return t;
-  const { payee, rawPayee } = statementPayee(data, t.payee);
+  const { payee, rawPayee } = statementPayee({}, t.payee);
   return { payee, note: t.note ?? rawPayee };
 }
 

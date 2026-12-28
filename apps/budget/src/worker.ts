@@ -2,12 +2,10 @@ import { dispatchHistory } from "../../../packages/merchant-icons/history";
 import { background } from "../../../packages/merchant-icons/scan";
 import {
   enabled,
-  initialize,
-  matches,
   serve,
   work,
 } from "../../../packages/merchant-icons/catalog";
-import { scanBudget } from "./server/merchant-icons";
+import { budgetIcons, hasBudgetDomain, scanBudget } from "./server/merchant-icons";
 import {
   probeShard,
   maintenance,
@@ -240,15 +238,14 @@ async function route(
     const { names } = z
       .object({ names: z.array(z.string().max(200)).max(80) })
       .parse(await body(req, 65536));
-    if (!enabled(env)) return Response.json({ icons: names.map(() => null) });
-    await initialize(env.MERCHANT_DB!);
-    return Response.json({ icons: await matches(env.MERCHANT_DB!, names) });
+    return Response.json({ icons: await budgetIcons(env, ctx.db, names) });
   }
   if (read && rest.startsWith("/merchant-icons/"))
     return serve(
       env,
       rest.slice("/merchant-icons/".length),
       url.searchParams.has("json"),
+      (domain) => hasBudgetDomain(ctx.db, domain),
     );
   if (rest === "/notifications") return preferences(req, env, ctx);
   if (rest === "/connections") return connections(req, env, ctx, prefix);

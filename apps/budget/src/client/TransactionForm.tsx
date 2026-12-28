@@ -1,3 +1,15 @@
+import {
+  aliasKey,
+  type AliasMode,
+} from "../../../../packages/shared/payee-matching";
+import {
+  HistoryChoices,
+  useHistorySelection,
+  RememberName,
+  linkNames,
+  withAliases,
+} from "../../../../packages/shared/PayeeAliases";
+import { previewPayee } from "../server/categorization";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { TagPills } from "../../../../packages/shared/TagInput";
 import { useMemo, useState } from "react";
@@ -265,7 +277,55 @@ export function TransactionForm({
     () => withAdditions(data, additions),
     [data, additions],
   );
-  const selected = selectedAdditions(additions, draft);
+  const [remember, setRemember] = useState(false);
+  const [mode, setMode] = useState<AliasMode>("contains");
+
+  const [payeeId] = useState(() => crypto.randomUUID());
+  const renamed = draft.payee.trim();
+  const raw = t?.rawPayee || t?.payee || "";
+  const target = catalog.payees?.find(
+    (p) => aliasKey(p.name) === aliasKey(renamed),
+  );
+  const offer =
+    !!t &&
+    draft.type !== "transfer" &&
+    renamed.length > 0 &&
+    renamed.length <= 100 &&
+    !!raw &&
+    aliasKey(renamed) !== aliasKey(t.payee) &&
+    aliasKey(raw) !== aliasKey(renamed) &&
+    !catalog.payees?.some(
+      (p) =>
+        aliasKey(p.name) === aliasKey(raw) ||
+        p.aliases.some((a) => aliasKey(a) === aliasKey(raw)),
+    );
+  const remembered = useMemo(() => {
+    if (!offer || !remember) return;
+    const p = target ?? { id: payeeId, name: renamed, aliases: [] };
+    const rows = linkNames(p, [raw]);
+    rows[0].mode = mode;
+    return withAliases(p, rows);
+  }, [offer, remember, renamed, raw, mode, target, payeeId]);
+  const matchesToRename = useMemo(
+    () =>
+      remembered
+        ? previewPayee(data, remembered)
+            .filter((m) => m.before.id !== t?.id)
+            .map(({ before, after }) => ({
+              id: before.id,
+              date: before.date,
+              before: before.payee,
+              after: after.payee,
+            }))
+        : [],
+    [data, remembered, t?.id],
+  );
+  const selectionFor = useHistorySelection(5000);
+  const { ids, pick: selectHistory } = selectionFor(matchesToRename);
+  const selected = selectedAdditions(additions, draft).filter(
+    (a) => a.kind !== "payee" || !remembered,
+  );
+  if (remembered) selected.push({ kind: "payee", value: remembered, ids });
   const transactionValue = (entry: Transaction): Transaction => {
     if (foreign && !info.originalCurrency)
       throw Error("Enter the original currency.");
@@ -1026,7 +1086,11 @@ export function TransactionForm({
                   maxLength={500}
                   required
                   value={draft.payee}
-                  onChange={(payee) => set({ payee })}
+                  onChange={(payee) => {
+                    set({ payee });
+                    setRemember(false);
+                    selectHistory(undefined);
+                  }}
                   payees={catalog.payees}
                   onCreate={
                     transfer
@@ -1035,6 +1099,28 @@ export function TransactionForm({
                   }
                 />
               </label>
+              {offer && (
+                <RememberName
+                  raw={raw}
+                  name={renamed}
+                  enabled={remember}
+                  onChange={(value) => {
+                    setRemember(value);
+                  }}
+                  mode={mode}
+                  setMode={(value) => {
+                    setMode(value);
+                  }}
+                />
+              )}
+              {remembered && (
+                <HistoryChoices
+                  rows={matchesToRename}
+                  selected={ids}
+                  change={selectHistory}
+                  limit={5000}
+                />
+              )}
               {draft.type === "refund" && (
                 <label>
                   Original purchase

@@ -25,6 +25,54 @@ final class LedgerTests: XCTestCase {
         }
     }
 
+    func testHistoryPreviewPreservesManualChoicesAcrossEdits() {
+        var selection = HistorySelection(limit: 3)
+        selection.refresh(["one", "two", "three", "four"])
+        XCTAssertEqual(selection.ids, ["one", "two", "three"])
+        selection.toggle("one")
+        selection.toggle("four")
+        selection.refresh([])
+        selection.refresh(["one", "two", "three", "five", "four"])
+        XCTAssertEqual(selection.ids, ["two", "three", "four"])
+        selection.clear()
+        selection.refresh(["new", "two"])
+        XCTAssertTrue(selection.ids.isEmpty)
+        selection.toggle("two")
+        selection.refresh(["new", "two", "more"])
+        XCTAssertEqual(selection.ids, ["two"])
+        selection.selectAll(["two", "more"])
+        XCTAssertEqual(selection.ids, ["two", "more"])
+    }
+
+    func testPayeeAliasesPreserveLegacyModesAndSelectHistory() throws {
+        var fixture = try Fixture()
+        var payee: JSON = ["id": "payee-mobile", "name": "Robinhood", "aliases": ["Legacy Broker"]]
+        var aliases = payee.payeeAliases
+        aliases.addNames(["ROBINHOOD CCB", "robinhood   ccb"], excluding: "Robinhood")
+        payee.setAliases(aliases)
+        XCTAssertEqual(payee["aliases"], ["Legacy Broker", "ROBINHOOD CCB"])
+        XCTAssertEqual(payee["aliasModes"], ["ROBINHOOD CCB": "contains"])
+        let bankName: JSON = "ACH Robinhood   CCB 123"
+        var first = fixture.entry("mobile-alias-first", amount: -125)
+        first["payee"] = bankName
+        var second = first
+        second["id"] = "mobile-alias-second"
+        fixture.data["transactions"] = .array(fixture.data["transactions"].array + [first, second])
+
+        let names = try fixture.engine.call("unrecognizedPayees", [fixture.data, false])
+        XCTAssertEqual(names.array.first { $0["name"] == bankName }?["uses"], 2)
+        let preview = try fixture.engine.call("previewPayee", [fixture.data, payee])
+        XCTAssertEqual(Set(preview.array.map { $0["before"].id }), Set([first.id, second.id]))
+        try fixture.save(["kind": "payee", "value": payee, "ids": [first["id"]]])
+        let saved = try fixture.engine.call("savedPayees", [fixture.data])
+        XCTAssertEqual(saved.array.first { $0.id == payee.id }?["uses"], 2)
+        let history = fixture.data["transactions"].array
+        XCTAssertEqual(history.first { $0.id == first.id }?["payee"], "Robinhood")
+        XCTAssertEqual(history.first { $0.id == first.id }?["rawPayee"], bankName)
+        XCTAssertEqual(history.first { $0.id == second.id }?["payee"], bankName)
+    }
+
+
     func testRegisterGroupsInDateOrderWithoutCombiningCurrencies() {
         let records: [JSON] = [
             ["id": "a", "date": "2026-08-12", "currency": "EUR", "amount": -1950],

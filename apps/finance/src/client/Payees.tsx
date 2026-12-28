@@ -1,24 +1,20 @@
+import {
+  PayeeDirectory,
+  type DirectoryEntry,
+} from "../../../../packages/shared/PayeeDirectory";
+import {
+  PayeeAliases,
+  PayeeTarget,
+  useHistorySelection,
+  linkNames,
+  withAliases,
+} from "../../../../packages/shared/PayeeAliases";
+import { fresh, ref, usePastNames, announceUndo } from "./PayeeHistory";
 import { useMerchantIcon } from "../../../../packages/shared/useMerchantIcon";
 import { BusinessAvatar } from "../../../../packages/shared/BusinessAvatar";
 import { useCallback, useMemo, useState } from "react";
-import {
-  Plus,
-  Search,
-  ChevronRight,
-  Users,
-  Trash2,
-  Tag,
-  Globe,
-  Link2,
-  Check,
-} from "lucide-react";
-import {
-  type Payee,
-  displayPayee,
-  merchantName,
-  payeeFor,
-  matchKey,
-} from "../shared/payees";
+import { Plus, Search, Trash2, Tag, Globe, Check } from "lucide-react";
+import { type Payee, displayPayee, payeeFor, matchKey } from "../shared/payees";
 import type { Transaction } from "../shared/models";
 import { api, post, useSubmit } from "./api";
 import { useWorkspace } from "./context";
@@ -26,19 +22,10 @@ import { Button, ErrorNotice, Field, Modal, PageHeading, useAsync } from "./ui";
 import { FinancePicker } from "./FinancePicker";
 import { CategorySymbol } from "./CategorySymbol";
 import { brandUrl, sampleBrand } from "../../../../packages/shared/brands";
-import { TagInput, TagPills } from "../../../../packages/shared/TagInput";
+import { TagInput } from "../../../../packages/shared/TagInput";
 import { useTagSuggestions } from "./TransactionTags";
 import "./payees.css";
 
-const fresh = (name = ""): Payee => ({
-  id: crypto.randomUUID(),
-  name,
-  revision: 0,
-  category_id: null,
-  tags: [],
-  aliases: [],
-  domain: "",
-});
 type Source = Pick<Transaction, "description" | "merchant">;
 export function usePayeeName() {
   const { payees = [] } = useWorkspace();
@@ -78,12 +65,15 @@ export function PayeePicker({
   disabled?: boolean;
 }) {
   const { payees = [] } = useWorkspace();
-  const choices = payees.map((r) => ({
-    value: r.name,
-    label: r.name,
-    keywords: r.aliases.join(" "),
-    icon: <PayeeIcon name={r.name} />,
-  }));
+  const choices = payees
+    .filter((p) => !p.ignored)
+    .map((r) => ({
+      value: r.name,
+      label: r.name,
+      detail: "Saved",
+      keywords: r.aliases.join(" "),
+      icon: <PayeeIcon name={r.name} />,
+    }));
   return (
     <FinancePicker
       {...{ label, value, onChange, disabled, choices }}
@@ -110,14 +100,40 @@ export async function rememberPayee(
     id: prior.id,
     revision: prior.revision,
     value: { ...prior, category_id: categoryId },
+    items: [],
     correction: { id: tx.id, revision: savedRevision },
   });
   return () => undoCategory(tx, savedRevision, prior.id);
 }
-function EditPayee({ item, close }: { item: Payee; close: () => void }) {
-  const { categories, refresh, notify } = useWorkspace();
+type Editing = { item: Payee; names?: string[]; sources?: Payee[] };
+function EditPayee(props: Editing & { close: () => void }) {
+  const [item, choose] = useState(props.item);
+  const selectionFor = useHistorySelection(500);
+  return (
+    <PayeeDetails
+      {...props}
+      selectionFor={selectionFor}
+      key={item.id}
+      item={item}
+      choose={(p) => choose(p ?? fresh(props.names?.[0]?.slice(0, 200)))}
+    />
+  );
+}
+function PayeeDetails({
+  selectionFor,
+  choose,
+  item,
+  names = [],
+  sources = [],
+  close,
+}: Editing & {
+  close: () => void;
+  choose: (p?: Payee) => void;
+  selectionFor: ReturnType<typeof useHistorySelection>;
+}) {
+  const { categories, refresh, notify, payees = [] } = useWorkspace();
   const [name, setName] = useState(item.name),
-    [aliases, setAliases] = useState(item.aliases.join("\n")),
+    [aliases, setAliases] = useState(() => linkNames(item, names)),
     [domain, setDomain] = useState(item.domain),
     [category, setCategory] = useState(item.category_id || ""),
     [tags, setTags] = useState(item.tags);
@@ -126,37 +142,47 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const submit = useSubmit();
+  const value = withAliases(
+    {
+      ...item,
+      name,
+      category_id: category || null,
+      tags,
+      domain: domain.trim(),
+    },
+    aliases,
+  );
+  const merging = sources.length > 0;
+  const change = {
+    ...ref(item),
+    value,
+    merge: merging ? sources.map(ref) : undefined,
+  };
+  const linking = names.length > 0 && !!item.revision;
+  const { items, review, blocked } = usePastNames(
+    selectionFor,
+    name.trim() ? change : undefined,
+  );
   async function save(remove = false) {
+    if (busy || (!remove && blocked)) return;
     setBusy(true);
     setError("");
-    const names = aliases
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (matchKey(name) !== matchKey(item.name) && item.name)
-      names.push(item.name);
     try {
-      await submit("/payees", {
-        id: item.id,
-        revision: item.revision,
-        value: remove
-          ? null
-          : {
-              name: name.trim(),
-              aliases: [...new Set(names)].filter(
-                (s) => matchKey(s) !== matchKey(name),
-              ),
-              category_id: category || null,
-              tags,
-              domain: domain.trim().toLowerCase(),
-            },
+      const saved = await submit<{ undoId?: string }>("/payees", {
+        ...change,
+        value: remove ? null : value,
+        items: remove ? [] : items,
       });
       refresh();
-      notify(
-        remove
-          ? "Payee removed. Existing transactions are unchanged."
-          : "Payee saved for future transactions.",
-      );
+      if (saved.undoId) announceUndo(saved.undoId, items.length);
+      else
+        notify(
+          remove
+            ? "Payee removed. Existing transactions are unchanged."
+            : merging
+              ? "Payees merged."
+              : "Payee saved for future transactions.",
+        );
       close();
     } catch (e) {
       setError((e as Error).message);
@@ -166,7 +192,17 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
   return (
     <Modal
       title={
-        item.revision ? "Edit payee" : item.name ? "Set up payee" : "New payee"
+        merging
+          ? "Merge payees"
+          : item.revision
+            ? names.length
+              ? names.length === 1
+                ? "Link bank name"
+                : "Link bank names"
+              : "Edit payee"
+            : item.name
+              ? "Set up payee"
+              : "New payee"
       }
       onClose={() => !busy && close()}
     >
@@ -177,32 +213,63 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
           void save();
         }}
       >
-        <Field label="Payee name">
-          <input
-            required
-            maxLength={200}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+        {merging && (
+          <p>
+            Merge {sources.map((p) => p.name).join(", ")} into{" "}
+            <strong>{item.name}</strong>? Their names and aliases move here.
+            This payee’s defaults win. The merge cannot be undone.
+          </p>
+        )}
+        {!!names.length && (
+          <PayeeTarget
+            options={payees.filter((p) => !p.ignored)}
+            target={linking ? item : undefined}
+            change={choose}
           />
-        </Field>
-        <Field
-          label="Other names"
-          hint="Add one bank description or alias per line."
-        >
-          <textarea
-            rows={3}
-            value={aliases}
-            onChange={(e) => setAliases(e.target.value)}
-            placeholder="Juniper Books Downtown"
-          />
-        </Field>
-        <Field label="Logo domain" hint="Leave blank for automatic matching.">
+        )}
+        {!linking && (
+          <Field label="Payee name">
+            <input
+              required
+              maxLength={200}
+              value={name}
+              onChange={(e) => {
+                if (
+                  item.name &&
+                  matchKey(name) === matchKey(item.name) &&
+                  matchKey(e.target.value) !== matchKey(item.name) &&
+                  !aliases.some((a) => matchKey(a.text) === matchKey(item.name))
+                ) {
+                  setAliases([
+                    ...aliases,
+                    {
+                      text: item.name,
+                      mode: item.revision ? "exact" : "contains",
+                    },
+                  ]);
+                }
+                setName(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+        <PayeeAliases
+          name={name}
+          rows={aliases}
+          change={setAliases}
+          others={payees.filter(
+            (p) => !p.ignored && p.id !== item.id && !sources.includes(p),
+          )}
+        />
+        {review}
+        <Field label="Website">
           <input
+            inputMode="url"
             autoCapitalize="none"
             spellCheck="false"
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
-            placeholder="example.com"
+            placeholder="example.com or paste a URL"
           />
         </Field>
         <div className="pf-caption">
@@ -267,7 +334,7 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
           </div>
         ) : (
           <div className="pf-actions">
-            {item.revision > 0 && (
+            {!merging && !linking && item.revision > 0 && (
               <Button
                 variant="ghost"
                 type="button"
@@ -277,9 +344,13 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
                 Remove
               </Button>
             )}
-            <Button busy={busy}>
+            <Button busy={busy} disabled={blocked}>
               <Check size={16} />
-              Save payee
+              {merging
+                ? "Merge payees"
+                : items.length
+                  ? `Save and update ${items.length}`
+                  : "Save payee"}
             </Button>
           </div>
         )}
@@ -289,7 +360,7 @@ function EditPayee({ item, close }: { item: Payee; close: () => void }) {
 }
 type Candidate = {
   name: string;
-  merchant?: number;
+  payeeId?: string | null;
   uses: number;
   last: string;
 };
@@ -300,170 +371,122 @@ export default function Payees() {
     version,
     logoDevKey,
     merchantIcons,
+    refresh,
   } = useWorkspace();
   const { data, error, loading } = useAsync(
     () => api<Candidate[]>("/payee-names"),
     [version],
   );
-  const [editing, setEditing] = useState<Payee>(),
-    [query, setQuery] = useState(""),
-    [saved, setSaved] = useState(false),
-    [limit, setLimit] = useState(50);
+  const [editing, setEditing] = useState<Editing>(),
+    [query, setQuery] = useState("");
+  const submit = useSubmit();
   const entries = useMemo(() => {
-    const groups = new Map<
-      string,
-      { row: Payee; uses: number; last: string }
-    >();
-    for (const row of payees)
-      groups.set(matchKey(row.name), { row, uses: 0, last: "" });
-    for (const c of data ?? []) {
-      const existing = payeeFor(payees, { merchant: c.name, description: "" });
-      const name = existing?.name ?? merchantName(c.name);
-      if (!name || name.length > 200) continue;
-      const k = matchKey(name);
-      const group = groups.get(k) ?? {
-        row: existing ?? fresh(name),
+    const groups = new Map<string, DirectoryEntry<Payee>>();
+    for (const p of payees)
+      groups.set(p.id, {
+        key: p.id,
+        name: p.name,
+        saved: p,
+        uses: 0,
+        last: "",
+        ignored: p.ignored,
+      });
+    for (const row of data ?? []) {
+      if (!row.name.trim()) continue;
+      const key = row.payeeId || "bank:" + row.name.trim().toLowerCase();
+      const group = groups.get(key) ?? {
+        key,
+        name: row.name,
         uses: 0,
         last: "",
       };
-      group.uses += c.uses;
-      if (group.last < c.last) group.last = c.last;
-      groups.set(k, group);
+      group.uses += row.uses;
+      if (group.last < row.last) group.last = row.last;
+      groups.set(key, group);
     }
-    return [...groups.values()].sort(
-      (a, b) =>
-        b.last.localeCompare(a.last) || a.row.name.localeCompare(b.row.name),
-    );
+    return [...groups.values()];
   }, [data, payees]);
-  const filtered = entries.filter(
-    ({ row }) =>
-      (!saved || row.revision > 0) &&
-      [row.name, ...row.aliases, ...row.tags].some((s) =>
-        s.toLowerCase().includes(query.toLowerCase().trim()),
-      ),
-  );
   return (
-    <div className="pf-directory">
-      <PageHeading
-        title="Payees"
-        actions={
-          <Button onClick={() => setEditing(fresh())}>
-            <Plus size={16} />
-            New payee
-          </Button>
-        }
-      />
-      <div className="pf-tools">
-        <label>
-          <Search size={17} />
-          <input
-            type="search"
-            aria-label="Search payees"
-            placeholder="Search payees"
-            value={query}
-            onChange={(e) => {
-              setLimit(50);
-              setQuery(e.target.value);
-            }}
-          />
-        </label>
-        <Button
-          variant="secondary"
-          aria-pressed={saved}
-          onClick={() => {
-            setSaved(!saved);
-            setLimit(50);
-          }}
-        >
-          <Link2 size={16} />
-          Saved only
-        </Button>
-      </div>
-      <ErrorNotice error={error} />
-      <div className="pf-table" aria-busy={loading}>
-        <div className="pf-line pf-header">
-          <span>
-            <Users size={15} />
-            Payee
-          </span>
-          <span>Default category</span>
-          <span>Tags</span>
-          <span>Transactions</span>
-          <span />
+    <div className="finance-layout">
+      <div className="pf-directory">
+        <PageHeading
+          title="Payees"
+          actions={
+            <Button onClick={() => setEditing({ item: fresh() })}>
+              <Plus size={16} />
+              New payee
+            </Button>
+          }
+        />
+        <div className="pf-tools">
+          <label>
+            <Search size={17} />
+            <input
+              type="search"
+              aria-label="Search payees"
+              placeholder="Search payees"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+              }}
+            />
+          </label>
         </div>
-        {filtered.slice(0, limit).map(({ row, uses }) => {
-          const c = categories.find((c) => c.id === row.category_id);
-          return (
-            <button
-              key={row.id}
-              className="pf-line"
-              type="button"
-              onClick={() => setEditing(row)}
-            >
-              <span className="pf-name">
-                <PayeeIcon name={row.name} />
-                <span>
-                  <strong>{row.name}</strong>
-                  {row.aliases.length > 0 && (
-                    <small>{row.aliases.join(" · ")}</small>
-                  )}
-                </span>
-              </span>
-              <span className="pf-cat">
-                {c ? (
-                  <>
-                    <CategorySymbol
-                      name={c.name}
-                      color={c.color}
-                      icon={c.icon}
-                    />
-                    {c.name}
-                  </>
-                ) : row.revision ? (
-                  "No default"
-                ) : (
-                  "Set defaults"
-                )}
-              </span>
-              <span className="pf-tags">
-                {row.tags.length ? <TagPills value={row.tags} /> : "—"}
-              </span>
-              <span className="pf-uses">{uses}</span>
-              <ChevronRight size={15} />
-            </button>
-          );
-        })}
-        {!filtered.length && !error && (
-          <p className="pf-empty" role="status">
-            {loading
-              ? "Loading payees…"
-              : query.trim()
-                ? "No matching payees."
-                : saved
-                  ? "No saved payees."
-                  : "Add a payee to recognize repeat purchases."}
+        <ErrorNotice error={error} />
+        <PayeeDirectory
+          entries={entries}
+          query={query}
+          loading={loading}
+          edit={(item, rows) =>
+            setEditing({
+              item: item ?? fresh(rows[0].name.slice(0, 200)),
+              names: rows.filter((e) => !e.saved).map((e) => e.name),
+            })
+          }
+          merge={(item, sources) => setEditing({ item, sources })}
+          ignore={async (e) => {
+            const item = e.saved ?? fresh(e.name);
+            await submit("/payees", {
+              ...ref(item),
+              value: e.ignored ? null : { ...item, ignored: true },
+              items: [],
+            });
+            refresh();
+          }}
+          renderIcon={(e) => <PayeeIcon name={e.name} />}
+          renderCategory={(p) => {
+            const c = categories.find((c) => c.id === p.category_id);
+            return c ? (
+              <>
+                <CategorySymbol name={c.name} color={c.color} icon={c.icon} />
+                {c.name}
+              </>
+            ) : (
+              "No default"
+            );
+          }}
+        />
+        {merchantIcons && (
+          <p className="pf-note">
+            A saved domain overrides automatic matching. Icons come from
+            business websites and, when configured, Logo.dev.
+          </p>
+        )}
+        {logoDevKey && !merchantIcons && (
+          <p className="pf-note">
+            <Globe size={15} aria-hidden="true" />
+            Logos load from Logo.dev using a business domain.
           </p>
         )}
       </div>
-      {filtered.length > limit && (
-        <Button variant="secondary" onClick={() => setLimit(limit + 50)}>
-          Show more payees
-        </Button>
-      )}
-      {merchantIcons && (
-        <p className="pf-note">
-          A saved domain overrides automatic matching. Icons come from business
-          websites and, when configured, Logo.dev.
-        </p>
-      )}
-      {logoDevKey && !merchantIcons && (
-        <p className="pf-note">
-          <Globe size={15} aria-hidden="true" />
-          Logos load from Logo.dev using a business domain.
-        </p>
-      )}
       {editing && (
-        <EditPayee item={editing} close={() => setEditing(undefined)} />
+        <EditPayee
+          key={
+            editing.item.id + JSON.stringify([editing.names, editing.sources])
+          }
+          {...editing}
+          close={() => setEditing(undefined)}
+        />
       )}
     </div>
   );

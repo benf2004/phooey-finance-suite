@@ -521,6 +521,50 @@ try {
     "Supplies",
   ]);
 
+  // Link a single statement name via search, even in a small directory.
+  for (const id of ["paper1", "paper2"]) {
+    await db
+      .prepare(
+        "INSERT INTO transactions(id,account_id,posted,description,merchant,amount,type,source) VALUES(?,?,'2026-01-10','Paper Depot','Paper Depot',-1200,'expense','csv')",
+      )
+      .bind(id, account.id)
+      .run();
+  }
+  await page.reload();
+  await page.getByRole("button", { name: /Paper Depot/ }).click();
+  await page.getByRole("button", { name: "How aliases work" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "How aliases work" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Payee name", { exact: true }).fill("Paper Company");
+  const reviewPast = page.getByRole("button", {
+    name: "Review 2 past matches",
+  });
+  await reviewPast.click();
+  const past = page.locator(".pa-past input");
+  await expect(past.first()).toBeChecked();
+  await expect(past.last()).toBeChecked();
+  await past.first().uncheck();
+  await page.getByRole("combobox", { name: "Link to existing payee" }).click();
+  await page.getByRole("combobox", { name: "Search payees" }).fill("Studio");
+  await page.getByRole("option", { name: "Studio Paper" }).click();
+  await expect(removeTag("Agency, West")).toBeVisible();
+  await reviewPast.click();
+  await expect(past.first()).not.toBeChecked();
+  await expect(past.last()).toBeChecked();
+  await page.getByRole("button", { name: "Future only" }).click();
+  await page.getByLabel("Bank name 1", { exact: true }).fill("Paper Dep");
+  await page.getByRole("button", { name: "Include all" }).click();
+  await page.getByRole("button", { name: "Save and update 2" }).click();
+  await expect(page.getByText("Updated 2 past transactions.")).toBeVisible();
+  await expect(payee.locator(".tag-pill")).toHaveText([
+    "Agency, West",
+    "Supplies",
+  ]);
+  await page.getByRole("button", { name: "Undo changes" }).click();
+  await expect(page.getByText("Past transactions restored")).toBeVisible();
+
   await page.goto(url + "/accounts");
   await page.getByRole("button", { name: "Spreadsheet", exact: true }).click();
   const accountCell = page.getByRole("gridcell", { name: /^Account, row 1:/ });

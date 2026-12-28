@@ -51,6 +51,7 @@ import {
   workspaceLocation,
 } from "./preview";
 import { Button, Field, Loading, ErrorNotice, Modal } from "./ui";
+import { HistoryUndo } from "./PayeeHistory";
 import { WorkspaceContext } from "./context";
 import { createAppearanceAutosave } from "./appearance-autosave";
 import { TransferScanStatus } from "./TransferScanStatus";
@@ -796,6 +797,7 @@ function App() {
           close={() => setPreviewDialog(null)}
         />
       )}
+      <HistoryUndo hidden={!!toast} />
       {toast && (
         <div className="toast" role="status">
           <CheckCircle2 size={18} />

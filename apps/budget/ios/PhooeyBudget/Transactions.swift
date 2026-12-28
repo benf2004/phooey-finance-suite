@@ -32,8 +32,7 @@ private struct TransactionSymbol: View {
             $0.id == entry["payeeId"].string || $0["name"].string.caseInsensitiveCompare(label) == .orderedSame
                 || $0["aliases"].array.contains { $0.string.caseInsensitiveCompare(label) == .orderedSame }
         }
-        if !transfer && !label.isEmpty && (store.session["merchantIcons"].bool || !store.online)
-            && (saved?["logo"].string ?? "").isEmpty {
+        if !transfer && !label.isEmpty && (store.session["merchantIcons"].bool || !store.online) {
             BudgetMerchantIcon(name: saved?["name"].string ?? label, size: size)
         } else if !transfer && !split && !category.isNull {
             CategoryIcon(category: category, size: size, date: entry["date"].string)

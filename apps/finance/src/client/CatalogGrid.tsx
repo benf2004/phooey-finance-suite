@@ -33,7 +33,7 @@ export function CatalogGrid({
     key: K,
     title: string,
     extra: Partial<GridColumn<R>> = {},
-    parse: (s: string) => string | number | boolean = (s) => s,
+    parse: (s: string) => string | number | boolean | null = (s) => s,
   ): GridColumn<R> {
     return {
       key: String(key),
@@ -188,9 +188,18 @@ export function CatalogGrid({
   const cols: GridColumn<Rule>[] = [
     field("name", "Rule"),
     field("pattern", "Match text"),
-    field("category_id", "Category", {
-      options: categories.map((c) => ({ value: c.id, label: c.name })),
-    }),
+    field("set_payee", "Set payee"),
+    field(
+      "category_id",
+      "Category",
+      {
+        options: [
+          { value: "", label: "Unchanged" },
+          ...categories.map((c) => ({ value: c.id, label: c.name })),
+        ],
+      },
+      (s) => s || null,
+    ),
     field("priority", "Priority", { type: "number" }, (s) =>
       /^\d+$/.test(s.trim()) ? Number(s) : NaN,
     ),
@@ -220,7 +229,7 @@ export function CatalogGrid({
           priority: "100",
           enabled: "1",
         }),
-        required: ["name", "pattern", "category_id"],
+        required: ["name", "pattern"],
         fields: {
           category_id: {
             options: [

@@ -566,7 +566,7 @@ export async function backup(ledger: Ledger) {
   const results = await ledger.db.batch([
     ...tables.map((table) =>
       ledger.db.prepare(
-        `SELECT * FROM ${table}${table === "settings" ? " WHERE key LIKE 'tax:%' OR key LIKE 'budget/%' OR key='saved-filters' OR key='preferences' OR key='finance-payees' OR key LIKE 'category-icon/%'" : ""}`,
+        `SELECT * FROM ${table}${table === "settings" ? " WHERE key LIKE 'tax:%' OR key LIKE 'budget/%' OR key='saved-filters' OR key='preferences' OR key IN ('finance-payees','finance-payees-legacy') OR key LIKE 'category-icon/%'" : ""}`,
       ),
     ),
     ledger.db.prepare(
@@ -650,8 +650,10 @@ export async function restore(ledger: Ledger, input: unknown) {
     }
   for (const c of data.tables.categories) categorySchema.parse(c);
   for (const r of data.tables.rules)
-    ruleSchema.parse({ ...r, enabled: !!r.enabled });
-  for (const t of data.tables.transactions)
+    ruleSchema.parse({ ...r, enabled: !!r.enabled, tags:r.tags===undefined ? undefined : JSON.parse(String(r.tags)) });
+  for (const t of data.tables.transactions) {
+    z.string().max(500).nullish().parse(t.payee_label);
+    z.union([z.literal(0), z.literal(1)]).optional().parse(t.payee_manual);
     transactionSchema.parse({
       ...t,
       tags: t.tags === undefined ? undefined : JSON.parse(String(t.tags)),
@@ -659,6 +661,7 @@ export async function restore(ledger: Ledger, input: unknown) {
       reviewed: !!t.reviewed,
       splits: data.tables.splits.filter((s) => s.transaction_id === t.id),
     });
+  }
   validateTransfers(data.tables);
   for (const p of data.tables.tax_payments) paymentSchema.parse(p);
   for (const s of data.tables.settings) {
@@ -669,11 +672,11 @@ export async function restore(ledger: Ledger, input: unknown) {
             s.key,
           ) ||
           s.key.startsWith("category-icon/") ||
-          ["finance-payees", "saved-filters", "preferences"].includes(s.key)),
+          ["finance-payees", "finance-payees-legacy", "saved-filters", "preferences"].includes(s.key)),
       400,
       "Invalid setting in backup",
     );
-    if (s.key === "finance-payees")
+    if (s.key === "finance-payees" || s.key==="finance-payees-legacy")
       catalogSchema.parse(JSON.parse(String(s.value)));
     if (s.key.startsWith("category-icon/"))
       categorySchema.shape.icon.parse(s.value);

@@ -6,8 +6,8 @@ import {
 } from "../../../../packages/merchant-icons/catalog";
 import { background, scan } from "../../../../packages/merchant-icons/scan";
 import { publicDomain } from "../../../../packages/merchant-icons/source";
-import { payeeFor } from "../shared/payees";
-import { readPayees } from "./payees";
+import { payeeFor, matchKey, recognize } from "../shared/payees";
+import { readPayees, legacyPayees } from "./payees";
 import type { AppEnv } from "./auth";
 
 export const merchantJob = "merchant-discovery";
@@ -23,20 +23,34 @@ export function scanFinance(env: AppEnv) {
               "SELECT 1 FROM transfer_imports UNION ALL SELECT 1 FROM incomplete_csv_entries UNION ALL SELECT 1 FROM settings WHERE key='demo' LIMIT 1",
             )
             .first()),
-        columns: "coalesce(nullif(trim(t.merchant),''),t.description) label",
+        columns:
+          "coalesce(nullif(trim(t.merchant),''),t.description) label,t.description ref",
         id: "t.id",
-        from: "transactions t WHERE t.deleted=0 AND t.pending=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM incomplete_csv_entries WHERE id=t.id)",
+        // No manual edits or rule actions are sent for discovery. Only the
+        // bank text is considered, and aliases resolve in the workspace.
+        from: "transactions t WHERE t.user_edited=0 AND t.payee_manual=0 AND t.rule_id IS NULL AND t.deleted=0 AND t.pending=0 AND t.type!='transfer' AND t.transfer_id IS NULL AND NOT EXISTS(SELECT 1 FROM incomplete_csv_entries WHERE id=t.id)",
         payees: async () => {
-          const { rows } = await readPayees(db);
+          const { rows, frozen } = await readPayees(db);
+          const original = frozen ? await legacyPayees(db) : [];
+          const ignored = new Set(
+            rows.filter((p) => p.ignored).map((p) => matchKey(p.name)),
+          );
           return {
-            domains: rows.map((p) => p.domain).filter(Boolean),
-            saved: rows.filter((p) => !p.domain).map((p) => p.name),
-            resolve: ({ label }) => {
-              const payee = payeeFor(rows, {
-                merchant: label,
-                description: "",
-              });
-              return payee?.domain ? "" : payee?.name || label;
+            domains: rows
+              .filter((p) => !p.ignored)
+              .map((p) => p.domain)
+              .filter(Boolean),
+            saved: rows
+              .filter((p) => !p.domain && !p.ignored)
+              .map((p) => p.name),
+            resolve: ({ label, ref }) => {
+              if (ignored.has(matchKey(label))) return "";
+              const tx = { merchant: label, description: ref ?? "" };
+              const { payee, ambiguous } = recognize(rows, tx);
+              if (ambiguous || payee?.domain) return "";
+              if (payee) return payee.name;
+              if (recognize(original, tx).payee) return "";
+              return label;
             },
           };
         },

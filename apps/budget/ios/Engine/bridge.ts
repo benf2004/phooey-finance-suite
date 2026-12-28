@@ -45,7 +45,13 @@ import {
   plannedAmount,
   repeatSuggestions,
 } from "../../src/planned-postings";
-import { previewRun } from "../../src/server/categorization";
+import {
+  findPayee,
+  previewPayee,
+  previewRun,
+  savedPayees,
+  unrecognizedPayees,
+} from "../../src/server/categorization";
 import { paymentMatches } from "../../src/client/edits";
 import { previewPaste, cellText, rowFromDraft } from "../../src/client/sheet";
 import { baseValue } from "../../src/client/ledger-amount";
@@ -363,6 +369,10 @@ const methods = {
   periodAt,
   goalScenario,
   previewRun,
+  findPayee: (payees, name) => findPayee(payees, name) ?? null,
+  previewPayee,
+  savedPayees,
+  unrecognizedPayees,
   paymentMatches,
   previewPaste,
   cellText,

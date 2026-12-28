@@ -20,12 +20,16 @@ import { categoryChange } from "../planning";
 import { supportedCurrency } from "../currency";
 import { z } from "zod";
 import type { Action, Data, Transaction } from "../model";
+import { aliasKey } from "../../../../packages/shared/payee-matching";
+import { merchantDomain } from "../../../../packages/shared/merchant-domain";
 import {
   annotate,
   cleanList,
   findPayee,
   orderedRules,
+  previewPayee,
   previewRun,
+  manuallyNamed,
   matches,
 } from "./categorization";
 export { annotate, previewRun } from "./categorization";
@@ -75,7 +79,28 @@ export const payeeSchema = z.object({
   name: label,
   categoryId: key.optional(),
   tags: tagsSchema.optional(),
-  aliases: z.array(label).max(100).transform(cleanList),
+  aliases: z
+    .array(z.string().trim().min(1).max(500))
+    .max(100)
+    .transform(cleanList),
+  aliasModes: z
+    .record(z.string().min(1).max(500), z.enum(["contains", "starts", "exact"]))
+    .optional(),
+  domain: z
+    .string()
+    .trim()
+    .max(8192)
+    .transform((input, ctx) => {
+      if (!input) return "";
+      const domain = merchantDomain(input);
+      if (!domain)
+        ctx.addIssue({
+          code: "custom",
+          message: "Use a public website or domain.",
+        });
+      return domain;
+    })
+    .optional(),
   location: z.string().trim().max(200).optional(),
   logo: linkSchema.optional(),
 });
@@ -239,7 +264,12 @@ function retainAttribution(data: Data, previous: Transaction, t: Transaction) {
   t.rawPayee =
     previous.rawPayee ||
     (previous.payee !== t.payee ? previous.payee : undefined);
-  t.payeeId = findPayee(data.payees, t.payee)?.id;
+  const renamed = previous.payee !== t.payee;
+  t.payeeEdited = renamed || manuallyNamed(previous);
+  // Picking an existing name links it. A free-form one-off edit stays literal.
+  t.payeeId = renamed
+    ? data.payees?.find((p) => aliasKey(p.name) === aliasKey(t.payee))?.id
+    : previous.payeeId;
   if (previous.categoryId === t.categoryId && previous.payee === t.payee)
     t.ruleId = previous.ruleId;
   else delete t.ruleId;
@@ -786,36 +816,71 @@ function fund(
 
 function extendedAction(data: Data, a: Action): boolean {
   switch (a.kind) {
+    case "ignorePayees": {
+      const names = z
+        .array(entrySchema.shape.payee)
+        .min(1)
+        .max(5000)
+        .parse(a.names);
+      const ignore = z.boolean().parse(a.ignored);
+      const ignored = new Map(
+        data.settings.ignoredPayees?.map((n) => [aliasKey(n), n]),
+      );
+      for (const name of names)
+        if (ignore) ignored.set(aliasKey(name), name);
+        else ignored.delete(aliasKey(name));
+      if (ignored.size > 5000) throw Error("You can ignore up to 5,000 names.");
+      data.settings.ignoredPayees = [...ignored.values()];
+      return true;
+    }
     case "payee": {
       const p = payeeSchema.parse(a.value);
       if (p.categoryId) categoryFor(data, p.categoryId);
-      const list = (data.payees ??= []);
+      const list = data.payees ?? [];
       const old = list.find((item) => item.id === p.id);
-      const names = cleanList([p.name, ...p.aliases]).map((n) =>
-        n.toLowerCase(),
+      // Older clients omit these fields even when editing an existing payee.
+      const modes = p.aliasModes ?? old?.aliasModes;
+      if (modes)
+        p.aliasModes = Object.fromEntries(
+          p.aliases
+            .filter((n) => Object.hasOwn(modes, n))
+            .map((n) => [n, modes[n]]),
+        );
+      p.domain ??= old?.domain;
+      const names = new Set([p.name, ...p.aliases].map(aliasKey));
+      const conflict = list.find(
+        (item) =>
+          item.id !== p.id &&
+          [item.name, ...item.aliases].some((n) => names.has(aliasKey(n))),
       );
-      if (
-        list.some(
-          (item) =>
-            item.id !== p.id &&
-            [item.name, ...item.aliases].some((n) =>
-              names.includes(n.toLowerCase()),
-            ),
-        )
-      )
-        throw Error("This name or alias already belongs to another payee.");
-      upsert(list, p);
-      for (const row of data.transactions)
-        if (
-          row.type !== "transfer" &&
-          (row.payeeId === p.id ||
-            (!row.payeeId &&
-              (row.payee === old?.name || findPayee([p], row.payee))))
-        ) {
-          if (row.payee !== p.name) row.rawPayee ??= row.payee;
-          row.payee = p.name;
-          row.payeeId = p.id;
+      if (conflict)
+        throw Error(
+          "This name or alias already belongs to " + conflict.name + ".",
+        );
+      // Older clients associated matching history immediately. New editors
+      // explicitly supply the chosen IDs, including [] for future only.
+      const ids = z.array(key).max(5000).optional().parse(a.ids);
+      if (ids?.length || (ids === undefined && !p.aliasModes)) {
+        const chosen = ids && new Set(ids);
+        const changes = previewPayee(data, p).filter(
+          ({ before }) => !chosen || chosen.has(before.id),
+        );
+        if (ids && changes.length !== ids.length)
+          throw Error("Some matches changed. Preview this payee again.");
+        if (ids && changes.length) {
+          remember(
+            data,
+            "Update payee names",
+            structuredClone(changes.map((c) => c.before)),
+            structuredClone(changes.map((c) => c.after)),
+          );
         }
+        const updates = new Map(changes.map((c) => [c.before.id, c.after]));
+        data.transactions = data.transactions.map(
+          (t) => updates.get(t.id) ?? t,
+        );
+      }
+      upsert((data.payees ??= []), p);
       return true;
     }
     case "mergePayees": {
@@ -824,10 +889,19 @@ function extendedAction(data: Data, a: Action): boolean {
         to = items.find((p) => p.id === a.to);
       if (!from || !to || from === to)
         throw Error("Choose two different payees.");
-      to.aliases = cleanList([...to.aliases, from.name, ...from.aliases]);
-      if (to.aliases.length > 100)
-        throw Error("Trim the aliases before merging.");
-      to.tags = cleanList([...(to.tags || []), ...(from.tags || [])]);
+      const aliases = cleanList([...to.aliases, from.name, ...from.aliases]);
+      if (aliases.length > 100) throw Error("Trim the aliases before merging.");
+      const tags = cleanList([...(to.tags || []), ...(from.tags || [])]);
+      if (tags.length > 100) throw Error("Trim the tags before merging.");
+      to.tags = tags;
+      to.aliases = aliases;
+      to.aliasModes = {
+        ...from.aliasModes,
+        ...to.aliasModes,
+        [from.name]: "exact",
+      };
+      if (!to.domain) to.domain = from.domain;
+      to.logo ??= from.logo;
       to.location ??= from.location;
       to.categoryId ??= from.categoryId;
       for (const t of [
@@ -835,8 +909,13 @@ function extendedAction(data: Data, a: Action): boolean {
         ...(data.templates ?? []).map((t) => t.entry),
       ])
         if (
-          t.payeeId === from.id ||
-          (!t.payeeId && findPayee([from], t.payee))
+          t.type !== "transfer" &&
+          !t.transferId &&
+          (t.payeeId === from.id ||
+            (!t.payeeId &&
+              !manuallyNamed(t) &&
+              !t.ruleFields?.payee &&
+              aliasKey(t.payee) === aliasKey(from.name)))
         ) {
           t.rawPayee ??= t.payee;
           t.payee = to.name;

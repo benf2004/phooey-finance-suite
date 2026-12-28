@@ -5,7 +5,7 @@ private let accessNames = [
     "budget:read": "Read household records",
     "transactions:write": "Edit transactions",
     "categories:write": "Edit categories",
-    "rules:write": "Edit rules",
+    "rules:write": "Edit payees and rules",
     "targets:write": "Edit budget limits",
     "schedules:write": "Edit scheduled payments",
 ]

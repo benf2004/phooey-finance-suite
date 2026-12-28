@@ -55,6 +55,7 @@ export const transactionFieldSchema = z.discriminatedUnion("field", [
   z.object({ field: z.literal("tags"), value: tagsSchema }),
   z.object({ field: z.literal("reviewed"), value: z.boolean() }),
   z.object({ field: z.literal("notes"), value: z.string().max(4000) }),
+  z.object({ field: z.literal("payee"), value: merchantSchema.trim().min(1) }),
   z.object({ field: z.literal("merchant"), value: merchantSchema }),
   z.object({
     field: z.literal("category_id"),
@@ -70,6 +71,7 @@ export const transactionSchema = z
     amount: moneySchema,
     description: descriptionSchema,
     merchant: merchantSchema.default(""),
+    payee: merchantSchema.trim().min(1).optional(),
     category_id: z.string().nullable().default(null),
     type: typeSchema,
     notes: z.string().max(4000).default(""),
@@ -95,13 +97,17 @@ export const ruleSchema = z
     priority: z.number().int().min(0).max(10000).default(100),
     enabled: z.boolean().default(true),
     pattern: z.string().trim().min(1).max(200),
-    match_field: z.enum(["description", "merchant"]).default("description"),
+    match_field: z.enum(["description", "merchant", "payee"]).default("description"),
     account_id: z.string().nullable().default(null),
     min_amount: moneySchema.nullable().default(null),
     max_amount: moneySchema.nullable().default(null),
     direction: z.enum(["any", "in", "out"]).default("any"),
-    category_id: z.string().min(1),
+    category_id: z.string().min(1).nullable().default(null),
+    set_payee: merchantSchema.trim().optional(),
+    create_payee: z.boolean().optional(),
+    tags: tagsSchema.optional(),
   })
+  .refine((v) => !!(v.category_id || v.set_payee || v.tags?.length), "Choose a payee, category or tags.")
   .refine(
     (v) =>
       v.min_amount === null ||
@@ -166,6 +172,9 @@ export type Transaction = Omit<
   category_name: string | null;
   rule_name: string | null;
   user_edited: number;
+  display_payee?: string;
+  payee_label?: string | null;
+  payee_manual?: number;
   split_count: number;
   contribution?: number;
   attachment_count: number;

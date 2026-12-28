@@ -153,6 +153,21 @@ The standalone connector at /business/tiller-connect/ is distributed with the pu
 
 The hosted dashboard opens on Overview. Visitors can explore sample transactions, accounts, and categories at /dashboard-preview. Choose a total in Overview to inspect the contributing transactions. The public invoice editor runs on the Invoicer marketing origin at /demo/. Older /#editor links open the same demo. Both previews use sample data. For optional brand search setup, see [Payees and logos](payees.md).
 
+## Finance payees and rules
+
+Apply the Finance schema update before publishing the new Workers. Back up each ledger or shard, verify restoration, and pause writes and background work during the cutover. Keep pre-upgrade rule counts and a list of rule IDs, priorities and enabled states for verification. The migration leaves the original transaction text and payee catalog intact. It needs no new credentials, bindings or CONTROL migration.
+
+- On dedicated Finance ledgers, use the existing private per-workspace Wrangler configuration to apply ledger migrations through `0016_payee_rules.sql` to `DB`. Follow the [Finance upgrade checks](payees.md#upgrading-finance).
+- New shards use the updated Finance template automatically. For existing Finance shards, verify the cell inventory and schema, including reserve cells. Bring older cells through [the merchant migration](#merchant-icons) first. Use Node 24 to print the SQL for only the cells at migration 0015, one shard at a time.
+
+```sh
+node scripts/payee-shard-upgrade.mts CELL_ID_1 CELL_ID_2
+```
+
+The script runs offline. Review the namespaced SQL, rehearse against an isolated backup, then apply it once to that shard in an authorized release. Each cell gets two transaction columns and a replacement rules table populated from the prior table. The SQL is a one-time upgrade. If interrupted, inspect each cell's transaction and rule columns and the presence of any temporary `rules_next` table before resuming. Reconcile against the verified backup before proceeding.
+
+Check every cell's rule IDs and count, enabled flags, priority order, transaction counts and balances. Verify a representative historical search and a future-only preview in staging. Deploy the compatible Worker before resuming writes. If recovery is needed, restore the matched database backup and Worker version together while writes remain paused. Preserve any newer changes first.
+
 ## Merchant icons
 
 Apply the Budget and Finance ledger migrations before deploying the new Workers, including installations that leave discovery off. For existing shards, generate the SQL locally for each shard separately with Node 24. Use the verified cell IDs for that shard, including unused cells.
@@ -163,6 +178,8 @@ node scripts/merchant-shard-upgrade.mts budget CELL_ID_1 CELL_ID_2
 ```
 
 Review and apply only the matching product and shard SQL during an authorized upgrade. Rehearse against a backup. The script prints idempotent SQL and never contacts Cloudflare. New shards already contain the tables and triggers.
+
+Budget migration `0010_payee_icon_discovery.sql` restarts discovery only for active ledgers with legacy payee logo URLs. It leaves payees and transactions intact. Apply it to dedicated Budget ledgers during the upgrade. For existing Budget shards at 0009, generate the equivalent SQL with `node scripts/merchant-shard-upgrade.mts budget-rescan CELL_ID_1 CELL_ID_2` and apply it per shard with the new Budget Worker in place. The next normal scan will pick up those payees.
 
 For [merchant discovery](payees.md#merchant-icons), provision a separate `phooey-hosted-merchants` D1 database and a private `phooey-hosted-merchant-icons` R2 bucket. Add `merchantDatabaseId` to the verified local resources manifest. Regenerate with `npm run hosted:configure -- .private/launch/resources.json .private/launch` and regenerate any shard configs. Check that only the portal, Finance and Budget have the merchant bindings. By default the portal runs the five-minute collector. When the existing key lives on Budget, set `merchantCollector` to `budget` in the private release manifest. This runs the collector on Budget’s existing minute schedule and leaves the portal schedule unchanged. Supply `LOGO_DEV_SECRET_KEY` on the collector for automatic search and fallback downloads. Confirm provider limits and privacy disclosures before enabling live processing. Activation will scan historical records. Do not run the launch preparation flow on an existing installation.
 

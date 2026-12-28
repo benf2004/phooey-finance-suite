@@ -155,6 +155,7 @@ struct LedgerChooser: View {
     var allowEmpty = true
     var symbol = ""
     var create: ((String) -> Void)?
+    var alwaysSearch = false
     @State private var expanded = false
 
     private var selected: String {
@@ -162,7 +163,7 @@ struct LedgerChooser: View {
     }
 
     var body: some View {
-        if create == nil && choices.count <= 4 {
+        if !alwaysSearch && create == nil && choices.count <= 4 {
             if (choices.isEmpty && selection.isEmpty) ||
                 (!allowEmpty && choices.count == 1 && choices.first?.id == selection) {
                 summary.accessibilityElement(children: .combine)
@@ -251,6 +252,7 @@ struct LedgerChooser: View {
                     Text(choice.title)
                     if !choice.subtitle.isEmpty {
                         Text(choice.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                            .lineLimit(alwaysSearch ? 2 : nil)
                     }
                 }
                 Spacer()

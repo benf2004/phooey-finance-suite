@@ -6,6 +6,7 @@ import {
   transactionCategories,
   isTaxCategory,
 } from "../shared/transaction-tax";
+import { usePayeeName } from "./Payees";
 import { ReceiptShortcut } from "./FinanceRegister";
 import type { useAttachmentUpload } from "./AttachmentUpload";
 import { useSubmit, api, post } from "./api";
@@ -44,6 +45,7 @@ export function TransactionGrid({
   const { accounts: allAccounts, categories, refresh } = useWorkspace();
   const accounts = allAccounts.filter(canTransact);
   const submit = useSubmit();
+  const displayName = usePayeeName();
   const choices = transactionCategories(categories);
   type Selection = { jurisdiction: string; year: number; original: null };
   const [prompt, setPrompt] = useState<{
@@ -181,6 +183,13 @@ export function TransactionGrid({
       },
     },
     {
+      key: "payee",
+      title: "Payee",
+      value: (r) => displayName(r),
+      locked: (r) => r.type === "transfer" || !!r.transfer_id,
+      save: (r, v) => patch(r, { field: "payee", value: v }),
+    },
+    {
       key: "merchant",
       title: "Merchant",
       value: (r) => r.merchant,
@@ -243,6 +252,7 @@ export function TransactionGrid({
           amount: "",
           category: "",
           merchant: "",
+          payee: "",
           notes: "",
           reviewed: "1",
         }),

@@ -33,6 +33,8 @@ final class WorkspaceSession: NSObject, ObservableObject,
 {
   @Published var origin: URL?
   @Published var merchantIcons = false
+  @Published var organizationRevision = 0
+  @Published var lastHistoryEdit: String?
   var iconScope: String {
     guard let origin, let cookie = HTTPCookieStorage.shared.cookies(for: origin)?.first(where: { $0.name == "__Host-phooey_dashboard" }) else { return "" }
     return base64URL(Data(SHA256.hash(data: Data((origin.absoluteString + cookie.value).utf8))))
@@ -206,6 +208,7 @@ final class WorkspaceSession: NSObject, ObservableObject,
     }
     UserDefaults.standard.removeObject(forKey: "workspace")
     merchantIcons = false
+    lastHistoryEdit = nil
     origin = nil
     expired = false
     message = nil
@@ -246,6 +249,8 @@ struct FinanceWorkspace: View {
           .tabItem { Label("Overview", systemImage: "chart.xyaxis.line") }
           NavigationStack { TransactionsScreen() }
             .tabItem { Label("Transactions", systemImage: "list.bullet.rectangle") }
+          NavigationStack { PayeesScreen() }
+            .tabItem { Label("Payees", systemImage: "storefront") }
           NavigationStack { InvoiceListScreen() }
             .tabItem { Label("Invoices", systemImage: "doc.text") }
         }

@@ -8,7 +8,9 @@
 
 /* Begin PBXBuildFile section */
         BC1000000000000000000003 /* MerchantIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1000000000000000000001; };
+        BC1100000000000000000003 /* PayeeAliases.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1100000000000000000001; };
         BC1000000000000000000002 /* MerchantIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1000000000000000000001; };
+        BC1100000000000000000002 /* PayeeAliases.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1100000000000000000001; };
 		BB1000000000000000000001 /* BudgetWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = BB1000000000000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		BA1000000000000000000001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = BA1000000000000000000002 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
@@ -45,6 +47,7 @@
 
 /* Begin PBXFileReference section */
         BC1000000000000000000001 /* MerchantIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../../packages/shared/ios/MerchantIcon.swift; sourceTree = SOURCE_ROOT; };
+        BC1100000000000000000001 /* PayeeAliases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../../packages/shared/ios/PayeeAliases.swift; sourceTree = SOURCE_ROOT; };
 		BFD000000000000000000001 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = SOURCE_ROOT; };
 		B00100000000000000000002 /* PhooeyBudget.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhooeyBudget.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00100000000000000000032 /* BudgetUITestHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BudgetUITestHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -135,6 +138,7 @@
 			isa = PBXGroup;
 			children = (
 				BC1000000000000000000001 /* MerchantIcon.swift */,
+				BC1100000000000000000001 /* PayeeAliases.swift */,
                 B00100000000000000000001 /* PhooeyBudget */,
 				BB1000000000000000000006 /* WidgetShared */,
 				B0010000000000000000000B /* PhooeyBudgetTests */,
@@ -365,6 +369,7 @@
 			buildActionMask = 2147483647;
 			files = (
                 BC1000000000000000000002 /* MerchantIcon.swift in Sources */,
+                BC1100000000000000000002 /* PayeeAliases.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -373,6 +378,7 @@
 			buildActionMask = 2147483647;
 			files = (
                 BC1000000000000000000003 /* MerchantIcon.swift in Sources */,
+                BC1100000000000000000003 /* PayeeAliases.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

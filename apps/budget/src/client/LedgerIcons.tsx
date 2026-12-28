@@ -38,12 +38,9 @@ export function PayeeIcon({
   const label = (payee?.name || name).trim();
   const initial = label.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase();
   const workspace = useContext(Context);
-  const manual = payee?.logo;
-  // An explicit logo takes priority. A remote editor link is never requested
-  // directly by the register, including if the automatic provider is offline.
   const directory = workspace?.session?.merchantIcons;
   const cached = useMerchantIcon(
-    directory && !workspace.demo && lookup && !manual && workspace.household
+    directory && !workspace.demo && lookup && workspace.household
       ? import.meta.env.BASE_URL +
           "api/households/" +
           encodeURIComponent(workspace.household.id)
@@ -51,18 +48,13 @@ export function PayeeIcon({
     label,
     workspace?.data?.revision,
   );
-  const logo = manual
-    ? typeof location !== "undefined" &&
-      manual.startsWith(location.origin + "/")
-      ? manual
-      : undefined
-    : workspace?.demo
-      ? sampleBrand(label)
-      : lookup && workspace?.household
-        ? directory
-          ? cached
-          : brandUrl(workspace.session?.logoDevKey, label, undefined, false)
-        : undefined;
+  const logo = workspace?.demo
+    ? sampleBrand(label)
+    : lookup && workspace?.household
+      ? directory
+        ? cached
+        : brandUrl(workspace.session?.logoDevKey, label, payee?.domain, false)
+      : undefined;
   const localLogo = logo && logo !== failed;
   return (
     <IconBadge color={avatarColor(label)}>
