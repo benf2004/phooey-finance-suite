@@ -318,7 +318,7 @@ function setup() {
   const form = async (pending: Response) => {
     expect(pending.headers.get("location")).toBe("/cloud/signup/profile");
     expect(cookie(pending, "session")).toBe("");
-    const Cookie = cookie(pending);
+    const Cookie = cookie(pending, "signup");
     const res = await request(profileUrl, { headers: { Cookie } });
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -526,4 +526,53 @@ it("keeps a social-first email private until verification and rejects a forged a
       financeExisting: true,
     });
   }
+});
+
+it("keeps verified Google signup usable without a cookie update on the callback redirect", async () => {
+  const { env, request, db } = fixture();
+  const portal = "https://account.phooey.foo";
+  env.ACCOUNT_ORIGIN = portal;
+  env.BUDGET_ORIGIN = "https://budget.example.test";
+  env.MELODY_CLIENT = "phooey-finance";
+  env.MELODY = {
+    async fetch(req: Request) {
+      return Response.json(req.url.endsWith("/token")
+        ? { access_token: "verified" }
+        : { authId: "new-user", email, emailVerified: true,
+            socialAccountType: "Google", socialAccountId: "google-user" });
+    },
+  } as Fetcher;
+  const start = await request(portal + "/cloud/signup");
+  const auth = new URL(start.headers.get("location")!);
+  const state = auth.searchParams.get("state");
+  const ticket = cookie(start, "signup");
+  expect(ticket).toMatch(/^__Host-phooey_signup=.+/);
+  expect(auth.href).not.toContain(ticket.split("=")[1]);
+  const initial = cookie(start) + "; " + ticket;
+  const profile = (Cookie: string) =>
+    request(portal + "/cloud/signup/profile", { headers: { Cookie } });
+  expect((await profile(initial)).status).toBe(410);
+
+  const result = await request(portal + "/cloud/callback?code=test&state=" + state,
+    { headers: { Cookie: initial } });
+  expect(result.headers.get("location")).toBe("/cloud/signup/profile");
+  expect(cookie(result, "signup")).toBe(ticket);
+  expect((await profile("__Host-phooey_signup=" + state)).status).toBe(410);
+  // The browser follows the redirect with the original cookies.
+  const html = await (await profile(initial)).text();
+  expect(html).toContain(email);
+  expect(html).toContain("Choose your plan after creating your account");
+  const flow = /name="flow" value="([^"]+)"/.exec(html)![1];
+  const other = await request(portal + "/cloud/start", { headers: { Cookie: initial } });
+  expect(cookie(other, "signup")).toBe("");
+  const done = await request(portal + "/cloud/signup/profile", {
+    method: "POST",
+    headers: { Cookie: cookie(other) + "; " + ticket, Origin: portal },
+    body: new URLSearchParams({ flow, displayName: "Sam" }),
+  });
+  expect(done.status).toBe(303);
+  expect(cookie(done, "signup")).toBe("__Host-phooey_signup=");
+  expect((await profile(ticket)).status).toBe(410);
+  expect((await profile(cookie(done, "session"))).headers.get("location")).toBe("/cloud/account");
+  expect(db.raw.prepare("SELECT * FROM product_trials").all()).toHaveLength(0);
 });

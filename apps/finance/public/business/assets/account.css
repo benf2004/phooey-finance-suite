@@ -360,6 +360,55 @@
   display: grid;
   gap: 12px;
 }
+.trial-chooser,
+.account-main .trial-chooser fieldset {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.trial-chooser label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 10px;
+  margin: 0;
+  padding: 12px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: var(--control);
+}
+.trial-chooser label:has(:checked) {
+  border-color: var(--brand);
+  background: var(--tint);
+}
+.trial-chooser label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.trial-chooser label:has(:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.trial-chooser input {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--brand);
+}
+.trial-chooser label > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.trial-chooser small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
 .workspace-panel [data-product="budget"] {
   --product: light-dark(#2056d9, #a4c7fe);
 }

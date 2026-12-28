@@ -133,7 +133,7 @@ function portal(initialSubject = passwordSubject) {
   const signUp = async (user: ReturnType<typeof profile>) => {
     const start = await signIn(user);
     expect(start.headers.get("location")).toBe("/cloud/signup/profile");
-    const headers = { Cookie: cookie(start, "login"), Origin: app };
+    const headers = { Cookie: cookie(start, "signup"), Origin: app };
     const url = app + "/cloud/signup/profile";
     const form = await (await request(url, { headers })).text();
     return request(url, {

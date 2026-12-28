@@ -18,6 +18,7 @@ import {
   hash,
   randomToken,
   readJSON,
+  readText,
 } from "../../finance/src/server/util";
 import {
   reapCheckouts,
@@ -450,7 +451,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
             (separateBudget ? '<p>Your separate Budget sign-in is a different account.</p>' : "") :
             '<p>This browser is signed out. Sign in to manage sessions on your other devices.</p>') +
           '<div class="actions"><a class="button" href="/cloud/start?next=/cloud/account">Sign in</a><a href="https://phooey.foo/">Back to Phooey</a></div>');
-    for (const name of ["session", "dashboard", "sheets", "pending", "ceremony", "login", "review", "social_google", "social_apple", "invoice_nonce", "finance_start", "mobile", "budget_nonce", "budget_signup", "signup_plan", "budget_review", "budget_email_review"])
+    for (const name of ["session", "dashboard", "sheets", "pending", "ceremony", "login", "signup", "review", "social_google", "social_apple", "invoice_nonce", "finance_start", "mobile", "budget_nonce", "budget_signup", "signup_plan", "budget_review", "budget_email_review"])
       res.headers.append("Set-Cookie", cookie(name, "", 0));
     return res;
   }
@@ -587,8 +588,13 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if(isApp&&p==="/cloud/closure")return closurePage(req,env,c,ctx);
     if (p === "/cloud/mobile/authorize" && req.method === "POST") return authorizeMobile(env, req, c);
     if (p === "/cloud/trial" && req.method === "POST") {
-      const plan=url.searchParams.get("plan");
-      await startTrial(env,c,plan);
+      // Existing direct posts (including trial expansion) carry the plan
+      // in the URL. The chooser posts exactly one checked radio button.
+      const fields = new URLSearchParams(await readText(req, 1024));
+      const params = fields.size ? fields : url.searchParams;
+      assert(!(fields.size && url.searchParams.size) && params.size === 1, 400, "Choose one plan.");
+      const plan = params.get("plan");
+      await startTrial(env, c, plan);
       return redirect("/cloud/account?plan="+plan);
     }
     if (p === "/cloud/checkout" && req.method === "POST") {
@@ -796,6 +802,7 @@ export default {
           subject: e.subject, email: e.email, destination: e.destination === reviewPath ? next : e.destination,
         }));
         res.headers.append("Set-Cookie", cookie("login", "", 0));
+        res.headers.append("Set-Cookie", cookie("signup", "", 0));
         return res;
       }
       const conflict = /CHECK constraint|UNIQUE constraint/.test(String(e));

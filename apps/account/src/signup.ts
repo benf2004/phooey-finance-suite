@@ -4,6 +4,8 @@ import { assert, hash, now, readJSON, readText } from "../../finance/src/server/
 import {
   completeSignIn,
   consume,
+  customer,
+  redirect,
   pkceChallenge,
   portal,
   readCookie,
@@ -97,13 +99,16 @@ export async function signupBody(req: Request, env: HostedEnv) {
 export async function finishSignup(req: Request, env: HostedEnv) {
   const post = req.method === "POST";
   assert(post || req.method === "GET", 405, "Use GET or POST.");
-  const expired = () =>
-    page(
+  const expired = async () => {
+    // Back or refresh after a successful submission can revisit this URL.
+    if (await customer(env, req)) return redirect("/cloud/account");
+    return page(
       "Sign-up expired",
-      '<p>Sign in again to verify your email and finish creating your account.</p><a class="button" href="/cloud/start">Sign in</a>',
+      '<p>Sign in again with the same account to finish signing up.</p><a class="button" href="/cloud/signup">Restart sign-up</a>',
       410,
     );
-  const ticket = readCookie(req, "login");
+  };
+  const ticket = readCookie(req, "signup");
   if (!ticket) return expired();
   const digest = await hash(ticket);
   const pending = await env.CONTROL.prepare(
@@ -129,7 +134,8 @@ export async function finishSignup(req: Request, env: HostedEnv) {
   const inviteChoice = budgetInvitesEnabled(env) && bundle && !pendingTrial;
   const offer = budget ? `Budget · $${annualPrices.budget}/year` :
     bundle ? `Finance, Invoicer and Budget · $${annualPrices.bundle}/year` :
-    `Finance with Invoicer · $${annualPrices.finance}/year`;
+    !env.BUDGET_ORIGIN || destination === "/cloud/account?plan=finance"
+      ? `Finance with Invoicer · $${annualPrices.finance}/year` : "";
   let budgetSeparate = false,
     budgetEmail = "";
   let displayName = "";
@@ -202,6 +208,14 @@ export async function finishSignup(req: Request, env: HostedEnv) {
           : "Use one line for your business name, up to 160 characters, or leave it blank.";
     }
   }
+  const terms = pendingTrial?.free_plan
+    ? "Complimentary access to " + trialProducts[pendingTrial.free_plan] + "."
+    : pendingTrial
+      ? trialSummary(pendingTrial).join(". ") + ". This trial ends automatically without a charge."
+      : offer
+        ? `${offer} after a ${trialDays}-day free trial. No card required.` +
+          (env.BUDGET_ORIGIN ? " You can change plans before starting your trial." : "")
+        : `Choose your plan after creating your account. Your ${trialDays}-day free trial starts only when you confirm. No card required.`;
   const provider = providerOf(subject);
   const next = encodeURIComponent(signInDestination(destination));
   const invalid = (name: string) =>
@@ -211,7 +225,7 @@ export async function finishSignup(req: Request, env: HostedEnv) {
   return page(
     "Finish creating your account",
     `<p class="security-account"><span>${provider ? socialAccounts[provider].name : "Verified email"}</span> <strong>${escape(email)}</strong></p>
-    <p>${pendingTrial?.free_plan ? "Complimentary access to " + trialProducts[pendingTrial.free_plan] + "." : pendingTrial ? trialSummary(pendingTrial).join(". ") + ". This trial ends automatically without a charge." : `${offer} after a ${trialDays}-day free trial. No card required.`}</p>
+    <p>${terms}</p>
     <form method="post" action="/cloud/signup/profile" class="signup-profile">
       <input type="hidden" name="flow" value="${digest}">
       ${error ? `<p class="form-error" role="alert" id="profile-error">${escape(error)}</p>` : ""}
@@ -225,7 +239,7 @@ export async function finishSignup(req: Request, env: HostedEnv) {
       <label class="signup-mfa"><input type="checkbox" name="setupMfa"${setupMfa ? " checked" : ""}><span>Set up two-factor authentication next</span></label>
       <button type="submit">Create account</button>
     </form>
-    ${inviteChoice ? '<script defer src="/business/assets/signup.js"></script>' : ""}
+    <script defer src="/business/assets/signup.js"></script>
     <p class="page-footnote">By signing up, you confirm you’re at least 18 and agree to our <a target="_blank" rel="noreferrer" href="https://legal.phooey.foo/terms/">Terms of Service</a>. Read our <a target="_blank" rel="noreferrer" href="https://legal.phooey.foo/privacy/">Privacy Policy</a>.</p>
     <a href="/cloud/signup?next=${next}">Use another account</a>`,
     error ? 400 : 200,

@@ -101,7 +101,41 @@ export async function accountUpdate(req: Request, env: HostedEnv, c: Customer) {
 }
 
 type Links = { dashboard: string; invoicer: string };
-function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: HostedEnv, available:boolean) {
+async function trialChooser(env: HostedEnv, c: Customer, selected: Plan | null) {
+  const plans: Plan[] = env.BUDGET_ORIGIN ? ["bundle", "budget", "finance"] : ["finance"];
+  const labels = { bundle: "Bundle", budget: "Budget", finance: "Finance + Invoicer" };
+  const descriptions = {
+    bundle: "Budget, Finance and Invoicer",
+    budget: "Personal and household budgeting",
+    finance: "Business finances and invoicing",
+  };
+  const options = await Promise.all(plans.map(async plan => ({
+    plan,
+    available: await canPlace(env, c.id, plan),
+  })));
+  return `<form class="trial-chooser" method="post" action="/cloud/trial">
+    <p id="trial-terms">Try a plan for ${trialDays} days without a card. Your trial ends automatically. Annual prices exclude tax.</p>
+    <fieldset aria-labelledby="workspace-title" aria-describedby="trial-terms">
+      ${options.map(({ plan, available }) => `<label>
+        <input type="radio" name="plan" value="${plan}" required${!available ? " disabled" : selected === plan ? " checked" : ""}>
+        <span><strong>${labels[plan]}</strong><span>$${annualPrices[plan]}/year</span></span>
+        <small>${available ? descriptions[plan] : "Temporarily unavailable"}</small>
+      </label>`).join("")}
+    </fieldset>
+    ${options.some(option => option.available)
+      ? `<button type="submit">Start my ${trialDays}-day free trial</button>`
+      : '<p role="status">New signups are temporarily paused. Please try again later.</p>'}
+  </form>`;
+}
+
+async function workspacePanel(
+  c: Customer,
+  links: Links | null,
+  preferred: Plan | null,
+  env: HostedEnv,
+  invitePending: boolean,
+) {
+  const selected = preferred ?? "finance";
   const budgetOrigin = env.BUDGET_ORIGIN;
   const names = {
     budget: "Budget",
@@ -136,15 +170,19 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
             new Date(c.paid_until * 1000).toISOString().slice(0, 10)
           : "Annual subscription";
   const sandbox = sandboxCustomer(env, c.id);
-  const trial = eligibleForTrial(c);
+  const trial = !active && eligibleForTrial(c);
+  const available = !trial && await canPlace(env, c.id, selected);
   const switchable = canSwitchTrial(env, c);
   const paused='<p role="status">New signups for this plan are temporarily paused. Please try again later.</p>';
   const budgetRequest = selected === "budget";
   return `<aside class="workspace-panel" aria-labelledby="workspace-title">
-    <h2 id="workspace-title">${budgetRequest && !hasBudget(c) ? (trial || switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
+    <h2 id="workspace-title">${trial ? "Choose your plan" : budgetRequest && !hasBudget(c) ? (switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
     <div class="settings-panel">
-      <p class="plan-status">${status}</p>
-      ${c.is_admin || c.free_plan || manualOnly || apple || (local&&!paid) ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
+      ${trial ? invitePending
+        ? `<p><a href="${invitePath}/manage">Finish or cancel your Budget invitation</a> before starting a trial.</p>`
+        : await trialChooser(env, c, preferred)
+        : `<p class="plan-status">${status}</p>`}
+      ${trial || c.is_admin || c.free_plan || manualOnly || apple || (local&&!paid) ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
       ${sandbox ? "<p>Test account · Use Budget on iOS for sandbox purchases.</p>" : ""}
       ${apple ? "<p>"+names[plan]+" · Manage your subscription with Apple.</p>" : ""}
       ${remainingTrial ? `<p>${names[remainingTrial]} trial through ${termDate(c.trial_until!)}. The trial ends without a charge.</p>
@@ -159,10 +197,9 @@ function workspacePanel(c: Customer, links: Links | null, selected: Plan, env: H
       ` : ""}
       ${switchable && !budgetRequest ? '<a href="/cloud/account?plan=budget">Looking for a Budget trial?</a>' : ""}
       ${c.is_admin && !links ? '<p class="form-error" role="status">All hosted workspaces are assigned. Add an empty workspace to open your dashboard.</p>' : ""}
-      ${!active ? `
+      ${!active && !trial ? `
         ${plan === "budget" ? "<p>Enter transactions by hand, import CSV files or use your own separately billed SimpleFIN subscription.</p>" : ""}
-        ${trial && !sandbox ? `<p>Try it for ${trialDays} days without a card. Subscribe to continue for $${price}/year plus applicable tax.</p>` : ""}
-        ${!available?paused:sandbox && !trial ? "" : form((trial?"/cloud/trial":"/cloud/checkout")+"?plan=" + plan, trial ? (plan==="budget"?"Create my household":plan==="finance"?"Create my workspace":"Start my Bundle trial")+` · ${trialDays}-day free trial` : "Continue to billing")}
+        ${!available ? paused : sandbox ? "" : form("/cloud/checkout?plan=" + plan, "Continue to billing")}
         ${budgetOrigin && plan === "finance" ? `<a href="/cloud/account?plan=bundle">Add Budget for $${extra}/year</a>` : ""}
         ${plan === "bundle" ? '<a href="/cloud/account?plan=finance">Remove Budget</a>' : ""}
         ${budgetOrigin && plan !== "budget" ? `<a href="/cloud/account?plan=budget">Budget only · $${annualPrices.budget}/year</a>` : ""}
@@ -310,7 +347,7 @@ export async function accountPage(
   const retry = readCookie(req, "signup_plan");
   const previousPlan = c.apple_plan ?? c.trial_plan ?? (c.paid_until ? c.plan
     : c.budget_trial_until ? (c.finance_trial_until ? "bundle" : "budget")
-    : budgetLogin || budgetInvite ? "bundle" : "finance");
+    : budgetLogin || budgetInvite ? "bundle" : eligibleForTrial(c) ? null : "finance");
   const selected = !env.BUDGET_ORIGIN
     ? "finance"
     : isPlan(requested) ? requested : c.checkout_plan ??
@@ -382,7 +419,7 @@ export async function accountPage(
           </div>
         </section>
       </div>
-      ${workspacePanel(c, links, selected, env, await canPlace(env,c.id,selected))}
+      ${await workspacePanel(c, links, selected, env, !!budgetInvite)}
     </div>
     <dialog id="editor" aria-labelledby="edit-title" aria-describedby="edit-help"
       data-name="${escape(name)}" data-email="${escape(login?.email || c.email)}"

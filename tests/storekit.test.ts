@@ -455,14 +455,14 @@ it("offers one Phooey trial outside the sandbox and keeps purchases restricted",
   await expect(
     preparePurchase(env, current(), "foo.phooey.budget.annual"),
   ).rejects.toThrow("unavailable");
-  expect(await view()).toContain("/cloud/trial?plan=budget");
+  expect(await view()).toContain('name="plan" value="budget" required checked');
   env.STOREKIT_SANDBOX_CUSTOMERS = "first, owner";
   expect(await (await mobile("status")).json()).toMatchObject({
     storeKitEnabled: true,
     canBuy: true,
     eligible: true,
   });
-  expect(await view()).toContain("/cloud/trial?plan=budget");
+  expect(await view()).toContain('name="plan" value="budget" required checked');
   expect((await web("/cloud/checkout?plan=budget")).status).toBe(409);
   env.STOREKIT_SANDBOX_CUSTOMERS = "";
   expect((await mobile("start")).status).toBe(200);

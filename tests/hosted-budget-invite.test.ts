@@ -69,7 +69,7 @@ function host() {
       { headers: { Cookie: cookie(initial, "login") } },
     );
     expect(callback.headers.get("Location")).toBe("/cloud/signup/profile");
-    const proof = cookie(callback, "login"),
+    const proof = cookie(callback, "signup"),
       flow = await hash(proof.split("=")[1]);
     const page = await f.request(app + "/cloud/signup/profile", {
       headers: { Cookie: proof },
@@ -171,7 +171,7 @@ describe("optional signup invitation", () => {
     const account = await f.request(destination, {
       headers: { Cookie: cookie(done, "session") },
     });
-    expect(await account.text()).toContain("/cloud/trial?plan=" + plan);
+    expect(await account.text()).toContain(`name="plan" value="${plan}" required checked`);
   });
 
   it("leaves ordinary signup unchanged when unchecked; does not send mail", async () => {

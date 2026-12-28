@@ -134,7 +134,7 @@ it("reserves a new address until verified signup, extends each term independentl
     destination: "/cloud/account?plan=budget",
   });
   const profile = await (
-    await f.get("/cloud/signup/profile", "__Host-phooey_login=" + ticket)
+    await f.get("/cloud/signup/profile", "__Host-phooey_signup=" + ticket)
   ).text();
   expect(profile).toContain("Budget trial ends");
   expect(profile).not.toContain("30-day free trial");

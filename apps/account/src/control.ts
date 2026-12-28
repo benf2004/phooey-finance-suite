@@ -193,7 +193,15 @@ export async function challenge(
   seconds = 600,
   prefix = "",
 ) {
-  const secret = prefix + randomToken();
+  return storeChallenge(env, audience, data, seconds, prefix + randomToken());
+}
+async function storeChallenge(
+  env: HostedEnv,
+  audience: string,
+  data: object,
+  seconds: number,
+  secret: string,
+) {
   await env.CONTROL.prepare("INSERT INTO challenges VALUES(?,?,?,?)")
     .bind(await hash(secret), audience, JSON.stringify(data), now() + seconds)
     .run();
@@ -427,9 +435,16 @@ export async function startIdentity(
     900,
   );
   const verifier = randomToken();
-  const destination = signInDestination(
-    new URL(request.url).searchParams.get("next") ?? undefined,
-  );
+  const urlIn = new URL(request.url);
+  const destination = signInDestination(urlIn.searchParams.get("next") ?? undefined);
+  // Bind a private browser ticket before leaving for OAuth. The public
+  // state must never authorize a profile, even after its callback succeeds.
+  // Starting a sign-in in another tab leaves an open profile intact.
+  const signup = urlIn.pathname === "/cloud/signup";
+  const ordinaryLogin = !linkCustomer && !budgetSetup && !budgetLoginExpected &&
+    !budgetInvite && !budgetEmail;
+  const profileTicket = env.MELODY && ordinaryLogin && (signup || !readCookie(request, "signup"))
+    ? randomToken() : undefined;
   const state = await challenge(
     env,
     env.MELODY ? "melody" : "identity",
@@ -446,7 +461,8 @@ export async function startIdentity(
       budgetLoginExpected,
       budgetInvite,
       budgetEmail,
-      showSignupProfile: budgetInvitesEnabled(env) && new URL(request.url).pathname === "/cloud/signup",
+      showSignupProfile: budgetInvitesEnabled(env) && signup,
+      profileDigest: profileTicket ? await hash(profileTicket) : undefined,
     },
     600,
     linkProvider ? "link-" + linkProvider + "." : "",
@@ -463,9 +479,13 @@ export async function startIdentity(
     code_challenge: await pkceChallenge(verifier),
     code_challenge_method: "S256",
   }).toString();
-  if (env.MELODY && (new URL(request.url).pathname === "/cloud/signup" || (budgetSetup && !budgetSetup.reconnect) || budgetInvite || budgetEmail?.mode==="replacement"))
+  if (env.MELODY && (signup || (budgetSetup && !budgetSetup.reconnect) || budgetInvite || budgetEmail?.mode==="replacement"))
     url.searchParams.set("step", "sign_up");
   const response = redirect(url.href, cookie("login", state, 600));
+  // Allow ten minutes for each step. Only the verified callback can
+  // activate this ticket, and its server-side challenge lasts ten minutes.
+  if (profileTicket)
+    response.headers.append("Set-Cookie", cookie("signup", profileTicket, 1200));
   // Melody's expired signup and cancellation links can restart without
   // "next". Remember only a public offer, never an arbitrary return URL.
   const plan = destination.startsWith("/cloud/account?plan=")
@@ -488,7 +508,7 @@ export async function finishIdentity(env: HostedEnv, req: Request) {
     "Restart sign-in in this browser.",
   );
   const {
-    verifier, linkCustomer, linkProvider, linkSession, destination, setupMfa, budgetSetup, budgetLoginExpected, budgetInvite, budgetEmail, showSignupProfile,
+    verifier, linkCustomer, linkProvider, linkSession, destination, setupMfa, budgetSetup, budgetLoginExpected, budgetInvite, budgetEmail, showSignupProfile, profileDigest,
   } = await consume(env, env.MELODY ? "melody" : "identity", state);
   assert(query.get("code"), 400, "Sign-in was cancelled.");
   const identityFetch = (legacy: string, melody: string, init: RequestInit) =>
@@ -653,6 +673,9 @@ export async function finishIdentity(env: HostedEnv, req: Request) {
       return response;
     }
     const profile = signupProfile.safeParse(p.attributes);
+    const ticket = readCookie(req, "signup");
+    const boundTicket = ticket && profileDigest && (await hash(ticket)) === profileDigest
+      ? ticket : undefined;
     return completeSignIn(
       env,
       subject,
@@ -660,6 +683,7 @@ export async function finishIdentity(env: HostedEnv, req: Request) {
       destination,
       provider || showSignupProfile ? null : profile.data ?? null,
       !provider && setupMfa === true,
+      boundTicket,
     );
   }
   const p = z
@@ -741,6 +765,7 @@ export async function completeSignIn(
   // authentication providers do not participate in the Melody signup flow.
   profile?: z.infer<typeof signupProfile> | null,
   setupMfa = false,
+  profileTicket?: string,
 ) {
   assert(!await env.CONTROL.prepare("SELECT 1 FROM retired_budget_login_subjects WHERE subject=?").bind(subject).first(),403,"This Budget sign-in was replaced. Use the new login.");
   // Resolve by subject. Only an unclaimed social login must also have an
@@ -807,13 +832,17 @@ export async function completeSignIn(
         .bind(...addresses)
         .first());
     if (available) {
-      const pending = await challenge(env, "signup", {
+      // Reuse only the ticket bound to this authorization. Older clients
+      // without it receive a fresh ticket on the callback redirect.
+      const pending = await storeChallenge(env, "signup", {
         subject,
         email,
         destination: signInDestination(destination),
-        ...(setupMfa ? {setupMfa:true} : {}),
-      });
-      return redirect("/cloud/signup/profile", cookie("login", pending, 600));
+        ...(setupMfa ? { setupMfa: true } : {}),
+      }, 600, profileTicket ?? randomToken());
+      const response = redirect("/cloud/signup/profile", cookie("signup", pending, 600));
+      response.headers.append("Set-Cookie", cookie("login", "", 0));
+      return response;
     }
   }
   if (!row && provider)
@@ -874,6 +903,7 @@ export async function afterPrimary(
       cookie("pending", pending, 300),
     );
     res.headers.append("Set-Cookie", cookie("login", "", 0));
+    res.headers.append("Set-Cookie", cookie("signup", "", 0));
     if (destination === "/cloud/budget") {
       const methods = [policy.otp && "code", policy.security_key && !primaryKey && "key"];
       res.headers.set("X-Phooey-Factors", methods.filter(Boolean).join(","));
@@ -921,6 +951,7 @@ export async function finishSession(
     cookie(separate ? "budget_portal" : "session", token, 86400),
   );
   res.headers.append("Set-Cookie", cookie("login", "", 0));
+  res.headers.append("Set-Cookie", cookie("signup", "", 0));
   res.headers.append("Set-Cookie", cookie("pending", "", 0));
   return res;
 }

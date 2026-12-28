@@ -174,7 +174,7 @@ it.each([false, true])(
       portal + "/cloud/callback?code=test&state=" + state,
       { headers: { Cookie: cookie(auth, "login") } },
     );
-    const proof = cookie(callback, "login");
+    const proof = cookie(callback, "signup");
     const page = await request(portal + location(callback), {
       headers: { Cookie: proof },
     });
@@ -190,7 +190,7 @@ it.each([false, true])(
     const session = cookie(done, "session");
     const headers = { Cookie: session };
     const offer = await request(location(done), { headers });
-    expect(await offer.text()).toContain("/cloud/trial?plan=budget");
+    expect(await offer.text()).toContain('name="plan" value="budget" required checked');
     expect(refill).not.toHaveBeenCalled();
     const link = await request(
       portal + "/cloud/checkout?plan=budget",

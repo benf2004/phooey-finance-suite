@@ -279,7 +279,7 @@ describe("Budget product boundaries", () => {
     db.raw.exec("UPDATE customers SET plan='finance' WHERE id='owner'");
     for (const token of [owner, guest]) expect((await call(token,"/households/one/data")).status).toBe(404);
   });
-  it("shows the standalone Budget offer and omits business fields on Budget signup", async () => {
+  it("preselects Budget among web trial options and omits business fields on Budget signup", async () => {
     const { env, cookie, request } = hosting();
     const cookieHeader = await cookie("guest", app);
     const settings = await (
@@ -287,9 +287,11 @@ describe("Budget product boundaries", () => {
         headers: { Cookie: cookieHeader },
       })
     ).text();
-    expect(settings).toContain("/cloud/trial?plan=budget");
+    expect(settings).toContain('name="plan" value="budget" required checked');
     expect(settings).toContain("$10/year");
-    expect(settings).not.toContain("$19/year");
+    expect(settings).toContain("$19/year");
+    expect(settings).toContain("$15/year");
+    expect(settings.match(/required checked/g)).toHaveLength(1);
     env.MELODY = {} as Fetcher;
     const ticket = await challenge(env, "signup", {
       email: "budget@example.test",
@@ -297,7 +299,7 @@ describe("Budget product boundaries", () => {
       destination: "/cloud/budget",
     });
     const page = await request(app + "/cloud/signup/profile", {
-      headers: { Cookie: "__Host-phooey_login=" + ticket },
+      headers: { Cookie: "__Host-phooey_signup=" + ticket },
     });
     expect(page.status).toBe(200);
     const html = await page.text();
