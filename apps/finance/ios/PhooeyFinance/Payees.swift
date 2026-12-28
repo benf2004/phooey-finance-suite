@@ -361,7 +361,7 @@ private struct FinancePayeeEditor: View {
                             Text("None").tag(String?.none)
                             ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
                         }.pickerStyle(.navigationLink)
-                        NamedField("Tags", text: $tags, hint: "Separate with commas")
+                        NamedField("Tags", text: $tags, hint: "Comma-separated")
                         NamedField("Website", text: $item.domain)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
@@ -370,7 +370,8 @@ private struct FinancePayeeEditor: View {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ledgerRust)
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .listSectionSpacing(12)
+            .financeEditorKeyboard()
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -500,7 +501,23 @@ private struct RulesScreen: View {
     }
 }
 
-private struct NamedField: View {
+extension View {
+    func financeEditorKeyboard() -> some View {
+        scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(
+                            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
+            }
+    }
+}
+
+struct NamedField: View {
+    @Environment(\.dynamicTypeSize) private var size
     let title: String
     @Binding var text: String
     let hint: String
@@ -510,11 +527,21 @@ private struct NamedField: View {
         _text = text
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+        let stacked = size >= .xxLarge || text.count > 24 || text.contains("\n")
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            Text(title)
+                .font(stacked ? .subheadline : .body)
+                .foregroundStyle(stacked ? Color.secondary : .primary)
+                .accessibilityHidden(true)
+                .layoutPriority(1)
             TextField(title, text: $text, prompt: Text(hint), axis: .vertical)
+                .multilineTextAlignment(stacked ? .leading : .trailing)
                 .accessibilityLabel(title)
-        }.frame(minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
     }
 }
 
@@ -522,6 +549,7 @@ private struct RuleEditor: View {
     @EnvironmentObject private var session: WorkspaceSession
     @Environment(\.dismiss) private var dismiss
     let catalog: Catalog
+    @ViewState private var moreConditions: Bool
     private let savedName: String
     @ViewState private var rule: Rule
     @ViewState private var minimum: String
@@ -539,6 +567,8 @@ private struct RuleEditor: View {
 
     init(catalog: Catalog, initial: Rule) {
         self.catalog = catalog
+        _moreConditions = ViewState(initialValue: initial.min_amount != nil || initial.max_amount != nil ||
+            initial.account_id != nil || initial.direction != "any")
         savedName = initial.name
         _rule = ViewState(initialValue: initial)
         _minimum = ViewState(initialValue: initial.min_amount.map { (Decimal($0) / 100).description } ?? "")
@@ -566,17 +596,20 @@ private struct RuleEditor: View {
                         Text("Payee after aliases").tag("payee")
                     }
                     NamedField("Contains", text: $rule.pattern, hint: "Required")
-                    Picker("Account", selection: $rule.account_id) {
-                        Text("Any").tag(String?.none)
-                        ForEach(catalog.accounts) { Text($0.name).tag(Optional($0.id)) }
-                    }.pickerStyle(.navigationLink)
-                    Picker("Direction", selection: $rule.direction) {
-                        Text("Any").tag("any")
-                        Text("Money in").tag("in")
-                        Text("Money out").tag("out")
+                    DisclosureGroup("More conditions", isExpanded: $moreConditions) {
+                        Picker("Account", selection: $rule.account_id) {
+                            Text("Any").tag(String?.none)
+                            ForEach(catalog.accounts) { Text($0.name).tag(Optional($0.id)) }
+                        }.pickerStyle(.navigationLink)
+                        Picker("Direction", selection: $rule.direction) {
+                            Text("Any").tag("any")
+                            Text("Money in").tag("in")
+                            Text("Money out").tag("out")
+                        }
+                        NamedField("Minimum", text: $minimum).keyboardType(.numbersAndPunctuation)
+                        NamedField("Maximum", text: $maximum).keyboardType(.numbersAndPunctuation)
                     }
-                    NamedField("Minimum amount", text: $minimum).keyboardType(.numbersAndPunctuation)
-                    NamedField("Maximum amount", text: $maximum).keyboardType(.numbersAndPunctuation)
+                    .accessibilityIdentifier("finance.rule.conditions")
                 }
                 Section {
                     NamedField("Set payee", text: $payee).onChange(of: payee) { createPayee = false }
@@ -590,12 +623,12 @@ private struct RuleEditor: View {
                         Text("Unchanged").tag(String?.none)
                         ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
                     }.pickerStyle(.navigationLink)
-                    NamedField("Add tags", text: $tags, hint: "Separate with commas")
+                    NamedField("Tags", text: $tags, hint: "Comma-separated")
                 } header: {
                     Text("Apply changes")
                 } footer: {
                     if payee.trimmed.isEmpty && rule.category_id == nil && tags.tags.isEmpty {
-                        Text("Choose a payee, category or tag to enable Save.")
+                        Text("Set a payee, category or tag.")
                     }
                 }
                 if let error {
@@ -603,7 +636,8 @@ private struct RuleEditor: View {
                 }
                 if !rule.id.isEmpty { Button("Delete Rule", role: .destructive) { deleting = true } }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .listSectionSpacing(12)
+            .financeEditorKeyboard()
             .navigationTitle(rule.id.isEmpty ? "Add Rule" : "Rule").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

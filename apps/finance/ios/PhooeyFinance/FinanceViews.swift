@@ -87,34 +87,51 @@ enum ReviewPeriod: String, CaseIterable, Identifiable {
 }
 struct CashPoint: Identifiable {
   let id: String, month: String, income: Int, expenses: Int
+  var postedRange: ClosedRange<String>? = nil
 }
-private func points(_ group: CashGroup, period: ReviewPeriod) -> [CashPoint] {
+private func points(_ group: CashGroup, bounds: (Date, Date)) -> [CashPoint] {
   let cal = Calendar(identifier: .gregorian)
-  let bounds = period.bounds
   var month = cal.dateInterval(of: .month, for: bounds.0)!.start
   var result: [CashPoint] = []
   while month <= bounds.1 {
     let key = String(dateKey(month).prefix(7))
     let value = group.months[key]
+    let next = cal.date(byAdding: .month, value: 1, to: month)!
+    let end = min(cal.date(byAdding: .day, value: -1, to: next)!, bounds.1)
     result.append(
       CashPoint(
         id: key, month: month.formatted(.dateTime.month(.abbreviated)), income: value?.income ?? 0,
-        expenses: value?.expenses ?? 0))
-    month = cal.date(byAdding: .month, value: 1, to: month)!
+        expenses: value?.expenses ?? 0, postedRange: dateKey(month)...dateKey(end)))
+    month = next
   }
   return result
 }
 struct OverviewScreen: View {
   @EnvironmentObject private var session: WorkspaceSession
   @ViewState private var period: ReviewPeriod = .year
+  @Environment(\.dynamicTypeSize) private var textSize
   @ViewState private var currency = "USD"
   @ViewState private var report: CashReport?
+  @ViewState private var loadedPeriod: ReviewPeriod?
+  @ViewState private var loadedRange: (Date, Date)?
   @ViewState private var message: String?
   var body: some View {
     List {
       Section {
-        Picker("Period", selection: $period) {
-          ForEach(ReviewPeriod.allCases) { Text($0.rawValue).tag($0) }
+        if textSize >= .xLarge {
+          Picker("Period", selection: $period) {
+            ForEach(ReviewPeriod.allCases) { Text($0.rawValue).tag($0) }
+          }
+        } else {
+          Picker("Period", selection: $period) {
+            Text("Month").tag(ReviewPeriod.month)
+            Text("Quarter").tag(ReviewPeriod.quarter)
+            Text("YTD").tag(ReviewPeriod.year).accessibilityLabel("Year to date")
+            Text("Last year").tag(ReviewPeriod.previous)
+          }
+          .pickerStyle(.segmented)
+          .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+          .listRowBackground(Color.clear)
         }
         if let groups = report?.groups, groups.count > 1 {
           Picker("Currency", selection: $currency) {
@@ -124,9 +141,9 @@ struct OverviewScreen: View {
       }
       if let message {
         Section { RetryRow(message: message) { await load() } }
-      } else if let report {
+      } else if let report, let loadedRange, loadedPeriod == period {
         if let group = report.groups[currency] {
-          CashSummary(group: group, currency: currency, rows: points(group, period: period), period: period)
+          CashSummary(group: group, currency: currency, rows: points(group, bounds: loadedRange), period: period)
         } else {
           ContentUnavailableView(
             "No cash flow this period", systemImage: "chart.xyaxis.line",
@@ -136,14 +153,16 @@ struct OverviewScreen: View {
         ProgressView("Loading cash flow").frame(maxWidth: .infinity).padding(.vertical, 16)
       }
     }
-    .listSectionSpacing(16)
-    .navigationTitle("Overview").refreshable { await load() }.task(id: period) { await load() }
+    .listSectionSpacing(10)
+    .sensoryFeedback(.selection, trigger: period)
+    .navigationTitle("Overview").navigationBarTitleDisplayMode(.inline)
+    .refreshable { await load() }.task(id: period) { await load() }
   }
   private func load() async {
     let requested = period
     let range = requested.bounds
     message = nil
-    report = nil
+    if loadedPeriod != requested { report = nil }
     do {
       let value: CashReport = try await session.get(
         "api/report",
@@ -152,6 +171,8 @@ struct OverviewScreen: View {
         ])
       guard !Task.isCancelled, requested == period else { return }
       if value.groups[currency] == nil { currency = value.groups.keys.sorted().first ?? "USD" }
+      loadedRange = range
+      loadedPeriod = requested
       report = value
     } catch { if !Task.isCancelled && requested == period { message = error.localizedDescription } }
   }
@@ -190,6 +211,34 @@ struct CashSummary: View {
     }
   }
   @ViewState private var showFigures = false
+  @ViewState private var selectedMonth: String?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var selected: CashPoint? { rows.first { $0.month == selectedMonth } }
+  private var monthSelection: Binding<String?> {
+    Binding(get: { selectedMonth }, set: { month in
+      // The chart clears its transient selection on lift. Keep the last month for drill-down.
+      if let month, rows.contains(where: { $0.month == month }) { selectedMonth = month }
+    })
+  }
+  private func figures(_ row: CashPoint) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(row.month + " " + row.id.prefix(4)).font(.headline)
+      LedgerPair {
+        Text("Income " + money(row.income, currency)).foregroundStyle(Color.ledgerGreen)
+      } trailing: {
+        Text("Expenses " + money(row.expenses, currency)).foregroundStyle(Color.ledgerRust)
+      }.font(.subheadline).monospacedDigit()
+    }.accessibilityElement(children: .combine)
+  }
+  @ViewBuilder private func monthLink(_ row: CashPoint) -> some View {
+    if let period, let range = row.postedRange {
+      NavigationLink {
+        TransactionsScreen(period: period, currency: currency, monthRange: range)
+      } label: { figures(row) }
+      .accessibilityHint("Opens posted transactions for this month.")
+      .accessibilityIdentifier("finance.month." + row.id)
+    } else { figures(row) }
+  }
   @Environment(\.dynamicTypeSize) private var size
   var body: some View {
     Section {
@@ -210,46 +259,48 @@ struct CashSummary: View {
       .fixedSize(horizontal: false, vertical: true)
       .foregroundStyle(.white).padding(.vertical, 8)
       .listRowBackground(Color.financePlum)
-      if let period {
+      if let selected {
+        monthLink(selected)
+      } else if let period {
         NavigationLink {
           TransactionsScreen(period: period, currency: currency)
         } label: {
           Label("View Transactions", systemImage: "list.bullet.rectangle")
-            .foregroundStyle(Color.financeAction).font(.headline)
+            .foregroundStyle(Color.financeAction).font(.headline).frame(minHeight: 44)
         }
       }
     }
-    Section("Cash flow by month") {
+    Section {
       Picker("Chart display", selection: $showFigures) {
         Text("Chart").tag(false)
         Text("Figures").tag(true)
       }.pickerStyle(.segmented)
       if showFigures {
-        ForEach(rows) { row in
-          VStack(alignment: .leading, spacing: 4) {
-            Text(row.month).font(.headline)
-            LedgerPair {
-              Text("Income " + money(row.income, currency)).foregroundStyle(Color.ledgerGreen)
-            } trailing: {
-              Text("Expenses " + money(row.expenses, currency)).foregroundStyle(Color.ledgerRust)
-            }.monospacedDigit()
-          }.accessibilityElement(children: .combine)
-        }
+        ForEach(rows) { row in monthLink(row) }
       } else {
-        Chart(rows) { row in
-          LineMark(
-            x: .value("Month", row.month), y: .value("Amount", Double(row.income) / 100),
-            series: .value("Series", "Income")
-          )
-          .foregroundStyle(by: .value("Category", "Income")).symbol(.circle)
-          LineMark(
-            x: .value("Month", row.month), y: .value("Amount", Double(row.expenses) / 100),
-            series: .value("Series", "Expenses")
-          )
-          .foregroundStyle(by: .value("Category", "Expenses")).symbol(.diamond).lineStyle(
-            .init(lineWidth: 2, dash: [4, 3]))
+        Chart {
+          ForEach(rows) { row in
+            LineMark(
+              x: .value("Month", row.month), y: .value("Amount", Double(row.income) / 100),
+              series: .value("Series", "Income")
+            )
+            .foregroundStyle(by: .value("Category", "Income")).symbol(.circle)
+            LineMark(
+              x: .value("Month", row.month), y: .value("Amount", Double(row.expenses) / 100),
+              series: .value("Series", "Expenses")
+            )
+            .foregroundStyle(by: .value("Category", "Expenses")).symbol(.diamond).lineStyle(
+              .init(lineWidth: 2, dash: [4, 3]))
+          }
+          if let selected {
+            RuleMark(x: .value("Selected month", selected.month))
+              .foregroundStyle(Color.financeAction.opacity(0.65))
+              .lineStyle(StrokeStyle(lineWidth: 1.5))
+          }
         }
         .chartForegroundStyleScale(["Income": Color.ledgerGreen, "Expenses": Color.ledgerRust])
+        .chartXSelection(value: monthSelection)
+        .sensoryFeedback(.selection, trigger: selectedMonth)
         .chartLegend(position: .top, alignment: .leading)
         .chartXAxis {
           AxisMarks(
@@ -257,10 +308,28 @@ struct CashSummary: View {
               $0.offset % (rows.count > 6 ? 3 : 1) == 0 ? $0.element.month : nil
             })
         }
-        .frame(height: width == .regular ? 300 : size.isAccessibilitySize ? 240 : 180)
+        .frame(height: width == .regular ? 300 : size.isAccessibilitySize ? 240 : 164)
+        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
         .accessibilityLabel("Monthly income and expenses in " + currency)
+        .accessibilityIdentifier("finance.cashChart")
       }
+    } header: {
+      HStack {
+        Text("Cash flow by month")
+        Spacer()
+        if selected != nil {
+          Button { selectedMonth = nil } label: {
+            Label("Clear selection", systemImage: "xmark.circle.fill")
+              .labelStyle(.iconOnly).font(.title3).frame(width: 44, height: 44)
+              .contentShape(Rectangle())
+          }
+        }
+      }.frame(minHeight: 44)
     }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selectedMonth != nil)
+    .onChange(of: currency) { selectedMonth = nil }
+    .onChange(of: period) { selectedMonth = nil }
+    .onChange(of: showFigures) { selectedMonth = nil }
   }
 }
 struct RetryRow: View {
@@ -321,6 +390,7 @@ struct TransactionsScreen: View {
   @EnvironmentObject private var session: WorkspaceSession
   var period: ReviewPeriod? = nil
   var currency: String? = nil
+  var monthRange: ClosedRange<String>? = nil
   @ViewState private var filter: ReviewPeriod?
   @ViewState private var rows: [LedgerEntry] = []
   @ViewState private var search = ""
@@ -332,7 +402,8 @@ struct TransactionsScreen: View {
   var body: some View {
     List {
       if let period {
-        LabeledContent("Posted", value: [period.rawValue, currency].compactMap { $0 }.joined(separator: " · "))
+        let dates = monthRange.map { $0.lowerBound + " – " + $0.upperBound } ?? period.rawValue
+        LabeledContent("Posted", value: [dates, currency].compactMap { $0 }.joined(separator: " · "))
       } else {
         Picker("Period", selection: $filter) {
           Text("All dates").tag(ReviewPeriod?.none)
@@ -405,7 +476,8 @@ struct TransactionsScreen: View {
     if let period = period ?? filter {
       let range = period.bounds
       query += [
-        .init(name: "from", value: dateKey(range.0)), .init(name: "to", value: dateKey(range.1)),
+        .init(name: "from", value: monthRange?.lowerBound ?? dateKey(range.0)),
+        .init(name: "to", value: monthRange?.upperBound ?? dateKey(range.1)),
         .init(name: "pending", value: "0"),
       ]
     }

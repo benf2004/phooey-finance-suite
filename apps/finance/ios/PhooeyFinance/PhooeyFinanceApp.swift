@@ -283,6 +283,7 @@ struct FinanceWorkspace: View {
         }
         .financeNavigation()
         .id(session.workspaceID)
+        .sensoryFeedback(.success, trigger: session.organizationRevision)
         .task(id: session.expired) {
           if !session.expired { await session.refreshAccountURL() }
         }
@@ -460,6 +461,7 @@ private struct BankActivity: View {
   }
 
   @EnvironmentObject private var session: WorkspaceSession
+  @ViewState private var refreshing = false
   @ViewState private var snapshot: Snapshot?
   @ViewState private var message: String?
 
@@ -511,6 +513,16 @@ private struct BankActivity: View {
       }
     }
     .navigationTitle("Bank Sync").navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        if refreshing && snapshot != nil {
+          ProgressView("Checking status").labelsHidden()
+        } else {
+          Button("Refresh status", systemImage: "arrow.clockwise") { Task { await load() } }
+            .disabled(refreshing)
+        }
+      }
+    }
     .refreshable { await load() }
     .task { await load() }
   }
@@ -521,6 +533,9 @@ private struct BankActivity: View {
   }
 
   private func load() async {
+    guard !refreshing else { return }
+    refreshing = true
+    defer { refreshing = false }
     message = nil
     do { snapshot = try await session.get("api/sync") }
     catch { if !Task.isCancelled { message = error.localizedDescription } }

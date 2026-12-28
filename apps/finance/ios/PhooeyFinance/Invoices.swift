@@ -315,6 +315,8 @@ private struct NativeInvoiceEditor: View {
   @ViewState private var saveKey = UUID().uuidString
   @ViewState private var pendingCreate: Data?
   @ViewState private var working = false
+  @ViewState private var savedCount = 0
+  @ViewState private var showTerms: Bool
   @ViewState private var confirmDiscard = false
   @ViewState private var confirmIssue = false
   @ViewState private var conflict = false
@@ -324,10 +326,14 @@ private struct NativeInvoiceEditor: View {
   let didSave: (NativeInvoice) -> Void
   init(record: NativeInvoice?, document: InvoiceFields, didSave: @escaping (NativeInvoice) -> Void)
   {
+    _showTerms = State(initialValue: Self.hasTerms(document))
     _record = State(initialValue: record)
     _document = State(initialValue: document)
     _original = State(initialValue: document)
     self.didSave = didSave
+  }
+  private static func hasTerms(_ document: InvoiceFields) -> Bool {
+    ["notes", "paymentTerms"].contains { !(document[$0]?.text ?? "").isEmpty }
   }
   private var dirty: Bool { original != document }
   private var editable: Bool {
@@ -379,10 +385,7 @@ private struct NativeInvoiceEditor: View {
   @ViewBuilder
   private func namedField(_ title: String, _ value: Binding<String>) -> some View {
     if editable {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-        TextField(title, text: value, axis: .vertical).accessibilityLabel(title)
-      }
+      NamedField(title, text: value, hint: "Enter " + title.lowercased())
     } else if !value.wrappedValue.isEmpty {
       LabeledContent(title, value: value.wrappedValue)
     }
@@ -414,13 +417,13 @@ private struct NativeInvoiceEditor: View {
         }
         Group {
           Section {
-            LedgerPair {
-              Text("Invoice").font(.largeTitle.weight(.semibold)).fontDesign(.serif)
-                .foregroundStyle(Color.financeAction)
-            } trailing: {
+            LabeledContent {
               InvoiceStatus(status: record?.status ?? "draft")
+            } label: {
+              Text(document["currency"]?.text ?? "USD").font(.headline).foregroundStyle(Color.financeAction)
+                .accessibilityLabel("Currency " + (document["currency"]?.text ?? "USD"))
             }
-            namedField("Invoice number", field("invoiceNumber"))
+            namedField("Number", field("invoiceNumber"))
             dateField("Invoice date", "date")
             if !(document["dueDate"]?.text ?? "").isEmpty {
               dateField("Due date", "dueDate")
@@ -428,7 +431,6 @@ private struct NativeInvoiceEditor: View {
             } else if editable {
               Button("Add due date") { document["dueDate"] = .text(dateKey(Date())) }
             }
-            LabeledContent("Currency", value: document["currency"]?.text ?? "USD")
           }
           partySection("From", "business")
           partySection("Bill to", "billTo")
@@ -453,9 +455,18 @@ private struct NativeInvoiceEditor: View {
               }
             }
           }
-          Section {
-            namedField("Notes", field("notes"))
-            namedField("Payment terms", field("paymentTerms"))
+          if editable || Self.hasTerms(document) {
+            Section {
+              if editable {
+                DisclosureGroup("Notes & terms", isExpanded: $showTerms) {
+                  namedField("Notes", field("notes"))
+                  namedField("Payment terms", field("paymentTerms"))
+                }
+              } else {
+                namedField("Notes", field("notes"))
+                namedField("Payment terms", field("paymentTerms"))
+              }
+            }
           }
         }.disabled(working)
         if let record, !dirty {
@@ -483,7 +494,10 @@ private struct NativeInvoiceEditor: View {
         }.disabled(working)
         if working { ProgressView("Working") }
       }
-      .scrollDismissesKeyboard(.interactively)
+      .onChange(of: original) { if Self.hasTerms(original) { showTerms = true } }
+      .financeEditorKeyboard()
+      .sensoryFeedback(.success, trigger: savedCount)
+      .listSectionSpacing(12)
       .navigationTitle(record?.title ?? "New invoice").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -602,6 +616,7 @@ private struct NativeInvoiceEditor: View {
             invoiceAPI + "invoices/" + result.id + "/issue", method: "POST", body: body))
         accept(result)
       }
+      savedCount += 1
       message = issue ? "Invoice issued." : "Draft saved."
     } catch {
       if let status = (error as? WorkspaceError)?.status, (400..<500).contains(status) {
