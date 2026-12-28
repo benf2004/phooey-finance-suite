@@ -20,7 +20,7 @@ struct BatchEdit: View {
     var body: some View {
         LedgerForm(
             title: "Edit \(rows.count) Transactions", label: "Apply", disabled: empty || protectedRows || rows.isEmpty,
-            action: save
+            modified: !empty, action: save
         ) {
             if protectedRows {
                 Text("Deselect linked transfers to edit.")

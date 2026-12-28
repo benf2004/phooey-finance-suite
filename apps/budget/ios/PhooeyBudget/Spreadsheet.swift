@@ -372,7 +372,7 @@ private struct CellEditor: View {
     }
     var body: some View {
         LedgerForm(
-            title: column.title,
+            title: column.title, draft: .string(value),
             action: {
                 guard store.data["transactions"].array.first(where: { $0.id == row.id }) == row else {
                     throw BudgetFailure("This transaction changed. Open the latest row and try again.")
@@ -436,7 +436,7 @@ private struct PasteReview: View {
     var body: some View {
         LedgerForm(
             title: "Review Paste", label: "Apply", disabled: valid.isEmpty || (invalid > 0 && !skip) || stale,
-            action: {
+            draft: [.string(text), .bool(skip)], action: {
                 try await store.save(["kind": "editRows", "label": "Paste", "rows": .array(valid)])
             }
         ) {

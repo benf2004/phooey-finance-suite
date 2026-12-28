@@ -35,9 +35,8 @@ struct TransactionEditor: View {
     @State private var matchError: String?
     @State private var addingAccount = false
     @State private var loadTemplate = ""
-    @State private var pickingPayee = false
-    @State private var tagPicker = false
-    @State private var payeeSearch = ""
+    @State private var appliedTemplate = false
+    @State private var showingAllPayees = false
     private var accounts: [JSON] { store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool } }
     private var account: JSON { store.account(draft["accountId"].string) }
     private var currency: String { account.id.isEmpty ? store.currency : account["currency"].string }
@@ -107,21 +106,50 @@ struct TransactionEditor: View {
         return entry == nil ? "Add Transaction" : "Edit Transaction"
     }
     var body: some View {
-        ScrollViewReader { proxy in
-            editor
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
-                    if height == .compact && editingPayee {
-                        proxy.scrollTo("payeeRow", anchor: .center)
+        NavigationStack {
+            ScrollViewReader { proxy in
+                editor
+                    .onChange(of: editingPayee) {
+                        if editingPayee { revealPayee(in: proxy) }
                     }
-                }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                        if editingPayee { revealPayee(in: proxy) }
+                    }
+            }
         }
+    }
+
+    private func revealPayee(in proxy: ScrollViewProxy) {
+        // Leave room below the field for the list, including when switching from the amount keypad.
+        let anchor = height == .compact || textSize >= .xxLarge ? UnitPoint.top : UnitPoint(x: 0.5, y: 0.2)
+        proxy.scrollTo("payeeRow", anchor: anchor)
+    }
+
+    private func snapshot() -> DraftSnapshot {
+        let row = store.data["transactions"].array.first { $0.id == entry?.id } ?? .null
+        let unit = store.account(row["accountId"].string)["currency"].string
+        let summary = row.isNull ? "Removed" : [
+            row["payee"].string, dayLabel(row["date"].string), store.money(row["amount"].int, unit), row["note"].string,
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
+        // Linked legs and allocations require a new match if the ledger has changed.
+        let standalone = !row.isNull && row["transferId"].isNull && row["paymentId"].isNull
+            && row["refundOf"].isNull && row["occurrence"].isNull
+        let dependencies: JSON = standalone ? [
+            row, store.data["accounts"], store.data["categories"], store.data["settings"],
+            store.data["payees"], store.data["bills"], store.data["tags"],
+        ] : .null
+        return DraftSnapshot(scope: store.scope, revision: store.data["revision"],
+                             dependencies: dependencies, summary: summary)
     }
 
     private var editor: some View {
         LedgerForm(
             title: sheetTitle,
             label: store.online || onlineOnly ? "Save" : "Queue", disabled: !valid,
-            onlineOnly: onlineOnly, checkRevision: entry != nil, keyboardDone: !editingPayee, action: save
+            onlineOnly: onlineOnly, checkRevision: entry != nil, keyboardDone: !editingPayee,
+            embedded: true, review: entry == nil ? nil : snapshot,
+            modified: !initialFields.isNull && (appliedTemplate || fields != initialFields || kind != originalKind
+                || !toAccount.isEmpty || chosenLeg != nil), action: save
         ) {
             if accounts.isEmpty {
                 Section {
@@ -130,14 +158,14 @@ struct TransactionEditor: View {
                 }
             } else if !draft.id.isEmpty {
                 basics
+                if store.online && !matchingExisting && chosenLeg == nil && (payments.isEmpty || kind != "expense") { scheduled }
                 if !newTransfer && !matchingExisting {
-                    optionalFields
                     if !transfer { allocationFields }
+                    optionalFields
                     details
                     templates
                     if kind == "expense" && entry == nil && (store.online || !payments.isEmpty) { fundingFields }
                 }
-                if store.online && !matchingExisting && chosenLeg == nil && (payments.isEmpty || kind != "expense") { scheduled }
             }
         }
         .presentationBackground(Color.budgetCanvas)
@@ -159,7 +187,7 @@ struct TransactionEditor: View {
                 }
             } catch { matchError = error.localizedDescription }
         }
-        .sheet(item: $matchRequest) { request in
+        .navigationDestination(item: $matchRequest) { request in
             TransferPicker(request: request) { row in
                 if entry == nil {
                     if total == 0 { amount = moneyText(row["amount"].int, currency) }
@@ -231,25 +259,31 @@ struct TransactionEditor: View {
     }
 
     private var amountField: some View {
-        VStack(spacing: 4) {
-            Text(currency)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.budgetMuted)
-                .accessibilityHidden(true)
-            TextField(
-                "Amount", text: $amount,
-                prompt: Text(moneyText(0, currency)).foregroundColor(Color.budgetMuted)
-            )
-            .font(.system(size: amountSize, weight: .semibold))
-            .monospacedDigit()
-            .minimumScaleFactor(0.5)
-            .multilineTextAlignment(.center)
-            .keyboardType(.decimalPad)
-            .foregroundStyle(Color.budgetInk)
-            .frame(minHeight: 44)
-            .disabled(locked || matchingExisting || chosenLeg != nil)
-            .accessibilityLabel("Amount in \(currency)")
-            .accessibilityIdentifier("transaction.amount")
+        // During payee entry, keep the amount visible without taking a separate line for currency.
+        let compact = editingPayee && textSize < .xxLarge
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
+        return VStack(spacing: 4) {
+            layout {
+                Text(currency)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.budgetMuted)
+                    .accessibilityHidden(true)
+                TextField(
+                    "Amount", text: $amount,
+                    prompt: Text(moneyText(0, currency)).foregroundColor(Color.budgetMuted)
+                )
+                .font(compact ? .title2.weight(.semibold) : .system(size: amountSize, weight: .semibold))
+                .monospacedDigit()
+                .minimumScaleFactor(0.5)
+                .multilineTextAlignment(.center)
+                .keyboardType(.decimalPad)
+                .foregroundStyle(Color.budgetInk)
+                .frame(minWidth: compact ? 60 : nil, maxWidth: compact ? 240 : nil, minHeight: 44)
+                .disabled(locked || matchingExisting || chosenLeg != nil)
+                .accessibilityLabel("Amount in \(currency)")
+                .accessibilityIdentifier("transaction.amount")
+            }
+            .fixedSize(horizontal: compact, vertical: false)
             amountWarning(amount, in: currency)
         }
         .frame(maxWidth: .infinity)
@@ -261,15 +295,28 @@ struct TransactionEditor: View {
                 .font(.subheadline).foregroundStyle(Color.budgetMuted)
         }
         Section {
-            VStack(spacing: 16) {
+            VStack(spacing: editingPayee ? 4 : 16) {
                 typeSelector
                 amountField
+                if !newTransfer && !matchingExisting && draft["excluded"].bool {
+                    Label("Excluded from budget", systemImage: "eye.slash").font(.subheadline)
+                }
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
             .listRowBackground(Color.clear)
         }
         Section {
-            if !newTransfer && !matchingExisting { payeeFields.id("payeeRow") }
+            if kind == "refund" { purchase }
+            if !newTransfer && !matchingExisting {
+                payeeFields.id("payeeRow")
+                if editingPayee { suggestions }
+                if canAddPayee {
+                    Toggle(isOn: $addPayee) {
+                        Text("Save as New Payee")
+                        Text("Also links past purchases with this name.")
+                    }.frame(minHeight: 44)
+                }
+            }
             LedgerChooser(
                 title: transfer ? (linkSource["amount"].int > 0 ? "To" : "From") : "Account", selection: $draft.ledgerString("accountId"),
                 choices: accounts.map(\.ledgerOption), empty: "Choose", allowEmpty: false, symbol: "wallet.bifold"
@@ -278,22 +325,26 @@ struct TransactionEditor: View {
             .accessibilityIdentifier(transfer ? "transaction.from" : "transaction.account")
             if !transfer && parts.isEmpty && refund.isEmpty {
                 categoryChooser($draft.ledgerString("categoryId"))
+                Button("Split by Category", systemImage: "arrow.triangle.branch") {
+                    var first: JSON = ["id": .string(newID())]
+                    if !draft["categoryId"].isNull { first["categoryId"] = draft["categoryId"] }
+                    parts = [first, ["id": .string(newID())]]
+                }.frame(minHeight: 44).accessibilityIdentifier("transaction.split")
             }
             DatePicker(
                 selection: $draft.ledgerDate("date", fallback: store.today), displayedComponents: .date
             ) { LedgerFieldLabel(title: "Date", symbol: "calendar") }
             .frame(minHeight: 44)
             .disabled(locked || matchingExisting)
+            if draft["date"].string != store.today && !locked && !matchingExisting && chosenLeg == nil {
+                Button("Today") { draft["date"] = .string(store.today) }.frame(minHeight: 44)
+            }
             if !newTransfer && !matchingExisting {
-                LedgerField("Payment", $draft.ledgerString("method"), hint: "Optional", symbol: "creditcard")
-                    .accessibilityLabel("Payment method")
-                    .accessibilityIdentifier("transaction.method")
-                if canAddPayee { Toggle("Save as New Payee", isOn: $addPayee).frame(minHeight: 44) }
+                Toggle(isOn: $draft.ledgerBool("pending")) {
+                    LedgerFieldLabel(title: "Pending", symbol: "clock")
+                }.disabled(locked).frame(minHeight: 44)
             }
         } footer: {
-            if !newTransfer && addPayee && canAddPayee {
-                Text("Also links past purchases with this name.")
-            }
             if locked && !matchingExisting {
                 Text(
                     entry?.bankEntry == true
@@ -326,12 +377,15 @@ struct TransactionEditor: View {
                     }.frame(minHeight: 44)
                 }.buttonStyle(.borderless)
             } else {
-                if newTransfer { transferFields }
+                if newTransfer {
+                    transferFields
+                    Text("Already recorded the deposit?").font(.subheadline).foregroundStyle(.secondary)
+                }
                 if !accounts.isEmpty {
                     Button {
                         matchRequest = proposedMatch
                     } label: {
-                        Label("Link the other side", systemImage: "link")
+                        Label(proposedMatch.matchTitle, systemImage: "link")
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
@@ -339,7 +393,7 @@ struct TransactionEditor: View {
                     .buttonStyle(.borderless)
                     .disabled(changedFields || !store.online || store.busy || (newTransfer &&
                         (!draft["occurrence"].string.isEmpty || (!amount.ledgerTrim.isEmpty && total <= 0))))
-                    .accessibilityHint("Choose a matching deposit or withdrawal")
+                    .accessibilityHint(newTransfer ? "Choose a matching deposit" : "Choose a matching deposit or withdrawal")
                     .accessibilityIdentifier("transfers.find")
                 }
             }
@@ -378,6 +432,7 @@ struct TransactionEditor: View {
                     Button("Use Template") {
                         if let t = store.data["templates"].array.first(where: { $0.id == loadTemplate }) {
                             load(t["entry"])
+                            appliedTemplate = true
                         }
                     }
                 }
@@ -428,188 +483,133 @@ struct TransactionEditor: View {
                 .frame(minHeight: 44)
                 .accessibilityLabel("Payee, required")
                 .accessibilityIdentifier("transaction.payee")
-                if !store.data["payees"].array.isEmpty || !store.data["transactions"].array.isEmpty {
-                    Button {
-                        payeeSearch = ""
-                        pickingPayee = true
-                    } label: {
-                        Label("Choose Payee", systemImage: "person.crop.circle")
-                            .labelStyle(.iconOnly)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.borderless)
+                .onChange(of: draft["payee"].string) {
+                    addPayee = false
+                    showingAllPayees = false
                 }
             }
         }
-        .sheet(isPresented: $pickingPayee) { payeePicker }
+    }
+
+    @ViewBuilder private var suggestions: some View {
+        let names = payeeNames
+        if names.count > 3 {
+            Button(showingAllPayees ? "Show Fewer" : "Show All Matches (\(names.count))") {
+                showingAllPayees.toggle()
+            }.accessibilityIdentifier("payee.showMatches")
+        }
+        ForEach(names.prefix(showingAllPayees ? names.count : 3), id: \.self) { name in
+            Button {
+                draft["payee"] = .string(name)
+                addPayee = false
+                editingPayee = false
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: "arrow.up.left").accessibilityHidden(true)
+                    Text(verbatim: name)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .foregroundStyle(.tint)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("payee.suggestion")
+        }
     }
 
     private var tagFields: some View {
-        HStack {
+        Group {
             LedgerField("Tags", $tags, hint: "Separate with commas")
             if !store.data["tags"].array.isEmpty {
-                Button {
-                    tagPicker = true
-                } label: {
-                    Label("Choose Tags", systemImage: "tag").labelStyle(.iconOnly).frame(
-                        minWidth: 44, minHeight: 44)
-                }.buttonStyle(.borderless)
-            }
-        }
-        .sheet(isPresented: $tagPicker) {
-            NavigationStack {
-                List(store.data["tags"].array) { tag in
-                    let name = tag["name"].string
-                    let included = Ledger.splitTags(tags).contains { $0.lowercased() == name.lowercased() }
-                    Button {
-                        var values = Ledger.splitTags(tags)
-                        if included {
-                            values.removeAll { $0.lowercased() == name.lowercased() }
-                        } else {
-                            values.append(name)
-                        }
-                        tags = values.joined(separator: ", ")
-                    } label: {
-                        HStack {
-                            Text(name).foregroundStyle(.primary)
-                            Spacer()
-                            if included { Image(systemName: "checkmark") }
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityAddTraits(included ? .isSelected : [])
-                }
-                .scrollContentBackground(.hidden)
-                .background(Color.budgetCanvas)
-                .navigationTitle("Tags").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { tagPicker = false } } }
-            }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-        }
-    }
-    private var payeePicker: some View {
-        NavigationStack {
-            let names = payeeNames
-            List {
-                if payeeSearch.ledgerTrim.isEmpty {
-                    let recent = names.filter { $0.recent }.prefix(8).map(\.name)
-                    let others = names.map(\.name).filter { !recent.contains($0) }.sorted()
-                    if !recent.isEmpty {
-                        Section("Recent") { ForEach(recent, id: \.self) { name in choosePayee(name) } }
+                DisclosureGroup("Saved Tags") {
+                    ForEach(store.data["tags"].array) { tag in
+                        let name = tag["name"].string
+                        let included = Ledger.splitTags(tags).contains { $0.lowercased() == name.lowercased() }
+                        Button {
+                            var values = Ledger.splitTags(tags)
+                            if included {
+                                values.removeAll { $0.lowercased() == name.lowercased() }
+                            } else {
+                                values.append(name)
+                            }
+                            tags = values.joined(separator: ", ")
+                        } label: {
+                            HStack {
+                                Text(name).foregroundStyle(.primary)
+                                Spacer()
+                                if included { Image(systemName: "checkmark") }
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }.accessibilityAddTraits(included ? .isSelected : [])
                     }
-                    if !others.isEmpty {
-                        Section("Payees") { ForEach(others, id: \.self) { name in choosePayee(name) } }
-                    }
-                } else {
-                    ForEach(names.map(\.name).sorted(), id: \.self) { name in choosePayee(name) }
                 }
             }
-            .overlay {
-                if names.isEmpty && !payeeSearch.ledgerTrim.isEmpty { ContentUnavailableView.search(text: payeeSearch) }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.budgetCanvas)
-            .navigationTitle("Payee")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $payeeSearch, placement: .navigationBarDrawer(displayMode: .always))
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { pickingPayee = false } } }
         }
     }
-    private func choosePayee(_ name: String) -> some View {
-        Button(name) {
-            draft["payee"] = .string(name)
-            addPayee = false
-            pickingPayee = false
-        }.foregroundStyle(.primary)
-    }
-    private var payeeNames: [(name: String, recent: Bool)] {
+
+    private var payeeNames: [String] {
         let names = store.data["payees"].array.map { $0["name"].string }
         let recent = store.data["transactions"].array.suffix(100).reversed().compactMap {
             $0["type"].string == "transfer" ? nil : $0["payee"].string
         }
         var seen = Set<String>()
-        let search = payeeSearch.ledgerTrim
-        return (recent + names).enumerated().compactMap { index, name in
-            guard !name.ledgerTrim.isEmpty, search.isEmpty || name.localizedCaseInsensitiveContains(search),
-                seen.insert(name).inserted
-            else { return nil }
-            return (name, index < recent.count)
+        let search = draft["payee"].string.ledgerTrim
+        return (recent + names).filter { name in
+            !name.ledgerTrim.isEmpty && (search.isEmpty || name.localizedCaseInsensitiveContains(search))
+                && name != search && seen.insert(name.lowercased()).inserted
         }
     }
 
-    private func shortcut(
-        _ title: String, symbol: String, expanded: Bool = false, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: expanded ? "chevron.up" : symbol).accessibilityHidden(true)
-                Text(title)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .background(Color.budgetCard, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder private var shortcuts: some View {
-        shortcut("Note", symbol: "note.text", expanded: showNote) { showNote.toggle() }
-            .accessibilityValue(showNote ? "Expanded" : "Collapsed")
-            .accessibilityIdentifier("transaction.noteToggle")
-        shortcut("Tags", symbol: "tag", expanded: showTags) { showTags.toggle() }
-            .accessibilityValue(showTags ? "Expanded" : "Collapsed")
-            .accessibilityIdentifier("transaction.tagsToggle")
-        if !transfer && refund.isEmpty && parts.isEmpty {
-            shortcut("Split", symbol: "arrow.triangle.branch") {
-                var first: JSON = ["id": .string(newID())]
-                if !draft["categoryId"].isNull { first["categoryId"] = draft["categoryId"] }
-                parts = [first, ["id": .string(newID())]]
-            }
-            .accessibilityLabel("Split by Category")
-            .accessibilityIdentifier("transaction.split")
-        }
-    }
-
-    @ViewBuilder private var optionalFields: some View {
+    private var optionalFields: some View {
         Section {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { shortcuts }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 8) { shortcuts }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        }
-        if showNote || showTags {
-            Section {
+            let addNote = Button {
+                showNote = true
+            } label: {
+                Label("Add Note", systemImage: "note.text").frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("transaction.noteToggle")
+            let addTags = Button {
+                showTags = true
+            } label: {
+                Label("Add Tags", systemImage: "tag").frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("transaction.tagsToggle")
+            if !showNote && !showTags && textSize < .xxLarge {
+                HStack(spacing: 16) {
+                    addNote
+                    Spacer(minLength: 0)
+                    addTags
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.borderless)
+            } else {
                 if showNote {
                     TextField("Note", text: $draft.ledgerString("note"), axis: .vertical)
-                        .lineLimit(1...5)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("transaction.note")
+                        .lineLimit(1...5).frame(minHeight: 44).accessibilityIdentifier("transaction.note")
+                } else {
+                    addNote
                 }
-                if showTags { tagFields }
+                if showTags { tagFields } else { addTags }
             }
+        }
+    }
+
+    private var purchase: some View {
+        LedgerChooser(
+            title: "Original purchase", selection: $refund, choices: refundChoices.map(\.option),
+            empty: "Unlinked"
+        )
+        .onChange(of: refund) { _, key in
+            guard let choice = refundChoices.first(where: { $0.option.id == key }) else { return }
+            if amount.isEmpty { amount = moneyText(choice.left, currency) }
+            if draft["payee"].string.isEmpty { draft["payee"] = choice.row["payee"] }
+            draft["categoryId"] = choice.part["categoryId"]
+            if draft["categoryId"].isNull { draft.remove("categoryId") }
+            parts = []
         }
     }
 
     @ViewBuilder private var allocationFields: some View {
-        if kind == "refund" {
-            Section {
-                LedgerChooser(
-                    title: "Original purchase", selection: $refund, choices: refundChoices.map(\.option),
-                    empty: "Unlinked"
-                )
-                .onChange(of: refund) { _, key in
-                    guard let choice = refundChoices.first(where: { $0.option.id == key }) else { return }
-                    if amount.isEmpty { amount = moneyText(choice.left, currency) }
-                    if draft["payee"].string.isEmpty { draft["payee"] = choice.row["payee"] }
-                    draft["categoryId"] = choice.part["categoryId"]
-                    if draft["categoryId"].isNull { draft.remove("categoryId") }
-                    parts = []
-                }
-            }
-        }
         if refund.isEmpty && !parts.isEmpty {
             ForEach($parts) { $part in
                 let number = (parts.firstIndex { $0.id == part.id } ?? 0) + 1
@@ -701,10 +701,11 @@ struct TransactionEditor: View {
 
     private var details: some View {
         Section {
-            Toggle("Pending", isOn: $draft.ledgerBool("pending")).disabled(locked)
-                .frame(minHeight: 44)
             DisclosureGroup("More Details", isExpanded: $expanded) {
                 Toggle("Exclude from the Budget", isOn: $draft.ledgerBool("excluded"))
+                LedgerField("Payment", $draft.ledgerString("method"), hint: "Optional", symbol: "creditcard")
+                    .accessibilityLabel("Payment method")
+                    .accessibilityIdentifier("transaction.method")
                 LedgerField("Group", $draft.ledgerString("groupId"))
                 LedgerField("Time", $draft.ledgerString("time"), hint: "HH:mm", keyboard: .numbersAndPunctuation)
                 LedgerField("Location", $draft.ledgerString("location"))

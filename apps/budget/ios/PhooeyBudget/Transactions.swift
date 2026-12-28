@@ -10,7 +10,7 @@ private struct TransactionSymbol: View {
         let split = !entry["splits"].array.isEmpty
         let category = store.category(entry["categoryId"].string)
         if !transfer && !split && !category.isNull {
-            CategoryIcon(category: category, size: size)
+            CategoryIcon(category: category, size: size, date: entry["date"].string)
         } else {
             let tint = transfer ? Color.budgetInk : Color.budgetMuted
             let icon = transfer ? "arrow.left.arrow.right" : split ? "arrow.triangle.branch" : "tag"
@@ -343,6 +343,17 @@ struct TransactionDetail: View {
 struct RegisterFilter: Equatable {
     var account = "", category = "", status = "", currency = "", type = "", start = "", end = ""
     var sort = "Newest"
+    static func period(_ period: JSON) -> RegisterFilter {
+        RegisterFilter(start: period["start"].string, end: shifted(period["end"].string, by: -1))
+    }
+
+    var validDates: Bool { start.isEmpty || end.isEmpty || start <= end }
+    var dateLabel: String {
+        if start.isEmpty { return end.isEmpty ? "All Dates" : "Through \(dayLabel(end))" }
+        if end.isEmpty { return "From \(dayLabel(start))" }
+        return "\(dayLabel(start)) – \(dayLabel(end))"
+    }
+
     func amount(_ row: JSON) -> Int? {
         if category.isEmpty { return row["amount"].int }
         if category == "uncategorized" {
@@ -447,6 +458,7 @@ struct TransactionRegister: View {
     @State private var readingInset: CGFloat?
     @State private var tool: RegisterTool?
     @State private var filtering = false
+    @State private var proposed = RegisterFilter()
     @State private var adding = false
     @State private var selecting = false
     @State private var selected = Set<String>()
@@ -458,9 +470,46 @@ struct TransactionRegister: View {
     @State private var deleting = false
     @State private var error: String?
     init(accountID: String = "") { _filter = State(initialValue: RegisterFilter(account: accountID)) }
-    private var rows: [JSON] {
+    init(period: JSON) { _filter = State(initialValue: .period(period)) }
+
+    private var activeFilters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                if !filter.start.isEmpty || !filter.end.isEmpty {
+                    Button {
+                        filter.start = ""
+                        filter.end = ""
+                    } label: {
+                        Label(filter.dateLabel, systemImage: "xmark.circle.fill")
+                    }
+                    .accessibilityLabel("All Dates")
+                    .accessibilityValue(filter.dateLabel)
+                    .accessibilityIdentifier("register.allDates")
+                }
+                if !filter.account.isEmpty {
+                    removeFilter(store.account(filter.account)["name"].string, $filter.account)
+                }
+                if !filter.category.isEmpty {
+                    removeFilter(store.planCategoryLabel(filter.category), $filter.category)
+                }
+                if !filter.status.isEmpty { removeFilter(filter.status, $filter.status) }
+                if !filter.type.isEmpty { removeFilter(filter.type.capitalized, $filter.type) }
+                if !filter.currency.isEmpty { removeFilter(filter.currency, $filter.currency) }
+                if filter.sort != "Newest" {
+                    Button("Sort by \(filter.sort)", systemImage: "xmark.circle.fill") { filter.sort = "Newest" }
+                }
+            }.buttonStyle(.bordered).controlSize(.large).font(.subheadline)
+        }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+    }
+
+    private func removeFilter(_ name: String, _ value: Binding<String>) -> some View {
+        Button(name, systemImage: "xmark.circle.fill") { value.wrappedValue = "" }
+            .accessibilityLabel("Remove \(name) filter")
+    }
+
+    private func matches(_ filter: RegisterFilter) -> [JSON] {
         let text = search.ledgerTrim
-        let filtered = store.data["transactions"].array.filter { row in
+        return store.data["transactions"].array.filter { row in
             guard filter.accepts(row) else { return false }
             if !filter.currency.isEmpty && store.account(row["accountId"].string)["currency"].string != filter.currency
             {
@@ -475,6 +524,9 @@ struct TransactionRegister: View {
                 $0.localizedCaseInsensitiveContains(text)
             }
         }
+    }
+    private var rows: [JSON] {
+        let filtered = matches(filter)
         switch filter.sort {
         case "Oldest": return filtered.sorted { $0["date"].string < $1["date"].string }
         case "Payee":
@@ -542,12 +594,15 @@ struct TransactionRegister: View {
             if filtered { Text("Try another search or clear your filters.") }
         } actions: {
             if filtered {
-                Button(filter == RegisterFilter() ? "Clear Search" : search.isEmpty ? "Clear Filters" : "Clear All") {
-                    filter = RegisterFilter()
-                    search = ""
+                if !search.isEmpty {
+                    Button("Clear Search") { search = "" }
+                        .controlSize(.large).buttonStyle(.bordered)
+                        .accessibilityIdentifier("register.clear")
                 }
-                .controlSize(.large).buttonStyle(.bordered)
-                .accessibilityIdentifier("register.clear")
+                if filter != RegisterFilter() {
+                    Button("Clear Filters") { filter = RegisterFilter() }
+                        .controlSize(.large).buttonStyle(.bordered)
+                }
             } else if store.canEdit {
                 Button("Add Transaction") { adding = true }
                     .controlSize(.large).buttonStyle(.borderedProminent)
@@ -560,25 +615,33 @@ struct TransactionRegister: View {
         let list = rows
         let linked = refunded
         List {
-            if list.isEmpty {
-                noTransactions
-            } else {
-                if selecting || filtered { countLabel(list.count) }
-                if filter.sort == "Newest" || filter.sort == "Oldest" {
-                    let days = RegisterDay.sections(rows: list, currency: currency(for:)) {
-                        filter.amount($0) ?? 0
-                    }
-                    ForEach(days) { day in
-                        Section {
-                            registerRows(day.rows, linked: linked, showDate: false)
-                        } header: {
-                            RegisterDayHeader(day: day, selecting: selecting)
-                        }
-                    }
-                } else {
-                    Section { registerRows(list, linked: linked, showDate: true) }
+            if filtering {
+                RegisterFilters(filter: $proposed, count: matches(proposed).count) { apply in
+                    if apply { filter = proposed }
+                    filtering = false
                 }
-                if !selecting && !filtered { countLabel(list.count) }
+            } else {
+                if filter != RegisterFilter() { activeFilters }
+                if list.isEmpty {
+                    noTransactions
+                } else {
+                    if selecting || filtered { countLabel(list.count) }
+                    if filter.sort == "Newest" || filter.sort == "Oldest" {
+                        let days = RegisterDay.sections(rows: list, currency: currency(for:)) {
+                            filter.amount($0) ?? 0
+                        }
+                        ForEach(days) { day in
+                            Section {
+                                registerRows(day.rows, linked: linked, showDate: false)
+                            } header: {
+                                RegisterDayHeader(day: day, selecting: selecting)
+                            }
+                        }
+                    } else {
+                        Section { registerRows(list, linked: linked, showDate: true) }
+                    }
+                    if !selecting && !filtered { countLabel(list.count) }
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -613,7 +676,6 @@ struct TransactionRegister: View {
         .onChange(of: filter) { selected.removeAll() }
         .onChange(of: store.data["revision"]) { selected.removeAll() }
         .sheet(isPresented: $adding) { TransactionEditor(accountID: filter.account) }
-        .sheet(isPresented: $filtering) { RegisterFilters(filter: $filter) }
         .sheet(item: $categorize) { QuickCategory(row: $0) }
         .sheet(isPresented: $batch) {
             BatchEdit(rows: list.filter { selected.contains($0.id) }) {
@@ -660,7 +722,8 @@ struct TransactionRegister: View {
                 }
             } else {
                 Button {
-                    filtering = true
+                    if !filtering { proposed = filter }
+                    filtering.toggle()
                 } label: {
                     Label(
                         "Filter",
@@ -668,6 +731,7 @@ struct TransactionRegister: View {
                             ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
                 .accessibilityIdentifier("transactions.filter")
+                .accessibilityValue(filtering ? "Expanded" : "Collapsed")
                 Menu {
                     if store.online && store.canEdit {
                         Button("Select", systemImage: "checkmark.circle") { selecting = true }
@@ -682,10 +746,10 @@ struct TransactionRegister: View {
                     Button("Trash", systemImage: "trash") { tool = .trash }
                 } label: {
                     Label("Transaction Tools", systemImage: "ellipsis.circle")
-                }
+                }.disabled(filtering)
             }
         }
-        if !selecting && store.canEdit {
+        if !selecting && !filtering && store.canEdit {
             if #available(iOS 26, *) {
                 ToolbarItem(placement: .primaryAction) {
                     addAction.buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(Color.budgetAction)
@@ -708,62 +772,60 @@ struct TransactionRegister: View {
 
 private struct RegisterFilters: View {
     @Environment(BudgetStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var size
     @Binding var filter: RegisterFilter
+    let count: Int
+    let finish: (Bool) -> Void
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    LedgerChooser(
-                        title: "Account", selection: $filter.account,
-                        choices: store.data["accounts"].array.map(\.ledgerOption), empty: "All")
-                    LedgerChooser(
-                        title: "Category", selection: $filter.category,
-                        choices: [LedgerOption("uncategorized", "Uncategorized")]
-                            + Ledger.categories(store.data["categories"].array, date: store.day), empty: "All")
-                    Picker("Type", selection: $filter.type) {
-                        Text("All").tag("")
-                        ForEach(["expense", "income", "refund", "transfer"], id: \.self) {
-                            Text($0.capitalized).tag($0)
-                        }
-                    }
-                    Picker("Status", selection: $filter.status) {
-                        Text("All").tag("")
-                        ForEach(["Pending", "Posted", "Needs review", "Excluded"], id: \.self) { Text($0).tag($0) }
-                    }
-                    Picker("Currency", selection: $filter.currency) {
-                        Text("All").tag("")
-                        ForEach(Set(store.data["accounts"].array.map { $0["currency"].string }).sorted(), id: \.self) {
-                            Text($0).tag($0)
-                        }
-                    }
-                }
-                Section {
-                    dateField("From", $filter.start)
-                    dateField("Through", $filter.end)
-                    Picker("Sort by", selection: $filter.sort) {
-                        ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0).tag($0) }
-                    }
-                }
+        let layout = size >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout())
+        Section {
+            layout {
+                Button("Cancel") { finish(false) }.frame(minHeight: 44)
+                Spacer()
                 Button("Reset Filters") { filter = RegisterFilter() }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.budgetCanvas)
-            .listSectionSpacing(16)
-            .navigationTitle("Filters")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                    .frame(minHeight: 44).disabled(filter == RegisterFilter())
+                Spacer()
+                Button("Apply") { finish(true) }
+                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(!filter.validDates)
+            }.buttonStyle(.borderless)
+        } header: {
+            Text(filter.validDates ? "Matches · \(count)" : "Filters")
         }
-    }
-    @ViewBuilder private func dateField(_ label: String, _ value: Binding<String>) -> some View {
-        Toggle(
-            label,
-            isOn: Binding(get: { !value.wrappedValue.isEmpty }, set: { value.wrappedValue = $0 ? store.today : "" }))
-        if !value.wrappedValue.isEmpty {
-            DatePicker(
-                label,
-                selection: Binding(get: { dayDate(value.wrappedValue) }, set: { value.wrappedValue = isoDay($0) }),
-                displayedComponents: .date)
+        Section {
+            LedgerChooser(
+                title: "Account", selection: $filter.account,
+                choices: store.data["accounts"].array.map(\.ledgerOption), empty: "All")
+            LedgerChooser(
+                title: "Category", selection: $filter.category,
+                choices: [LedgerOption("uncategorized", "Uncategorized")]
+                    + Ledger.categories(store.data["categories"].array, date: store.day), empty: "All")
+            Picker("Type", selection: $filter.type) {
+                Text("All").tag("")
+                ForEach(["expense", "income", "refund", "transfer"], id: \.self) {
+                    Text($0.capitalized).tag($0)
+                }
+            }
+            Picker("Status", selection: $filter.status) {
+                Text("All").tag("")
+                ForEach(["Pending", "Posted", "Needs review", "Excluded"], id: \.self) { Text($0).tag($0) }
+            }
+            let codes = Set(store.data["accounts"].array.map { $0["currency"].string }).sorted()
+            if codes.count > 1 || !filter.currency.isEmpty {
+                LedgerChooser(title: "Currency", selection: $filter.currency,
+                              choices: codes.map { LedgerOption($0, $0) }, empty: "All")
+            }
+        }
+        Section {
+            OptionalDay(title: "From", value: $filter.start, fallback: store.today)
+            OptionalDay(title: "Through", value: $filter.end, fallback: store.today)
+        } footer: {
+            if !filter.validDates { Text("Choose an end date on or after the start date.") }
+        }
+        Picker("Sort by", selection: $filter.sort) {
+            ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0).tag($0) }
         }
     }
 }

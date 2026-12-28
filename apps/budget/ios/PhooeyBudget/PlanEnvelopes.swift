@@ -63,7 +63,7 @@ struct PlanEnvelopes: View {
             envelopeRows(true)
         }
         .navigationTitle("Savings")
-        .sheet(isPresented: $setup) { PlanConfiguration(store: store, funding: true) }
+        .navigationDestination(isPresented: $setup) { PlanSettingsEditor(store: store, section: .funding) }
         .sheet(isPresented: $add) { EnvelopeEditor(store: store) }
         .sheet(item: $review) { FundingReview(store: store, review: $0) }
         .sheet(item: $convert) { EnvelopeEditor(store: store, goal: $0) }
@@ -137,7 +137,6 @@ private struct EnvelopeEditor: View {
     @State private var target: String
     @State private var from: String
     @State private var due: String
-    @State private var hasDue: Bool
     @State private var amount: String
     @State private var automatic: Bool
     @State private var cadence: PlanCadence
@@ -156,8 +155,7 @@ private struct EnvelopeEditor: View {
         _name = State(initialValue: base.planName)
         _target = State(initialValue: base.isNull ? "" : moneyText(base["target"].int, store.currency))
         _from = State(initialValue: base.planText("from", or: store.today))
-        _due = State(initialValue: base.planText("due", or: store.today))
-        _hasDue = State(initialValue: !base["due"].isNull)
+        _due = State(initialValue: base["due"].string)
         _amount = State(
             initialValue: base["contribution"].int > 0 ? moneyText(base["contribution"].int, store.currency) : "")
         _automatic = State(initialValue: !base["schedule"].isNull)
@@ -191,7 +189,7 @@ private struct EnvelopeEditor: View {
             guard reviewed else { throw BudgetFailure("Confirm the opening amount.") }
             value["goalId"] = goal["id"]
         }
-        if hasDue { value["due"] = .string(due) }
+        if !due.isEmpty { value["due"] = .string(due) }
         if automatic {
             value["contribution"] = .int(try planAmount(amount, store.currency))
             value["schedule"] = cadence.value()
@@ -202,13 +200,17 @@ private struct EnvelopeEditor: View {
     }
 
     var body: some View {
-        PlanForm(old == nil ? "New Envelope" : "Edit Envelope", action: action) {
+        let draft: JSON = [
+            .strings(name, target, from, due, amount, opening), .bool(automatic), cadence.value(),
+            .array(selected.sorted().map(JSON.string)), .array(extras),
+            .array(accounts.sorted().map(JSON.string)), .int(days), .bool(reviewed),
+        ]
+        PlanForm(old == nil ? "New Envelope" : "Edit Envelope", draft: draft, action: action) {
             Section {
                 TextField("Envelope name", text: $name)
                 PlanMoney("Goal", $target)
                 if old == nil { PlanDate("Start", $from) }
-                Toggle("Deadline", isOn: $hasDue)
-                if hasDue { PlanDate("Due", $due) }
+                OptionalDay(title: "Due", value: $due, fallback: max(from, store.today))
             }
             PlanCategories(selected: $selected, extras: $extras, owner: id)
             if needsFunding {
@@ -347,7 +349,7 @@ private struct ContributionEditor: View {
 
     var body: some View {
         PlanForm(
-            item == nil ? "Contribute" : "Adjust Contribution",
+            item == nil ? "Contribute" : "Adjust Contribution", draft: [.string(amount), .bool(release)],
             action: {
                 let n = try planAmount(amount, store.currency)
                 var command: JSON = [
@@ -401,7 +403,7 @@ private struct FundingReview: View {
     }
 
     var body: some View {
-        PlanForm("Review Funding", saveLabel: "Confirm", action: action) {
+        PlanForm("Review Funding", saveLabel: "Confirm", draft: .object(values.mapValues(JSON.string)), action: action) {
             Section {
                 PlanValue("Available", store.result["envelope"]["available"].int)
             } footer: {

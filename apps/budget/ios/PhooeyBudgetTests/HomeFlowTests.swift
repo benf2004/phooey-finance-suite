@@ -1,0 +1,58 @@
+import XCTest
+@testable import PhooeyBudget
+
+final class HomeFlowTests: XCTestCase {
+    func testLegacyWatchlistAndExplicitScope() throws {
+        func legacy(_ ids: [String]) throws -> HomeLayout {
+            let data = try JSONEncoder().encode(JSON.object([
+                "widgets": [["id": "watch", "visible": true, "size": 4]],
+                "watch": .array(ids.map(JSON.string)),
+            ]))
+            return try JSONDecoder().decode(HomeLayout.self, from: data)
+        }
+        XCTAssertTrue(try legacy([]).includes("a"))
+        var layout = try legacy(["a"])
+        XCTAssertTrue(layout.includes("a"))
+        XCTAssertFalse(layout.includes("b"))
+        XCTAssertTrue(layout.usesSelection)
+        layout.watch.remove("a")
+        XCTAssertFalse(layout.includes("b"))
+        XCTAssertTrue(layout.needsSelection([["budgetId": "a"]]))
+        layout.watch.insert("removed")
+        XCTAssertTrue(layout.needsSelection([["budgetId": "a"]]))
+        layout.usesSelection = false
+        let restored = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout))
+        XCTAssertTrue(restored.includes("a"))
+        XCTAssertTrue(restored.watch.contains("removed"))
+    }
+
+    func testReviewCannotCrossHouseholdsOrReplaceChangedRecords() {
+        func snapshot(_ scope: String, _ revision: Int, _ dependencies: JSON) -> DraftSnapshot {
+            DraftSnapshot(scope: scope, revision: .int(revision), dependencies: dependencies, summary: "Example")
+        }
+        let original = snapshot("a", 1, ["amount": 100])
+        XCTAssertTrue(original.canResume(with: snapshot("a", 2, ["amount": 100])))
+        XCTAssertFalse(original.canResume(with: snapshot("b", 2, ["amount": 100])))
+        XCTAssertFalse(original.canResume(with: snapshot("a", 2, ["amount": 90])))
+        XCTAssertFalse(snapshot("a", 1, .null).canResume(with: snapshot("a", 2, .null)))
+    }
+
+    func testOptionalDateBounds() {
+        var filter = RegisterFilter(start: "2025-01-02")
+        XCTAssertTrue(filter.validDates)
+        filter.end = "2025-01-01"
+        XCTAssertFalse(filter.validDates)
+        filter.start = filter.end
+        XCTAssertTrue(filter.validDates)
+        filter.start = ""
+        XCTAssertTrue(filter.validDates)
+    }
+
+    func testRegisterIncludesLastDayOfNonMonthlyPeriod() {
+        let filter = RegisterFilter.period(["start": "2024-02-23", "end": "2024-03-01"])
+        XCTAssertEqual(filter.end, "2024-02-29")
+        XCTAssertTrue(filter.accepts(["date": "2024-02-29", "amount": 100]))
+        XCTAssertFalse(filter.accepts(["date": "2024-03-01", "amount": 100]))
+        XCTAssertFalse(filter.accepts(["date": "2024-02-22", "amount": 100]))
+    }
+}

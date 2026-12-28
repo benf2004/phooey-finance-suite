@@ -2,12 +2,19 @@ import SwiftUI
 
 /// A match belongs to a single version of a household. Never edit or remove
 /// the saved legs to preview a match. The entire change is a single request.
-struct TransferRequest: Identifiable {
+struct TransferRequest: Identifiable, Hashable {
     let id = UUID()
     let revision: JSON
     var source: JSON? = nil
     var previous: JSON? = nil
     var newSource = false
+
+    var matchTitle: String {
+        if previous != nil { return "Change Match" }
+        if newSource { return "Use Existing Deposit" }
+        if source == nil { return "Choose Transaction" }
+        return "Link the Other Side"
+    }
 
     var arguments: [JSON] {
         [source ?? .null, .string(previous?.id ?? ""), .bool(newSource)]
@@ -88,11 +95,6 @@ struct TransferPicker: View {
         if let first { codes.insert(store.account(first["accountId"].string)["currency"].string) }
         return codes.count > 1
     }
-    private var title: String {
-        if request.previous != nil { return "Change Match" }
-        if first == nil { return "Choose Transaction" }
-        return "Link the Other Side"
-    }
 
     private var visible: [JSON] {
         let query = search.ledgerTrim
@@ -117,108 +119,111 @@ struct TransferPicker: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if stale {
-                    ContentUnavailableView(
-                        "Transactions Changed", systemImage: "arrow.clockwise",
-                        description: Text("Reopen the picker to refresh."))
-                } else if loading {
-                    ProgressView("Finding transactions…")
-                } else if let failure {
-                    Text(failure).foregroundStyle(Color.budgetNegative)
+        if choose != nil {
+            results.navigationBarBackButtonHidden()
+        } else {
+            NavigationStack { results }.interactiveDismissDisabled(saving)
+        }
+    }
+
+    private var results: some View {
+        List {
+            if stale {
+                ContentUnavailableView(
+                    "Transactions Changed", systemImage: "arrow.clockwise",
+                    description: Text("Reopen the picker to refresh."))
+            } else if loading {
+                ProgressView("Finding transactions…")
+            } else if let failure {
+                Text(failure).foregroundStyle(Color.budgetNegative)
+            } else {
+                let showUnits = self.showUnits
+                if let first, !request.newSource || first["amount"].int != 0 {
+                    Section {
+                        TransferLeg(row: first, showCurrency: showUnits)
+                            .listRowBackground(Color.budgetCard)
+                    } footer: {
+                        if let old = request.previous {
+                            Text("Replacing \(old["payee"].string) · \(dayLabel(old["date"].string))")
+                        }
+                    }
+                }
+                let matches = visible
+                if matches.isEmpty {
+                    empty
                 } else {
-                    let showUnits = self.showUnits
-                    if let first, !request.newSource || first["amount"].int != 0 {
-                        Section {
-                            TransferLeg(row: first, showCurrency: showUnits)
-                                .listRowBackground(Color.budgetCard)
-                        } footer: {
-                            if let old = request.previous {
-                                Text("Replacing \(old["payee"].string) · \(dayLabel(old["date"].string))")
+                    Section {
+                        ForEach(matches) { row in
+                            Button {
+                                select(row)
+                            } label: {
+                                TransferLeg(row: row, showCurrency: showUnits)
                             }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.budgetCard)
+                            .accessibilityIdentifier("transfers.choice." + row.id)
                         }
-                    }
-                    let matches = visible
-                    if matches.isEmpty {
-                        empty
-                    } else {
-                        Section {
-                            ForEach(matches) { row in
-                                Button {
-                                    select(row)
-                                } label: {
-                                    TransferLeg(row: row, showCurrency: showUnits)
-                                }
-                                .buttonStyle(.plain)
-                                .listRowBackground(Color.budgetCard)
-                                .accessibilityIdentifier("transfers.choice." + row.id)
-                            }
-                        } header: {
-                            if let first {
-                                Text(first["amount"].int > 0 ? "Choose a withdrawal" : "Choose a deposit")
-                                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetMuted)
-                                    .textCase(nil)
-                            }
+                    } header: {
+                        if let first {
+                            Text(first["amount"].int > 0 ? "Choose a withdrawal" : "Choose a deposit")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetMuted)
+                                .textCase(nil)
                         }
                     }
                 }
-            }
-            .listSectionSpacing(12)
-            .contentMargins(.top, 14, for: .scrollContent)
-            .scrollContentBackground(.hidden)
-            .background(Color.budgetCanvas)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search transactions"
-            )
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if anchor == nil {
-                        Button("Cancel") { dismiss() }
-                    } else {
-                        Button("Back", systemImage: "chevron.backward") {
-                            anchor = nil
-                            reset()
-                        }
-                    }
-                }
-                if accounts.count > 1 {
-                    ToolbarItem(placement: .primaryAction) {
-                        Menu {
-                            Picker("Account", selection: $account) {
-                                Text("All Accounts").tag("")
-                                ForEach(accounts) { bank in Text(bank["name"].string).tag(bank.id) }
-                            }
-                        } label: {
-                            Label(
-                                "Filter by Account",
-                                systemImage: account.isEmpty
-                                    ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                        }.accessibilityIdentifier("transfers.accountFilter")
-                    }
-                }
-            }
-            .disabled(saving)
-            .task(id: first?.id) { await load() }
-            .ledgerError($saveFailure)
-            .alert(
-                request.previous == nil ? "Link transactions?" : "Change match?",
-                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-                presenting: confirmation
-            ) { row in
-                Button(request.previous == nil ? "Link" : "Change") {
-                    commit(row)
-                }.accessibilityIdentifier("transfers.confirm")
-                Button("Cancel", role: .cancel) {}
-            } message: { row in
-                Text(confirmationText(row))
             }
         }
-        .interactiveDismissDisabled(saving)
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.fraction(0.66), .large])
-        .presentationDragIndicator(.visible)
+        .listSectionSpacing(12)
+        .contentMargins(.top, 14, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(Color.budgetCanvas)
+        .navigationTitle(current.matchTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(
+            text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search transactions"
+        )
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if anchor == nil {
+                    Button("Cancel") { dismiss() }
+                } else {
+                    Button("Back", systemImage: "chevron.backward") {
+                        anchor = nil
+                        reset()
+                    }
+                }
+            }
+            if accounts.count > 1 {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Picker("Account", selection: $account) {
+                            Text("All Accounts").tag("")
+                            ForEach(accounts) { bank in Text(bank["name"].string).tag(bank.id) }
+                        }
+                    } label: {
+                        Label(
+                            "Filter by Account",
+                            systemImage: account.isEmpty
+                                ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }.accessibilityIdentifier("transfers.accountFilter")
+                }
+            }
+        }
+        .disabled(saving)
+        .task(id: first?.id) { await load() }
+        .ledgerError($saveFailure)
+        .alert(
+            request.previous == nil ? "Link transactions?" : "Change match?",
+            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+            presenting: confirmation
+        ) { row in
+            Button(request.previous == nil ? "Link" : "Change") {
+                commit(row)
+            }.accessibilityIdentifier("transfers.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { row in
+            Text(confirmationText(row))
+        }
     }
 
     @ViewBuilder private var empty: some View {

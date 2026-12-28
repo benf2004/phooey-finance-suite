@@ -1,114 +1,13 @@
 import { avatarColor } from "../../../../packages/shared/ledger-colors";
 import { fluentGlyph } from "../../../../packages/shared/icons/catalog";
 import "../../../../packages/shared/icons/font.css";
-import {
-  Car,
-  CircleDollarSign,
-  Coffee,
-  Film,
-  Gift,
-  HeartPulse,
-  House,
-  Plane,
-  Shirt,
-  ShoppingCart,
-  Utensils,
-  Zap,
-  PawPrint,
-  Briefcase,
-  Book,
-  CircleDot,
-  ShoppingBag,
-  Leaf,
-  GraduationCap,
-  Baby,
-  Bus,
-  Bike,
-  Dumbbell,
-  Music,
-  PiggyBank,
-  Smartphone,
-} from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Category } from "../model";
 import { parentAt } from "../planning";
+import { colors, known, symbols } from "../categorySymbols";
 import "./icons.css";
 
-export { avatarColor };
-
-export const symbols = {
-  house: House,
-  utensils: Utensils,
-  cart: ShoppingCart,
-  coffee: Coffee,
-  car: Car,
-  zap: Zap,
-  heart: HeartPulse,
-  shirt: Shirt,
-  film: Film,
-  plane: Plane,
-  gift: Gift,
-  money: CircleDollarSign,
-  paw: PawPrint,
-  work: Briefcase,
-  book: Book,
-  shopping: ShoppingBag,
-  garden: Leaf,
-  education: GraduationCap,
-  baby: Baby,
-  bus: Bus,
-  bike: Bike,
-  gym: Dumbbell,
-  music: Music,
-  savings: PiggyBank,
-  phone: Smartphone,
-  other: CircleDot,
-};
-const known: Record<string, keyof typeof symbols> = {
-  housing: "house",
-  rent: "house",
-  groceries: "cart",
-  "dining out": "coffee",
-  food: "utensils",
-  transport: "car",
-  utilities: "zap",
-  health: "heart",
-  clothing: "shirt",
-  personal: "shirt",
-  entertainment: "film",
-  travel: "plane",
-  gifts: "gift",
-  salary: "money",
-};
-
-const colors: Record<keyof typeof symbols, string> = {
-  house: "#3465d9",
-  utensils: "#e44b36",
-  cart: "#128358",
-  coffee: "#de5930",
-  car: "#7653bd",
-  zap: "#b27305",
-  heart: "#d32f61",
-  shirt: "#0b8198",
-  film: "#983fbc",
-  plane: "#147bc2",
-  gift: "#cd3c87",
-  money: "#128358",
-  paw: "#a45b23",
-  work: "#4263c5",
-  book: "#077f92",
-  shopping: "#c73987",
-  garden: "#508323",
-  education: "#128358",
-  baby: "#a442a6",
-  bus: "#7553bc",
-  bike: "#007e89",
-  gym: "#ce5137",
-  music: "#9c43c2",
-  savings: "#138053",
-  phone: "#3465d9",
-  other: "#65738a",
-};
+export { avatarColor, symbols };
 
 export function IconBadge({
   color,

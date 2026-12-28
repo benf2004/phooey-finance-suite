@@ -89,7 +89,6 @@ private struct BillEditor: View {
     @State private var reminder: Bool
     @State private var days: Int
     @State private var automatic: Bool
-    @State private var ends: Bool
     @State private var endDate: String
 
     init(store: BudgetStore, bill: JSON) {
@@ -113,8 +112,7 @@ private struct BillEditor: View {
         _reminder = State(initialValue: !bill["reminderDays"].isNull)
         _days = State(initialValue: bill["reminderDays"].int)
         _automatic = State(initialValue: bill["autoPost"].bool)
-        _ends = State(initialValue: !bill["ends"].isNull)
-        _endDate = State(initialValue: bill.planText("ends", or: shifted(day, by: 366)))
+        _endDate = State(initialValue: bill["ends"].string)
     }
     private var currency: String { store.account(account)["currency"].string }
     private var canPlan: Bool { type == "expense" && store.account(account).budgetAccount && currency == store.currency }
@@ -127,7 +125,7 @@ private struct BillEditor: View {
         if type == "transfer" && (destination.isEmpty || account == destination) {
             throw BudgetFailure("Choose another destination account.")
         }
-        if repeated && ends && endDate <= due { throw BudgetFailure("Set the end date after the first payment.") }
+        if repeated && !endDate.isEmpty && endDate <= due { throw BudgetFailure("Set the end date after the first payment.") }
         var value = original
         value["id"] = .string(original.id.isEmpty ? newID() : original.id)
         value["name"] = .string(name)
@@ -139,7 +137,7 @@ private struct BillEditor: View {
         value["due"] = .string(due)
         value["from"] = .string(canPlan && mode == "spread" ? from : due)
         if repeated { value["repeat"] = cadence.value(due) } else { value.remove("repeat") }
-        value.planSet("ends", repeated && ends ? endDate : nil)
+        value.planSet("ends", repeated && !endDate.isEmpty ? endDate : nil)
         value["autoPost"] = .bool(automatic)
         value.planSet("autoStart", automatic ? original.planText("autoStart", or: store.today) : nil)
         if reminder { value["reminderDays"] = .int(days) } else { value.remove("reminderDays") }
@@ -147,7 +145,11 @@ private struct BillEditor: View {
     }
 
     var body: some View {
-        PlanForm(original.id.isEmpty ? "New Scheduled Item" : "Edit Schedule", action: action) {
+        let draft: JSON = [
+            .strings(account, destination, name, category, type, amount, mode, from, due, endDate),
+            .bool(repeated), cadence.value(), .bool(reminder), .int(days), .bool(automatic),
+        ]
+        PlanForm(original.id.isEmpty ? "New Scheduled Item" : "Edit Schedule", draft: draft, action: action) {
             Section {
                 TextField("Name", text: $name)
                 Picker("Type", selection: $type) {
@@ -187,8 +189,7 @@ private struct BillEditor: View {
                 Toggle("Repeats", isOn: $repeated)
                 if repeated {
                     PlanCadenceFields(schedule: $cadence, showDate: false)
-                    Toggle("Set end date", isOn: $ends)
-                    if ends { PlanDate("Stop before", $endDate) }
+                    OptionalDay(title: "Stop before", value: $endDate, fallback: shifted(due, by: 366))
                 }
                 Toggle("Remind me", isOn: $reminder)
                 if reminder { Stepper("\(days) days before", value: $days, in: 0...365) }
@@ -415,7 +416,8 @@ private struct OccurrenceEditor: View {
     }
 
     var body: some View {
-        PlanForm(choice.record ? "Record Payment" : "Change Amount", action: action) {
+        PlanForm(choice.record ? "Record Payment" : "Change Amount",
+                 draft: .strings(existing, date, amount), action: action) {
             LabeledContent(bill.planName, value: dayLabel(choice.day))
             if choice.record && bill["toAccountId"].isNull && !compatible.isEmpty {
                 Picker("Match", selection: $existing) {

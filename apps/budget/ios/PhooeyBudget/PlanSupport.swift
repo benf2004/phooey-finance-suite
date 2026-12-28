@@ -66,6 +66,57 @@ func planAmount(_ text: String, _ currency: String, zero: Bool = false) throws -
     return n
 }
 
+/// Opening the calendar doesn't assign a date. Only a selection or Clear changes the draft.
+struct OptionalDay: View {
+    let title: String
+    @Binding var value: String
+    let fallback: String
+    @State private var expanded = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Button {
+                expanded.toggle()
+            } label: {
+                LabeledContent(title) {
+                    Text(value.isEmpty ? "Add Date" : dayLabel(value))
+                        .foregroundStyle(Color.accentColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if !value.isEmpty {
+                Button {
+                    value = ""
+                    expanded = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear \(title)")
+            }
+        }
+        if expanded {
+            DatePicker(title, selection: Binding(
+                get: { dayDate(value.isEmpty ? fallback : value) },
+                set: {
+                    value = isoDay($0)
+                    expanded = false
+                }), displayedComponents: .date).datePickerStyle(.graphical)
+            if value.isEmpty {
+                Button("Use \(dayLabel(fallback))") {
+                    value = fallback
+                    expanded = false
+                }
+            }
+        }
+    }
+}
+
 struct PlanDate: View {
     let title: String
     @Binding var day: String
@@ -143,6 +194,12 @@ struct PlanForm<Fields: View>: View {
     @State private var failure: String?
     @State private var saving = false
     @State private var original: String?
+    @State private var snapshot: DraftSnapshot?
+    @State private var baseline: JSON?
+    let draft: JSON?
+    let pushed: Bool
+    let reviewable: Bool
+    private var modified: Bool { baseline != nil && draft != baseline }
     let title: String
     let saveLabel: String
     let saveDisabled: Bool
@@ -150,14 +207,29 @@ struct PlanForm<Fields: View>: View {
     let fields: Fields
 
     init(
-        _ title: String, saveLabel: String = "Save", saveDisabled: Bool = false, action: @escaping () throws -> JSON,
-        @ViewBuilder fields: () -> Fields
+        _ title: String, saveLabel: String = "Save", saveDisabled: Bool = false, draft: JSON? = nil,
+        pushed: Bool = false, reviewable: Bool = false, action: @escaping () throws -> JSON, @ViewBuilder fields: () -> Fields
     ) {
         self.title = title
+        self.draft = draft
+        self.pushed = pushed
+        self.reviewable = reviewable
         self.saveLabel = saveLabel
         self.saveDisabled = saveDisabled
         self.action = action
         self.fields = fields()
+    }
+
+    private func capture() -> DraftSnapshot {
+        let dependencies: JSON = [
+            .string(store.planStart), store.data["settings"], store.data["accounts"], store.data["categories"],
+            store.data["budgets"], store.data["plans"], store.data["targets"], store.data["overrides"],
+            store.data["bills"], store.data["funding"], store.data["envelopes"], store.data["allocations"],
+        ]
+        let totals = store.result["planned"].isNull ? store.result : store.result["planned"]
+        let summary = "\(dayLabel(store.planStart)) · \(store.money(totals["spent"].int)) spent · \(store.money(totals["remaining"].int)) left"
+        return DraftSnapshot(scope: store.scope, revision: store.data["revision"],
+                             dependencies: dependencies, summary: summary)
     }
 
     private var context: String {
@@ -165,57 +237,60 @@ struct PlanForm<Fields: View>: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if original != nil && original != context && !saving {
-                    Text(
-                        "The household or budget changed. Close this form and review the latest amounts."
-                    )
-                    .foregroundStyle(.secondary)
-                } else if !store.online {
-                    Label("Reconnect to save.", systemImage: "wifi.slash")
-                }
-                fields
+        Group { if pushed { form.navigationBarBackButtonHidden() } else { NavigationStack { form } } }
+            .interactiveDismissDisabled(saving || modified)
+    }
+
+    private var form: some View {
+        Form {
+            if let snapshot, original != context && !saving {
+                let latest = capture()
+                DraftReview(original: snapshot, latest: latest) {
+                    guard store.scope == latest.scope, latest.revision == store.data["revision"],
+                          snapshot.canResume(with: capture()), store.planWritable else { return }
+                    self.snapshot = latest
+                    original = context
+                }.id(latest.revision)
+            } else if original != nil && original != context && !saving {
+                Text("The household or budget changed. Close this form and review the latest amounts.").foregroundStyle(
+                    .secondary)
+            } else if !store.online {
+                Label("Reconnect to save.", systemImage: "wifi.slash")
             }
-            .disabled(saving)
-            .scrollContentBackground(.hidden)
-            .background(Color.budgetCanvas)
-            .listSectionSpacing(16)
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            fields
+        }.disabled(saving).scrollContentBackground(.hidden).background(Color.budgetCanvas).listSectionSpacing(16)
+            .scrollDismissesKeyboard(.interactively).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(saving)
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         guard !saving, store.planWritable, original == context else { return }
                         saving = true
                         Task {
                             defer { saving = false }
+                            guard original == context, store.planWritable else { return }
                             do {
                                 try await store.save(action())
                                 dismiss()
                             } catch { failure = error.localizedDescription }
                         }
                     } label: {
-                        if saving {
-                            ProgressView().accessibilityLabel("Saving")
-                        } else {
-                            Text(saveLabel)
-                        }
-                    }
-                    .disabled(saveDisabled || saving || !store.planWritable || original != context)
+                        if saving { ProgressView().accessibilityLabel("Saving") } else { Text(saveLabel) }
+                    }.disabled(saveDisabled || saving || !store.planWritable || original != context)
                 }
+            }.onAppear {
+                if original == nil {
+                    original = context
+                    if reviewable { snapshot = capture() }
+                }
+                if baseline == nil { baseline = draft }
             }
-            .onAppear { if original == nil { original = context } }
+            .draftCancellation(modified: modified, saving: saving) { dismiss() }
+            .onChange(of: store.scope) { dismiss() }
             .alert("Couldn’t Save", isPresented: Binding(get: { failure != nil }, set: { _ in failure = nil })) {
                 Button("OK") {}
             } message: {
                 Text(failure ?? "")
             }
-        }
-        .interactiveDismissDisabled(saving)
     }
 }
 

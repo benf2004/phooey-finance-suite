@@ -108,6 +108,7 @@ struct LimitEditor: View {
         PlanForm(
             draft.editing ? "Edit Limit" : "New Limit",
             saveLabel: draft.count > 1 ? "Save Limits" : "Save Limit", saveDisabled: current == nil,
+            draft: [draft.changes, settings], reviewable: true,
             action: {
                 guard let current else { throw BudgetFailure("Check the amounts.") }
                 return current.action
@@ -313,17 +314,20 @@ struct AmountException: View {
     @Environment(BudgetStore.self) private var store
     let row: JSON
     @State private var amount: String
+    @State private var regularAmount: String
     @State private var permanent = false
     init(store: BudgetStore, row: JSON) {
         self.row = row
         _amount = State(initialValue: moneyText(row["target"].int, store.currency))
+        _regularAmount = State(
+            initialValue: moneyText(store.result["targets"][row.planLimitID]["amount"].int, store.currency))
     }
     var body: some View {
         let target = store.result["targets"][row.planLimitID]
         PlanForm(
-            "Change Limit",
+            "Change Limit", draft: [.string(amount), .string(regularAmount), .bool(permanent)],
             action: {
-                let value: JSON = .int(try planAmount(amount, store.currency, zero: true))
+                let value: JSON = .int(try planAmount(permanent ? regularAmount : amount, store.currency, zero: true))
                 if permanent {
                     var change = target
                     change["from"] = .string(store.planStart)
@@ -339,15 +343,13 @@ struct AmountException: View {
             }
         ) {
             Section {
-                PlanMoney(row.planName, $amount)
                 if !target.isNull && !target["once"].bool {
                     Picker("Apply to", selection: $permanent) {
                         Text("This period only").tag(false)
                         Text("This and future periods").tag(true)
-                    }.onChange(of: permanent) { _, on in
-                        amount = moneyText(on ? target["amount"].int : row["target"].int, store.currency)
-                    }
+                    }.pickerStyle(.inline)
                 }
+                PlanMoney(row.planName, permanent ? $regularAmount : $amount)
             } footer: {
                 if permanent {
                     Text("Starts \(dayLabel(store.planStart)).")
@@ -391,8 +393,8 @@ struct MoveLimit: View {
     }
 
     private func action() throws -> JSON {
-        guard let origin = store.planRows.first(where: { $0.planLimitID == source }),
-            !destination.isEmpty, destination != source
+        guard let origin = store.planRows.first(where: { $0.planLimitID == source }), !destination.isEmpty,
+            destination != source
         else { throw BudgetFailure("Select two different limits.") }
         let move = try planAmount(amount, store.currency)
         guard move <= origin.freeToMove else {
@@ -401,14 +403,17 @@ struct MoveLimit: View {
         return [
             "kind": "plan",
             "value": [
-                "id": .string(newID()), "type": "move", "period": .string(store.planStart),
-                "source": .string(source), "destination": .string(destination), "amount": .int(move),
+                "id": .string(newID()), "type": "move", "period": .string(store.planStart), "source": .string(source),
+                "destination": .string(destination), "amount": .int(move),
             ],
         ]
     }
 
     var body: some View {
-        PlanForm("Move Limit", saveLabel: "Move", action: action) {
+        PlanForm(
+            "Move Limit", saveLabel: "Move", draft: [.string(source), .string(destination), .string(amount)],
+            action: action
+        ) {
             Section {
                 Picker("From", selection: $source) {
                     Text("Choose").tag("")
@@ -455,24 +460,97 @@ struct MoveLimit: View {
 
 struct PlanConfiguration: View {
     @Environment(BudgetStore.self) private var store
+
+    var body: some View {
+        let selected = store.result["planAccounts"]
+        let funding = store.data["funding"][0]
+        let spendingCount = selected.isNull ? store.planAccounts.count : selected.array.count
+        let selection = selected.isNull ? "eligible" : "selected"
+        List {
+            Section {
+                row(
+                    .spending, "creditcard",
+                    "\(spendingCount) \(selection) · \(store.currency) · From \(dayLabel(store.planStart))")
+                row(
+                    .funding, "banknote",
+                    funding.isNull
+                        ? "Choose cash accounts"
+                        : "\(funding["accounts"].array.count) selected · Protect \(funding["days"].int) days")
+                row(
+                    .calendar, "calendar",
+                    "\(dayLabel(store.planStart)) – \(dayLabel(shifted(store.result["period"]["end"].string, by: -1)))")
+            } footer: {
+                Text("Changes apply to this household.")
+            }
+            if store.canEdit && !store.planRows.isEmpty {
+                Section {
+                    PlanCommand(
+                        "Move Budget to Trash", "trash",
+                        [
+                            "kind": "plan",
+                            "value": ["type": "trash", "period": .string(store.planStart), "id": .string(newID())],
+                        ],
+                        message: "You can restore limits and rollover. Accounts and transactions stay unchanged.",
+                        destructive: true)
+                } footer: {
+                    Text("You can restore the budget from the Budget tab. Transactions stay in your accounts.")
+                }
+            }
+        }.scrollContentBackground(.hidden).background(Color.budgetCanvas).navigationTitle("Period & Accounts")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ section: PlanSettingsEditor.SectionKind, _ icon: String, _ detail: String) -> some View {
+        NavigationLink {
+            PlanSettingsEditor(store: store, section: section)
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(section.rawValue)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: icon)
+            }
+        }.accessibilityIdentifier("plan." + section.id)
+    }
+}
+
+struct PlanSettingsEditor: View {
+    enum SectionKind: String {
+        case spending = "Spending Accounts"
+        case funding = "Funding Accounts"
+        case calendar = "Calendar"
+        var title: String {
+            switch self {
+            case .spending: "Spending"
+            case .funding: "Funding"
+            case .calendar: "Calendar"
+            }
+        }
+        var id: String { title.lowercased() }
+        var saveLabel: String { "Save " + title }
+    }
+    @Environment(BudgetStore.self) private var store
     @State private var spending: Set<String>
     @State private var all: Bool
     @State private var cash: Set<String>
-    @State private var days: Int
-    @State private var section: Int
+    @ScaledMetric private var dayFieldWidth: CGFloat = 52
+    @State private var days: String
+    let section: SectionKind
     @State private var schedule: PlanCadence
     @State private var removeConflicts = false
     let locked: Bool
 
-    init(store: BudgetStore, funding: Bool = false) {
+    init(store: BudgetStore, section: SectionKind) {
         let d = store.data
         let f = d["funding"][0]
         let a = store.result["planAccounts"]
         _spending = State(initialValue: Set((a.isNull ? store.planAccounts.map { $0["id"] } : a.array).map(\.string)))
         _all = State(initialValue: a.isNull)
         _cash = State(initialValue: Set(f["accounts"].array.map(\.string)))
-        _days = State(initialValue: f["days"].isNull ? 30 : f["days"].int)
-        _section = State(initialValue: funding ? 1 : 0)
+        _days = State(initialValue: f["days"].isNull ? "30" : String(f["days"].int))
+        self.section = section
         locked =
             !d["settings"]["activated"].isNull || !d["settings"]["history"].array.isEmpty
             || d["targets"].array.contains { !$0["inactive"].bool }
@@ -484,7 +562,7 @@ struct PlanConfiguration: View {
     }
 
     private func action() throws -> JSON {
-        if section == 2 {
+        if section == .calendar {
             let preview = try PeriodPreview(store: store, schedule: schedule)
             guard preview.conflicts.isEmpty || removeConflicts else {
                 throw BudgetFailure("Review limits between the new start dates.")
@@ -494,50 +572,76 @@ struct PlanConfiguration: View {
             let change: JSON = ["kind": "settings", "value": settings]
             return .array(preview.conflicts.map(\.removal) + [change])
         }
-        let accounts = store.planAccounts.filter { section == 0 || $0.cashAccount }
-        let ids = accounts.filter { (section == 0 ? spending : cash).contains($0.id) }.map { $0["id"] }
-        guard (section == 0 && all) || !ids.isEmpty else { throw BudgetFailure("Choose at least one account.") }
-        if section == 1 {
+        let accounts = store.planAccounts.filter { section == .spending || $0.cashAccount }
+        let ids = accounts.filter { (section == .spending ? spending : cash).contains($0.id) }.map { $0["id"] }
+        guard (section == .spending && all) || !ids.isEmpty else { throw BudgetFailure("Choose at least one account.") }
+        if section == .funding {
+            guard let days = Int(days), (1...366).contains(days) else { throw BudgetFailure("Enter 1 to 366 days.") }
             return ["kind": "funding", "value": ["id": "household", "accounts": .array(ids), "days": .int(days)]]
         }
         return [
             "kind": "plan",
             "value": [
-                "type": "accounts", "id": .string(newID()), "all": .bool(all),
-                "accounts": .array(all ? [] : ids), "period": .string(store.planStart),
+                "type": "accounts", "id": .string(newID()), "all": .bool(all), "accounts": .array(all ? [] : ids),
+                "period": .string(store.planStart),
             ],
         ]
     }
 
     var body: some View {
-        PlanForm("Period & Accounts", action: action) {
-            Picker("Change", selection: $section) {
-                Text("Spending").tag(0)
-                Text("Funding").tag(1)
-                Text("Calendar").tag(2)
-            }
-            .pickerStyle(.segmented)
-            if section == 0 {
+        let draft: JSON = [
+            .bool(all), .array(spending.sorted().map(JSON.string)), .array(cash.sorted().map(JSON.string)), .string(days),
+            schedule.value(), .bool(removeConflicts),
+        ]
+        let needsAccount = section == .spending && !all && !store.planAccounts.contains { spending.contains($0.id) }
+        let needsCash = section == .funding && !store.planAccounts.contains { $0.cashAccount && cash.contains($0.id) }
+        let invalidDays = section == .funding && !(1...366).contains(Int(days) ?? 0)
+        PlanForm(
+            section.title, saveLabel: section.saveLabel, saveDisabled: needsAccount || needsCash || invalidDays,
+            draft: draft, pushed: true, reviewable: true, action: action
+        ) {
+            if section == .spending {
                 Section {
-                    Toggle("All eligible accounts", isOn: $all)
+                    Picker("Spending accounts", selection: $all) {
+                        Text("All eligible").tag(true)
+                        Text("Selected").tag(false)
+                    }.pickerStyle(.segmented)
                     if !all {
                         ForEach(store.planAccounts) {
                             PlanSetChoice(title: $0.planName, id: $0.id, selected: $spending)
                         }
                     }
                 } footer: {
-                    Text(
-                        "Count \(store.currency) spending on these accounts from \(dayLabel(store.planStart))."
-                    )
+                    if needsAccount { Text("Choose an account or select All eligible.") }
+                    Text("Count \(store.currency) spending on these accounts from \(dayLabel(store.planStart)).")
                 }
-            } else if section == 1 {
+            } else if section == .funding {
                 Section {
                     ForEach(store.planAccounts.filter { $0.cashAccount }) {
                         PlanSetChoice(title: $0.planName, id: $0.id, selected: $cash)
                     }
-                    Stepper("Protect \(days) days", value: $days, in: 1...366)
                 } footer: {
-                    Text("These accounts fund envelopes. Payments due within \(days) days take priority.")
+                    if needsCash { Text("Choose at least one cash account to fund envelopes.") }
+                }
+                Section {
+                    LabeledContent("Days to protect") {
+                        HStack(spacing: 12) {
+                            TextField("Days", text: $days)
+                                .keyboardType(.numberPad).multilineTextAlignment(.center)
+                                .monospacedDigit().textFieldStyle(.roundedBorder)
+                                .frame(width: dayFieldWidth).frame(minHeight: 44)
+                                .accessibilityIdentifier("plan.days")
+                            Stepper("Days to protect", value: Binding(
+                                get: { min(366, max(1, Int(days) ?? 1)) },
+                                set: { days = String($0) }), in: 1...366)
+                                .labelsHidden().fixedSize()
+                                .accessibilityValue(days)
+                                .accessibilityIdentifier("plan.adjustDays")
+                        }
+                    }
+                } footer: {
+                    if invalidDays { Text("Enter a whole number from 1 to 366.") }
+                    else { Text("Payments due within \(days) days take priority over envelope funding.") }
                 }
                 if let candidate = try? action() { FundingEstimate(candidate: candidate) }
             } else {
@@ -545,12 +649,11 @@ struct PlanConfiguration: View {
                     if locked { LabeledContent("Starts", value: dayLabel(schedule.date)) }
                     PlanCadenceFields(schedule: $schedule, showDate: !locked)
                 } footer: {
-                    if locked {
-                        Text("Changes start at the next reset. Earlier periods stay unchanged.")
-                    }
+                    if locked { Text("Changes start at the next reset. Earlier periods stay unchanged.") }
                 }
-                PeriodReview(schedule: schedule, removeConflicts: $removeConflicts)
-                    .onChange(of: schedule.value()) { removeConflicts = false }
+                PeriodReview(schedule: schedule, removeConflicts: $removeConflicts).onChange(of: schedule.value()) {
+                    removeConflicts = false
+                }
             }
         }
     }
@@ -568,7 +671,7 @@ struct PlanOrder: View {
     }
     var body: some View {
         PlanForm(
-            "Category Order",
+            "Category Order", draft: .array(categories),
             action: {
                 ["kind": "orderCategories", "ids": .array(categories.map { $0["id"] })]
             }
@@ -582,14 +685,6 @@ struct PlanOrder: View {
                     }
                 }.onMove { categories.move(fromOffsets: $0, toOffset: $1) }
             }.environment(\.editMode, .constant(.active))
-            PlanCommand(
-                "Move Budget to Trash", "trash",
-                [
-                    "kind": "plan",
-                    "value": ["type": "trash", "period": .string(store.planStart), "id": .string(newID())],
-                ],
-                message: "You can restore limits and rollover. Accounts and transactions stay unchanged.",
-                destructive: true, close: true)
         }
     }
 }
@@ -638,7 +733,9 @@ struct BranchLimits: View {
     }
 
     var body: some View {
-        PlanForm(merge ? "Combine Limits" : "Split Limit", saveDisabled: hasNestedLimits, action: action) {
+        PlanForm(merge ? "Combine Limits" : "Split Limit", saveDisabled: hasNestedLimits,
+                 draft: [.object(values.mapValues(JSON.string)), .object(weights.mapValues(JSON.string)), .string(amount)],
+                 action: action) {
             if hasNestedLimits {
                 Label(
                     "Remove sublimits before splitting or combining limits.",

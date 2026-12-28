@@ -128,6 +128,7 @@ struct AssignmentReview: View {
     var body: some View {
         PlanForm(
             "Review Overlaps", saveLabel: "Confirm", saveDisabled: preview["actions"].array.isEmpty,
+            draft: .array(rows.indices.map { .string(choices[$0] ?? "") }),
             action: {
                 guard !preview["actions"].array.isEmpty else {
                     throw BudgetFailure("Choose a limit for each category.")
