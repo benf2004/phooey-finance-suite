@@ -428,6 +428,7 @@ struct LedgerForm<Content: View>: View {
     var disabled = false
     var onlineOnly = true
     var checkRevision = true
+    @State private var keyboardVisible = false
     var keyboardDone = false
     var embedded = false
     var review: (() -> DraftSnapshot)? = nil
@@ -484,15 +485,27 @@ struct LedgerForm<Content: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.budgetCanvas, for: .navigationBar)
         .toolbarBackground(height == .compact ? .visible : .automatic, for: .navigationBar)
-        .toolbar {
-            if keyboardDone {
-                ToolbarItem(placement: .keyboard) {
-                    Button("Done") {
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
+        // SwiftUI's keyboard accessory can request a non-finite frame on iOS 26.
+        // Keep the dismiss action inside the form's keyboard-adjusted safe area.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            if note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false { keyboardVisible = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
+        .onDisappear { keyboardVisible = false }
+        .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+            if keyboardDone && keyboardVisible {
+                Button("Done") {
+                    UIApplication.shared.sendAction(
+                        #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
+                .buttonStyle(.bordered).controlSize(.large)
+                .accessibilityIdentifier("ledger.dismissKeyboard")
+                .padding(.horizontal, 16).padding(.bottom, 4)
             }
+        }
+        .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(label) {
                     guard !saving, !stale, originalScope == store.scope else { return }

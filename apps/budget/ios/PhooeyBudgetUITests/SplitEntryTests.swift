@@ -25,7 +25,13 @@ final class SplitEntryTests: XCTestCase {
             field.tap()
             field.typeText(id == "transaction.payee" ? text + "\n" : text)
             let done = app.buttons["Done"].firstMatch
-            if done.exists && done.isHittable { done.tap() }
+            if id == "transaction.amount" && app.keyboards.firstMatch.exists {
+                let dismiss = app.buttons["ledger.dismissKeyboard"].firstMatch
+                XCTAssertTrue(dismiss.waitForExistence(timeout: 4))
+                XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44)
+                dismiss.tap()
+                XCTAssertTrue(dismiss.waitForNonExistence(timeout: 4))
+            } else if done.exists && done.isHittable { done.tap() }
         }
 
         XCTAssertTrue(app.textFields["transaction.amount"].waitForExistence(timeout: 12))
