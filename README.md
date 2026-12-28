@@ -13,6 +13,8 @@
   <a href="https://getinvoicer.phooey.foo/"><img src="docs/readme/invoicer.png" width="232" alt="phooey! invoicer — Bill clients and track payments"></a>
 </p>
 
+<p align="center">Much of the design you see in phooey! comes from <a href="https://github.com/letehaha/moneymatter"><strong>MoneyMatter</strong></a>.</p>
+
 <p align="center">
   <a href="https://docs.phooey.foo/">Help center</a> ·
   <a href="#self-hosting">Self-hosting</a> ·
@@ -142,5 +144,12 @@ phooey! and **all contributions** are licensed under the [GNU AGPL version 3 onl
 
 ## Credits
 
-- [MoneyMatter](https://github.com/letehaha/moneymatter) inspired the icon picker and provided the starting point for our [list of merchant websites](docs/payees.md#optional-web-logos).
-- [Logo.dev](https://www.logo.dev/) supplies the optional business logos shown in Budget and Finance.
+### MoneyMatter
+
+phooey! reuses and adapts much of [MoneyMatter’s interface design](https://github.com/letehaha/moneymatter). In Budget, for example, you can select your grocery limit to change it or select the amount spent to see the purchases behind it.
+
+MoneyMatter also shaped our icon picker and provided the starting point for our [list of merchant websites](docs/payees.md#optional-web-logos). Thank you to [everyone who contributed to MoneyMatter](https://github.com/letehaha/moneymatter/graphs/contributors) for sharing this work.
+
+### Logo.dev
+
+[Logo.dev](https://www.logo.dev/) supplies the optional business logos shown in Budget and Finance.
