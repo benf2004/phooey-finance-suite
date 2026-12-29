@@ -54,6 +54,7 @@ export async function testBudgetBrowser(base, admin) {
     await owner.keyboard.press("Enter");
     await heading(owner, "Dashboard").waitFor();
     if (base.endsWith("/budget")) {
+      await button(owner, "phooey! hub").click();
       const invoice = owner.getByRole("link", {
         name: "Invoicer",
         exact: true,
