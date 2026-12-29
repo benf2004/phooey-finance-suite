@@ -2,7 +2,7 @@ import { it, describe, expect, vi, afterEach } from "vitest";
 import { createHmac } from "node:crypto";
 import { app, gatewayFixture, sqlite } from "./fixtures/hosted";
 import { issueSession, type Customer } from "../apps/account/src/control";
-import { claimGift, reconcileGift } from "../apps/account/src/gifts";
+import { claimGift, giftPage, reconcileGift } from "../apps/account/src/gifts";
 import { processClosure, retryClosures } from "../apps/account/src/closure";
 import { hash, now } from "../apps/finance/src/server/util";
 import worker from "../apps/account/src/worker";
@@ -266,6 +266,129 @@ describe("Hosted suite account", () => {
         (await webhook("customer.subscription.deleted", { id: "sub" })).status,
       ).toBe(200);
     expect(customer().paid_until).toBe(end);
+  });
+
+  it("expires open gift checkouts before revoking the buyer's access", async () => {
+    const { db, ticket, submit, stage, settle } = await fixture();
+    db.raw.exec(
+      "INSERT INTO suite_gifts(id,buyer,checkout) VALUES('gift','owner','cs_gift')",
+    );
+    const stripe = vi.fn(async (url: string, init: RequestInit) => {
+      expect(stage()).toBeUndefined();
+      const expire = init.method === "POST";
+      expect(new URL(url).pathname).toBe(
+        "/v1/checkout/sessions/cs_gift" + (expire ? "/expire" : ""),
+      );
+      return Response.json({
+        id: "cs_gift",
+        mode: "payment",
+        metadata: { suite_gift: "gift" },
+        status: expire ? "expired" : "open",
+      });
+    });
+    vi.stubGlobal("fetch", stripe);
+    const review = await ticket();
+    expect((await submit("wrong")).status).toBe(400);
+    expect(stripe).not.toHaveBeenCalled();
+    expect((await submit(review)).status).toBe(303);
+    await settle();
+    expect(stripe).toHaveBeenCalledTimes(2);
+    expect(stage()).toBe("complete");
+    expect(db.raw.prepare("SELECT buyer,state FROM suite_gifts").get()).toEqual(
+      {
+        buyer: null,
+        state: "expired",
+      },
+    );
+  });
+
+  const paidSession = {
+    id: "cs_gift",
+    mode: "payment",
+    metadata: { suite_gift: "gift" },
+    status: "complete",
+    payment_status: "paid",
+    amount_subtotal: 1900,
+    currency: "usd",
+    payment_intent: "pi_gift",
+  };
+
+  it("lets the buyer save a gift paid just before closure even without a webhook", async () => {
+    const { db, ticket, submit, request, stage, settle } = await fixture();
+    db.raw.exec(
+      "INSERT INTO suite_gifts(id,buyer,checkout) VALUES('gift','owner','cs_gift')",
+    );
+    vi.stubGlobal("fetch", async () => Response.json(paidSession));
+    expect((await submit(await ticket())).status).toBe(409);
+    expect(stage()).toBeUndefined();
+    expect(
+      db.raw.prepare("SELECT buyer,state,payment FROM suite_gifts").get(),
+    ).toEqual({
+      buyer: "owner",
+      state: "paid",
+      payment: "pi_gift",
+    });
+    const code = await request("/cloud/gifts/issue", { gift: "gift" });
+    expect(await code.text()).toContain('aria-label="Gift code"');
+    expect((await submit(await ticket())).status).toBe(303);
+    await settle();
+    expect(stage()).toBe("complete");
+    expect(
+      db.raw.prepare("SELECT digest FROM suite_gifts").get()?.digest,
+    ).toBeTruthy();
+  });
+
+  it("retains a late payment receipt when resuming a legacy self-service closure", async () => {
+    const { db, env, stage } = await fixture();
+    db.raw.exec(`
+      INSERT INTO suite_gifts(id,buyer,checkout) VALUES('gift','owner','cs_gift');
+      INSERT INTO suite_closures(customer,stage) VALUES('owner','identity');
+    `);
+    vi.stubGlobal("fetch", async () => Response.json(paidSession));
+    await retryClosures(env);
+    expect(stage()).toBe("complete");
+    expect(
+      db.raw
+        .prepare(
+          "SELECT g.buyer,g.payment,r.customer FROM suite_gifts g JOIN closure_gift_receipts r ON r.gift=g.id",
+        )
+        .get(),
+    ).toEqual({ buyer: null, payment: "pi_gift", customer: "owner" });
+  });
+
+  it("blocks stale gift purchases after the closure has started", async () => {
+    const { db, env, customer } = await fixture();
+    const buyer = customer();
+    env.SUITE_GIFT_CHECKOUT = "true";
+    db.raw.exec("INSERT INTO suite_closures(customer) VALUES('owner')");
+    const stripe = vi.fn();
+    vi.stubGlobal("fetch", stripe);
+    const req = new Request(app + "/cloud/gifts/buy", {
+      method: "POST",
+      body: new URLSearchParams(),
+    });
+    await expect(giftPage(req, env, buyer)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(stripe).not.toHaveBeenCalled();
+    expect(db.raw.prepare("SELECT 1 FROM suite_gifts").get()).toBeUndefined();
+  });
+
+  it("rejects closure when a second checkout opens during expiration", async () => {
+    const { db, ticket, submit, stage } = await fixture();
+    db.raw.exec(`
+      INSERT INTO suite_gifts(id,buyer) VALUES('opening','owner');
+      CREATE TRIGGER concurrent_checkout AFTER UPDATE OF state ON suite_gifts
+      WHEN NEW.id='opening' AND NEW.state='expired' BEGIN
+        INSERT INTO suite_gifts(id,buyer,checkout) VALUES('other','owner','cs_other');
+      END;
+    `);
+    expect((await submit(await ticket())).status).toBe(409);
+    expect(stage()).toBeUndefined();
+    expect(
+      db.raw.prepare("SELECT state FROM suite_gifts WHERE id='other'").get()
+        ?.state,
+    ).toBe("pending");
   });
 
   it("requires recent authentication, typed confirmation and a fresh review of affected people", async () => {

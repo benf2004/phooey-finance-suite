@@ -113,17 +113,13 @@ export async function closurePage(
   const { slot, home, people } = info;
   const retiring = info.others.filter((h) => h.retire);
   const others = info.others.filter((h) => !h.retire);
-  const unissued = await env.CONTROL.prepare(
+  const unissuedGift = env.CONTROL.prepare(
     "SELECT 1 FROM suite_gifts WHERE buyer=? AND state='paid' AND digest IS NULL LIMIT 1",
-  )
-    .bind(c.id)
-    .first();
+  ).bind(c.id);
+  const saveGift =
+    "Issue and save the code for your purchased gift before closing.";
   if (req.method === "POST") {
-    assert(
-      !unissued,
-      409,
-      "Issue and save the code for your purchased gift before closing.",
-    );
+    assert(!(await unissuedGift.first()), 409, saveGift);
     await rateLimit(env.CONTROL, "closure:" + c.id, 5, 300);
     const fields = new URLSearchParams(await readText(req, 1500));
     assert(
@@ -148,6 +144,9 @@ export async function closurePage(
       409,
       "Account details changed. Review closure again.",
     );
+    // Reconcile payment before revoking access so the buyer can still issue
+    // a code. A new checkout or payment must also block the INSERT itself.
+    await closeGiftCheckout(env, c.id);
     const receipt = randomToken();
     // The INSERT and its trigger revoke access together. Recheck the exact set
     // of ledgers to erase in case another member left during confirmation.
@@ -155,6 +154,8 @@ export async function closurePage(
       `INSERT INTO suite_closures(customer,receipt,workspace,household,personal_only)
        SELECT c.id,?,?,?,? FROM customers c JOIN sessions s ON c.id=s.customer
        WHERE c.id=? AND c.security_version=? AND c.billing_revision=? AND s.digest=? AND s.expires>?
+         AND NOT EXISTS(SELECT 1 FROM suite_gifts WHERE buyer=c.id
+           AND (state='pending' OR (state='paid' AND digest IS NULL)))
          AND (SELECT id FROM workspaces WHERE owner=c.id) IS ?
          AND (SELECT id FROM budget_households WHERE owner=c.id AND state IN ('active','deleting')) IS ?
          AND (SELECT json_group_array(household) FROM (
@@ -177,6 +178,7 @@ export async function closurePage(
         JSON.stringify(retiring.map((h) => h.household)),
       )
       .first();
+    if (!job) assert(!(await unissuedGift.first()), 409, saveGift);
     assert(job, 409, "Your account changed. Review closure again.");
     ctx.waitUntil(processClosure(env, c.id));
     if(native)return Response.json({closing:true},{headers:{"Cache-Control":"no-store"}});
@@ -189,6 +191,7 @@ export async function closurePage(
     return res;
   }
   assert(req.method === "GET", 405, "Use GET or POST.");
+  const unissued = await unissuedGift.first();
   const ticket = await challenge(env,"close-account",{ session, customer:c.id,digest },600);
   if (native) return Response.json({
     ticket, household: home?.label, people: people.length, others: others.length,
@@ -259,7 +262,7 @@ export async function closurePage(
           link("/cloud/gifts", "Issue and copy the gift code") +
           " before closing.</p>"
         : "") +
-      "<p>You cannot undo closure. Keep the confirmation page open to check deletion progress.</p>" +
+      "<p>Any open gift checkout will be canceled. You cannot undo closure. Keep the confirmation page open to check deletion progress.</p>" +
       (unissued
         ? ""
         : '<form method="post" action="/cloud/closure"><input type="hidden" name="ticket" value="' +
@@ -446,6 +449,13 @@ async function removeLogins(env: HostedEnv, customer: string) {
          AND NOT EXISTS(SELECT 1 FROM customers c WHERE c.id<>? AND c.email=waitlist.email COLLATE NOCASE)`,
       )
       .bind(customer, customer),
+    // Legacy closures may already have revoked access before checking gifts.
+    // Keep any late payment traceable through the existing support queue.
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO closure_gift_receipts(gift,customer) SELECT id,buyer FROM suite_gifts WHERE buyer=? AND state='paid' AND digest IS NULL",
+      )
+      .bind(customer),
     db
       .prepare("UPDATE suite_gifts SET buyer=NULL WHERE buyer=?")
       .bind(customer),
@@ -489,8 +499,11 @@ export async function processClosure(env: HostedEnv, customer: string) {
         .first<Customer>();
       assert(c, 503, "Billing assignment missing.");
       await closeBilling(env, c);
-      if (job.admin_actor) await closeGiftCheckout(env, customer);
+      await closeGiftCheckout(env, customer);
       await advance("workspace");
+    } else if (!job.admin_actor && job.stage !== "budget") {
+      // Older self-service jobs could have passed billing with a live checkout.
+      await closeGiftCheckout(env, customer);
     }
     if (job.stage === "workspace") {
       if (job.workspace && (env.SHARDED !== "true" ||

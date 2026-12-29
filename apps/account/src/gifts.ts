@@ -65,7 +65,9 @@ export async function reconcileGift(env: HostedEnv, checkout: string) {
 
 async function buy(env: HostedEnv, c: Customer): Promise<Response> {
   const gift = await env.CONTROL.prepare(
-    "INSERT INTO suite_gifts(id,buyer) VALUES(?,?) ON CONFLICT(buyer) WHERE state='pending' DO UPDATE SET buyer=excluded.buyer RETURNING *",
+    `INSERT INTO suite_gifts(id,buyer)
+     SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=?2)
+     ON CONFLICT(buyer) WHERE state='pending' DO UPDATE SET buyer=excluded.buyer RETURNING *`,
   )
     .bind(id(), c.id)
     .first<Gift>();
