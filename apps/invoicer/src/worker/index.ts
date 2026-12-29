@@ -1,4 +1,5 @@
 import { apiExamplesHtml } from '../shared/api-examples';
+import { walkthrough } from '@shared/walkthrough-server';
 import { Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
 import { z } from 'zod';
@@ -62,6 +63,10 @@ app.post('/auth/login', async c => {
 });
 app.use('/auth/session', authenticate);
 app.get('/auth/session', c => c.json({ csrfToken: c.get('csrf') }));
+app.post('/auth/walkthrough', authenticate, async c => {
+  if (!c.get('sessionHash')) throw new AppError(403, 'session_required', 'Use the Invoicer app');
+  return walkthrough(c.env.DB, 'admin', 'invoicer', await jsonBody(c.req.raw, 1024));
+});
 app.use('/auth/logout', authenticate);
 app.post('/auth/logout', async c => {
   if (c.get('sessionHash')) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(c.get('sessionHash')).run();

@@ -9,6 +9,10 @@ import {
   defaultVehicle,
 } from "../../../../packages/shared/account-kinds";
 import { accountImpact } from "../wealth";
+import {
+  WalkthroughGuide,
+  useWalkthrough,
+} from "../../../../packages/shared/Walkthrough";
 import { groupedBalances, type AccountGroup } from "./account-groups";
 import { inputFor, parseCurrency, currencyDigits } from "../currency";
 import { ChevronRight, House, Pencil, Trash2 } from "lucide-react";
@@ -29,6 +33,7 @@ import {
 } from "../../../../packages/shared/AccountFields";
 export function AccountForm({ account }: { account?: Account }) {
   const { data, save, close, today, open, go } = useBudget();
+  const tour = useWalkthrough();
   const [name, setName] = useState(account?.name ?? "");
   const [kind, setKind] = useState<Account["kind"]>(
     account?.kind ?? "checking",
@@ -79,6 +84,12 @@ export function AccountForm({ account }: { account?: Account }) {
           setGroup(existing ?? trimmed);
         }}
       >
+        <WalkthroughGuide
+          dialog
+          onlyFor="account"
+          title="Group related accounts"
+          detail="The group will be saved with this account."
+        />
         <label className="account-group-name">
           Group name
           <input
@@ -106,6 +117,14 @@ export function AccountForm({ account }: { account?: Account }) {
         title={picker === "create" ? "Create account" : "Change account type"}
         close={picker === "create" ? close : () => setPicker(null)}
       >
+        {!account && (
+          <WalkthroughGuide
+            dialog
+            onlyFor="account"
+            title="Choose an account type"
+            detail="Choose Checking account or Cash to record purchases and set spending limits."
+          />
+        )}
         <AccountTypeGrid
           includeValued={false}
           existing={account?.kind}
@@ -177,8 +196,16 @@ export function AccountForm({ account }: { account?: Account }) {
             archived,
           },
         });
+        if (!account) tour.complete("account");
       }}
     >
+      {!account && (
+        <WalkthroughGuide
+          dialog
+          onlyFor="account"
+          detail="Name the account and enter its balance before any transactions on the opening date."
+        />
+      )}
       <label>
         Account name
         <input
@@ -484,16 +511,18 @@ export function Accounts() {
   const accounts = data.accounts.filter((a) => !hideArchived || !a.archived);
   const currencies = [...new Set(accounts.map((a) => a.currency))];
   return (
-    <div className="stack sections">
+    <div className="stack sections" data-walkthrough="accounts">
       {!currencies.length && (
         <p className="empty">
           {data.accounts.length ? (
             "All accounts are archived and hidden."
-          ) : (
+          ) : edit ? (
             <>
               No accounts yet. Add a manual account
               {!demo && owner && " or connect your bank below"}.
             </>
+          ) : (
+            "No accounts yet."
           )}
         </p>
       )}

@@ -47,6 +47,8 @@ import { reportDates, type ReportRange } from "./report-range";
 import { active, describeError, range, type RegisterQuery } from "./format";
 import { Budget } from "./Budget";
 import { ProductHub } from "../../../../packages/shared/ProductHub";
+import { WalkthroughGuide } from "../../../../packages/shared/Walkthrough";
+import { BudgetWalkthrough, createWalkthroughRequest } from "./BudgetWalkthrough";
 const Plan = lazy(async () => ({ default: (await import("./Plan")).Plan }));
 import { TransactionForm, loadEntry } from "./transaction-editor";
 const Transactions = lazy(async () => ({
@@ -101,6 +103,7 @@ type FrameProps = {
   page: Page;
   session: Session;
   household: Home;
+  requestWalkthrough: typeof api.walkthrough;
   change: (hash: string, replace?: boolean) => void;
   switchTo: (id: string) => void;
   signOut: () => Promise<void>;
@@ -122,6 +125,7 @@ function Frame({
   page: requestedPage,
   session,
   household,
+  requestWalkthrough,
   change,
   switchTo,
   signOut,
@@ -377,29 +381,11 @@ function Frame({
       </button>
     </div>
   );
-  return (
-    <Context.Provider
-      value={{
-        data,
-        day,
-        today,
-        result,
-        demo,
-        household,
-        session,
-        darkMode,
-        changeDarkMode,
-        owner,
-        edit,
-        go,
-        changeDay,
-        save,
-        refresh,
-        notice,
-        replaceDemo,
-        open,
-        close,
-      }}
+  const workspace = (
+    <BudgetWalkthrough
+      page={page}
+      needsAccount={addAccount}
+      request={requestWalkthrough}
     >
       <NotificationCenter />
       <div className={collapsed ? "shell collapsed" : "shell"} data-view={page}>
@@ -445,6 +431,7 @@ function Frame({
               <button
                 key={id}
                 data-page={id}
+                data-walkthrough={"nav-" + id}
                 aria-label={label}
                 title={collapsed ? label : undefined}
                 aria-current={navPage === id ? "page" : undefined}
@@ -512,6 +499,13 @@ function Frame({
               edit && (
                 <button
                   className="primary"
+                  data-walkthrough={
+                    addAccount && page === "budget"
+                      ? "add-account"
+                      : !addAccount && page === "transactions"
+                        ? "add-transaction"
+                        : undefined
+                  }
                   onPointerEnter={
                     !addAccount && !addBill ? loadEntry : undefined
                   }
@@ -538,6 +532,7 @@ function Frame({
               )}
             {demo && <span className="sample">Sample data</span>}
           </header>}
+          <WalkthroughGuide />
           {!!problem && (
             <p className="error" role="alert">
               {problem} <button onClick={() => void refresh()}>Retry</button>
@@ -633,6 +628,7 @@ function Frame({
             .map(([key, label, Icon]) => (
               <button
                 key={key}
+                data-walkthrough={"nav-" + key}
                 aria-current={page === key ? "page" : undefined}
                 aria-label={label}
                 onClick={() => go(key)}
@@ -680,6 +676,33 @@ function Frame({
           </Dialog>
         )}
       </div>
+    </BudgetWalkthrough>
+  );
+  return (
+    <Context.Provider
+      value={{
+        data,
+        day,
+        today,
+        result,
+        demo,
+        household,
+        session,
+        darkMode,
+        changeDarkMode,
+        owner,
+        edit,
+        go,
+        changeDay,
+        save,
+        refresh,
+        notice,
+        replaceDemo,
+        open,
+        close,
+      }}
+    >
+      {workspace}
     </Context.Provider>
   );
 }
@@ -694,6 +717,7 @@ function App() {
   const { demo, invite, page } = route;
   const { session, config, loading, error, verify, signedIn } =
     useIdentity(demo);
+  const requestWalkthrough = useMemo(createWalkthroughRequest, [session?.userId]);
   const [activeId, switchTo] = useState("");
   const [failure, setFailure] = useState("");
   const expire = useCallback(() => {
@@ -776,6 +800,7 @@ function App() {
         session={user}
         demo={demo}
         household={home}
+        requestWalkthrough={requestWalkthrough}
         signOut={signOut}
         onExpired={expire}
       />

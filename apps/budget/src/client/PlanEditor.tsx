@@ -1,5 +1,9 @@
 import { Select } from "../../../../packages/shared/Select";
 import { canBudget } from "../../../../packages/shared/account-kinds";
+import {
+  WalkthroughGuide,
+  useWalkthrough,
+} from "../../../../packages/shared/Walkthrough";
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import { LimitPicker } from "./LimitPicker";
@@ -330,6 +334,7 @@ export function PlanEditor({
 }) {
   const { data, result, today, save, close, notice, changeDay, edit } =
     useBudget();
+  const tour = useWalkthrough();
   const { currency } = result;
   const [guided] = useState(() => !row && !hasPlan(data));
   const [step, setStep] = useState<"calendar" | "budget" | "end">(
@@ -656,11 +661,22 @@ export function PlanEditor({
         if (!draft.actions) throw Error(draft.error);
         await save(draft.actions);
         if (guided) changeDay(today);
-        onSaved?.(draft.firstId);
+        // The normal details dialog would cover the invitation to open Reports.
+        if (tour.step === "limits") tour.complete("limits");
+        else onSaved?.(draft.firstId);
         notice(count > 1 ? count + " limits saved." : "Limit saved.");
       }}
     >
-      {guided && (
+      <WalkthroughGuide
+        dialog
+        onlyFor="limits"
+        detail={
+          first
+            ? "Choose how often your budget resets and which accounts to include."
+            : "Choose a category and enter a spending limit. You can add categories here if you need them."
+        }
+      />
+      {guided && tour.step !== "limits" && (
         <div className="pf-progress">
           <span className="pf-active"></span>
           <span className={first ? "" : "pf-active"}></span>

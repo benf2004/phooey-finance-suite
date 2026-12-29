@@ -455,6 +455,29 @@ try {
         assert.equal(response.status, 200, host + " " + body);
         const data = JSON.parse(body);
         assert.equal((invoice ? data.items : data)[0].name, id);
+        // A shared Worker must claim the signed-in person's first visit once
+        // per product, regardless of the workspace the client requests.
+        if (host !== origin) {
+          const tour = await mf.dispatchFetch(
+            host + (invoice ? "/auth/walkthrough" : "/api/walkthrough"),
+            {
+              method: "POST",
+              headers: {
+                Cookie: "__Host-phooey_session=" + value,
+                Origin: host,
+                "Content-Type": "application/json",
+                "X-Phooey-Workspace": "east",
+              },
+              body: JSON.stringify({ action: "visit" }),
+            },
+          );
+          assert.equal(tour.status, 200);
+          assert.deepEqual(await tour.json(), {
+            status: "active",
+            step: invoice ? "business" : "account",
+            revision: 1,
+          });
+        }
         if (!invoice) return;
         const headers = {
           Cookie: "__Host-phooey_session=" + value,

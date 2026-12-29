@@ -11,6 +11,10 @@ import {
 } from "../../../../packages/shared/PayeeAliases";
 import { previewPayee } from "../server/categorization";
 import { canTransact } from "../../../../packages/shared/account-kinds";
+import {
+  WalkthroughGuide,
+  useWalkthrough,
+} from "../../../../packages/shared/Walkthrough";
 import { TagPills } from "../../../../packages/shared/TagInput";
 import { useMemo, useState } from "react";
 import {
@@ -97,6 +101,7 @@ export function TransactionForm({
   scheduled,
   prefill,
 }: FormProps) {
+  const tour = useWalkthrough();
   const {
     data,
     save,
@@ -888,8 +893,27 @@ export function TransactionForm({
         )
       }
       close={creating ? backToEntry : close}
-      onSave={creating ? addChoice : submit}
+      onSave={
+        creating
+          ? addChoice
+          : async () => {
+              const saved = await submit();
+              if (saved !== false && !t) tour.complete("transaction");
+              return saved;
+            }
+      }
     >
+      {!t && (
+        <WalkthroughGuide
+          dialog
+          onlyFor="transaction"
+          detail={
+            creating
+              ? "This choice stays with the entry until you save the transaction."
+              : "Choose the account you used, enter the amount and payee, then check the date."
+          }
+        />
+      )}
       {bank && !pair && (
         <p className="muted">The bank controls the amount, date and account.</p>
       )}

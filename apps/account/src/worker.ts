@@ -1,4 +1,5 @@
 import { work } from "../../../packages/merchant-icons/catalog";
+import { walkthrough } from "../../../packages/shared/walkthrough-server";
 import { background } from "../../../packages/merchant-icons/scan";
 import { subscriptionPilot } from "./subscription-rollout";
 import { headroom } from "./shards";
@@ -738,6 +739,9 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     }
   }
   if (p === "/invoicer") return redirect("/invoicer/");
+  if (req.method === "POST" && (p === "/api/walkthrough" || p === "/invoicer/auth/walkthrough")) {
+    return walkthrough(env.CONTROL, c.id, p === "/api/walkthrough" ? "finance" : "invoicer", await readJSON(req, 1024));
+  }
   if (p.startsWith("/invoicer/")) {
     // Preserve the workspace origin when forwarding bundled app requests.
     const invoiceRequest = appWorkspace && !canonicalOnly(slot) && url.origin !== invoiceOrigin(env)

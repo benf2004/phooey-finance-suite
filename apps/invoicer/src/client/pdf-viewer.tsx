@@ -3,8 +3,13 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export default function PdfViewer({ url, data }: { url?: string; data?: Uint8Array }) {
+export default function PdfViewer({ url, data, onReady }: { url?: string; data?: Uint8Array; onReady?: () => void }) {
   const host = useRef<HTMLDivElement>(null); const [error, setError] = useState(''); const [loading, setLoading] = useState(true);
+  // Report readiness only after the first page renders, even if the PDF was
+  // opened before the guide reached this step. Keep rendering independent.
+  useEffect(() => {
+    if (!loading && !error) onReady?.();
+  }, [loading, error, onReady]);
   useEffect(() => {
     let active = true; const root = host.current!; root.replaceChildren(); setError(''); setLoading(true);
     const task = getDocument(data ? { data: Uint8Array.from(data), enableXfa: false } : { url, enableXfa: false });

@@ -11,6 +11,7 @@ import { logoKey } from "../../../../packages/shared/logo-key";
 import { deleteAccount } from "./accounts";
 import { listAttachments, uploadAttachment, downloadAttachment, removeAttachment, cleanupAttachments } from "./attachments";
 import { readCompression, saveCompression } from "./attachment-settings";
+import { walkthrough } from "../../../../packages/shared/walkthrough-server";
 import { resetData, cleanupFiles } from "./reset";
 import { Hono } from "hono";
 import { readAccountPreferences, saveProfile, saveTransactionAppearance } from "./preferences";
@@ -145,7 +146,7 @@ app.use("/api/*", async (c, next) => {
     c.res.ok &&
     (c.req.path === "/api/session" ||
       (!["GET", "HEAD"].includes(c.req.method) &&
-        !c.req.path.startsWith("/api/merchant-icons")))
+        c.req.path !== "/api/walkthrough" && !c.req.path.startsWith("/api/merchant-icons")))
   )
     c.executionCtx.waitUntil(scanFinance(c.env));
   if (c.res.ok && (
@@ -153,6 +154,10 @@ app.use("/api/*", async (c, next) => {
     (["POST", "PUT", "PATCH"].includes(c.req.method) &&
       /^\/api\/(transactions(?:\/[^/]+)?|restore|accounts\/[^/]+|sync\/accounts)$/.test(c.req.path))
   )) c.executionCtx.waitUntil(checkTransfers(c.env));
+});
+app.post("/api/walkthrough", async (c) => {
+  assert(!c.env.hostedCustomer && c.get("principal").kind === "session", 403, "Use the Finance app.");
+  return walkthrough(c.env.DB, "admin", "finance", await readJSON(c.req.raw, 1024));
 });
 app.post("/api/merchant-icons", async (c) => {
   const { names } = z

@@ -2,6 +2,7 @@ import { principalOnly } from "../wealth";
 import { budgetPortion } from "../transfers";
 import { registerPayee } from "../server/categorization";
 import { parseMoney, amountInput } from "../../../../packages/shared/money";
+import { canBudget } from "../../../../packages/shared/account-kinds";
 
 import { addDays } from "../engine-calendar";
 import type {
@@ -130,6 +131,11 @@ export const active = <T extends Account | Category>(
   items: T[],
   include?: string,
 ) => items.filter((item) => !item.archived || item.id === include);
+export const hasSpendingAccount = (data: Data, currency: string) =>
+  data.accounts.some(
+    (a) =>
+      !a.archived && canBudget(a) && !a.excluded && a.currency === currency,
+  );
 export function transactionLabel(t: Transaction, categories: Category[]) {
   if (t.type === "transfer") return "Transfer";
   if (t.splits?.length) return "Split · " + t.splits.length;

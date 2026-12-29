@@ -1,5 +1,10 @@
 import { BusinessAvatar } from "@shared/BusinessAvatar";
 import { Select } from "@shared/Select";
+import {
+  WalkthroughGuide,
+  WalkthroughSettings,
+  useWalkthrough,
+} from "@shared/Walkthrough";
 import { localeOptions, CurrencyPicker, PresetPicker } from "./pickers";
 import { useEffect, useState } from "react";
 import {
@@ -44,6 +49,7 @@ function ReloadPage({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 export function Customers({ notify }: PageProps) {
+  const tour = useWalkthrough();
   const [loadError, setLoadError] = useState("");
   const [items, setItems] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +91,7 @@ export function Customers({ notify }: PageProps) {
           ...(editing !== "new" ? { revision: editing.revision } : {}),
         }),
       });
+      if (editing === "new") tour.complete("customer");
       setEditing(null);
       await refresh();
       notify("Customer saved.");
@@ -103,7 +110,11 @@ export function Customers({ notify }: PageProps) {
     <>
       <div className="page-heading">
         <h1>Customers</h1>
-        <button className="button primary" onClick={() => edit("new")}>
+        <button
+          className="button primary"
+          data-walkthrough="customer"
+          onClick={() => edit("new")}
+        >
           <Plus size={16} /> Add customer
         </button>
       </div>
@@ -211,6 +222,13 @@ export function Customers({ notify }: PageProps) {
           title={editing === "new" ? "Add customer" : "Edit customer"}
           onClose={() => setEditing(null)}
         >
+          {editing === "new" && (
+            <WalkthroughGuide
+              dialog
+              onlyFor="customer"
+              detail="Enter your customer’s name. You can add their email and address now or later."
+            />
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -467,6 +485,8 @@ export function Presets({ notify }: PageProps) {
   );
 }
 export function SettingsPage({ notify }: PageProps) {
+  const tour = useWalkthrough();
+  const [dirty, setDirty] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [record, setRecord] = useState<SettingsRecord>();
   const [uploading, setUploading] = useState(false);
@@ -485,7 +505,13 @@ export function SettingsPage({ notify }: PageProps) {
       .catch((e) => setLoadError(e.message));
   }
   useEffect(load, []);
-  if (loadError) return <ReloadPage error={loadError} retry={load} />;
+  if (loadError)
+    return (
+      <>
+        <WalkthroughGuide />
+        <ReloadPage error={loadError} retry={load} />
+      </>
+    );
   if (!record)
     return (
       <div className="loading-state" role="status">
@@ -496,7 +522,10 @@ export function SettingsPage({ notify }: PageProps) {
   const update = <K extends keyof typeof settings>(
     k: K,
     v: (typeof settings)[K],
-  ) => setRecord({ ...record, settings: { ...settings, [k]: v } });
+  ) => {
+    setDirty(true);
+    setRecord({ ...record, settings: { ...settings, [k]: v } });
+  };
   async function save() {
     setBusy(true);
     try {
@@ -508,18 +537,33 @@ export function SettingsPage({ notify }: PageProps) {
       );
       window.dispatchEvent(new Event("business-updated"));
       notify("Business settings saved.");
+      setDirty(false);
+      tour.complete("business");
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
       setBusy(false);
     }
   }
+  // This form has no invoice-style autosave. A walkthrough action must not
+  // navigate away from changes if someone skipped the business step.
+  const protectChanges =
+    tour.step !== "business" && (dirty || uploading || busy);
   return (
     <>
+      <WalkthroughGuide
+        blocked={protectChanges}
+        detail={
+          protectChanges
+            ? "Save your changes to business settings before continuing."
+            : undefined
+        }
+      />
       <div className="page-heading settings-heading">
         <h1>Business settings</h1>
         <button
           className="button primary"
+          data-walkthrough="business"
           disabled={busy || uploading}
           onClick={() => void save()}
         >
@@ -527,6 +571,7 @@ export function SettingsPage({ notify }: PageProps) {
           {busy ? "Saving…" : "Save settings"}
         </button>
       </div>
+      {!tour.step && <WalkthroughSettings />}
       <fieldset className="settings-layout" disabled={busy}>
         <div>
           <section className="panel settings-section">

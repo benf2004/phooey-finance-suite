@@ -130,6 +130,13 @@ export function copyNamespace(
     const ddl = schema.namespace(cell, false);
     for (const sql of ddl) if (!/^CREATE TRIGGER/i.test(sql)) target.exec(sql);
     for (const name of schema.copy) {
+      // Hosted progress lives in CONTROL. Older product backups predate the
+      // standalone table, so leave its new, unused counterpart empty.
+      if (
+        name === "web_walkthroughs" &&
+        !extras.some((r) => r.name === from + name)
+      )
+        continue;
       const read = source.prepare(
         "SELECT rowid AS __source_rowid,* FROM " + from + name,
       );

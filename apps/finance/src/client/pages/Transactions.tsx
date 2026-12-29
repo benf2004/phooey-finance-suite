@@ -5,6 +5,10 @@ import { useTransactionScroll } from "../../../../../packages/shared/transaction
 import { useTransactionRows } from "../useTransactionRows";
 import { Select } from "../../../../../packages/shared/Select";
 import { canTransact } from "../../../../../packages/shared/account-kinds";
+import {
+  useWalkthrough,
+  WalkthroughGuide,
+} from "../../../../../packages/shared/Walkthrough";
 import { TransactionTaxFields } from "../TransactionTaxFields";
 import {
   transactionCategories,
@@ -134,6 +138,7 @@ export function TransactionEditor({
     notify,
   } = useWorkspace();
   const accounts = allAccounts.filter(canTransact);
+  const tour = useWalkthrough();
   const [blank, setBlank] = useState(() =>
       fresh(initialAccount ?? accounts[0]?.id ?? "", initialDate),
     ),
@@ -361,6 +366,7 @@ export function TransactionEditor({
         transactionId ? "PUT" : "POST",
         submission.current!.key,
       );
+      if (!transactionId) tour.complete("transaction");
       refresh();
       if (result.undoId)
         announceUndo(result.undoId, rememberPayee?.items.length ?? 0);
@@ -439,6 +445,14 @@ export function TransactionEditor({
       onClose={dismiss}
       className="transaction-editor"
     >
+      {!transactionId && !allocating && (
+        <WalkthroughGuide
+          dialog
+          onlyFor="transaction"
+          title="Enter the transaction details"
+          detail="Enter the amount and a short description. Choose a category to see this purchase in your expense reports."
+        />
+      )}
       {transactionId && !saved && details.loading ? (
         <Loading />
       ) : transactionId && !saved && details.error ? (
@@ -932,6 +946,7 @@ export function TransactionEditor({
                 busy={busy}
                 disabled={attachmentBusy || locked || !data.account_id}
                 type="submit"
+                data-walkthrough={!transactionId ? "transaction" : undefined}
               >
                 {canFindAfterSave
                   ? "Save and find a match"
@@ -1342,6 +1357,7 @@ function TransactionLedger() {
               <Button
                 onClick={() => openEditor("new")}
                 disabled={!accounts.length}
+                data-walkthrough="transaction"
               >
                 <Plus size={16} />
                 Add transaction
