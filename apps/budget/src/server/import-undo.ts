@@ -10,6 +10,7 @@ export function importChanges(
   job: string,
   previous: Transaction[],
   next: Transaction[],
+  previousJobs: ReadonlySet<string> = new Set(),
 ) {
   const before = new Map(previous.map((t) => [t.id, JSON.stringify(t)])),
     after = new Map(next.map((t) => [t.id, JSON.stringify(t)]));
@@ -37,6 +38,29 @@ export function importChanges(
     if (length > 150000) flush();
   }
   flush();
+  if (previousJobs.size) {
+    // Merge history in the same guarded commit as the last page. Work
+    // backwards through any retries. Only extend an undo chain across an
+    // unchanged snapshot, so intervening user edits are never undone.
+    const ids = JSON.stringify([...previousJobs]);
+    statements.push(
+      ctx.db
+        .prepare(
+          `INSERT INTO budget_import_batches(job,id,prior,imported)
+         SELECT ?,b.id,b.prior,b.imported FROM budget_import_batches b
+         JOIN budget_jobs j ON j.id=b.job
+         WHERE b.job IN (SELECT value FROM json_each(?)) ORDER BY j.rowid DESC
+         ON CONFLICT(job,id) DO UPDATE SET prior=excluded.prior
+           WHERE budget_import_batches.prior IS excluded.imported`,
+        )
+        .bind(job, ids),
+      ctx.db
+        .prepare(
+          "DELETE FROM budget_import_batches WHERE job IN (SELECT value FROM json_each(?))",
+        )
+        .bind(ids),
+    );
+  }
   return statements;
 }
 type Change = { id: string; prior: string | null; imported: string | null };

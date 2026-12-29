@@ -4,7 +4,11 @@ import { issueSession } from "../apps/account/src/control";
 import { handle } from "../apps/budget/src/worker";
 import type { Env } from "../apps/budget/src/server/access";
 import { walkthrough } from "../packages/shared/walkthrough-server";
-import type { WalkthroughState } from "../packages/shared/walkthrough-state";
+import {
+  createWalkthroughQueue,
+  type WalkthroughRequest,
+  type WalkthroughState,
+} from "../packages/shared/walkthrough-state";
 import { app, gatewayFixture, sqlite } from "./fixtures/hosted";
 
 const visit = { action: "visit" };
@@ -101,6 +105,41 @@ it("isolates hosted products and claims a reminder only once across concurrent v
     status: "completed",
     step: null,
     revision: 5,
+  });
+});
+
+it("discards queued walkthrough actions when another tab has moved ahead", async () => {
+  const db = sqlite("apps/finance/migrations") as unknown as D1Database;
+  const requests: WalkthroughRequest[] = [];
+  const send = (input: WalkthroughRequest) => {
+    requests.push(input);
+    return state(walkthrough(db, "admin", "finance", input));
+  };
+  const first = await send({ action: "visit" });
+  const stale = createWalkthroughQueue(first);
+  const other = createWalkthroughQueue(first);
+  // Normal consecutive clicks in one tab should build on each other.
+  const [payees, reports] = await Promise.all([
+    other(send, "progress", "payees", "active"),
+    other(send, "progress", "reports", "active"),
+  ]);
+  expect(payees.revision).toBe(first.revision + 1);
+  expect(reports.revision).toBe(payees.revision + 1);
+  requests.length = 0;
+  const results = await Promise.all([
+    stale(send, "progress", "simplefin", "active"),
+    stale(send, "progress", "transaction", "active"),
+    stale(send, "skip", "transaction", "skipped"),
+  ]);
+  expect(requests).toEqual([
+    { action: "progress", step: "simplefin", revision: first.revision },
+  ]);
+  for (const result of results)
+    expect(result).toEqual({ ...reports, status: "paused" });
+  expect(await stale(send, "resume", "reports", "active")).toEqual(reports);
+  expect(await stale(send, "finish", "reports", "completed")).toMatchObject({
+    status: "completed",
+    revision: reports.revision + 1,
   });
 });
 

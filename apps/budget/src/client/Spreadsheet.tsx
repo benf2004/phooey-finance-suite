@@ -34,7 +34,6 @@ import { pathAt } from "../planning";
 import { TransactionForm } from "./TransactionForm";
 import { TransferCell, useLinkableTransfers } from "./Register";
 import { tagNames, tone } from "./LedgerFields";
-import { parseTags } from "../server/categorization";
 import type { Transaction } from "../model";
 import {
   cellText,
@@ -276,7 +275,9 @@ type Props = Preferences & {
   check: (ids: string[]) => void;
   accountId?: string;
 };
-type Draft = Partial<Record<Column, string>>;
+type Draft = Partial<Record<Exclude<Column, "tags">, string>> & {
+  tags?: string[];
+};
 const NEW = "__blank__";
 const columnWidths: Partial<Record<Column, number>> = {
   date: 105,
@@ -319,7 +320,8 @@ export function Spreadsheet({
   const [editing, setEdit] = useState<{
     cell: Cell;
     draft: string;
-    original: string;
+    original: string | string[];
+    tags?: string[];
     initialQuery?: string;
     revision: number;
   } | null>(null);
@@ -329,7 +331,7 @@ export function Spreadsheet({
     [editingTags, data],
   );
   // Tab and blur add the pending tag and commit the cell in the same event.
-  const tagDraft = useRef("");
+  const tagDraft = useRef<string[]>([]);
   const tagEditor = useRef<HTMLFieldSetElement>(null);
   useLayoutEffect(() => {
     const editor = tagEditor.current;
@@ -390,7 +392,11 @@ export function Spreadsheet({
   const upper = Math.max(0, Math.min(here.r, other.r)),
     lower = Math.max(here.r, other.r);
   const text = (i: number, c: Column) =>
-    rows[i] ? cellText(data, rows[i], c) : (blank[c] ?? "");
+    rows[i]
+      ? cellText(data, rows[i], c)
+      : c === "tags"
+        ? (blank.tags?.join(", ") ?? "")
+        : (blank[c] ?? "");
   const choices = (key: Column) => {
     switch (key) {
       case "type":
@@ -431,10 +437,12 @@ export function Spreadsheet({
     cancel.current = false;
     fail("");
     const value = text(r, key);
-    if (key === "tags") tagDraft.current = value;
+    const tags = key === "tags" ? ((rows[r] ?? blank).tags ?? []) : undefined;
+    if (tags) tagDraft.current = tags;
     setEdit({
       cell,
-      original: value,
+      original: tags ?? value,
+      tags,
       // The first keystroke starts a search. A fixed choice only changes on selection.
       initialQuery: replacement,
       draft:
@@ -460,7 +468,11 @@ export function Spreadsheet({
       fail("");
       if (next) focusCell(next);
     };
-    if (draft === original) {
+    if (
+      draft === original ||
+      (Array.isArray(draft) &&
+        JSON.stringify(draft) === JSON.stringify(original))
+    ) {
       done();
       return;
     }
@@ -515,13 +527,13 @@ export function Spreadsheet({
             initialQuery={editing.initialQuery}
             label={headings.tags}
             inputLabel={headings.tags}
-            value={parseTags(editing.draft)}
+            value={editing.tags ?? []}
             suggestions={tagOptions}
             maxTags={100}
             maxLength={70}
             onChange={(tags) => {
-              tagDraft.current = tags.join(", ");
-              setEdit({ ...editing, draft: tagDraft.current });
+              tagDraft.current = tags;
+              setEdit({ ...editing, tags });
             }}
           />
         </fieldset>
@@ -1019,7 +1031,7 @@ export function Spreadsheet({
                             {key === "tags" && value ? (
                               <TagPills
                                 compact
-                                value={t?.tags ?? parseTags(value)}
+                                value={(t ?? blank).tags ?? []}
                               />
                             ) : (
                               <bdi>{label}</bdi>

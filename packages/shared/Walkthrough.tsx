@@ -18,7 +18,11 @@ import {
   X,
 } from "lucide-react";
 import { runShortcut, useSpotlight } from "./walkthrough-spotlight";
-import type { WalkthroughRequest, WalkthroughState } from "./walkthrough-state";
+import {
+  createWalkthroughQueue,
+  type WalkthroughRequest,
+  type WalkthroughState,
+} from "./walkthrough-state";
 import "./walkthrough.css";
 
 export type { WalkthroughRequest, WalkthroughState } from "./walkthrough-state";
@@ -75,22 +79,21 @@ export function WalkthroughProvider({
   // Share one visit through StrictMode's repeated effects. A second visit could
   // otherwise consume the one-time reminder before the first step is shown.
   const visit = useRef<Promise<WalkthroughState> | null>(null);
-  const pending = useRef(Promise.resolve(0));
+  const queue = useRef<ReturnType<typeof createWalkthroughQueue> | null>(null);
+  const pending = useRef<Promise<WalkthroughState> | null>(null);
   useEffect(() => {
     if (!enabled || state !== null) return;
     let live = true;
     visit.current ??= request({ action: "visit" });
-    pending.current = visit.current
+    void visit.current
       .then((result) => {
         if (live) setState(result);
-        return result.revision;
       })
       .catch(() => {
         if (live) {
           setState(manual);
           setFailed(true);
         }
-        return 0;
       });
     return () => {
       live = false;
@@ -115,24 +118,20 @@ export function WalkthroughProvider({
     step = current.id,
   ) {
     setState({ status, step, revision: state?.revision ?? 0 });
-    const write = pending.current
-      .then(async (revision) => {
-        const result = await request(
-          action === "start" || action === "progress"
-            ? { action, step, revision }
-            : { action, revision },
-        );
+    queue.current ??= createWalkthroughQueue(state ?? manual);
+    const write = queue.current(request, action, step, status);
+    pending.current = write;
+    void write.then(
+      (result) => {
         if (pending.current === write) {
           setFailed(false);
           setState(result);
         }
-        return result.revision;
-      })
-      .catch(() => {
-        setFailed(true);
-        return state?.revision ?? 0;
-      });
-    pending.current = write;
+      },
+      () => {
+        if (pending.current === write) setFailed(true);
+      },
+    );
   }
   const value: Guide | null =
     enabled && state && current

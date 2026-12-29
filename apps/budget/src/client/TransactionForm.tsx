@@ -65,6 +65,7 @@ import {
 } from "./format";
 import {
   type Draft,
+  draftDetails,
   paymentMatches,
   splitBalance,
   transactionAction,
@@ -76,7 +77,7 @@ import { TransferFields, transferDetails } from "./TransferFields";
 import { ledgerIndex } from "./ledger-amount";
 import { TransferPicker } from "./TransferPicker";
 
-import { annotate, parseTags } from "../server/categorization";
+import { annotate } from "../server/categorization";
 import { plannedAmount } from "../planned-postings";
 import { CategoryIcon } from "./CategoryIcon";
 import { TagField, tone } from "./LedgerFields";
@@ -135,7 +136,6 @@ export function TransactionForm({
   const [showAll] = useState(
     () => localStorage.getItem("budget-fields:" + key) === "",
   );
-  const [tags, setTags] = useState(seed?.tags?.join(", ") ?? "");
   const [info, patch] = useState<Partial<Transaction>>(() => ({
     time: seed?.time,
     location: seed?.location,
@@ -208,14 +208,7 @@ export function TransactionForm({
       categoryId: seed?.categoryId ?? bill?.categoryId ?? "",
       pending: seed?.pending ?? false,
       payee: seed?.payee ?? bill?.name ?? "",
-      note: seed?.note ?? "",
-      parts:
-        seed?.splits?.map((s) => ({
-          categoryId: s.categoryId,
-          value: inputFor(Math.abs(s.amount), unit),
-          tags: s.tags?.join(", "),
-          note: s.note,
-        })) ?? [],
+      ...draftDetails(seed, unit),
       occurrence: data.bills.some((b) => occurrence?.startsWith(b.id + ":"))
         ? occurrence
         : undefined,
@@ -227,14 +220,14 @@ export function TransactionForm({
     draft,
     info,
     foreign,
-    tags,
     revision: data.revision,
   }));
   const canLink = useMemo(
     () => !!t && !t.transferId && edit && canLinkTransfer(data, t.id),
     [data, t, edit],
   );
-  const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
+  const set = (change: Partial<Draft>) =>
+    setDraft((previous) => ({ ...previous, ...change }));
   const source = data.accounts.find((a) => a.id === draft.accountId);
   const currency = source?.currency ?? data.settings.currency;
   const bank = !!t && (t.source === "simplefin" || !!t.providerId);
@@ -338,7 +331,6 @@ export function TransactionForm({
     return {
       ...entry,
       ...info,
-      tags: parseTags(tags),
       refundOf: linked?.row.id,
       refundSplit: linked?.split,
       originalAmount: info.originalCurrency
@@ -610,7 +602,6 @@ export function TransactionForm({
       value: draft.value || original.draft.value,
     }) !== JSON.stringify(expected) ||
       JSON.stringify(info) !== JSON.stringify(original.info) ||
-      tags !== original.tags ||
       foreign !== original.foreign ||
       !!template ||
       !!additions.length);
@@ -1313,7 +1304,7 @@ export function TransactionForm({
                         <div className="pair">
                           <TagField
                             label={"Split " + (i + 1) + " tags"}
-                            value={part.tags ?? ""}
+                            value={part.tags ?? []}
                             onChange={(tags) => updatePart(i, { tags })}
                           />
                           <label>
@@ -1459,7 +1450,7 @@ export function TransactionForm({
               />
             </label>
 
-            <TagField value={tags} onChange={setTags} />
+            <TagField value={draft.tags} onChange={(tags) => set({ tags })} />
             {canMatch && schedule}
             <label
               className="check"

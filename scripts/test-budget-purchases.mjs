@@ -10,6 +10,10 @@ export async function testBudgetPurchases(page, base) {
   const dialog = page.getByRole("dialog");
   const button = (name, scope = page) =>
     scope.getByRole("button", { name, exact: true });
+  const closeDetails = button(
+    "Close dialog",
+    dialog.filter({ has: button("Edit limit") }),
+  );
   const field = (name) => dialog.getByLabel(name, { exact: true });
   const combobox = (name) =>
     dialog.getByRole("combobox", { name, exact: true });
@@ -24,7 +28,18 @@ export async function testBudgetPurchases(page, base) {
   async function visit(name) {
     if (await button("Menu").isVisible()) await button("Menu").click();
     await button(name).click();
-    await page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
+    await page
+      .getByRole("heading", {
+        level: 1,
+        name: name === "Accounts" ? "Accounts & assets" : name,
+        exact: true,
+      })
+      .waitFor();
+    if (name === "Accounts")
+      await button(
+        name,
+        page.getByRole("group", { name: "Account sections" }),
+      ).click();
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -33,7 +48,9 @@ export async function testBudgetPurchases(page, base) {
     );
   }
   await page.goto(base + "/#demo/budget");
-  const metrics = page.locator(".home-hero");
+  const metrics = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Left in budget", exact: true }),
+  });
   const totals = page.locator(".pp-stats");
   await metrics.getByText("$841.11").waitFor();
   const add = button("Add transaction");
@@ -84,7 +101,7 @@ export async function testBudgetPurchases(page, base) {
   await field("Bicycle limit").fill("45");
   await field("Roll over unused limit").check();
   await button("Save limit", dialog).click();
-  await button("Close details").click();
+  await closeDetails.click();
   await totals.getByText("$886.11").waitFor();
   await button("Edit limit for Bicycle").click();
   await chooseOption(dialog.getByLabel("Apply to"), "future");
@@ -186,7 +203,7 @@ export async function testBudgetPurchases(page, base) {
   };
   const saveLimits = async () => {
     await button("Save limits", dialog).click();
-    await button("Close details").click();
+    await closeDetails.click();
   };
   // Choosing all children should preserve the parent and stay local until save.
   await button("New limit").click();
@@ -241,7 +258,7 @@ export async function testBudgetPurchases(page, base) {
     assert.equal(await field(name + " limit").inputValue(), amount);
   }
   await button("Cancel", dialog).click();
-  await button("Close details").click();
+  await closeDetails.click();
 
   // Selecting or clearing a balance deadline used to expose a raw schema error.
   await button("New limit").click();
@@ -269,14 +286,14 @@ export async function testBudgetPurchases(page, base) {
   }
   await deadline.fill(start);
   await button("Save limit", dialog).click();
-  await button("Close details").click();
+  await closeDetails.click();
   await edit("Concerts");
   if (!(await deadline.isVisible())) await more.click();
   assert.equal(await combobox("Limit rule").getAttribute("value"), "balance");
   assert.equal(await deadline.inputValue(), start);
   assert.equal(await field("Pause until").inputValue(), "");
   await button("Cancel", dialog).click();
-  await button("Close details").click();
+  await closeDetails.click();
   await visit("Dashboard");
   await page.reload();
   await metrics.getByText("$841.11").waitFor();

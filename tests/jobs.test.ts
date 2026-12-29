@@ -339,7 +339,8 @@ describe("durable jobs and recovery", () => {
         generation: connection!.generation,
         accountIds: [connection!.accounts[0].id],
       });
-      const job = await requestSync(env);
+      const start = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+      const job = await requestSync(env, start);
       let complete = false;
       for (let i = 0; i < 15; i++) {
         const result = await run(job.jobId);

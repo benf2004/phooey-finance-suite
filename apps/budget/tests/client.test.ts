@@ -112,6 +112,7 @@ it("quotes spreadsheet fields and neutralizes formulas in payees", () => {
 });
 
 import {
+  draftDetails,
   targetActions,
   transactionAction,
   schedulePreview,
@@ -145,6 +146,51 @@ it("a temporary change leaves the existing rule alone", () => {
     },
   ]);
 });
+it("keeps tag names intact through transaction and split edits", () => {
+  const current: Transaction = {
+    id: "trip",
+    accountId: "checking",
+    date: "2026-02-03",
+    type: "expense",
+    payee: "Hotel",
+    amount: -1200,
+    tags: ["Travel, work", "Weekend"],
+    splits: [
+      { categoryId: "food", amount: -900, tags: ["Rome, Italy"] },
+      { categoryId: "home", amount: -300, tags: ["Home"] },
+    ],
+  };
+  const draft: Draft = {
+    ...current,
+    type: "expense",
+    current,
+    to: "",
+    pending: false,
+    value: "12",
+    currency: "USD",
+    categoryId: "",
+    ...draftDetails(current, "USD"),
+  };
+  expect(transactionAction({ ...draft, note: "Receipt saved" })).toMatchObject({
+    kind: "transaction",
+    value: {
+      note: "Receipt saved",
+      tags: current.tags,
+      splits: current.splits,
+    },
+  });
+  const updated = transactionAction({
+    ...draft,
+    tags: [...draft.tags, "Reimbursed"],
+    parts: draft.parts.map((part) => ({ ...part, tags: [] })),
+  });
+  if (updated.kind !== "transaction") throw Error("Expected a transaction.");
+  expect(updated.value.tags).toEqual(["Travel, work", "Weekend", "Reimbursed"]);
+  expect(updated.value.splits).toEqual([
+    { categoryId: "food", amount: -900 },
+    { categoryId: "home", amount: -300 },
+  ]);
+});
 it("converts unsigned input into signed expense splits and refunds", () => {
   const draft: Draft = {
     id: "x",
@@ -153,6 +199,7 @@ it("converts unsigned input into signed expense splits and refunds", () => {
     type: "expense",
     to: "",
     payee: "Grocery",
+    tags: [],
     note: "",
     value: "12",
     pending: false,

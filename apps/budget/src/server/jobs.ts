@@ -5,6 +5,7 @@ import { z } from "zod";
 import { autoSync, bankAction, syncBatch, syncProgress } from "./bank";
 import { body, HttpError } from "./helpers";
 import { importBatch, previewCSV, queueCSV } from "./imports";
+import { cancelStagedJobs, cleanup, expiredStaging } from "./maintenance";
 import {
   type Job,
   type JobContext,
@@ -13,7 +14,6 @@ import {
   now,
   permitted,
   resumeJob,
-  stage,
 } from "./jobs-common";
 export type { JobContext } from "./jobs-common";
 
@@ -193,37 +193,31 @@ export async function processJob(
   }
 }
 
-export async function scheduleSync(ctx: JobContext): Promise<void> {
+export async function scheduleSync(
+  ctx: JobContext,
+  { bankSync = true } = {},
+): Promise<void> {
+  // Editors can still import after an owner leaves. Never restart the
+  // departing owner's bank jobs while the handoff is pending.
   const stale = await ctx.db
     .prepare(
-      `SELECT id FROM budget_jobs WHERE
-      (status='queued' AND lease_until<=unixepoch() AND updated<unixepoch()-300) OR (status='running' AND lease_until<unixepoch()) LIMIT 20`,
+      `SELECT id FROM budget_jobs WHERE (kind='import' OR ?=1) AND (
+      (status='queued' AND lease_until<=unixepoch() AND updated<unixepoch()-300) OR (status='running' AND lease_until<unixepoch())) LIMIT 20`,
     )
+    .bind(Number(bankSync))
     .all<{ id: string }>();
   for (const row of stale.results) await ctx.enqueue(row.id);
   const expired = await ctx.db
-    .prepare(
-      `SELECT id,kind,payload FROM budget_jobs
-      WHERE updated<unixepoch()-604800 AND status IN ('failed','paused','cancelled')
-      AND payload<>'{}' LIMIT 20`,
-    )
-    .all<Pick<Job, "id" | "kind" | "payload">>();
-  for (const row of expired.results) {
-    const payload = JSON.parse(row.payload);
-    const result = await ctx.db
-      .prepare(
-        `UPDATE budget_jobs SET status='cancelled',fingerprint=NULL,payload='{}',error='Expired staging file.'
-      WHERE id=? AND status IN ('failed','paused','cancelled')`,
-      )
-      .bind(row.id)
-      .run();
-    if (!result.meta.changes) continue;
-    if (row.kind === "import") await ctx.files.delete(stage(ctx, row.id));
-    if (row.kind === "sync" && payload.stageId)
-      await ctx.files.delete(
-        stage(ctx, row.id + "/" + payload.stageId, "sync"),
-      );
+    .prepare(`SELECT id FROM budget_jobs WHERE ${expiredStaging} LIMIT 20`)
+    .all<{ id: string }>();
+  if (expired.results.length) {
+    await ctx.db.batch(
+      cancelStagedJobs(ctx.db, ctx.householdId, {
+        expired: expired.results.map((row) => row.id),
+      }),
+    );
+    await cleanup(ctx);
   }
-  await autoSync(ctx, "scheduled");
+  if (bankSync) await autoSync(ctx, "scheduled");
   await dailyBackup(ctx);
 }

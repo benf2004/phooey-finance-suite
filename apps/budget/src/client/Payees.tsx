@@ -37,7 +37,6 @@ import {
 import type { Payee, Tag, Rule, Transaction } from "../model";
 import {
   orderedRules,
-  parseTags,
   previewPayee,
   previewRun,
   findPayee,
@@ -109,9 +108,9 @@ function PayeeDetails({
   );
   const [p, set] = useState(initial);
   const [aliases, alias] = useState(() => linkNames(initial, names));
-  const [tags, tag] = useState(p.tags?.join(", ") ?? "");
+  const [tags, tag] = useState(p.tags ?? []);
   const linking = names.length > 0 && !!item;
-  const value = withAliases({ ...p, tags: parseTags(tags) }, aliases);
+  const value = withAliases({ ...p, tags }, aliases);
   const past = useMemo(
     () =>
       previewPayee(data, withAliases(p, aliases)).map(({ before, after }) => ({
@@ -314,7 +313,7 @@ function PayeeDetails({
           </div>
           <div className="line">
             <span>Tags</span>
-            {tags ? <TagPills value={parseTags(tags)} /> : "None"}
+            {tags.length ? <TagPills value={tags} /> : "None"}
           </div>
           <div className="line">
             <span>Aliases</span>
@@ -447,7 +446,7 @@ function RuleForm({ rule }: { rule?: Rule }) {
   const [max, upper] = useState(
     r.maxAmount === undefined ? "" : inputFor(r.maxAmount, currency),
   );
-  const [tags, tag] = useState(r.tags?.join(", ") ?? "");
+  const [tags, tag] = useState(r.tags ?? []);
   const [remove, del] = useState(false);
   const [createPayee, create] = useState(false);
   const [id] = useState(() => crypto.randomUUID());
@@ -463,7 +462,7 @@ function RuleForm({ rule }: { rule?: Rule }) {
     min,
     max,
   ].filter(Boolean).length;
-  const actions = [tags, r.setNote, r.exclude !== undefined].filter(
+  const actions = [tags.length, r.setNote, r.exclude !== undefined].filter(
     Boolean,
   ).length;
   if (remove)
@@ -500,7 +499,7 @@ function RuleForm({ rule }: { rule?: Rule }) {
               ...r,
               minAmount: min ? amountFor(min, currency, true) : undefined,
               maxAmount: max ? amountFor(max, currency, true) : undefined,
-              tags: parseTags(tags),
+              tags,
             },
           },
         ])

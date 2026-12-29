@@ -1,5 +1,4 @@
 import type { Transaction, TransferDetails } from "../model";
-import { parseTags } from "../server/categorization";
 import { TagField } from "./LedgerFields";
 import { AccountIcon } from "./LedgerIcons";
 import { PayeePicker } from "./Pickers";
@@ -61,8 +60,8 @@ export function TransferFields({
         />
       </label>
       <TagField
-        value={value.tags.join(", ")}
-        onChange={(tags) => onChange({ ...value, tags: parseTags(tags) })}
+        value={value.tags}
+        onChange={(tags) => onChange({ ...value, tags })}
       />
       {extra && <small>{extra}</small>}
       {entry.url && /^https?:\/\//i.test(entry.url) && (

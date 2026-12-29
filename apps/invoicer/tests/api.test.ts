@@ -11,6 +11,11 @@ function fixture(seed = false) {
   db.exec(readFileSync('migrations/0000_web_walkthroughs.sql','utf8'));
   db.exec(readFileSync('migrations/0001_initial.sql','utf8'));
   if (seed) {
+    db.exec(`
+      INSERT INTO customers VALUES('customer','{"name":"Studio"}',3,1);
+      INSERT INTO presets VALUES('preset','Blue','{"logoAssetId":"logo"}',4);
+      INSERT INTO assets VALUES('logo','image/png',X'89504E47','2024-01-01T00:00:00.000Z');
+    `);
     db.prepare("INSERT INTO invoices(id,state,number,document,totals) VALUES('old','issued','OLD-0001','{}','{}')").run();
     db.prepare("INSERT INTO shares VALUES('old','old-share-hash')").run();
     db.prepare("INSERT INTO idempotency VALUES('old-key','request-hash','old',123)").run();
@@ -86,6 +91,21 @@ describe('business isolation and integration keys',()=>{
     expect(db.prepare('SELECT business_id FROM idempotency').get()!.business_id).toBe('default');
     expect(db.prepare("SELECT next_number FROM counters WHERE id='default'").get()!.next_number).toBe(42);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+  it('preserves customers, presets and logo bytes when adding businesses to a populated installation', () => {
+    const {db} = fixture(true);
+    expect(db.prepare("SELECT * FROM customers").get()).toEqual({
+      id:'customer', document:'{"name":"Studio"}', revision:3, archived:1, business_id:'default',
+    });
+    expect(db.prepare("SELECT * FROM presets").get()).toEqual({
+      id:'preset', name:'Blue', document:'{"logoAssetId":"logo"}', revision:4, business_id:'default',
+    });
+    expect(db.prepare("SELECT id,mime,hex(bytes) AS bytes,created_at,business_id FROM assets").get()).toEqual({
+      id:'logo', mime:'image/png', bytes:'89504E47', created_at:'2024-01-01T00:00:00.000Z', business_id:'default',
+    });
+    for (const table of ['customers', 'presets', 'assets']) {
+      expect(() => db.exec(`UPDATE ${table} SET business_id='missing'`)).toThrow(/FOREIGN KEY/);
+    }
   });
   it('finds draft numbers shown in history without crossing businesses or statuses', async () => {
     const {request} = fixture();

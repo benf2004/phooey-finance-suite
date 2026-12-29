@@ -14,7 +14,8 @@ import {
 } from "../../../packages/shards/storage";
 import { dispatchDue, runDue } from "./server/scheduler";
 import { autoSync } from "./server/bank";
-import { stage, transferScanReady } from "./server/jobs-common";
+import { detachBankAccounts } from "./server/detach-bank";
+import { transferScanReady } from "./server/jobs-common";
 import { logoKey } from "../../../packages/shared/logo-key";
 import { walkthrough } from "../../../packages/shared/walkthrough-server";
 import { preferences, dispatch, note } from "./server/notify";
@@ -23,6 +24,7 @@ import { mcp } from "./server/mcp";
 import { oauth, connections } from "./server/grants";
 import {
   reset,
+  cancelStagedJobs,
   cleanup,
   purposes,
   financialTables,
@@ -62,6 +64,11 @@ import {
   type JobContext,
 } from "./server/jobs";
 
+function householdFiles(env: Env, id: string) {
+  return env.SHARDED === "true"
+    ? workspaceFiles(env.FILES, id, purposes)
+    : env.FILES;
+}
 async function context(
   env: Env,
   h: Access,
@@ -76,7 +83,7 @@ async function context(
     actorId: actor,
     householdId: h.id,
     role: h.role,
-    files: env.SHARDED==="true"?workspaceFiles(env.FILES,h.id,purposes):env.FILES,
+    files: householdFiles(env, h.id),
     secret: env.BUDGET_SECRET,
     authorize: async (person) =>
       (await accessList(env, person, h.id))[0]?.role ?? null,
@@ -148,7 +155,7 @@ async function removeHousehold(env: Env, h: Access, retry = false) {
     db.prepare("UPDATE budget_identity SET version=0"),
     ...tables.map((t) => db.prepare("DELETE FROM " + t)),
   ]);
-  const files=env.SHARDED==="true"?workspaceFiles(env.FILES,h.id,purposes):env.FILES;
+  const files = householdFiles(env, h.id);
   for (const prefix of purposes) {
     for (;;) {
       const list = await files.list({
@@ -550,7 +557,7 @@ async function maintainHousehold(env: Env, id: string) {
     await dispatch(env, ctx, current).catch(() =>
       console.error("budget.notifications.failed"),
     );
-    if (!h.owner.startsWith("custody:")) await scheduleSync(ctx);
+    await scheduleSync(ctx, { bankSync: !h.owner.startsWith("custody:") });
     await fundScheduled(ctx, current);
     await updateRates(ctx, current, true).catch(() =>
       console.error("budget.rates.unavailable"),
@@ -567,7 +574,7 @@ AND max(updated,lease_until) < unixepoch()-3600 LIMIT 1`,
   }
 }
 // Shared ledgers retain member data, never the departed owner's bank feed.
-// Acknowledge only after checking the bound database and removing credentials.
+// Cleanup must also work when the household's paid term has ended.
 async function detachSharedOwners(env: Env) {
   const control = registry(env);
   // Rotate the batch before opening any household so even a timeout cannot
@@ -592,22 +599,15 @@ async function detachSharedOwners(env: Env) {
         db
           .prepare("DELETE FROM budget_connection WHERE actor=?")
           .bind(job.source),
-        db
-          .prepare(
-            `INSERT OR IGNORE INTO budget_cleanup(path)
-             SELECT ?||id FROM budget_jobs WHERE actor=? AND kind='import'
-             AND status IN ('running','queued','paused','failed')`,
-          )
-          .bind(stage({ householdId: job.id }, ""), job.source),
-        db
-          .prepare(
-            `UPDATE budget_jobs SET status='cancelled',lease=NULL,lease_until=0,error=NULL,
-             fingerprint=NULL,payload=CASE WHEN kind='import' THEN '{}' ELSE payload END
-             WHERE actor=? AND status IN ('running','queued','paused','failed')`,
-          )
-          .bind(job.source),
+        ...cancelStagedJobs(db, job.id, { actor: job.source }),
       ]);
       await forgetMember(db, job.source);
+      await cleanup({
+        db,
+        householdId: job.id,
+        files: householdFiles(env, job.id),
+      });
+      await detachBankAccounts(db, job.id);
       await control
         .prepare(
           "UPDATE budget_custody SET cleanup=0 WHERE household=? AND source=? AND shared=1",
@@ -655,9 +655,16 @@ export async function scheduled(env: Env, scheduledTime?: number) {
       reg.prepare("DELETE FROM budget_sessions WHERE expires<=?").bind(time),
       reg.prepare("DELETE FROM budget_attempts WHERE expires<=?").bind(time),
     ]);
+  // Deleting households no longer participate in active sync. Use their
+  // indexed next_sync to rotate this batch before any shard can time out.
   const pending = await reg
     .prepare(
-      "SELECT id,binding,owner FROM budget_households WHERE state='deleting' LIMIT 2",
+      `UPDATE budget_households SET next_sync=(
+         SELECT max(next_sync)+1 FROM budget_households WHERE state='deleting'
+       ) WHERE id IN (
+         SELECT id FROM budget_households WHERE state='deleting'
+         ORDER BY next_sync,id LIMIT 2
+       ) RETURNING id,binding,owner`,
     )
     .all<Access>();
   for (const h of pending.results) {

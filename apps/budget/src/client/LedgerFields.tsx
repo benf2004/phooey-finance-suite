@@ -2,7 +2,7 @@ import { TagInput } from "../../../../packages/shared/TagInput";
 import { useMemo } from "react";
 import { Undo2, Redo2 } from "lucide-react";
 import type { Data, Transaction } from "../model";
-import { cleanList, parseTags } from "../server/categorization";
+import { cleanList } from "../server/categorization";
 import { describeError } from "./format";
 import { useBudget } from "./workspace";
 import "./ledger.css";
@@ -65,8 +65,8 @@ export function TagField({
   onChange,
   label = "Tags",
 }: {
-  value: string;
-  onChange: (v: string) => void;
+  value: string[];
+  onChange: (v: string[]) => void;
   label?: string;
 }) {
   const { data } = useBudget();
@@ -74,8 +74,8 @@ export function TagField({
   return (
     <TagInput
       label={label}
-      value={parseTags(value)}
-      onChange={(tags) => onChange(tags.join(", "))}
+      value={value}
+      onChange={onChange}
       suggestions={names}
       maxTags={100}
       maxLength={70}

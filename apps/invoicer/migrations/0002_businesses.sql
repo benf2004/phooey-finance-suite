@@ -11,9 +11,27 @@ DROP TABLE settings;
 DROP TABLE counters;
 ALTER TABLE business_settings RENAME TO settings;
 ALTER TABLE business_counters RENAME TO counters;
-ALTER TABLE customers ADD COLUMN business_id TEXT NOT NULL DEFAULT 'default' REFERENCES businesses(id);
-ALTER TABLE presets ADD COLUMN business_id TEXT NOT NULL DEFAULT 'default' REFERENCES businesses(id);
-ALTER TABLE assets ADD COLUMN business_id TEXT NOT NULL DEFAULT 'default' REFERENCES businesses(id);
+-- SQLite cannot add a REFERENCES column with a non-null default to a
+-- populated table. Copy the existing rows with foreign keys enforced.
+CREATE TABLE customers_new (
+ id TEXT PRIMARY KEY, document TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+ archived INTEGER NOT NULL DEFAULT 0, business_id TEXT NOT NULL DEFAULT 'default' REFERENCES businesses(id));
+INSERT INTO customers_new SELECT id,document,revision,archived,'default' FROM customers;
+DROP TABLE customers;
+ALTER TABLE customers_new RENAME TO customers;
+CREATE TABLE presets_new (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, document TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+ business_id TEXT NOT NULL DEFAULT 'default' REFERENCES businesses(id));
+INSERT INTO presets_new SELECT id,name,document,revision,'default' FROM presets;
+DROP TABLE presets;
+ALTER TABLE presets_new RENAME TO presets;
+CREATE TABLE assets_new (
+ id TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL CHECK(length(bytes)<=262144),
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ business_id TEXT NOT NULL DEFAULT 'default' REFERENCES businesses(id));
+INSERT INTO assets_new SELECT id,mime,bytes,created_at,'default' FROM assets;
+DROP TABLE assets;
+ALTER TABLE assets_new RENAME TO assets;
 -- Rebuild invoices to scope the unique invoice number to its business.
 CREATE TABLE invoices_new (
  id TEXT PRIMARY KEY, business_id TEXT NOT NULL DEFAULT 'default' REFERENCES businesses(id),

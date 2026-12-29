@@ -163,6 +163,8 @@ export function previewCSV(data: Data, input: unknown) {
     idx.has("transaction id") &&
     idx.has("account id") &&
     idx.has("category id");
+  const activeCategories = data.categories.filter((c) => !c.archived);
+  const categoryById = new Map(activeCategories.map((c) => [c.id, c]));
   const existing = new Map(data.transactions.map((t) => [t.id, t]));
   const byRef = new Map(
     data.transactions
@@ -240,16 +242,15 @@ export function previewCSV(data: Data, input: unknown) {
           ? extra("category id")
           : undefined;
       const category =
-        categoryName || categoryId
-          ? data.categories.find(
+        categoryById.get(categoryId ?? "") ??
+        categoryById.get(categoryName) ??
+        (categoryName
+          ? activeCategories.find(
               (c) =>
-                !c.archived &&
-                (c.id === categoryId ||
-                  c.id === categoryName ||
-                  c.name.toLowerCase() ===
-                    categoryName.split(" › ").at(-1)?.toLowerCase()),
+                c.name.toLowerCase() ===
+                categoryName.split(" › ").at(-1)?.toLowerCase(),
             )
-          : undefined;
+          : undefined);
       if ((categoryName || categoryId) && !category)
         throw Error(
           "Choose an existing category or ignore the category column.",
@@ -479,13 +480,16 @@ export async function prepareImport(data: Data, input: unknown) {
       throw new JobError(e instanceof Error ? e.message : "Check linked rows.");
     }
   }
-  return { staged, fingerprint, atomic, accountId };
+  // A reupload can omit duplicates from earlier pages. The source stays
+  // stable even when that changes the selected rows and job fingerprint.
+  return { staged, fingerprint, atomic, accountId, generation: "csv-" + file };
 }
 export function applyImport(
   data: Data,
   rows: Staged[],
   jobId: string,
   completed = true,
+  previousJobs: ReadonlySet<string> = new Set(),
 ) {
   const existing = new Map(data.transactions.map((t, i) => [t.id, i]));
   for (const row of rows) {
@@ -524,7 +528,13 @@ export function applyImport(
     autoMatchTransfers(
       data,
       new Set(
-        data.transactions.filter((t) => t.importId === jobId).map((t) => t.id),
+        data.transactions
+          .filter(
+            (t) =>
+              t.importId === jobId ||
+              (t.importId && previousJobs.has(t.importId)),
+          )
+          .map((t) => t.id),
       ),
     );
   }

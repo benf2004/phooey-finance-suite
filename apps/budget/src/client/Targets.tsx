@@ -1,5 +1,4 @@
 import { TagField } from "./LedgerFields";
-import { parseTags } from "../server/categorization";
 import { useMemo, useState } from "react";
 import {
   ArrowDown,
@@ -70,7 +69,7 @@ export function CategoryForm({
   const [parentId, setParent] = useState(initialParent ?? "");
   const [icon, setIcon] = useState(category?.icon ?? "");
   const [color, setColor] = useState(category?.color ?? "");
-  const [tags, setTags] = useState(category?.defaultTags?.join(", ") ?? "");
+  const [tags, setTags] = useState(category?.defaultTags ?? []);
   const [replacement, setReplacement] = useState("");
   const [confirm, setConfirm] = useState<"archive" | "replace" | undefined>(
     action,
@@ -87,7 +86,7 @@ export function CategoryForm({
     parentId: parentId || undefined,
     icon: icon || undefined,
     color: color || undefined,
-    defaultTags: parseTags(tags),
+    defaultTags: tags,
   };
   const affected = category && (
     <p className="muted">

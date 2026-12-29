@@ -5,7 +5,7 @@ import { transferCandidates } from "../transfers";
 import { Dialog } from "./shared";
 import { TagField, tone } from "./LedgerFields";
 import { money, calendarDate, describeError } from "./format";
-import { cleanList, parseTags } from "../server/categorization";
+import { cleanList } from "../server/categorization";
 import { CategoryPicker, PayeePicker } from "./Pickers";
 import { useBudget } from "./workspace";
 import { TransactionForm } from "./TransactionForm";
@@ -23,7 +23,7 @@ export function BatchEdit({
   const [category, setCategory] = useState("");
   const [group, setGroup] = useState("");
   const [clear, unlink] = useState(false);
-  const [tags, setTags] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [mode, setMode] = useState("");
   const [payee, setPayee] = useState("");
   return (
@@ -40,7 +40,7 @@ export function BatchEdit({
             !group.trim() &&
             !clear &&
             !payee.trim() &&
-            !parseTags(tags).length &&
+            !tags.length &&
             !category &&
             !mode
           )
@@ -53,8 +53,8 @@ export function BatchEdit({
             ...(category && { categoryId: category }),
             ...(payee.trim() && { payee: payee.trim() }),
             ...(mode && { excluded: mode === "exclude" }),
-            ...(tags && {
-              tags: cleanList([...(t.tags ?? []), ...parseTags(tags)]),
+            ...(tags.length && {
+              tags: cleanList([...(t.tags ?? []), ...tags]),
             }),
           }));
           await save({ kind: "editRows", label: "Bulk edit", rows: next });

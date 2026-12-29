@@ -15,6 +15,37 @@ import {
 import { planRestore, backupEnvelope } from "../src/backup";
 
 describe("portable ledger", () => {
+  it("keeps an exported category ID when the old name is reused", () => {
+    const d = demo();
+    const accountId = d.accounts[0].id;
+    d.transactions = [];
+    d.categories = [
+      { id: "other", name: "Other" },
+      { id: "food", name: "Meals" },
+    ];
+    const text = encodeCSV(
+      transactionRows(d, [
+        {
+          id: "meal",
+          accountId,
+          categoryId: "food",
+          amount: -500,
+          date: "2026-01-03",
+          type: "expense",
+          payee: "Cafe",
+        },
+      ]),
+    );
+    d.categories[1].name = "Dining";
+    d.categories[0].name = "Meals";
+    expect(previewCSV(d, { accountId, text }).rows[0].entry?.categoryId).toBe(
+      "food",
+    );
+    d.categories.pop();
+    expect(previewCSV(d, { accountId, text }).rows[0].entry?.categoryId).toBe(
+      "other",
+    );
+  });
   it("creates formula-safe CSV and typed Excel cells, keeping paired transfers, signed amounts, tags and splits", async () => {
     const d = demo(),
       a = d.accounts[0],
@@ -136,12 +167,16 @@ it.runIf(process.env.MONEY_JARS)(
       expect(run("scripts/MoneyCsv.java", source, dest)).toContain("Skipped 1");
       expect(readFileSync(source).equals(before)).toBe(true);
       const d = demo();
+      // Match the ACCT name in MoneyFixture.java. The converter exports it
+      // in the Account column, which takes precedence over the fallback.
+      d.accounts[0].name = "Example Checking";
       const text = readFileSync(join(dest, "account-7-1.csv"), "utf8");
       expect(text).toContain("'=formula");
       expect(
-        previewCSV(d, { accountId: d.accounts[0].id, text }).rows,
+        previewCSV(d, { accountId: d.accounts[1].id, text }).rows,
       ).toMatchObject([
         {
+          accountId: d.accounts[0].id,
           date: "2026-06-03",
           amount: -501,
           payee: "Coffee, Inc.",

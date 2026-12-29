@@ -14,8 +14,7 @@ import {
   periodAt,
   validateSchedule,
 } from "../engine-calendar";
-import { amount, amountFor } from "./format";
-import { parseTags } from "../server/categorization";
+import { amount, amountFor, inputFor } from "./format";
 
 export function currentTarget(data: Data, categoryId: string, start: string) {
   return data.targets.reduce<Target | undefined>(
@@ -132,9 +131,29 @@ export type Draft = {
   pending: boolean;
   categoryId: string;
   currency?: string;
-  parts: { categoryId: string; value: string; tags?: string; note?: string }[];
+  tags: string[];
+  parts: {
+    categoryId: string;
+    value: string;
+    tags?: string[];
+    note?: string;
+  }[];
   occurrence?: string;
 };
+// Keep saved tag names intact, including commas in imported or mobile tags.
+export function draftDetails(seed: Transaction | undefined, currency: string) {
+  return {
+    note: seed?.note ?? "",
+    tags: seed?.tags ?? [],
+    parts:
+      seed?.splits?.map((s) => ({
+        categoryId: s.categoryId,
+        value: inputFor(Math.abs(s.amount), currency),
+        tags: s.tags,
+        note: s.note,
+      })) ?? [],
+  };
+}
 // Compute in currency minor units, using the same parser as the saved transaction.
 export function splitBalance(
   draft: Pick<Draft, "value" | "parts">,
@@ -198,7 +217,7 @@ export function transactionAction(draft: Draft): Action {
         categoryId: part.categoryId,
         amount: sign * parse(part.value),
         ...(part.note?.trim() && { note: part.note.trim() }),
-        ...(part.tags?.trim() && { tags: parseTags(part.tags) }),
+        ...(part.tags?.length && { tags: part.tags }),
       }))
     : undefined;
   if (
@@ -218,6 +237,7 @@ export function transactionAction(draft: Draft): Action {
       date,
       payee: payee.trim(),
       note: note.trim(),
+      tags: draft.tags,
       pending,
       type: type === "refund" ? "expense" : type,
       amount: sign * total,
