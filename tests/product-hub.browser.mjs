@@ -95,10 +95,17 @@ try {
         "Account settings",
         "Budget",
         finance ? "Invoicer" : "Finance",
+        "Help",
       ]);
       expect(
         await links.evaluateAll((items) => items.map((item) => item.href)),
-      ).toEqual([accountUrl, budgetUrl, finance ? invoicerUrl : financeUrl]);
+      ).toEqual([
+        accountUrl,
+        budgetUrl,
+        finance ? invoicerUrl : financeUrl,
+        `https://docs.phooey.foo/${app}/`,
+      ]);
+      await expect(links.last()).toHaveAttribute("target", "_blank");
       await expect(flyout).toBeInViewport({ ratio: 1 });
       const box = await flyout.boundingBox();
       if (width >= 390)
@@ -128,6 +135,7 @@ try {
         await expect(links).toHaveText([
           "Account settings",
           finance ? "Invoicer" : "Finance",
+          "Help",
         ]);
       }
       await expect(page).toHaveURL(url);

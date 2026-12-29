@@ -8,6 +8,7 @@ import {
 import {
   ChartPie,
   ChevronRight,
+  CircleHelp,
   CircleUserRound,
   LayoutGrid,
   ReceiptText,
@@ -16,6 +17,7 @@ import {
 import "./product-hub.css";
 
 export function ProductHub({
+  product,
   accountUrl,
   budgetUrl,
   financeUrl,
@@ -24,6 +26,7 @@ export function ProductHub({
   collapsed,
   initiallyOpen = false,
 }: {
+  product: "budget" | "finance" | "invoicer";
   accountUrl?: string;
   budgetUrl?: string;
   financeUrl?: string;
@@ -183,6 +186,15 @@ export function ProductHub({
               Invoicer
             </a>
           )}
+          <a
+            href={`https://docs.phooey.foo/${product}/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-description="Opens in a new tab"
+          >
+            <CircleHelp aria-hidden />
+            Help
+          </a>
         </div>
       )}
     </div>
