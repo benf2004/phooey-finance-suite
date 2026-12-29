@@ -87,6 +87,7 @@ it.each([
   "legacy handoff",
   "legacy export",
   "legacy export with fingerprint",
+  "legacy export with the first row purged",
 ])(
   "recovers earlier pages for transfer matching and undo after %s",
   async (reason) => {
@@ -108,6 +109,10 @@ it.each([
       (t) => t.amount === (editTransfer ? -100 : -200),
     )!;
     edited.note = "Keep this edit";
+    if (reason === "legacy export with the first row purged") {
+      applyActions(partial, { kind: "trashRows", ids: ["row-1"] });
+      applyActions(partial, { kind: "purgeRows", id: partial.trash![0].id });
+    }
     await ctx.save(partial);
     if (reason === "expired file") {
       files.clear();
@@ -123,7 +128,9 @@ it.each([
     }
     const current = await ctx.load();
     const skipRows = Array.from(excludedRows(previewCSV(current, source)));
-    expect(skipRows).toHaveLength(50);
+    expect(skipRows).toHaveLength(
+      reason === "legacy export with the first row purged" ? 49 : 50,
+    );
     const retry = await queueCSV(
       ctx,
       current,
@@ -259,6 +266,48 @@ it("keeps edited export IDs on replay and when reimporting a different purged ro
   await ctx.save(result);
   expect(await queueCSV(ctx, await ctx.load(), source)).toEqual(retry);
 });
+
+it.each(["undo", "expiration"])(
+  "preserves edited export rows when a partial reimport is retried after %s",
+  async (interruption) => {
+    const { ctx, files } = await fixture();
+    const source = {
+      ...exported,
+      text: exported.text
+        .split("\n")
+        .slice(0, 3)
+        .join("\n")
+        .replace("-1.00", "-9.00"),
+    };
+    const first = await queueCSV(ctx, await ctx.load(), source);
+    await processJob(first.jobId, ctx);
+    const data = await ctx.load();
+    const edited = data.transactions.find((t) => t.id === "row-1")!;
+    edited.note = "Keep my change";
+    applyActions(data, { kind: "trashRows", ids: ["row-2"] });
+    applyActions(data, { kind: "purgeRows", id: data.trash![0].id });
+    await ctx.save(data);
+
+    const partial = await queueCSV(ctx, await ctx.load(), source);
+    if (interruption === "expiration") files.clear();
+    await processJob(partial.jobId, ctx);
+    if (interruption === "undo") await undo(ctx, partial.jobId);
+
+    const retry = await queueCSV(ctx, await ctx.load(), source);
+    await processJob(retry.jobId, ctx);
+    const result = await ctx.load();
+    expect(result.transactions).toHaveLength(3);
+    expect(result.transactions.find((t) => t.id === edited.id)).toEqual(edited);
+    expect(result.transactions.find((t) => t.id === "row-2")?.importId).toBe(
+      retry.jobId,
+    );
+    expect(await undo(ctx, retry.jobId)).toMatchObject({
+      removed: 1,
+      restored: 0,
+    });
+    expect((await ctx.load()).transactions).toEqual(data.transactions);
+  },
+);
 
 it("reimports a purged row without duplicating or undoing the other rows", async () => {
   const { ctx } = await fixture();

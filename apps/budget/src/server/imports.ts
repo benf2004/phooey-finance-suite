@@ -32,9 +32,13 @@ async function legacyExport(
   db: D1Database,
   { sourceRows, generation }: ImportPlan,
 ) {
-  const first = sourceRows[0];
-  const id = first.match?.importId;
-  if (!id || !first.entry?.id || first.entry.id !== first.match?.id) return;
+  // The first row may have been purged. Locate a surviving original ID,
+  // then verify it belongs to the committed prefix along with every checkpoint.
+  const index = sourceRows.findIndex(
+    ({ entry, match }) => entry?.id && entry.id === match?.id && match.importId,
+  );
+  const id = sourceRows[index]?.match?.importId;
+  if (!id) return;
   const job = await db
     .prepare(
       `SELECT processed,fingerprint FROM budget_jobs WHERE id=? AND kind='import'
@@ -43,7 +47,7 @@ async function legacyExport(
     )
     .bind(id, sourceRows.length)
     .first<{ processed: number; fingerprint: string | null }>();
-  if (!job) return;
+  if (!job || index >= job.processed) return;
   if (job.fingerprint) {
     // The original selection covered the whole file, including the rows
     // now excluded as duplicates.
@@ -134,10 +138,12 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
     atomic &&
     !replay.processed &&
     replay.revision !== data.revision;
-  if (replay?.status === "complete") {
-    rows = await missingRows(db, data, replay.id, result);
-    if (!rows.length) return { jobId: replay.id };
-  } else if (replay && replay.status !== "cancelled" && !stale) {
+  if (
+    replay &&
+    replay.status !== "complete" &&
+    replay.status !== "cancelled" &&
+    !stale
+  ) {
     // A client may be retrying after the initial queue send failed. The D1
     // lease makes a second delivery safe even if the first did get through.
     if (
@@ -146,6 +152,23 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
     )
       await ctx.enqueue(replay.id);
     return { jobId: replay.id };
+  }
+  // A partial reimport can expire or be undone, releasing the unique
+  // fingerprint. The earlier completed selection still owns its live rows.
+  const completed =
+    replay?.status === "complete"
+      ? replay
+      : await db
+          .prepare(
+            `SELECT id FROM budget_jobs WHERE kind='import' AND generation=?
+       AND status='complete' AND json_extract(payload,'$.completedFingerprint')=?
+       ORDER BY rowid DESC LIMIT 1`,
+          )
+          .bind(generation, fingerprint)
+          .first<{ id: string }>();
+  if (completed) {
+    rows = await missingRows(db, data, completed.id, result);
+    if (!rows.length) return { jobId: completed.id };
   }
   const legacy = await legacyExport(db, result);
   const id = crypto.randomUUID();
@@ -165,7 +188,7 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
     if (replay) {
       const release =
         replay.status === "complete"
-          ? "fingerprint=NULL"
+          ? "payload=json_set(payload,'$.completedFingerprint',fingerprint),fingerprint=NULL"
           : "fingerprint=NULL,status='cancelled',payload='{}',generation=?";
       batch.push(
         db
