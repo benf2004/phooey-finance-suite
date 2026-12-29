@@ -929,7 +929,7 @@ private struct StatementRow: View {
             Text("\(dayLabel(item["date"].string)) · \(store.account(item["accountId"].string)["name"].string)")
             if !item["categoryId"].isNull { Text(store.category(item["categoryId"].string)["name"].string) }
             if !item["note"].string.isEmpty { Text(item["note"].string) }
-            if !item["tags"].array.isEmpty { Text(item["tags"].array.map(\.string).joined(separator: ", ")) }
+            TagChips(names: item["tags"].array.map(\.string))
         }.font(.subheadline)
     }
 }

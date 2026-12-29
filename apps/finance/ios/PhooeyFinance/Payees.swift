@@ -62,7 +62,7 @@ private struct Rule: Identifiable, Decodable {
 
     func effects(_ categories: [Option]) -> String {
         let category = categories.first { $0.id == category_id }?.name ?? ""
-        return [set_payee ?? "", category, tags?.joined(separator: ", ") ?? ""]
+        return [set_payee ?? "", category]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -71,10 +71,10 @@ private struct HistoryMatch: Identifiable, Decodable {
     let id: String, revision: Int, description: String, amount: Int, currency: String
     let posted: String?, before: String?, after: String?, payee: String?
     var ref: [String: Any] { ["id": id, "revision": revision] }
-    func item(effect: String) -> PayeeHistoryItem {
+    func item(effect: String, tags: [String] = []) -> PayeeHistoryItem {
         PayeeHistoryItem(
             id: id, before: before ?? payee ?? description, after: after ?? effect,
-            detail: [posted, money(amount, currency)].compactMap { $0 }.joined(separator: " · "))
+            detail: [posted, money(amount, currency)].compactMap { $0 }.joined(separator: " · "), tags: tags)
     }
 }
 
@@ -97,6 +97,13 @@ private struct Catalog {
     let payees: [Payee], names: [BankName], categories: [Option], accounts: [Option], rules: [Rule]
     let records: [PayeeRecord]
 
+    func tagSource(_ session: WorkspaceSession) -> TagSource {
+        TagSource(limit: 20, length: 50) {
+            let transactions: [String] = (try? await session.get("api/tags")) ?? []
+            return transactions + payees.flatMap(\.tags) + rules.flatMap { $0.tags ?? [] }
+        }
+    }
+
     @MainActor init(session: WorkspaceSession) async throws {
         let payees: [Payee] = try await session.get("api/payees")
         let names: [BankName] = try await session.get("api/payee-names")
@@ -111,9 +118,8 @@ private struct Catalog {
         let groups = Dictionary(grouping: names, by: \.payeeId)
         let saved = payees.map { payee in
             let rows = groups[payee.id] ?? []
-            let defaults = [categories.first { $0.id == payee.category_id }?.name ?? "", payee.tags.joined(separator: ", ")]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-            return PayeeRecord(id: payee.id, name: payee.name, aliases: payee.aliases, defaults: defaults,
+            let defaults = categories.first { $0.id == payee.category_id }?.name ?? ""
+            return PayeeRecord(id: payee.id, name: payee.name, aliases: payee.aliases, defaults: defaults, tags: payee.tags,
                                uses: rows.reduce(0) { $0 + $1.uses }, last: rows.map(\.last).max() ?? "",
                                saved: payee.ignored != true, ignored: payee.ignored == true)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -224,7 +230,6 @@ struct EntryPayeeEditor: View {
 
 private extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var tags: [String] { components(separatedBy: ",").map(\.trimmed).filter { !$0.isEmpty } }
 }
 
 private struct SavedPayeeChoices: View {
@@ -260,7 +265,6 @@ private struct FinancePayeeEditor: View {
     @ViewState private var target: String
     @ViewState private var item: Payee
     @ViewState private var rows: [PayeeAlias]
-    @ViewState private var tags: String
     @ViewState private var remember: Bool
     @ViewState private var selection = HistorySelection(limit: 500)
     @ViewState private var preview: Preview?
@@ -283,7 +287,6 @@ private struct FinancePayeeEditor: View {
         _target = ViewState(initialValue: saved.revision == 0 ? "" : saved.id)
         _item = ViewState(initialValue: saved)
         _rows = ViewState(initialValue: aliases)
-        _tags = ViewState(initialValue: saved.tags.joined(separator: ", "))
         _remember = ViewState(initialValue: entry == nil)
     }
 
@@ -293,7 +296,6 @@ private struct FinancePayeeEditor: View {
         let aliases = rows.filter { item.revision != 0 || $0.key != PayeeAlias(text: value.name).key }
         value.aliases = aliases.labels
         value.aliasModes = aliases.modes
-        if tags != item.tags.joined(separator: ", ") { value.tags = tags.tags }
         var result = value.change
         if !merging.isEmpty { result["merge"] = merging.filter { $0.id != value.id }.map(\.ref) }
         return result
@@ -336,7 +338,6 @@ private struct FinancePayeeEditor: View {
                             item = catalog.payees.first { $0.id == target } ?? Payee()
                             rows = item.rows
                             rows.addNames(observed, excluding: item.name)
-                            tags = item.tags.joined(separator: ", ")
                         }
                     }
                     if observed.isEmpty || target.isEmpty { NamedField("Preferred name", text: $item.name, hint: "Required") }
@@ -361,7 +362,7 @@ private struct FinancePayeeEditor: View {
                             Text("None").tag(String?.none)
                             ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
                         }.pickerStyle(.navigationLink)
-                        NamedField("Tags", text: $tags, hint: "Comma-separated")
+                        TagField(selection: $item.tags, source: catalog.tagSource(session))
                         NamedField("Website", text: $item.domain)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
@@ -452,8 +453,11 @@ private struct RulesScreen: View {
                                 Text(rule.name).fontWeight(.medium)
                                 Text("\(rule.enabled == 0 ? "Paused · " : "")Priority \(rule.priority) · \(rule.pattern)")
                                     .font(.subheadline).foregroundStyle(.secondary)
-                                Label(rule.effects(data.categories), systemImage: "arrow.turn.down.right")
-                                    .font(.subheadline)
+                                let effect = rule.effects(data.categories)
+                                if !effect.isEmpty {
+                                    Label(effect, systemImage: "arrow.turn.down.right").font(.subheadline)
+                                }
+                                TagChips(names: rule.tags ?? [])
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
@@ -554,7 +558,6 @@ private struct RuleEditor: View {
     @ViewState private var rule: Rule
     @ViewState private var minimum: String
     @ViewState private var maximum: String
-    @ViewState private var tags: String
     @ViewState private var payee: String
     @ViewState private var priority: String
     @ViewState private var createPayee = false
@@ -573,7 +576,6 @@ private struct RuleEditor: View {
         _rule = ViewState(initialValue: initial)
         _minimum = ViewState(initialValue: initial.min_amount.map { (Decimal($0) / 100).description } ?? "")
         _maximum = ViewState(initialValue: initial.max_amount.map { (Decimal($0) / 100).description } ?? "")
-        _tags = ViewState(initialValue: initial.tags?.joined(separator: ", ") ?? "")
         _payee = ViewState(initialValue: initial.set_payee ?? "")
         _priority = ViewState(initialValue: String(initial.priority))
     }
@@ -623,11 +625,12 @@ private struct RuleEditor: View {
                         Text("Unchanged").tag(String?.none)
                         ForEach(catalog.categories) { Text($0.name).tag(Optional($0.id)) }
                     }.pickerStyle(.navigationLink)
-                    NamedField("Tags", text: $tags, hint: "Comma-separated")
+                    TagField(selection: Binding(get: { rule.tags ?? [] }, set: { rule.tags = $0 }),
+                             source: catalog.tagSource(session))
                 } header: {
                     Text("Apply changes")
                 } footer: {
-                    if payee.trimmed.isEmpty && rule.category_id == nil && tags.tags.isEmpty {
+                    if payee.trimmed.isEmpty && rule.category_id == nil && (rule.tags ?? []).isEmpty {
                         Text("Set a payee, category or tag.")
                     }
                 }
@@ -643,7 +646,7 @@ private struct RuleEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }.disabled(rule.name.trimmed.isEmpty || rule.pattern.trimmed.isEmpty ||
-                        (payee.trimmed.isEmpty && rule.category_id == nil && tags.tags.isEmpty))
+                        (payee.trimmed.isEmpty && rule.category_id == nil && (rule.tags ?? []).isEmpty))
                 }
             }.disabled(busy)
             .confirmationDialog("Delete “\(savedName)”?", isPresented: $deleting, titleVisibility: .visible) {
@@ -678,7 +681,6 @@ private struct RuleEditor: View {
                     rule.priority = number
                     rule.min_amount = try amount(minimum)
                     rule.max_amount = try amount(maximum)
-                    if tags != rule.tags?.joined(separator: ", ") { rule.tags = tags.tags }
                     rule.set_payee = payee.trimmed
                     var fields = rule.change
                     if createPayee && canCreatePayee { fields["create_payee"] = true }
@@ -705,13 +707,16 @@ private struct RulePreview: View {
         let effect = rule.effects(catalog.categories)
         NavigationStack {
             Form {
-                LabeledContent(rule.name, value: effect)
+                VStack(alignment: .leading, spacing: 6) {
+                    LabeledContent(rule.name, value: effect)
+                    TagChips(names: rule.tags ?? [])
+                }
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ledgerRust)
                 }
                 if let result {
                     if result.limited == true { Text("Only the latest 5,000 eligible transactions were checked.") }
-                    PayeeHistory(matches: result.matches.map { $0.item(effect: effect) },
+                    PayeeHistory(matches: result.matches.map { $0.item(effect: effect, tags: rule.tags ?? []) },
                                  selection: $selection, applyingRule: true)
                 } else if error == nil { ProgressView("Checking past transactions") }
             }

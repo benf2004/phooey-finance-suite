@@ -1,6 +1,6 @@
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import type { Data, Transaction } from "../model";
-import { parseTags } from "../server/categorization";
+import { cleanList, parseTags } from "../server/categorization";
 import { pathAt } from "../planning";
 import { parseCurrency, inputFor } from "../currency";
 import { entrySchema } from "../server/ledger";
@@ -141,7 +141,9 @@ export function lockedCell(t: Transaction | undefined, key: Column) {
 export function rowFromDraft(
   data: Data,
   original: Transaction | undefined,
-  values: Partial<Record<Column, string>>,
+  values: Partial<Record<Exclude<Column, "tags">, string>> & {
+    tags?: string | string[];
+  },
   today: string,
   accountId?: string,
 ): Transaction {
@@ -167,7 +169,9 @@ export function rowFromDraft(
       throw Error(
         headings[key] + " is protected. Review the linked transaction.",
       );
-    changes[key] = values[key]?.trim();
+    const value = values[key];
+    if (Array.isArray(value)) t.tags = cleanList(value);
+    else changes[key] = value?.trim();
   }
   const unique = (choices: { id: string }[], label: string) => {
     if (choices.length !== 1)

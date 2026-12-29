@@ -428,6 +428,13 @@ describe("Spreadsheet", () => {
     expect(() => rowFromDraft(d, purchase, { type: "Transfer" }, day)).toThrow(
       /both accounts/,
     );
+    const tags = ["Travel, work", "Weekend"];
+    expect(rowFromDraft(d, bank, { tags }, day).tags).toEqual(tags);
+    expect(rowFromDraft(d, bank, { tags: [] }, day).tags).toEqual([]);
+    expect(rowFromDraft(d, bank, { tags: "Trip, Work" }, day).tags).toEqual([
+      "Trip",
+      "Work",
+    ]);
     const value = rowFromDraft(d, bank, { payee: "Correction" }, day);
     applyLedger(d, { kind: "editRows", rows: [value], label: "Payee" });
     expect(d.transactions[0]).toMatchObject({

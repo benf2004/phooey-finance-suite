@@ -154,6 +154,7 @@ struct PayeeHistoryItem: Identifiable {
     var before: String
     var after: String
     var detail: String
+    var tags = [String]()
 }
 
 // Track the user's choices independently of the current result set. A name can
@@ -225,7 +226,12 @@ struct PayeeHistory: View {
                                     Image(systemName: selected.contains(row.id) ? "checkmark.circle.fill" : "circle")
                                         .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 5) {
-                                        PayeeExample(original: row.before, name: row.after)
+                                        if row.after.isEmpty {
+                                            Text(row.before).font(.subheadline)
+                                        } else {
+                                            PayeeExample(original: row.before, name: row.after)
+                                        }
+                                        TagChips(names: row.tags)
                                         Text(row.detail).font(.footnote).foregroundStyle(.secondary)
                                     }.foregroundStyle(.primary)
                                 }
@@ -267,6 +273,7 @@ struct PayeeRecord: Identifiable {
     var name: String
     var aliases: [String] = []
     var defaults = ""
+    var tags = [String]()
     var uses = 0
     var last = ""
     var saved = false
@@ -373,6 +380,7 @@ struct PayeeDirectory<Header: View, Icon: View>: View {
                                     ? ["Saved", row.detail].filter { !$0.isEmpty }.joined(separator: " · ") : row.detail
                                 if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
                                 if !row.defaults.isEmpty { Text(row.defaults).font(.footnote).foregroundStyle(.secondary) }
+                                TagChips(names: row.tags)
                             }
                         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(selection.contains(row.id) ? .isSelected : [])

@@ -20,7 +20,6 @@ struct TransactionEditor: View {
     @State private var initialFields: JSON = .null
     @State private var originalKind = ""
     @State private var original = ""
-    @State private var tags = ""
     @State private var template = ""
     @State private var toAccount = ""
     @State private var parts = [JSON]()
@@ -38,6 +37,7 @@ struct TransactionEditor: View {
     @State private var expanded = false
     @State private var showNote = false
     @State private var showTags = false
+    @State private var choosingTags = false
     @State private var matches = [JSON]()
     @State private var matchError: String?
     @State private var addingAccount = false
@@ -63,7 +63,7 @@ struct TransactionEditor: View {
         entry != nil && (chosenLeg != nil || (transfer && originalKind != "transfer"))
     }
     private var fields: JSON {
-        [draft, .string(amount), .string(received), .string(original), .string(tags), .string(template),
+        [draft, .string(amount), .string(received), .string(original), .string(template),
          .string(refund), .array(parts), .array(payments), .bool(addPayee)]
     }
     private var changedFields: Bool {
@@ -180,6 +180,9 @@ struct TransactionEditor: View {
             }
         }
         .presentationBackground(Color.budgetCanvas)
+        .sheet(isPresented: $choosingTags) {
+            TagPicker(selection: $draft.ledgerTags(), source: store.tagSource)
+        }
         .task(id: previewQuery) {
             if !previewQuery.isNull {
                 await BudgetPayeePreview.load(store, payee: remembered, except: entry?.id ?? "", into: $preview)
@@ -566,35 +569,6 @@ struct TransactionEditor: View {
         }
     }
 
-    private var tagFields: some View {
-        Group {
-            LedgerField("Tags", $tags, hint: "Separate with commas")
-            if !store.data["tags"].array.isEmpty {
-                DisclosureGroup("Saved Tags") {
-                    ForEach(store.data["tags"].array) { tag in
-                        let name = tag["name"].string
-                        let included = Ledger.splitTags(tags).contains { $0.lowercased() == name.lowercased() }
-                        Button {
-                            var values = Ledger.splitTags(tags)
-                            if included {
-                                values.removeAll { $0.lowercased() == name.lowercased() }
-                            } else {
-                                values.append(name)
-                            }
-                            tags = values.joined(separator: ", ")
-                        } label: {
-                            HStack {
-                                Text(name).foregroundStyle(.primary)
-                                Spacer()
-                                if included { Image(systemName: "checkmark") }
-                            }.frame(minHeight: 44).contentShape(Rectangle())
-                        }.accessibilityAddTraits(included ? .isSelected : [])
-                    }
-                }
-            }
-        }
-    }
-
     private var payeeNames: [String] {
         let saved = store.data["payees"].array
         let names = saved.map { $0["name"].string }
@@ -621,6 +595,7 @@ struct TransactionEditor: View {
             }.accessibilityIdentifier("transaction.noteToggle")
             let addTags = Button {
                 showTags = true
+                choosingTags = true
             } label: {
                 Label("Add Tags", systemImage: "tag").frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("transaction.tagsToggle")
@@ -639,7 +614,9 @@ struct TransactionEditor: View {
                 } else {
                     addNote
                 }
-                if showTags { tagFields } else { addTags }
+                if showTags {
+                    TagField(selection: $draft.ledgerTags(), source: store.tagSource)
+                } else { addTags }
             }
         }
     }
@@ -668,7 +645,7 @@ struct TransactionEditor: View {
                     LedgerField("Amount", $part.ledgerString("input"), hint: currency, keyboard: .decimalPad)
                         .accessibilityIdentifier("transaction.splitAmount.\(number)")
                     amountWarning(part["input"].string, in: currency)
-                    LedgerField("Tags", $part.ledgerString("tagText"))
+                    TagField(selection: $part.ledgerTags(), source: store.tagSource)
                     TextField("Note", text: $part.ledgerString("note"))
                     if total > sum(parts) {
                         Button("Use Remainder") {
@@ -851,11 +828,10 @@ struct TransactionEditor: View {
         }
         draft = value
         amount = value["amount"].isNull ? "" : moneyText(abs(value["amount"].int), currency)
-        tags = value["tags"].ledgerText
         let showFields = preferenceValue(store, "fields") == "show"
         expanded = showFields || value["excluded"].bool || !value["originalCurrency"].string.isEmpty
         showNote = showFields || !value["note"].string.isEmpty
-        showTags = showFields || !tags.isEmpty
+        showTags = showFields || !value["tags"].array.isEmpty
         received = ""
         template = ""
         toAccount = ""
@@ -875,7 +851,6 @@ struct TransactionEditor: View {
             var result = p
             result["id"] = .string(newID())
             result["input"] = .string(moneyText(abs(p["amount"].int), currency))
-            result["tagText"] = .string(p["tags"].ledgerText)
             return result
         }
         initialFields = fields
@@ -903,7 +878,7 @@ struct TransactionEditor: View {
         let sign = kind == "expense" || (transfer && draft["amount"].int < 0) ? -1 : 1
         value["amount"] = .int(sign * units)
         value["type"] = .string(kind == "refund" ? "expense" : kind)
-        value["tags"] = .array(Ledger.splitTags(tags).map(JSON.string))
+        if value["tags"].isNull { value["tags"] = [] }
         for key in ["refundOf", "refundSplit", "originalAmount", "splits"] { value.remove(key) }
         if transfer || !parts.isEmpty || value["categoryId"].isNull { value.remove("categoryId") }
         if !value["originalCurrency"].isNull {
@@ -924,8 +899,7 @@ struct TransactionEditor: View {
                     let units = try Ledger.amount(part["input"].string, currency: currency)
                     var split: JSON = ["amount": .int(units * sign), "categoryId": part["categoryId"]]
                     split.ledgerSet("note", part["note"].string)
-                    let tags = Ledger.splitTags(part["tagText"].string)
-                    if !tags.isEmpty { split["tags"] = .array(tags.map(JSON.string)) }
+                    if !part["tags"].array.isEmpty { split["tags"] = part["tags"] }
                     return split
                 })
         }

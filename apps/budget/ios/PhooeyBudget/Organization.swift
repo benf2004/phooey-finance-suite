@@ -135,7 +135,6 @@ private struct CategoryEditor: View {
     @Environment(\.dismiss) private var dismiss
     let initial: JSON
     @State private var item: JSON
-    @State private var tags: String
     private let period: String
     @State private var replacement = ""
     @State private var confirming = false
@@ -145,7 +144,6 @@ private struct CategoryEditor: View {
         var value = initial
         value.ledgerSet("parentId", initial.parent(on: start))
         _item = State(initialValue: value)
-        _tags = State(initialValue: value["defaultTags"].ledgerText)
         period = start
     }
     private var existing: Bool { !initial["name"].string.isEmpty }
@@ -157,10 +155,10 @@ private struct CategoryEditor: View {
         let appearance = store.categoryAppearance(item, on: period, draft: true)
         return LedgerForm(
             title: existing ? "Category" : "Add Category", disabled: item["name"].string.ledgerTrim.isEmpty,
-            draft: [item, .strings(tags, period, replacement)],
+            draft: [item, .strings(period, replacement)],
             action: {
                 var value = item
-                value["defaultTags"] = .array(Ledger.splitTags(tags).map(JSON.string))
+                if value["defaultTags"].isNull { value["defaultTags"] = [] }
                 try await store.save(["kind": "category", "value": value, "effective": .string(period)])
             }
         ) {
@@ -171,7 +169,7 @@ private struct CategoryEditor: View {
                 }
                 LedgerChooser(
                     title: "Parent", selection: $item.ledgerString("parentId"), choices: choices, empty: "Top level")
-                LedgerField("Default tags", $tags, hint: "Separate with commas")
+                TagField(title: "Default tags", selection: $item.ledgerTags("defaultTags"), source: store.tagSource)
             } footer: {
                 if existing && item["parentId"].string != initial.parent(on: period) {
                     Text("This move applies from the start of the current budget period. Earlier periods keep the previous parent.")
@@ -301,11 +299,10 @@ private struct PayeeLibrary: View {
                 let directory = try store.evaluate("payeeDirectory", [store.data]).array
                 records = directory.map { row in
                     let item = row["saved"]
-                    let defaults = [store.category(item["categoryId"].string)["name"].string, item["tags"].ledgerText]
-                        .filter { !$0.isEmpty }.joined(separator: " · ")
+                    let defaults = store.category(item["categoryId"].string)["name"].string
                     return PayeeRecord(
                         id: row["key"].string, name: row["name"].string, aliases: item["aliases"].array.map(\.string),
-                        defaults: defaults, uses: row["uses"].int, last: row["last"].string,
+                        defaults: defaults, tags: item["tags"].array.map(\.string), uses: row["uses"].int, last: row["last"].string,
                         saved: !item.isNull, ignored: row["ignored"].bool,
                         transactionNames: row["names"].array.map(\.string), transactionIDs: row["history"].array.map(\.string),
                         transferOnly: row["transferOnly"].bool)
@@ -423,7 +420,6 @@ private struct PayeeEditor: View {
     @State private var item: JSON
     @State private var preparingIcon = false
     @State private var aliases: [PayeeAlias]
-    @State private var tags: String
     @State private var destination = ""
     @State private var target = ""
     @State private var confirming = false
@@ -440,13 +436,11 @@ private struct PayeeEditor: View {
         var rows = initial.payeeAliases
         rows.addNames(initial["observed"].array.map(\.string), excluding: "")
         _aliases = State(initialValue: rows)
-        _tags = State(initialValue: initial["tags"].ledgerText)
     }
     private var existing: Bool { !initial["name"].string.isEmpty }
     private var value: JSON {
         var value = item
         value.setAliases(aliases.filter { existing || $0.key != PayeeAlias(text: item["name"].string).key })
-        if tags != item["tags"].ledgerText { value["tags"] = .array(Ledger.splitTags(tags).map(JSON.string)) }
         value["domain"] = .string(item["domain"].string)
         return value
     }
@@ -468,7 +462,6 @@ private struct PayeeEditor: View {
                     item = store.data["payees"].array.first(where: { $0.id == target }) ?? ["id": initial["id"]]
                     aliases = item.payeeAliases
                     aliases.addNames(initial["observed"].array.map(\.string), excluding: item["name"].string)
-                    tags = item["tags"].ledgerText
                 }
             }
             if target.isEmpty { TextField("Preferred name", text: $item.ledgerString("name"), axis: .vertical) }
@@ -507,7 +500,7 @@ private struct PayeeEditor: View {
                     LedgerChooser(
                         title: "Category", selection: $item.ledgerString("categoryId"),
                         choices: Ledger.categories(store.data["categories"].array, date: store.today))
-                    LedgerField("Tags", $tags, hint: "Separate with commas")
+                    TagField(selection: $item.ledgerTags(), source: store.tagSource)
                     LedgerField("Location", $item.ledgerString("location"))
                     LedgerField("Website", $item.ledgerString("domain"), hint: "example.com or paste a URL", keyboard: .URL)
                     BudgetIconEditor(name: store.data["payees"].array.first(where: { $0.id == item.id })?["name"].string ?? "",
@@ -553,23 +546,33 @@ private struct PayeeEditor: View {
     }
 }
 
+extension BudgetStore {
+    var tagSource: TagSource {
+        TagSource(limit: 100, length: 70) { self.tagLibrary.map { $0["name"].string } }
+    }
+
+    fileprivate var tagLibrary: [JSON] {
+        let saved = data["tags"].array
+        var keys = Set(saved.map { $0["name"].string.lowercased() })
+        let rows = data["transactions"].array
+        let observed =
+            (rows + rows.flatMap { $0["splits"].array } + data["rules"].array + data["payees"].array)
+            .flatMap { $0["tags"].array }
+        let defaults = data["categories"].array.flatMap { $0["defaultTags"].array }
+        let extra: [JSON] = (observed + defaults).compactMap { tag in
+            guard keys.insert(tag.string.lowercased()).inserted else { return nil }
+            return ["id": tag, "name": tag, "observed": true]
+        }
+        return saved + extra
+    }
+}
+
 private struct TagLibrary: View {
     @Environment(BudgetStore.self) private var store
     @State private var selected: JSON?
     @State private var search = ""
     private var list: [JSON] {
-        let saved = store.data["tags"].array
-        var keys = Set(saved.map { $0["name"].string.lowercased() })
-        let rows = store.data["transactions"].array
-        let observed =
-            (rows + rows.flatMap { $0["splits"].array } + store.data["rules"].array + store.data["payees"].array)
-            .flatMap { $0["tags"].array }
-        let defaults = store.data["categories"].array.flatMap { $0["defaultTags"].array }
-        let extra: [JSON] = (observed + defaults).compactMap { tag in
-            guard keys.insert(tag.string.lowercased()).inserted else { return nil }
-            return ["id": tag, "name": tag, "observed": true]
-        }
-        return (saved + extra).filter { search.isEmpty || $0["name"].string.localizedCaseInsensitiveContains(search) }
+        store.tagLibrary.filter { search.isEmpty || $0["name"].string.localizedCaseInsensitiveContains(search) }
             .sorted { $0["name"].string.localizedStandardCompare($1["name"].string) == .orderedAscending }
     }
     var body: some View {
@@ -653,7 +656,6 @@ private struct RuleLibrary: View {
     private func effects(_ rule: JSON) -> String {
         var parts = [
             store.category(rule["categoryId"].string)["name"].string, rule["setPayee"].string, rule["setNote"].string,
-            rule["tags"].ledgerText,
         ]
         if !rule["exclude"].isNull { parts.append(rule["exclude"].bool ? "Exclude" : "Include") }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -661,7 +663,7 @@ private struct RuleLibrary: View {
     var body: some View {
         let rules = ordered
         let visible = rules.filter {
-            search.isEmpty || (summary($0) + " " + effects($0)).localizedCaseInsensitiveContains(search)
+            search.isEmpty || (summary($0) + " " + effects($0) + " " + $0["tags"].ledgerText).localizedCaseInsensitiveContains(search)
         }
         List {
             Section {
@@ -673,8 +675,12 @@ private struct RuleLibrary: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 if rule["paused"].bool { Label("Paused", systemImage: "pause.circle").font(.caption) }
                                 Text(summary(rule)).fontWeight(.medium)
-                                Label(effects(rule), systemImage: "arrow.turn.down.right").font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                let effect = effects(rule)
+                                if !effect.isEmpty {
+                                    Label(effect, systemImage: "arrow.turn.down.right").font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                TagChips(names: rule["tags"].array.map(\.string))
                             }
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -735,7 +741,6 @@ private struct RuleEditor: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var item: JSON
-    @State private var tags: String
     @State private var createPayee = false
     @State private var choosingPayee = false
     @State private var payeeSearch = ""
@@ -752,7 +757,6 @@ private struct RuleEditor: View {
     @State private var error: String?
     init(initial: JSON) {
         _item = State(initialValue: initial)
-        _tags = State(initialValue: initial["tags"].ledgerText)
         _day = State(initialValue: initial["day"].isNull ? "" : String(initial["day"].int))
     }
     private var existing: Bool { store.data["rules"].array.contains { $0.id == item.id } }
@@ -762,7 +766,7 @@ private struct RuleEditor: View {
     }
     var body: some View {
         LedgerForm(title: existing ? "Rule" : "Add Rule",
-                   draft: [item, .strings(tags, minimum, maximum, day)], action: save) {
+                   draft: [item, .strings(minimum, maximum, day)], action: save) {
             Group {
                 conditions
                 effects
@@ -839,7 +843,7 @@ private struct RuleEditor: View {
                 Button("Choose Saved Payee") { choosingPayee = true }
             }
             if canCreatePayee { Toggle("Save as New Payee", isOn: $createPayee) }
-            LedgerField("Add tags", $tags, hint: "Separate with commas")
+            TagField(title: "Tags to add", selection: $item.ledgerTags(), source: store.tagSource)
             TextField("Set note", text: $item.ledgerString("setNote"), axis: .vertical)
             Picker(
                 "Budget",
@@ -859,7 +863,6 @@ private struct RuleEditor: View {
         var value = item
         value["match"] = .string(item["match"].string)
         value["categoryId"] = .string(item["categoryId"].string)
-        if tags != item["tags"].ledgerText { value["tags"] = .array(Ledger.splitTags(tags).map(JSON.string)) }
         value.remove("day")
         if !day.isEmpty {
             guard let number = Int(day), (1...31).contains(number) else {
@@ -928,8 +931,9 @@ private struct RulePreview: View {
                             VStack(alignment: .leading) {
                                 Text(field.capitalized).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                                 TransactionRow(entry: change[field])
+                                TagChips(names: change[field]["tags"].array.map(\.string))
                                 let extras = [
-                                    change[field]["tags"].ledgerText, change[field]["note"].string,
+                                    change[field]["note"].string,
                                     change[field]["location"].string,
                                 ]
                                 .filter { !$0.isEmpty }.joined(separator: " · ")

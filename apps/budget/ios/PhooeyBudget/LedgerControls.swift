@@ -33,12 +33,6 @@ enum Ledger {
         "cash": "wallet.bifold.fill", "credit": "creditcard.fill", "asset": "building.columns.fill", "loan": "percent",
     ]
     static let accountColors: [String: Color] = ["cash": .blue, "credit": .purple, "asset": .teal, "loan": .orange]
-    static func splitTags(_ value: String) -> [String] {
-        var seen = Set<String>()
-        return value.components(separatedBy: ",").map(\.ledgerTrim).filter {
-            !$0.isEmpty && seen.insert($0.lowercased()).inserted
-        }
-    }
     static func color(_ hex: String) -> Color? {
         guard hex.count == 7, let rgb = Int(hex.dropFirst(), radix: 16) else { return nil }
         return Color(red: Double(rgb >> 16) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
@@ -330,6 +324,11 @@ extension Ledger {
 }
 
 extension Binding where Value == JSON {
+    func ledgerTags(_ key: String = "tags") -> Binding<[String]> {
+        Binding<[String]>(
+            get: { wrappedValue[key].array.map(\.string) },
+            set: { wrappedValue[key] = .array($0.map(JSON.string)) })
+    }
     func ledgerString(_ key: String) -> Binding<String> {
         Binding<String>(
             get: { wrappedValue[key].string },

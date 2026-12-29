@@ -231,17 +231,27 @@ struct LedgerSpreadsheet: View {
                     }
                     if !range && !readOnly { editing = slot }
                 } label: {
-                    Text(text.isEmpty ? "—" : text)
-                        .lineLimit(1)
-                        .monospacedDigit()
-                        .foregroundStyle(readOnly || text.isEmpty ? Color.secondary : Color.primary)
-                        .padding(.horizontal, 8)
-                        .frame(
-                            width: key.width * scale, height: 48 * scale, alignment: key.number ? .trailing : .leading
-                        )
-                        .background(highlighted(slot) ? Color.accentColor.opacity(0.14) : .clear)
-                        .overlay(alignment: .leading) { Divider() }
-                        .contentShape(Rectangle())
+                    Group {
+                        if key == .tags, let first = row["tags"].array.first {
+                            HStack(spacing: 4) {
+                                Text(verbatim: first.string).tagChipStyle()
+                                let extra = row["tags"].array.count - 1
+                                if extra > 0 { Text("+\(extra)").font(.footnote).fixedSize() }
+                            }
+                        } else {
+                            Text(text.isEmpty ? "—" : text)
+                        }
+                    }
+                    .lineLimit(1)
+                    .monospacedDigit()
+                    .foregroundStyle(readOnly || text.isEmpty ? Color.secondary : Color.primary)
+                    .padding(.horizontal, 8)
+                    .frame(
+                        width: key.width * scale, height: 48 * scale, alignment: key.number ? .trailing : .leading
+                    )
+                    .background(highlighted(slot) ? Color.accentColor.opacity(0.14) : .clear)
+                    .overlay(alignment: .leading) { Divider() }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(offset + index + 1), \(key.title), \(text)")
@@ -365,26 +375,32 @@ private struct CellEditor: View {
     let row: JSON
     let column: LedgerColumn
     @State private var value: String
+    @State private var tags: [String]
+    private var draft: JSON { column == .tags ? .array(tags.map(JSON.string)) : .string(value) }
+
     init(row: JSON, column: LedgerColumn, text: String) {
         self.row = row
         self.column = column
         _value = State(initialValue: text)
+        _tags = State(initialValue: row["tags"].array.map(\.string))
     }
     var body: some View {
         LedgerForm(
-            title: column.title, draft: .string(value),
+            title: column.title, draft: draft,
             action: {
                 guard store.data["transactions"].array.first(where: { $0.id == row.id }) == row else {
                     throw BudgetFailure("This transaction changed. Open the latest row and try again.")
                 }
-                let patch = JSON.object([column.rawValue: .string(value)])
+                let patch = JSON.object([column.rawValue: draft])
                 let updated = try store.evaluate("rowFromDraft", [store.data, row, patch, .string(store.today)])
                 try await store.save(["kind": "editRows", "label": .string("Edit " + column.title), "rows": [updated]])
             }
         ) {
             Section {
                 TransactionRow(entry: row)
-                if column == .date {
+                if column == .tags {
+                    TagField(selection: $tags, source: store.tagSource)
+                } else if column == .date {
                     DatePicker(
                         "Date", selection: Binding(get: { dayDate(value) }, set: { value = isoDay($0) }),
                         displayedComponents: .date)

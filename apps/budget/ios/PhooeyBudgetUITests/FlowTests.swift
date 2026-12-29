@@ -175,12 +175,52 @@ extension FlowTests {
         capture("Entry")
         reveal(tags, in: app)
         tap(tags)
+        tap(app.buttons["Add Weekend"])
+        let input = app.textFields["tags.input"].firstMatch
+        tap(input)
+        input.typeText("Road trip\n")
+        XCTAssertTrue(app.buttons["Remove Road trip"].waitForExistence(timeout: 5))
+        capture("TagPicker")
+        tap(app.buttons["tags.done"])
         XCTAssertTrue(tags.waitForNonExistence(timeout: 4))
+        let remove = app.buttons["Remove Weekend"].firstMatch
+        reveal(remove, in: app)
+        capture("TransactionTags")
+        tap(remove)
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Remove Road trip"].exists)
         XCTAssertTrue(note.exists)
         tap(note)
         XCTAssertTrue(note.waitForNonExistence(timeout: 4))
         XCTAssertTrue(app.textFields["transaction.note"].firstMatch.exists ||
                       app.textViews["transaction.note"].firstMatch.exists)
+    }
+
+    func testEditTagsAndSaveWithLargeText() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-destination", "accounts", "-budgetAppearance", "dark",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
+        ]
+        app.openHousehold()
+        tap(app.buttons["accounts.transactions"])
+        tap(app.buttons["transactions.row.recent0"])
+        tap(app.buttons["transaction.edit"])
+        let choose = app.buttons["Choose tags"].firstMatch
+        reveal(choose, in: app)
+        tap(choose)
+        tap(app.buttons["Remove Essentials"])
+        tap(app.buttons["Add Essentials"])
+        tap(app.buttons["Add Weekend"])
+        XCTAssertTrue(app.buttons["Remove Essentials"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Remove Weekend"].exists)
+        capture("LargeTags")
+        tap(app.buttons["tags.done"])
+        tap(app.navigationBars.buttons["Save"])
+        XCTAssertTrue(app.staticTexts["Weekend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Essentials"].exists)
+        capture("SavedTags")
     }
 
     func testCategoryOrderMenu() {

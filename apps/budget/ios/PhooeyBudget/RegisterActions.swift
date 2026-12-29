@@ -6,7 +6,7 @@ struct BatchEdit: View {
     let onSave: () -> Void
     @State private var category = ""
     @State private var payee = ""
-    @State private var tags = ""
+    @State private var tags = [String]()
     @State private var group = ""
     @State private var clear = false
     @State private var visibility = ""
@@ -15,7 +15,7 @@ struct BatchEdit: View {
     }
     private var protectedRows: Bool { rows.contains { !$0["transferId"].isNull } }
     private var empty: Bool {
-        !clear && [category, payee, tags, group, visibility].allSatisfy { $0.ledgerTrim.isEmpty }
+        !clear && tags.isEmpty && [category, payee, group, visibility].allSatisfy { $0.ledgerTrim.isEmpty }
     }
     var body: some View {
         LedgerForm(
@@ -32,7 +32,7 @@ struct BatchEdit: View {
                     )
                     .disabled(!canCategorize)
                     LedgerField("Payee", $payee, hint: "Unchanged")
-                    LedgerField("Add tags", $tags, hint: "Separate with commas")
+                    TagField(title: "Tags to add", selection: $tags, source: store.tagSource)
                     LedgerField("Group", $group, hint: "Unchanged").disabled(clear)
                     Toggle("Remove from Groups", isOn: $clear)
                     Picker("Budget", selection: $visibility) {
@@ -55,8 +55,8 @@ struct BatchEdit: View {
             if !category.isEmpty { row["categoryId"] = .string(category) }
             if !payee.ledgerTrim.isEmpty { row.ledgerSet("payee", payee) }
             if clear { row.remove("groupId") } else if !group.ledgerTrim.isEmpty { row.ledgerSet("groupId", group) }
-            if !tags.ledgerTrim.isEmpty {
-                row["tags"] = .array(Ledger.splitTags(row["tags"].ledgerText + "," + tags).map(JSON.string))
+            if !tags.isEmpty {
+                row["tags"] = .array(TagNames.unique(row["tags"].array.map(\.string) + tags).map(JSON.string))
             }
             if !visibility.isEmpty { row["excluded"] = .bool(visibility == "exclude") }
             return row

@@ -296,7 +296,12 @@ struct TransactionDetail: View {
                         "Original amount", value: store.money(row["originalAmount"].int, row["originalCurrency"].string)
                     )
                 }
-                if !row["tags"].array.isEmpty { detailField("Tags", value: row["tags"].ledgerText) }
+                if !row["tags"].array.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Tags")
+                        TagChips(names: row["tags"].array.map(\.string))
+                    }
+                }
                 if !row["note"].string.isEmpty { Text(row["note"].string).textSelection(.enabled) }
             }
             if !row["splits"].array.isEmpty {
@@ -307,9 +312,7 @@ struct TransactionDetail: View {
                                 store.category(part["categoryId"].string)["name"].string,
                                 value: store.money(part["amount"].int, unit))
                             if !part["note"].string.isEmpty { Text(part["note"].string).font(.subheadline) }
-                            if !part["tags"].array.isEmpty {
-                                Text(part["tags"].ledgerText).font(.caption).foregroundStyle(Color.budgetMuted)
-                            }
+                            TagChips(names: part["tags"].array.map(\.string))
                         }
                     }
                 }

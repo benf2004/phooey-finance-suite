@@ -283,12 +283,21 @@ final class LedgerTests: XCTestCase {
         XCTAssertTrue(LedgerMatch.duplicates([purchase, duplicate]).isEmpty)
     }
 
+    func testTagSuggestionsPreserveSpellingAndExistingNames() {
+        let choices = ["Weekend", "Travel, work"]
+        XCTAssertEqual(TagNames.additions("weekend", selected: [], suggestions: choices), ["Weekend"])
+        XCTAssertEqual(TagNames.additions("Travel, work", selected: [], suggestions: choices), ["Travel, work"])
+        XCTAssertEqual(TagNames.additions("Weekend, Road trip\nGas", selected: ["weekend"], suggestions: choices),
+                       ["Road trip", "Gas"])
+        XCTAssertEqual(TagNames.unique(choices + ["weekend", " Gas "]), ["Weekend", "Travel, work", "Gas"])
+    }
+
     func testProtectedColumnsTagCleanupAndSafeClipboard() {
         let imported: JSON = ["source": "simplefin", "amount": -450]
         XCTAssertTrue(LedgerColumn.amount.protected(imported))
         XCTAssertFalse(LedgerColumn.note.protected(imported))
         XCTAssertTrue(LedgerColumn.baseAmount.protected([:]))
-        XCTAssertEqual(Ledger.splitTags(" Blue, blue, Green , , BLUE"), ["Blue", "Green"])
+        XCTAssertEqual(TagNames.additions(" Blue, blue, Green , , BLUE", selected: [], suggestions: []), ["Blue", "Green"])
         XCTAssertEqual(LedgerColumn.clipboardCell("=B2+1"), "'=B2+1")
         XCTAssertEqual(LedgerColumn.clipboardCell("-45.50"), "-45.50")
         XCTAssertEqual(LedgerColumn.clipboardCell("A\tB\nC"), "A B C")
