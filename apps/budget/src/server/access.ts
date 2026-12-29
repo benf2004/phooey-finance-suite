@@ -375,7 +375,9 @@ export async function accept(env: Env, req: Request, actor: Actor | null) {
       .bind(digest, hosted(env) ? actor!.email!.toLowerCase() : "", id),
   ]);
   check(
-    insert.meta.changes === 1,
+    // D1 includes writes from triggers (e.g. the new member's walkthrough)
+    // in meta.changes. Only a successful membership returns a household.
+    insert.results.length === 1,
     403,
     "Invitation invalid, expired, or already used.",
   );

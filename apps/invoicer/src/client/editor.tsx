@@ -1,4 +1,5 @@
 import { InvoiceOptions, InvoiceSheet } from "./invoice-sheet";
+import { useWalkthrough } from "@shared/Walkthrough";
 import { PresetPicker, InvoicePicker } from "./pickers";
 import { downloadBytes } from "./local-files";
 import { InvoiceStatus } from "./invoice-status";
@@ -91,6 +92,7 @@ export function Editor({
   onDraftCreated: (path: string) => void;
   notify: (m: string, error?: boolean) => void;
 }) {
+  const tour = useWalkthrough();
   const [doc, setDoc] = useState<InvoiceDocument>(() => newDocument());
   const [saved, setSaved] = useState<Invoice>();
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -258,7 +260,10 @@ export function Editor({
       if (!invoice || dirty) {
         invoice = await writer.save(doc);
         if (!mounted.current) return;
-        if (!saved) onDraftCreated(`/invoices/${invoice.id}`);
+        if (!saved) {
+          onDraftCreated(`/invoices/${invoice.id}`);
+          if (!issue) tour.complete("draft");
+        }
         setSaved(invoice);
         // A response can arrive after the user has edited another field.
         // Keep that input and debounce the next write against the new revision.
@@ -454,6 +459,7 @@ export function Editor({
         <div className="heading-actions">
           <button
             className="button"
+            data-walkthrough={preview ? undefined : "preview"}
             disabled={busy || uploading || (!!calculationError && !preview)}
             onClick={() => setPreview(!preview)}
           >
@@ -489,6 +495,7 @@ export function Editor({
           {editable && (
             <button
               className="button primary"
+              data-walkthrough="draft"
               disabled={
                 busy ||
                 uploading ||
@@ -598,7 +605,14 @@ export function Editor({
                     <div className="loading-state">Loading PDF viewer…</div>
                   }
                 >
-                  <PdfViewer data={pdfBytes} />
+                  <PdfViewer
+                    data={pdfBytes}
+                    onReady={
+                      tour.step === "preview"
+                        ? () => tour.complete("preview")
+                        : undefined
+                    }
+                  />
                 </Suspense>
               ) : (
                 <div className="loading-state">Rendering your PDF…</div>

@@ -1,4 +1,5 @@
 import { Select } from "../../../../packages/shared/Select";
+import { WalkthroughSettings } from "../../../../packages/shared/Walkthrough";
 import { CalendarDialog, PeriodAccounts } from "./PeriodAccounts";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -736,6 +737,7 @@ export function Settings({
               )}
             </div>
           </section>
+          {!demo && <WalkthroughSettings />}
           <section className="row">
             <a className="settings-link" href={source}>
               Source on GitHub <ExternalLink aria-hidden="true" />

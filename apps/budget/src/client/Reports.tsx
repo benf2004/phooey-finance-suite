@@ -1318,7 +1318,12 @@ export function Reports({ selection = "month" }: { selection?: ReportRange }) {
   return (
     <div className="reports">
       <div className="rp-toolbar">
-        <div role="group" aria-label="Report" className="rp-tabs">
+        <div
+          role="group"
+          aria-label="Report"
+          className="rp-tabs"
+          data-walkthrough="reports"
+        >
           {pageOptions.map((p) => {
             const Icon = reportIcons[p];
             return (

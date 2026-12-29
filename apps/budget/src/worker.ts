@@ -16,6 +16,7 @@ import { dispatchDue, runDue } from "./server/scheduler";
 import { autoSync } from "./server/bank";
 import { transferScanReady } from "./server/jobs-common";
 import { logoKey } from "../../../packages/shared/logo-key";
+import { walkthrough } from "../../../packages/shared/walkthrough-server";
 import { preferences, dispatch, note } from "./server/notify";
 import { updateRates } from "./server/rates";
 import { mcp } from "./server/mcp";
@@ -222,6 +223,10 @@ async function route(
     return Response.json({ ok: true });
   }
   check(actor, 401, "Please sign in.");
+  if (method === "POST" && path === "/walkthrough") {
+    check((await accessList(env, actor.id)).length, 403, "Open a household first.");
+    return walkthrough(registry(env), actor.id, "budget", await body(req, 1024));
+  }
   if (read && path === "/session")
     return Response.json({
       ...(await session(env, actor)),

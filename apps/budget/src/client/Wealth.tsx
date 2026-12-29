@@ -1328,6 +1328,7 @@ export function Wealth({
                 </button>
                 <button
                   className="primary"
+                  data-walkthrough="add-account"
                   onClick={() => open(<AccountForm />)}
                 >
                   <Plus aria-hidden /> Add account

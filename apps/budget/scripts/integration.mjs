@@ -273,6 +273,13 @@ try {
   const { cookie: guest } = await api("/accept", "", invite);
   assert(guest);
   await api("/accept", "", invite, 403);
+  const visit = { action: "visit" };
+  const walkthrough = "/walkthrough";
+  const first = (await api(walkthrough, guest, visit)).value;
+  assert.deepEqual(first, { status: "active", step: "account", revision: 1 });
+  await api(walkthrough, guest, { action: "skip", revision: first.revision });
+  assert.equal((await api(walkthrough, owner, visit)).value.status, "active");
+  assert.equal((await api(walkthrough, guest, visit)).value.status, "skipped");
   assert.equal((await api(report, guest)).value.remaining, 15750);
   await api(base + "/actions", guest, purchase, 403);
   await api(base + "/export", guest, undefined, 403);
@@ -350,6 +357,7 @@ try {
   await api(base + "/imports", guest, csv, 403);
   await api(base + "/members/" + viewer, owner, {}, 200, "DELETE");
   await api(base + "/data", guest, undefined, 401);
+  await api(walkthrough, guest, visit, 401);
   if (process.argv.includes("--browser")) {
     const { testBudgetBrowser } =
       await import("../../../scripts/test-budget-browser.mjs");

@@ -39,6 +39,8 @@ import "./workspace.css";
 import "../../../invoicer/src/suite/shell.css";
 import "./finance.css";
 import { ProductHub } from "../../../../packages/shared/ProductHub";
+import { WalkthroughGuide } from "../../../../packages/shared/Walkthrough";
+import { FinanceWalkthrough } from "./FinanceWalkthrough";
 import { watchSession } from "../../../../packages/shared/watch-session";
 import { canLeaveTransaction } from "./transaction-guard";
 import { api, post } from "./api";
@@ -352,7 +354,7 @@ function App() {
     } | null>(null),
     [ready, setReady] = useState(false),
     [version, setVersion] = useState(0),
-    [accounts, setAccounts] = useState<Account[]>([]),
+    [accounts, setAccounts] = useState<Account[] | null>(null),
     [payees, setPayees] = useState<Payee[]>([]),
     [categories, setCategories] = useState<Category[]>([]),
     [path, setPath] = useState(workspaceLocation),
@@ -568,7 +570,7 @@ function App() {
         accountUrl: session.accountUrl,
         keyAuth: session.keyAuth,
         mcpUrl: session.mcpUrl,
-        accounts,
+        accounts: accounts ?? [],
         categories,
         payees,
         version,
@@ -594,7 +596,7 @@ function App() {
         setTheme,
       }}
     >
-      {
+      <FinanceWalkthrough active={active} ready={accounts !== null}>
         <div
           className={`app finance-app ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
         >
@@ -630,6 +632,7 @@ function App() {
                 <a
                   key={n.path}
                   data-page={n.path}
+                  data-walkthrough={"nav-" + (n.path.slice(1) || "overview")}
                   className={active === n.path ? "active" : ""}
                   href={workspaceHref(n.path)}
                   aria-label={n.name}
@@ -756,7 +759,10 @@ function App() {
                 {!isPreview && active === "/oauth/authorize" ? (
                   <OAuthConsent />
                 ) : (
-                  <Page key={active} />
+                  <>
+                    <WalkthroughGuide />
+                    <Page key={active} />
+                  </>
                 )}
               </Suspense>
             </main>
@@ -766,6 +772,7 @@ function App() {
                   <a
                     key={n.path}
                     href={workspaceHref(n.path)}
+                    data-walkthrough={"nav-" + (n.path.slice(1) || "overview")}
                     aria-current={active === n.path ? "page" : undefined}
                     onClick={(e) => {
                       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -791,7 +798,7 @@ function App() {
             )}
           </div>
         </div>
-      }
+      </FinanceWalkthrough>
       {previewDialog && (
         <PreviewDialog
           info={previewDialog === "info"}

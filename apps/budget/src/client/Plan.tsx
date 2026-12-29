@@ -1,5 +1,4 @@
 import { Select } from "../../../../packages/shared/Select";
-import { canBudget } from "../../../../packages/shared/account-kinds";
 import {
   destination,
   clearDestination,
@@ -33,7 +32,7 @@ import {
   spendingPlan,
 } from "../named";
 import {
-  active,
+  hasSpendingAccount,
   calendarDate,
   frequency,
   money,
@@ -613,9 +612,7 @@ function PlanScreen() {
   const envelope = useRef<HTMLDivElement>(null);
   const outsideBox = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const hasAccounts = active(data.accounts).some(
-    (a) => canBudget(a) && !a.excluded && a.currency === currency,
-  );
+  const hasAccounts = hasSpendingAccount(data, currency);
   const existing = hasPlan(data);
   const rules = useMemo(() => activeTargets(data, start), [data, start]);
   const selected = budgets.find((row) => row.budgetId === selection.budgetId);
@@ -749,7 +746,7 @@ function PlanScreen() {
         </div>
       )}
       {(!existing || !hasAccounts) && (
-        <div className="pp-empty">
+        <div className="pp-empty" data-walkthrough="view-limits">
           <span className="pp-mark">
             <Wallet aria-hidden />
           </span>
@@ -794,7 +791,11 @@ function PlanScreen() {
                   )}
                 </>
               ) : (
-                <button className="primary" onClick={() => create()}>
+                <button
+                  className="primary"
+                  data-walkthrough="setup-budget"
+                  onClick={() => create()}
+                >
                   <Plus aria-hidden />
                   Set up budget
                 </button>
@@ -805,7 +806,10 @@ function PlanScreen() {
       )}
       {showBank && owner && !hasAccounts && <Bank />}
       {existing && (
-        <dl className="pp-stats">
+        <dl
+          className="pp-stats"
+          data-walkthrough={hasAccounts ? "view-limits" : undefined}
+        >
           <div>
             <dt>Planned</dt>
             <dd>{fmt(totals.target)}</dd>

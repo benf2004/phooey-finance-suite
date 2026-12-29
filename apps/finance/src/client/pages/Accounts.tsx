@@ -35,8 +35,13 @@ import {
   VehicleFields,
 } from "../../../../../packages/shared/AccountFields";
 import { AccountSymbol } from "../FinancePicker";
+import {
+  useWalkthrough,
+  WalkthroughGuide,
+} from "../../../../../packages/shared/Walkthrough";
 export default function Accounts() {
   const view = useGridView("accounts");
+  const tour = useWalkthrough();
   const { accounts, navigate, refresh, notify } = useWorkspace();
   const groups = new Map<string, Account[]>();
   for (const account of accounts) {
@@ -59,7 +64,7 @@ export default function Accounts() {
               <Link2 size={16} />
               Connect a bank
             </Button>
-            <Button onClick={() => setEdit(null)}>
+            <Button data-walkthrough="account" onClick={() => setEdit(null)}>
               <Plus size={16} />
               Add account
             </Button>
@@ -199,6 +204,7 @@ export default function Accounts() {
           account={edit}
           onClose={() => setEdit(undefined)}
           onSaved={() => {
+            if (edit === null) tour.complete("account");
             refresh();
             notify("Account saved");
             setEdit(undefined);
@@ -247,6 +253,14 @@ function AccountEditor({
         title={picker === "create" ? "Create account" : "Change account type"}
         onClose={picker === "create" ? onClose : () => setPicker(null)}
       >
+        {!account && (
+          <WalkthroughGuide
+            dialog
+            onlyFor={["account", "transaction"]}
+            title="Choose an account type"
+            detail="For purchases and payments, try a checking account or credit card. Assets and vehicles track changes in value instead."
+          />
+        )}
         <AccountTypeGrid
           existing={account?.kind}
           selected={picker === "change" ? data.kind : undefined}
@@ -259,6 +273,18 @@ function AccountEditor({
     );
   return (
     <Modal title={account ? "Edit account" : "Add account"} onClose={onClose}>
+      {!account && (
+        <WalkthroughGuide
+          dialog
+          onlyFor={["account", "transaction"]}
+          title="Name your account"
+          detail={
+            valued
+              ? "Enter a name and value. To record transactions, you’ll need a separate spending account."
+              : "Choose a name you’ll recognize and enter the current balance. You can update it later."
+          }
+        />
+      )}
       <form
         className="form-stack"
         onSubmit={async (e) => {
@@ -389,7 +415,11 @@ function AccountEditor({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" busy={busy}>
+          <Button
+            type="submit"
+            busy={busy}
+            data-walkthrough={!account ? "account" : undefined}
+          >
             Save account
           </Button>
         </div>

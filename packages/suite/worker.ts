@@ -1,7 +1,8 @@
 import finance from "../../apps/finance/src/server/index";
 import invoicer from "../../apps/invoicer/src/worker/index";
 import { authenticate, checkOrigin, cookieToken, sessionCookie, type AppEnv } from "../../apps/finance/src/server/auth";
-import { AppError, assert, errorMessage, hash } from "../../apps/finance/src/server/util";
+import { AppError, assert, errorMessage, hash, readJSON } from "../../apps/finance/src/server/util";
+import { walkthrough } from "../shared/walkthrough-server";
 
 export type SelfHostedEnv = AppEnv & { INVOICER_DB: D1Database };
 const prefix = "/invoicer";
@@ -24,6 +25,8 @@ async function invoiceRequest(request: Request, env: SelfHostedEnv, ctx: Executi
     assert(principal, 401, "Sign in to Finance with your admin key.");
     if (!read) checkOrigin(request);
     if (path === "/auth/session" && read) return Response.json({ csrfToken: "" });
+    if (path === "/auth/walkthrough" && request.method === "POST")
+      return walkthrough(env.INVOICER_DB, "admin", "invoicer", await readJSON(request, 1024));
     if (path === "/auth/logout" && request.method === "POST") {
       await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?")
         .bind(await hash(cookieToken(request) ?? "")).run();

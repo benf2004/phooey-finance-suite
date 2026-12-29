@@ -14,9 +14,9 @@ export async function readBody(request: Request, limit = 1048576): Promise<Uint8
   for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
   return result;
 }
-export async function jsonBody(request: Request): Promise<unknown> {
+export async function jsonBody(request: Request, limit?: number): Promise<unknown> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) throw new AppError(415, 'content_type', 'Use application/json');
-  try { return JSON.parse(new TextDecoder().decode(await readBody(request))); }
+  try { return JSON.parse(new TextDecoder().decode(await readBody(request, limit))); }
   catch (e) { if (e instanceof AppError) throw e; throw new AppError(400, 'invalid_json', 'Invalid JSON body'); }
 }
 export async function sha(value: string | Uint8Array) {

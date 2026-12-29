@@ -1,4 +1,5 @@
 import { RecentTransaction } from "../../../../packages/shared/RecentTransaction";
+import { useWalkthrough } from "../../../../packages/shared/Walkthrough";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { lazy, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -58,7 +59,9 @@ const DashboardSettings = lazy(async () => ({
 }));
 function StartingPoint() {
   const { data, edit, open, owner, close, save, go } = useBudget();
+  const tour = useWalkthrough();
   if (
+    tour.step ||
     !edit ||
     (active(data.accounts).filter(canTransact).length && data.categories.length)
   )

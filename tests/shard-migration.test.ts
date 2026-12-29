@@ -64,6 +64,8 @@ it("copies two complete workspaces with colliding IDs, checks all files, refuses
       writeFileSync(join(e.files, "attachments/logo"), w);
       for (const product of ["budget", "finance", "invoicer"] as const) {
         const data = sqlite("apps/" + product + "/migrations").raw;
+        // Include both old hosted backups and databases with the new table.
+        if (w === "one") data.exec("DROP TABLE web_walkthroughs");
         if (product === "budget") {
           data
             .prepare(

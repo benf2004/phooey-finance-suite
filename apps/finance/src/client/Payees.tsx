@@ -1,4 +1,8 @@
 import { PayeeIconEditor } from "../../../../packages/shared/PayeeIconEditor";
+import {
+  useWalkthrough,
+  WalkthroughGuide,
+} from "../../../../packages/shared/Walkthrough";
 import { formatMoney } from "../shared/money";
 import {
   PayeeActivity,
@@ -146,6 +150,7 @@ function PayeeDetails({
     merchantIcons,
   } = useWorkspace();
   const [customIcon, setIcon] = useState(item.customIcon);
+  const tour = useWalkthrough();
   const [iconBusy, setIconBusy] = useState(false);
   const [name, setName] = useState(item.name),
     [aliases, setAliases] = useState(() => linkNames(item, names)),
@@ -189,6 +194,7 @@ function PayeeDetails({
         value: remove ? null : value,
         items: remove ? [] : items,
       });
+      if (!remove) tour.complete("payees");
       refresh();
       if (saved.undoId) announceUndo(saved.undoId, items.length);
       else
@@ -222,6 +228,14 @@ function PayeeDetails({
       }
       onClose={() => !busy && close()}
     >
+      {!merging && !linking && !confirm && (
+        <WalkthroughGuide
+          dialog
+          onlyFor="payees"
+          title="Set up a payee"
+          detail="Enter the name you want to see on transactions. Add a default category or tags if you use them regularly."
+        />
+      )}
       <form
         className="pf-editor"
         onSubmit={(e) => {
@@ -371,7 +385,11 @@ function PayeeDetails({
                 Remove
               </Button>
             )}
-            <Button busy={busy} disabled={blocked || iconBusy}>
+            <Button
+              busy={busy}
+              disabled={blocked || iconBusy}
+              data-walkthrough={!merging && !linking ? "payees" : undefined}
+            >
               <Check size={16} />
               {merging
                 ? "Merge payees"
@@ -473,7 +491,10 @@ export default function Payees() {
         <PageHeading
           title="Payees"
           actions={
-            <Button onClick={() => setEditing({ item: fresh() })}>
+            <Button
+              data-walkthrough="payees"
+              onClick={() => setEditing({ item: fresh() })}
+            >
               <Plus size={16} />
               New payee
             </Button>

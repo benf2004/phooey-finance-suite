@@ -1,6 +1,7 @@
 import { AccountBrand } from "@shared/AccountBrand";
 import { ProductHub } from "@shared/ProductHub";
 import { Select } from "@shared/Select";
+import { WalkthroughGuide } from "@shared/Walkthrough";
 import { watchSession } from "@shared/watch-session";
 import {
   invoicePath,
@@ -43,6 +44,7 @@ import {
 import { api, body, setCsrf, setBusiness } from "./api";
 import { Editor } from "./editor";
 import { Invoices, blankList } from "./invoices";
+import { InvoicerWalkthrough } from "./InvoicerWalkthrough";
 import { Modal } from "./components";
 import { Customers, Presets, SettingsPage } from "./pages";
 import { ApiPage } from "./api-page";
@@ -246,6 +248,7 @@ function App() {
       key={n.path}
       href={invoicePath(n.path)}
       data-page={n.path}
+      data-walkthrough={"nav-" + (n.path.slice(1) || "invoices")}
       aria-label={n.label}
       title={collapsed ? n.label : undefined}
       aria-current={current === n.path ? "page" : undefined}
@@ -419,37 +422,64 @@ function App() {
                 {businessControls}
               </header>
             )}
-            <main key={businessId + path + newInvoiceKey}>
-              {path === "/new" || path.startsWith("/invoices/") ? (
-                <Editor
-                  key={path}
-                  id={
-                    path.startsWith("/invoices/")
-                      ? path.split("/")[2]
-                      : undefined
-                  }
-                  navigate={navigate}
-                  onDirtyChange={(dirty) => {
-                    draftDirty.current = dirty;
-                  }}
-                  onDraftCreated={(next) => {
-                    acceptedPath.current = next;
-                    history.replaceState(history.state, "", invoicePath(next));
-                  }}
-                  notify={notify}
-                />
-              ) : path === "/customers" ? (
-                <Customers navigate={navigate} notify={notify} />
-              ) : path === "/presets" ? (
-                <Presets navigate={navigate} notify={notify} />
-              ) : path === "/settings" ? (
-                <SettingsPage navigate={navigate} notify={notify} />
-              ) : path === "/api" ? (
-                <ApiPage notify={notify} business={selectedBusiness} />
-              ) : (
-                <Invoices navigate={navigate} notify={notify} view={listView} />
-              )}
-            </main>
+            <InvoicerWalkthrough
+              ready={businesses.some((business) => business.id === businessId)}
+              path={path}
+              navigate={(next) => {
+                if (!canLeaveDraft()) return;
+                if (next === "/") {
+                  // Return to the status filters without reopening a preview panel.
+                  listView.current = {
+                    ...listView.current,
+                    selection: undefined,
+                    focus: undefined,
+                    position: 0,
+                  };
+                }
+                navigate(next);
+              }}
+            >
+              <main key={businessId + path + newInvoiceKey}>
+                {path !== "/settings" && <WalkthroughGuide />}
+                {path === "/new" || path.startsWith("/invoices/") ? (
+                  <Editor
+                    key={path}
+                    id={
+                      path.startsWith("/invoices/")
+                        ? path.split("/")[2]
+                        : undefined
+                    }
+                    navigate={navigate}
+                    onDirtyChange={(dirty) => {
+                      draftDirty.current = dirty;
+                    }}
+                    onDraftCreated={(next) => {
+                      acceptedPath.current = next;
+                      history.replaceState(
+                        history.state,
+                        "",
+                        invoicePath(next),
+                      );
+                    }}
+                    notify={notify}
+                  />
+                ) : path === "/customers" ? (
+                  <Customers navigate={navigate} notify={notify} />
+                ) : path === "/presets" ? (
+                  <Presets navigate={navigate} notify={notify} />
+                ) : path === "/settings" ? (
+                  <SettingsPage navigate={navigate} notify={notify} />
+                ) : path === "/api" ? (
+                  <ApiPage notify={notify} business={selectedBusiness} />
+                ) : (
+                  <Invoices
+                    navigate={navigate}
+                    notify={notify}
+                    view={listView}
+                  />
+                )}
+              </main>
+            </InvoicerWalkthrough>
             <footer className="suite-footer">
               <a
                 href={invoicePath("/LICENSE.txt")}
@@ -475,6 +505,7 @@ function App() {
                 if (canLeaveDraft()) navigate("/new");
               }}
               aria-label="Start a new invoice"
+              data-walkthrough={path === "/" ? undefined : "new-invoice"}
             >
               <Plus size={20} />
               <span>New</span>

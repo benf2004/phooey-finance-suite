@@ -1,4 +1,8 @@
 import type { Action, Data, Member, Role, Session } from "./model";
+import type {
+  WalkthroughRequest,
+  WalkthroughState,
+} from "../../../packages/shared/walkthrough-state";
 import { applyActions } from "./actions";
 export { demo } from "./demo";
 const base = import.meta.env.BASE_URL + "api";
@@ -52,6 +56,8 @@ export async function session() {
 }
 export const login = (key: string) => send<Session>("/login", { key });
 export const logout = () => send("/logout", {});
+export const walkthrough = (input: WalkthroughRequest) =>
+  send<WalkthroughState>("/walkthrough", input);
 export const decline = (token: string) => send("/decline", { token });
 export const accept = (token: string, name: string) =>
   send<{ key?: string; householdId: string }>("/accept", { token, name });

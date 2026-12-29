@@ -8,6 +8,7 @@ import type { Env } from '../src/worker/auth';
 function fixture(seed = false) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON');
+  db.exec(readFileSync('migrations/0000_web_walkthroughs.sql','utf8'));
   db.exec(readFileSync('migrations/0001_initial.sql','utf8'));
   if (seed) {
     db.prepare("INSERT INTO invoices(id,state,number,document,totals) VALUES('old','issued','OLD-0001','{}','{}')").run();
@@ -36,6 +37,40 @@ function fixture(seed = false) {
 }
 const input = {business:{name:'Studio'},billTo:{name:'Client'},items:[{description:'Design',quantity:'1',rate:'120'}]};
 describe('business isolation and integration keys',()=>{
+  it('keeps walkthrough progress across browser sessions and rejects bearer keys and forged writes', async () => {
+    const {env, request} = fixture();
+    const origin = 'https://invoice.test';
+    const path = '/auth/walkthrough';
+    const post = (route:string, data:unknown, headers:Record<string,string> = {}) =>
+      app.request(origin + route, {
+        method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json', ...headers},
+        body: JSON.stringify(data),
+      }, env);
+    async function login() {
+      const res = await post('/auth/login', {key: env.ADMIN_KEY});
+      expect(res.status).toBe(200);
+      const {csrfToken} = await res.json() as {csrfToken:string};
+      return {Cookie: res.headers.get('set-cookie')!.split(';')[0], 'X-CSRF-Token': csrfToken};
+    }
+    const visit = {action: 'visit'};
+    expect((await post(path, visit)).status).toBe(401);
+    const first = await login();
+    expect((await post(path, visit, {Cookie: first.Cookie})).status).toBe(403);
+    expect((await post(path, visit, {...first, Origin: 'https://other.test'})).status).toBe(403);
+    expect(await (await post(path, visit, first)).json()).toEqual({status:'active', step:'business', revision:1});
+    const key = await request('/api/v1/keys', 'POST', {name:'Writer', scope:'write'});
+    expect(key.status).toBe(201);
+    const denied = await request(path, 'POST', {action:'skip', revision:1}, key.value.key);
+    expect(denied.status).toBe(403);
+    expect(denied.value.error.code).toBe('session_required');
+    const progress = await post(path, {action:'progress', step:'customer', revision:1}, first);
+    expect(await progress.json()).toEqual({status:'active', step:'customer', revision:2});
+    const second = await login();
+    expect(await (await post(path, visit, second)).json()).toEqual({status:'resume', step:'customer', revision:2});
+    expect(await (await post(path, visit, first)).json()).toMatchObject({status:'paused'});
+    expect((await post(path, {action:'skip', revision:2}, second)).status).toBe(200);
+    expect(await (await post(path, visit, first)).json()).toMatchObject({status:'skipped'});
+  });
   it('serves a direct visit to the API & MCP workspace without masking unknown endpoints', async () => {
     const {request} = fixture();
     const page = await request('/api');

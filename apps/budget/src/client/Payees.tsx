@@ -1,4 +1,8 @@
 import { PayeeIconEditor } from "../../../../packages/shared/PayeeIconEditor";
+import {
+  WalkthroughGuide,
+  useWalkthrough,
+} from "../../../../packages/shared/Walkthrough";
 import { PayeeActivity } from "../../../../packages/shared/PayeeActivity";
 import { PayeeDirectory } from "../../../../packages/shared/PayeeDirectory";
 import {
@@ -93,6 +97,7 @@ function PayeeDetails({
   selectionFor: ReturnType<typeof useHistorySelection>;
 }) {
   const { data, save, close, edit, go, session, demo, household } = useBudget();
+  const tour = useWalkthrough();
   const [iconBusy, setIconBusy] = useState(false);
   const [initial] = useState<Payee>(
     () =>
@@ -165,8 +170,24 @@ function PayeeDetails({
       }
       close={close}
       saveDisabled={iconBusy}
-      onSave={edit ? () => save({ kind: "payee", value, ids }) : undefined}
+      onSave={
+        edit
+          ? async () => {
+              await save({ kind: "payee", value, ids });
+              tour.complete("payees");
+            }
+          : undefined
+      }
     >
+      <WalkthroughGuide
+        dialog
+        onlyFor="payees"
+        detail={
+          edit
+            ? "Use the name you want to see on transactions. Review any changes to past purchases before saving."
+            : "Review this payee’s name and activity."
+        }
+      />
       {edit ? (
         <fieldset className="stack">
           {!!names.length && (
@@ -824,6 +845,7 @@ export function Payees({
           <input
             type="search"
             aria-label={tab === "payees" ? "Search payees and aliases" : hint}
+            data-walkthrough={tab === "payees" ? "search-payees" : undefined}
             placeholder={tab === "payees" ? "Payee or bank name" : hint}
             value={query}
             onChange={(e) => setSearch({ ...search, [tab]: e.target.value })}
@@ -855,6 +877,7 @@ export function Payees({
         {edit && (
           <button
             className="primary"
+            data-walkthrough={tab === "payees" ? "add-payee" : undefined}
             onClick={() =>
               open(
                 tab === "organize" ? (
@@ -905,6 +928,11 @@ function PayeeList({ query }: { query: string }) {
         const accounts = new Map(data.accounts.map((a) => [a.id, a]));
         open(
           <Dialog title="Transactions" close={close}>
+            <WalkthroughGuide
+              dialog
+              onlyFor="payees"
+              detail="Check the transactions linked to this payee."
+            />
             <PayeeActivity
               name={entry.name}
               money={money}

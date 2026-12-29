@@ -1,4 +1,5 @@
 import { BusinessAvatar } from "@shared/BusinessAvatar";
+import { useWalkthrough } from "@shared/Walkthrough";
 import {
   useEffect,
   useLayoutEffect,
@@ -163,6 +164,7 @@ export function Invoices({
   navigate,
   view,
 }: PageProps & { view: RefObject<InvoiceListContext> }) {
+  const tour = useWalkthrough();
   const [state, setState] = useState(view.current);
   const { page, search, archived, status, selection } = state;
   const [query, setQuery] = useState(search);
@@ -271,11 +273,15 @@ export function Invoices({
     <>
       <div className="page-heading">
         <h1>Invoices</h1>
-        <button className="button primary" onClick={() => navigate("/new")}>
+        <button
+          className="button primary"
+          data-walkthrough="new-invoice"
+          onClick={() => navigate("/new")}
+        >
           <Plus size={18} /> New invoice
         </button>
       </div>
-      {!businessReady && (
+      {!businessReady && !tour.step && (
         <div className="setup-banner">
           <Building2 size={22} />
           <div>
@@ -290,6 +296,7 @@ export function Invoices({
       <div className="list-toolbar">
         <div
           className="tabs status-filters"
+          data-walkthrough="payments"
           role="group"
           aria-label="Filter by status"
         >

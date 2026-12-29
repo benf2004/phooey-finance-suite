@@ -1,5 +1,6 @@
 import { workspaceService } from "./product-routing";
-import { assert, randomToken, hash } from '../../finance/src/server/util';
+import { assert, randomToken, hash, readJSON } from '../../finance/src/server/util';
+import { walkthrough } from '../../../packages/shared/walkthrough-server';
 import { accountUrl, challenge, consume, cookie, customer, hasBudget, hasFinance, issueHandoffSession, productLogout, portal, readCookie, redirect, workspace, type HostedEnv } from './control';
 
 export const invoiceOrigin = (env: HostedEnv) => env.INVOICER_ORIGIN || '';
@@ -47,7 +48,7 @@ export async function invoiceDomain(req: Request, env: HostedEnv): Promise<Respo
   if (!account) {
     if (read && p === '/' && env.INVOICER_MARKETING_ORIGIN)
       return redirect(env.INVOICER_MARKETING_ORIGIN + '/');
-    if (p.startsWith('/api/') || p === '/mcp' || p === '/auth/session') return Response.json({error:{message:'Please sign in'}},{status:401});
+    if (p.startsWith('/api/') || p === '/mcp' || p === '/auth/session' || p === '/auth/walkthrough') return Response.json({error:{message:'Please sign in'}},{status:401});
     const nonce = randomToken();
     return redirect(portal(env)+'/cloud/invoicer?nonce='+nonce,cookie('invoice_enter',nonce,300));
   }
@@ -55,6 +56,10 @@ export async function invoiceDomain(req: Request, env: HostedEnv): Promise<Respo
   if (read && p === '/auth/login') return redirect('/');
   const slot = await workspace(env,account.id), service = slot && invoiceService(env,slot.id);
   assert(service,503,'Your Invoicer workspace is temporarily unavailable.');
+  if (p === '/auth/walkthrough' && req.method === 'POST') {
+    assert(req.headers.get('Origin') === origin,403,'Use the Invoicer app.');
+    return walkthrough(env.CONTROL,account.id,'invoicer',await readJSON(req,1024));
+  }
   if (read && p === '/auth/session') return Response.json({csrfToken:'',accountUrl:accountUrl(env),budgetAccess:hasBudget(account)},{headers:{'Cache-Control':'no-store'}});
   return service.fetch(new Request(new URL('/invoicer'+p+url.search,origin),req));
 }

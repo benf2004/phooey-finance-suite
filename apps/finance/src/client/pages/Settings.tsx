@@ -1,4 +1,5 @@
 import { isPreview, privateLink, requestSignIn, workspaceLocation } from "../preview";
+import { WalkthroughSettings } from "../../../../../packages/shared/Walkthrough";
 import { DataReset } from "./DataReset";
 import { AttachmentSettings } from "./AttachmentSettings";
 import { PasswordSettings } from "./PasswordSettings";
@@ -43,6 +44,7 @@ export default function Settings() {
         )}
       />
       <ErrorNotice error={error ?? (activeTab === "data" ? sync.error : null)} />
+      <WalkthroughSettings />
       <div className="tabs settings-tabs" role="tablist" aria-label="Settings sections">
         {settingsTabs.map((tab, index) => (
           <button key={tab.id} type="button" role="tab"

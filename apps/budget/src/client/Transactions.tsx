@@ -460,6 +460,7 @@ export function Transactions({
           className="secondary"
           title="Filters"
           aria-label="Filters"
+          data-walkthrough="filters"
           aria-expanded={filters}
           aria-controls="transaction-filters"
           onClick={() => showFilters(!filters)}

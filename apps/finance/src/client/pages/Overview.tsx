@@ -177,7 +177,7 @@ export default function Overview() {
           <Button onClick={() => navigate("/transactions?new=1")}>
             <Plus size={16} /> Add transaction
           </Button>
-          <div className="explorer-filters">
+          <div className="explorer-filters" data-walkthrough="reports">
             <ReportDatePicker<CalendarPeriod>
               presets={presets}
               dates={{ start: from, end: to }}
