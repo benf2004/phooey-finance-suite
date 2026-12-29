@@ -174,6 +174,40 @@ describe('business isolation and integration keys',()=>{
     expect(pdf.value.result.isError).not.toBe(true);
     expect(Buffer.from(pdf.value.result.content[0].resource.blob,'base64').subarray(0,5).toString()).toBe('%PDF-');
   });
+  it('issues invoices with partial overrides while retaining saved party, locale and branding fields', async () => {
+    const {request} = fixture();
+    const {revision, settings} = (await request('/api/v1/settings')).value;
+    settings.business = {name:'Studio', address:'4 Main', phone:'1234'};
+    settings.locale = 'fr-FR';
+    settings.currency = 'EUR';
+    settings.branding = {font:'serif', paper:'a4', showNotes:false, labels:{title:'FACTURE'}};
+    expect((await request('/api/v1/settings', 'PUT', {revision, settings})).status).toBe(200);
+    const {id:customerId} = (await request('/api/v1/customers', 'POST', {
+      party:{name:'Jo', address:'6 Main', email:'old@example.test'},
+    })).value;
+    const created = await request('/api/v1/invoices', 'POST', {
+      items:input.items, status:'issued', customerId,
+      business:{phone:''}, billTo:{email:'jo@example.test'}, branding:{accentColor:'#223344'},
+    });
+    expect(created.status).toBe(201);
+    expect(created.value).toMatchObject({
+      status:'issued', document:{
+        business:{name:'Studio', address:'4 Main', phone:''},
+        billTo:{name:'Jo', address:'6 Main', email:'jo@example.test'},
+        locale:'fr-FR', currency:'EUR',
+        branding:{...settings.branding, accentColor:'#223344'},
+      },
+    });
+    const {id:presetId} = (await request('/api/v1/presets', 'POST', {
+      name:'Alternate', branding:{font:'mono', paper:'a4', showShipping:true},
+    })).value;
+    const draft = await request('/api/v1/invoices', 'POST', {
+      ...input, presetId, locale:'de-DE', branding:{showShipping:false},
+    });
+    expect(draft.value.document).toMatchObject({
+      locale:'de-DE', branding:{font:'mono', paper:'a4', showShipping:false},
+    });
+  });
   it('keeps a draft’s saved labels when the default branding or preset changes', async () => {
     const {request} = fixture();
     const draft = (await request('/api/v1/invoices', 'POST', input)).value;

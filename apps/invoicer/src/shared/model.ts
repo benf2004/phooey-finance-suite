@@ -53,14 +53,23 @@ const documentShape = {
 };
 export const documentSchema = z.object(documentShape);
 export type InvoiceDocument = z.infer<typeof documentSchema>;
+// Zod applies defaults even inside partial objects. Keep omitted input fields
+// absent until the API has merged the business, customer and preset values.
+function overrides<T extends Record<string, z.ZodDefault<z.ZodType>>>(fields: T) {
+  const shape = Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.removeDefault()])) as {
+    [K in keyof T]: ReturnType<T[K]['removeDefault']>;
+  };
+  return z.object(shape).partial().optional();
+}
+const partyOverrides = overrides(partySchema.shape);
 export const invoiceInputSchema = z.object({
   ...documentShape,
-  business: partySchema.partial().optional(),
-  billTo: partySchema.partial().optional(),
+  business: partyOverrides,
+  billTo: partyOverrides,
   date: dateSchema.optional(),
   currency: currencySchema.optional(),
-  locale: documentShape.locale.optional(),
-  branding: brandingSchema.partial().extend({ labels: z.object(labelShape).optional() }).optional(),
+  locale: documentShape.locale.removeDefault().optional(),
+  branding: overrides(brandingSchema.shape),
   customerId: z.string().max(100).optional(),
   presetId: z.string().max(100).optional(),
   status: z.enum(['draft', 'issued']).default('draft'),
