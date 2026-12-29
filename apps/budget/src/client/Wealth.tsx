@@ -1287,6 +1287,7 @@ export function Wealth({
         {sections.map(([name, Icon]) => (
           <button
             key={name}
+            data-walkthrough={name === "Accounts" ? "nav-accounts" : undefined}
             aria-pressed={tab === name}
             onClick={() => {
               if (name === "Accounts") change(today);
@@ -1329,6 +1330,7 @@ export function Wealth({
                 <button
                   className="primary"
                   data-walkthrough="add-account"
+                  data-walkthrough-action="Open account form"
                   onClick={() => open(<AccountForm />)}
                 >
                   <Plus aria-hidden /> Add account

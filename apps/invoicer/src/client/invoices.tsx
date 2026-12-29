@@ -269,6 +269,8 @@ export function Invoices({
         (outstanding.get(i.document.currency) || 0) + i.totals.balanceDue,
       );
   const first = (page - 1) * pageSize + 1;
+  const paymentFilter =
+    status === "overdue" ? "paid" : status === "paid" ? "all" : "overdue";
   return (
     <>
       <div className="page-heading">
@@ -296,13 +298,21 @@ export function Invoices({
       <div className="list-toolbar">
         <div
           className="tabs status-filters"
-          data-walkthrough="payments"
           role="group"
           aria-label="Filter by status"
         >
           {filters.map(([key, name]) => (
             <button
               key={key}
+              data-walkthrough={key === paymentFilter ? "payments" : undefined}
+              data-walkthrough-action={`Show ${name.toLowerCase()} invoices`}
+              data-walkthrough-detail={
+                key === "paid"
+                  ? "Overdue shows unpaid invoices past their due date. Now choose Paid to see settled invoices."
+                  : key === "all"
+                    ? "Paid shows invoices with a settled balance. Choose All to return to your drafts and other invoices."
+                    : undefined
+              }
               aria-label={key === "all" ? "All invoices" : undefined}
               aria-pressed={status === key}
               onClick={() => filter({ status: key })}

@@ -944,6 +944,9 @@ export function TransactionForm({
             <label>
               Amount ({currency})
               <input
+                data-walkthrough={
+                  !t && !draft.value ? "transaction" : undefined
+                }
                 data-focus={returnTo ? undefined : true}
                 required
                 disabled={locked}
@@ -1104,7 +1107,11 @@ export function TransactionForm({
           )}
           {showEntryFields && (
             <>
-              <label>
+              <label
+                data-walkthrough={
+                  !t && draft.value && !draft.payee ? "transaction" : undefined
+                }
+              >
                 Payee
                 <PayeePicker
                   label="Payee"

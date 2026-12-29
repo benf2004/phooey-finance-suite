@@ -42,7 +42,19 @@ export function BankSyncQueue({
           : undefined
       }
     >
-      <div className="panel-body bank-sync-queue" aria-live="polite">
+      <div
+        className="panel-body bank-sync-queue"
+        aria-live="polite"
+        data-walkthrough="sync-queue"
+        data-walkthrough-title={
+          active ? "Your bank import is running" : undefined
+        }
+        data-walkthrough-detail={
+          active
+            ? "Wait here for your accounts to appear, or choose Next to explore Payees while the import runs."
+            : undefined
+        }
+      >
         {!jobs.length && (
           <p className="muted">
             {loading ? "Loading sync jobs…" : "No bank syncs yet."}

@@ -1,9 +1,11 @@
 import { Select } from "../../../../packages/shared/Select";
+import { useWalkthrough } from "../../../../packages/shared/Walkthrough";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import { managedSyncNotice } from "../../../../packages/shared/managed-sync";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -1097,7 +1099,14 @@ function AccountLinks({
               {selected.size} of {options.length} selected
             </strong>
           )}
-          <button className="quiet" type="button" onClick={discover}>
+          <button
+            className="quiet"
+            type="button"
+            onClick={discover}
+            data-walkthrough={!options.length ? "simplefin" : undefined}
+            data-walkthrough-title="Find your bank accounts"
+            data-walkthrough-detail="Check that you shared accounts in SimpleFIN Bridge. Then choose Find accounts again to update this list."
+          >
             <RefreshCw aria-hidden />
             Find accounts again
           </button>
@@ -1122,6 +1131,15 @@ function AccountLinks({
         {options.length > 0 && (
           <div
             className="bank-list"
+            data-walkthrough={
+              !selected.size || duplicate ? "simplefin" : undefined
+            }
+            data-walkthrough-title="Choose accounts to share"
+            data-walkthrough-detail={
+              duplicate
+                ? "Choose a different Budget account for each bank account before syncing."
+                : "Check the accounts to share with your household. Everyone in it can see their balances and transactions."
+            }
             role="region"
             aria-label="Bank accounts"
             tabIndex={0}
@@ -1210,7 +1228,14 @@ function AccountLinks({
         {visible.some((item) => selected.has(item.id) && !known(item.id)) && (
           <small>Choose an existing Budget account to keep its history.</small>
         )}
-        <div className="bank-footer">
+        <div
+          className="bank-footer"
+          data-walkthrough={
+            selected.size && !duplicate ? "simplefin" : undefined
+          }
+          data-walkthrough-title="Review and start the sync"
+          data-walkthrough-detail="Match each selection above to an existing Budget account or leave New account selected. Check the date range, then choose Save and sync."
+        >
           {selected.size > 0 && (
             <SyncDates
               range={range}
@@ -1433,7 +1458,14 @@ function BankOverview({
 
 function BankPanel({ overview }: { overview: boolean }) {
   const api = useRequests();
+  const tour = useWalkthrough();
   const { owner, session, go } = useBudget();
+  const tokenFieldId = useId();
+  // The guide only tracks which control to highlight. The token stays in
+  // the password field until the existing connection form submits it.
+  const [tokenStep, setTokenStep] = useState<"bridge" | "token" | "connect">(
+    "bridge",
+  );
   const [connection, setConnection] = useState<Connection>();
   const [mode, setMode] = useState<"summary" | "manage" | "remove">("summary");
   const [busy, setBusy] = useState("");
@@ -1474,6 +1506,8 @@ function BankPanel({ overview }: { overview: boolean }) {
       if ("jobId" in result) {
         await load();
         setWatch(result.jobId);
+        // A sync was accepted. Import progress remains on this page.
+        tour.complete("simplefin");
       } else {
         setConnection(result);
         setLoadError("");
@@ -1496,7 +1530,13 @@ function BankPanel({ overview }: { overview: boolean }) {
       <p role="alert" className="error">
         {loadError}
       </p>
-      <button className="quiet" onClick={() => void load()}>
+      <button
+        className="quiet"
+        data-walkthrough="simplefin"
+        data-walkthrough-title="Check your bank connection"
+        data-walkthrough-detail="Choose Check again to retry loading your SimpleFIN connection, or skip this step for now."
+        onClick={() => void load()}
+      >
         Check again
       </button>
     </div>
@@ -1568,6 +1608,12 @@ function BankPanel({ overview }: { overview: boolean }) {
       href="https://bridge.simplefin.org/simplefin/create"
       target="_blank"
       rel="noopener noreferrer"
+      data-walkthrough={tokenStep === "bridge" ? "simplefin" : undefined}
+      data-walkthrough-title="Open SimpleFIN Bridge"
+      data-walkthrough-detail="Open Bridge to link your bank and copy a one-time setup token, then return here. SimpleFIN is billed separately."
+      data-walkthrough-action="I have a setup token"
+      data-walkthrough-focus={tokenFieldId}
+      onClick={() => setTokenStep("token")}
     >
       SimpleFIN Bridge
       <ExternalLink aria-hidden="true" />
@@ -1585,7 +1631,17 @@ function BankPanel({ overview }: { overview: boolean }) {
             {(!owner ||
               connection.status !== "selecting" ||
               connection.error) && (
-              <div className="bank-state" data-status={connection.status}>
+              <div
+                className="bank-state"
+                data-status={connection.status}
+                data-walkthrough={
+                  showControls && connection.status === "syncing"
+                    ? "simplefin"
+                    : undefined
+                }
+                data-walkthrough-title="Bank sync is running"
+                data-walkthrough-detail="Follow the sync history below. You can skip this step while your accounts update."
+              >
                 <strong>{bankLabels[connection.status] ?? "Connected"}</strong>
                 {owner && !manage && count > 0 && (
                   <span>
@@ -1634,6 +1690,11 @@ function BankPanel({ overview }: { overview: boolean }) {
                     className="secondary bank-refresh"
                     aria-label="Refresh now"
                     title="Refresh now"
+                    data-walkthrough={
+                      connection.status !== "syncing" ? "simplefin" : undefined
+                    }
+                    data-walkthrough-title="Your bank is connected"
+                    data-walkthrough-detail="Choose Refresh now to import recent activity, or Manage accounts to change which accounts your household can see."
                     disabled={syncDisabled}
                     onClick={() =>
                       void change("Refreshing…", () => api.refresh())
@@ -1646,6 +1707,14 @@ function BankPanel({ overview }: { overview: boolean }) {
                 <button
                   className="secondary"
                   disabled={!!busy}
+                  data-walkthrough={
+                    !count && connection.status !== "syncing"
+                      ? "simplefin"
+                      : undefined
+                  }
+                  data-walkthrough-action="Review account choices"
+                  data-walkthrough-title="Choose accounts to sync"
+                  data-walkthrough-detail="Your bank is connected. Open Choose accounts to decide what to share with your household."
                   onClick={() => {
                     setMode("manage");
                     setError("");
@@ -1671,6 +1740,7 @@ function BankPanel({ overview }: { overview: boolean }) {
                 new FormData(form).get("setup-token") ?? "",
               ).trim();
               form.reset();
+              setTokenStep("bridge");
               if (!token) {
                 setError("Enter your SimpleFIN setup token.");
                 return;
@@ -1687,8 +1757,22 @@ function BankPanel({ overview }: { overview: boolean }) {
               <label>
                 SimpleFIN setup token
                 <input
+                  id={tokenFieldId}
                   name="setup-token"
                   type="password"
+                  data-walkthrough={
+                    tokenStep === "token" ? "simplefin" : undefined
+                  }
+                  data-walkthrough-title="Paste your setup token"
+                  data-walkthrough-detail="Paste the one-time token from SimpleFIN Bridge here. Never enter your bank password in Budget."
+                  onFocus={(e) => {
+                    if (!e.currentTarget.value.trim()) setTokenStep("token");
+                  }}
+                  onInput={(e) =>
+                    setTokenStep(
+                      e.currentTarget.value.trim() ? "connect" : "token",
+                    )
+                  }
                   autoComplete="off"
                   maxLength={8000}
                   disabled={!!busy}
@@ -1696,7 +1780,15 @@ function BankPanel({ overview }: { overview: boolean }) {
                   required
                 />
               </label>
-              <button className="primary" disabled={!!busy}>
+              <button
+                className="primary"
+                disabled={!!busy}
+                data-walkthrough={
+                  tokenStep === "connect" ? "simplefin" : undefined
+                }
+                data-walkthrough-title="Connect SimpleFIN"
+                data-walkthrough-detail="Choose Connect SimpleFIN to load your bank accounts. You’ll decide which ones to import next."
+              >
                 {busy || "Connect SimpleFIN"}
               </button>
             </div>

@@ -1318,17 +1318,22 @@ export function Reports({ selection = "month" }: { selection?: ReportRange }) {
   return (
     <div className="reports">
       <div className="rp-toolbar">
-        <div
-          role="group"
-          aria-label="Report"
-          className="rp-tabs"
-          data-walkthrough="reports"
-        >
+        <div role="group" aria-label="Report" className="rp-tabs">
           {pageOptions.map((p) => {
             const Icon = reportIcons[p];
             return (
               <button
                 key={p}
+                data-walkthrough={
+                  p === (view === "Spending" ? "Cash flow" : "Spending")
+                    ? "reports"
+                    : undefined
+                }
+                data-walkthrough-detail={
+                  view === "Spending"
+                    ? "Spending groups purchases by category. Choose Cash flow to compare income and expenses for the same dates."
+                    : "Choose Spending for a breakdown of purchases by category, or finish here to explore the reports."
+                }
                 aria-pressed={view === p}
                 onClick={() => choose(p)}
               >

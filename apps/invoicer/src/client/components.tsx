@@ -12,10 +12,14 @@ import {
 export function PartyFields({
   value,
   onChange,
+  onNameFocusChange,
+  nameTarget,
   compact = false,
 }: {
   value: Party;
   onChange: (p: Party) => void;
+  onNameFocusChange?: (focused: boolean) => void;
+  nameTarget?: "business" | "customer";
   compact?: boolean;
 }) {
   const update = (key: keyof Party, text: string) =>
@@ -25,6 +29,10 @@ export function PartyFields({
       <Field label="Name">
         <input
           aria-label="Name"
+          data-walkthrough={nameTarget}
+          data-walkthrough-action="Enter name"
+          onFocus={() => onNameFocusChange?.(true)}
+          onBlur={() => onNameFocusChange?.(false)}
           placeholder="Business or customer name"
           value={value.name}
           onChange={(e) => update("name", e.target.value)}

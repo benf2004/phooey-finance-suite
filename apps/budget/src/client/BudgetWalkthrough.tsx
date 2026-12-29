@@ -37,7 +37,7 @@ export function BudgetWalkthrough({
   request: typeof walkthrough;
   children: ReactNode;
 }) {
-  const { data, demo, edit, go } = useBudget();
+  const { data, demo, edit, owner, go } = useBudget();
   // Highlight navigation first, then the actual control on the destination.
   const visit = (
     destination: Page,
@@ -48,16 +48,36 @@ export function BudgetWalkthrough({
     page === destination
       ? { target }
       : {
-          target: "nav-" + nav,
+          // Accounts and Payees live one level below the sidebar item.
+          target: "nav-" + (page === nav ? destination : nav),
           action: { label: "Go to " + label, run: () => go(destination) },
         };
   const createAccount = edit && needsAccount;
+  const accountHere = page === "budget" || page === "accounts";
   const createTransaction = edit && !needsAccount;
   const existing = hasPlan(data);
   const trashed = data.plans?.some((p) => p.type === "trash");
   const canBudget = hasSpendingAccount(data, data.settings.currency);
   const limitsAvailable = canBudget && !trashed;
   const createLimit = edit && limitsAvailable && !existing;
+  // Accounts includes the full bank form too. Keep edits there intact.
+  const bankOpen = page === "connections" || page === "accounts";
+  const sync: WalkthroughStep = {
+    id: "simplefin",
+    title: "Sync with SimpleFIN",
+    detail:
+      "Open Connections to import bank transactions automatically. SimpleFIN is optional and billed separately.",
+    ...(bankOpen
+      ? { target: "simplefin" }
+      : visit("connections", "Connections", "simplefin")),
+    // Offer a direct manual path, but never navigate away from a token or
+    // account selection in progress when someone skips the sync step.
+    ...(!needsAccount &&
+      page === "budget" && {
+        skipLabel: "Go to Transactions",
+        onSkipStep: () => go("transactions"),
+      }),
+  };
   const steps: WalkthroughStep[] = [
     {
       id: "account",
@@ -65,10 +85,12 @@ export function BudgetWalkthrough({
         ? "Add your first account"
         : "Explore household accounts",
       detail: createAccount
-        ? "Start with a checking or cash account you use for everyday spending."
+        ? (accountHere ? "Choose Add account" : "Open Accounts") +
+          " to enter a balance by hand" +
+          (owner ? ", or use SimpleFIN to import from your bank." : ".")
         : needsAccount
           ? "When a household member adds an account, its balance will appear here."
-          : "Check the balances of the accounts your household already tracks.",
+          : "Open Accounts to check the balances your household already tracks.",
       ...(createAccount && page === "budget"
         ? { target: "add-account" }
         : visit(
@@ -77,15 +99,29 @@ export function BudgetWalkthrough({
             createAccount ? "add-account" : "accounts",
             "wealth",
           )),
+      alternative:
+        owner && createAccount
+          ? {
+              label: "Use SimpleFIN",
+              run: () => {
+                if (!bankOpen) go("connections");
+              },
+              step: "simplefin",
+            }
+          : undefined,
       canContinue: !createAccount && page === "accounts",
     },
+    ...(owner ? [sync] : []),
     {
       id: "transaction",
+      resumeFrom: !owner ? "simplefin" : undefined,
       title: createTransaction ? "Record a purchase" : "Find a transaction",
       detail: createTransaction
-        ? "Add a recent purchase to see how it affects your balance."
+        ? "Open Transactions and add a purchase that isn’t already in your account."
         : needsAccount
-          ? "Transactions need an account. Continue to Payees and come back when the household has one."
+          ? bankOpen && owner
+            ? "Once a bank account appears, you can record a purchase. You can explore Payees while you wait."
+            : "Transactions need an account. Continue to Payees and come back when the household has one."
           : "Use Filters to narrow the list by account, payee or date.",
       ...(!needsAccount &&
         visit(
@@ -99,7 +135,7 @@ export function BudgetWalkthrough({
       id: "payees",
       title: edit ? "Manage your payees" : "Look up a payee",
       detail: edit
-        ? "In Organize, open Payees to add a person or business. You can link different bank names to one payee."
+        ? "Open Organize, then Payees. You can group different bank names under one person or business."
         : "Search Payees under Organize to see the people and businesses your household pays.",
       ...visit(
         "payees",
@@ -117,7 +153,7 @@ export function BudgetWalkthrough({
         : !canBudget
           ? "Limits need a spending account in the household currency. You can still explore Reports."
           : createLimit
-            ? "Choose Set up budget, pick a period and an account, then set a limit for a category."
+            ? "Open Budget to choose a period and set a spending limit for one category."
             : existing
               ? "Compare what the household planned to spend with what’s left this period."
               : "Once an owner or editor sets a limit, you can see what’s left for each category.",
@@ -129,7 +165,7 @@ export function BudgetWalkthrough({
       id: "reports",
       title: "See where your money goes",
       detail:
-        "Open Spending to compare categories, or switch to Cash flow to see income and expenses for the selected dates.",
+        "Open Reports to see spending by category and compare your income with expenses.",
       ...visit("reports", "Reports", "reports"),
       canContinue: page === "reports",
     },

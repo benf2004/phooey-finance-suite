@@ -460,7 +460,8 @@ export function Transactions({
           className="secondary"
           title="Filters"
           aria-label="Filters"
-          data-walkthrough="filters"
+          data-walkthrough={!filters ? "filters" : undefined}
+          data-walkthrough-action="Open Filters"
           aria-expanded={filters}
           aria-controls="transaction-filters"
           onClick={() => showFilters(!filters)}
@@ -585,7 +586,10 @@ export function Transactions({
         dates={!!(initial.start || initial.end)}
         groups={[
           <>
-            <label>
+            <label
+              data-walkthrough="filters"
+              data-walkthrough-detail="Choose one account to see only its transactions. Add more filters to narrow the list."
+            >
               Account
               <AccountPicker
                 label="Account"

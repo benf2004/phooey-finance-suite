@@ -209,6 +209,7 @@ export function AccountForm({ account }: { account?: Account }) {
       <label>
         Account name
         <input
+          data-walkthrough={!account && !name.trim() ? "account" : undefined}
           data-focus={optionsOpen ? undefined : true}
           required
           maxLength={100}
@@ -254,6 +255,9 @@ export function AccountForm({ account }: { account?: Account }) {
                   : "Opening balance"}
               <input
                 required
+                data-walkthrough={
+                  !account && name.trim() ? "account" : undefined
+                }
                 disabled={valued && !!account}
                 value={balance}
                 onChange={(e) => setBalance(e.target.value)}
@@ -511,9 +515,9 @@ export function Accounts() {
   const accounts = data.accounts.filter((a) => !hideArchived || !a.archived);
   const currencies = [...new Set(accounts.map((a) => a.currency))];
   return (
-    <div className="stack sections" data-walkthrough="accounts">
+    <div className="stack sections">
       {!currencies.length && (
-        <p className="empty">
+        <p className="empty" data-walkthrough="accounts">
           {data.accounts.length ? (
             "All accounts are archived and hidden."
           ) : edit ? (
@@ -538,7 +542,13 @@ export function Accounts() {
               <h2>{currency} accounts</h2>
               <span className="muted">{calendarDate(today, true)}</span>
             </div>
-            <dl className="account-totals">
+            <dl
+              className="account-totals"
+              data-walkthrough={
+                currency === currencies[0] ? "accounts" : undefined
+              }
+              data-walkthrough-detail="Compare cash and net worth here. The list below shows the balance of each account in this currency."
+            >
               <div>
                 <dt>Cash</dt>
                 <dd>{money(cash, currency)}</dd>

@@ -789,6 +789,7 @@ function App() {
                 <button
                   type="button"
                   aria-label="More destinations"
+                  data-walkthrough="nav-more"
                   aria-haspopup="dialog"
                   aria-expanded={mobile}
                   onClick={() => setMobile(true)}

@@ -9,6 +9,7 @@ import {
   type Totals,
 } from "../shared/model";
 import { AutoTextarea, InvoiceParty } from "./invoice-fields";
+import type { DraftWalkthrough } from "./InvoicerWalkthrough";
 import { Field, BrandingControls } from "./branding";
 import { localeOptions, CurrencyPicker } from "./pickers";
 
@@ -39,6 +40,7 @@ export function InvoiceSheet({
   logo,
   customerPicker,
   onCustomerEdit,
+  draftGuide,
   demo,
 }: DocumentProps & {
   totals?: Totals;
@@ -46,6 +48,7 @@ export function InvoiceSheet({
   logo: ReactNode;
   customerPicker?: ReactNode;
   onCustomerEdit?: () => void;
+  draftGuide?: DraftWalkthrough;
   demo?: boolean;
 }) {
   const [showDiscount, setShowDiscount] = useState(false);
@@ -133,6 +136,7 @@ export function InvoiceSheet({
               </div>
               <InvoiceParty
                 value={doc.billTo}
+                guide={draftGuide?.billTo}
                 onChange={(p) => {
                   onCustomerEdit?.();
                   update("billTo", p);
@@ -221,6 +225,7 @@ export function InvoiceSheet({
           <div className="line-item" key={i}>
             <AutoTextarea
               aria-label={`Item ${i + 1} description`}
+              {...(i === 0 && draftGuide?.description)}
               value={item.description}
               rows={1}
               placeholder="Item or service"
@@ -251,6 +256,7 @@ export function InvoiceSheet({
               <input
                 inputMode="decimal"
                 aria-label={`Item ${i + 1} rate`}
+                {...(i === 0 && draftGuide?.rate)}
                 value={item.rate}
                 onChange={(e) =>
                   update(

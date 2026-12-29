@@ -1,8 +1,15 @@
 import type { WalkthroughState } from "./walkthrough-state";
 
 const steps = {
-  finance: ["account", "transaction", "payees", "reports"],
-  budget: ["account", "transaction", "payees", "limits", "reports"],
+  finance: ["account", "simplefin", "transaction", "payees", "reports"],
+  budget: [
+    "account",
+    "simplefin",
+    "transaction",
+    "payees",
+    "limits",
+    "reports",
+  ],
   invoicer: ["business", "customer", "draft", "preview", "payments"],
 };
 type Row = {

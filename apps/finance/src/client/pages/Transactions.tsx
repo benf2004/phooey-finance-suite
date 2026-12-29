@@ -449,8 +449,20 @@ export function TransactionEditor({
         <WalkthroughGuide
           dialog
           onlyFor="transaction"
-          title="Enter the transaction details"
-          detail="Enter the amount and a short description. Choose a category to see this purchase in your expense reports."
+          title={
+            !data.amount
+              ? "Enter the amount"
+              : !data.description.trim()
+                ? "Describe the transaction"
+                : "Review the details"
+          }
+          detail={
+            !data.amount
+              ? "Use a minus sign for money out. For a $25 purchase, enter -25."
+              : !data.description.trim()
+                ? "Enter a short description, like Office supplies. Add a payee to track who you paid."
+                : "Check the account and date, then save. Choose a category to group this transaction in reports."
+          }
         />
       )}
       {transactionId && !saved && details.loading ? (
@@ -516,6 +528,9 @@ export function TransactionEditor({
               <div className="field-row transaction-classification">
                 <Field label="Amount" hint="Use a minus sign for money out.">
                   <MoneyInput
+                    data-walkthrough={
+                      !transactionId && !data.amount ? "transaction" : undefined
+                    }
                     disabled={linked}
                     value={data.amount}
                     onChange={(v) => set("amount", v)}
@@ -549,6 +564,11 @@ export function TransactionEditor({
                 <Field label="Description">
                   <input
                     required
+                    data-walkthrough={
+                      !transactionId && data.amount && !data.description.trim()
+                        ? "transaction"
+                        : undefined
+                    }
                     value={data.description}
                     onChange={(e) => set("description", e.target.value)}
                   />
@@ -946,7 +966,11 @@ export function TransactionEditor({
                 busy={busy}
                 disabled={attachmentBusy || locked || !data.account_id}
                 type="submit"
-                data-walkthrough={!transactionId ? "transaction" : undefined}
+                data-walkthrough={
+                  !transactionId && data.amount && data.description.trim()
+                    ? "transaction"
+                    : undefined
+                }
               >
                 {canFindAfterSave
                   ? "Save and find a match"
@@ -1358,6 +1382,7 @@ function TransactionLedger() {
                 onClick={() => openEditor("new")}
                 disabled={!accounts.length}
                 data-walkthrough="transaction"
+                data-walkthrough-action="Open transaction form"
               >
                 <Plus size={16} />
                 Add transaction

@@ -6,6 +6,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { type Party } from "../shared/model";
+import type { DraftWalkthrough } from "./InvoicerWalkthrough";
 import { partyText, parsePartyText } from "../shared/party-text";
 
 export function AutoTextarea(
@@ -32,11 +33,13 @@ export function InvoiceParty({
   onChange,
   label,
   placeholder,
+  guide,
 }: {
   value: Party;
   onChange: (party: Party) => void;
   label: string;
   placeholder: string;
+  guide?: DraftWalkthrough["billTo"];
 }) {
   const serialized = partyText(value);
   const lastEmitted = useRef(serialized);
@@ -49,6 +52,7 @@ export function InvoiceParty({
   }, [serialized]);
   return (
     <AutoTextarea
+      {...guide}
       aria-label={label}
       placeholder={placeholder}
       rows={2}

@@ -232,8 +232,12 @@ function PayeeDetails({
         <WalkthroughGuide
           dialog
           onlyFor="payees"
-          title="Set up a payee"
-          detail="Enter the name you want to see on transactions. Add a default category or tags if you use them regularly."
+          title={name.trim() ? "Choose your defaults" : "Name the payee"}
+          detail={
+            name.trim()
+              ? "Add a category or tags to apply to future transactions. Check any matches before saving."
+              : "Enter the name you want to see on transactions, like Studio supplies."
+          }
         />
       )}
       <form
@@ -261,6 +265,7 @@ function PayeeDetails({
           <Field label="Payee name">
             <input
               required
+              data-walkthrough={!merging && !name.trim() ? "payees" : undefined}
               maxLength={200}
               value={name}
               onChange={(e) => {
@@ -388,7 +393,9 @@ function PayeeDetails({
             <Button
               busy={busy}
               disabled={blocked || iconBusy}
-              data-walkthrough={!merging && !linking ? "payees" : undefined}
+              data-walkthrough={
+                !merging && !linking && name.trim() ? "payees" : undefined
+              }
             >
               <Check size={16} />
               {merging
@@ -493,6 +500,8 @@ export default function Payees() {
           actions={
             <Button
               data-walkthrough="payees"
+              data-walkthrough-action="Open payee form"
+              data-walkthrough-detail="Choose New payee, or open an existing name to group bank descriptions and set defaults for future transactions."
               onClick={() => setEditing({ item: fresh() })}
             >
               <Plus size={16} />

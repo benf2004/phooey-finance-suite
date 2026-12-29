@@ -55,6 +55,7 @@ export function Customers({ notify }: PageProps) {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Customer | "new" | null>(null);
   const [party, setParty] = useState<Party>(emptyParty);
+  const [editingName, setEditingName] = useState(false);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const refresh = () =>
@@ -78,8 +79,10 @@ export function Customers({ notify }: PageProps) {
     );
   const edit = (c: Customer | "new") => {
     setEditing(c);
+    setEditingName(false);
     setParty(c === "new" ? { ...emptyParty } : c.party);
   };
+  const showName = editingName || !party.name.trim();
   async function save() {
     if (!editing) return;
     setBusy(true);
@@ -112,7 +115,8 @@ export function Customers({ notify }: PageProps) {
         <h1>Customers</h1>
         <button
           className="button primary"
-          data-walkthrough="customer"
+          data-walkthrough={editing ? undefined : "customer"}
+          data-walkthrough-action="Open customer form"
           onClick={() => edit("new")}
         >
           <Plus size={16} /> Add customer
@@ -226,7 +230,12 @@ export function Customers({ notify }: PageProps) {
             <WalkthroughGuide
               dialog
               onlyFor="customer"
-              detail="Enter your customer’s name. You can add their email and address now or later."
+              title={showName ? "Who will you bill?" : "Save this contact"}
+              detail={
+                showName
+                  ? "Enter their name. Add an email and billing address if you have them, then choose Save customer."
+                  : "Choose Save customer to make this contact available in the invoice editor."
+              }
             />
           )}
           <form
@@ -235,7 +244,14 @@ export function Customers({ notify }: PageProps) {
               void save();
             }}
           >
-            <PartyFields value={party} onChange={setParty} />
+            <PartyFields
+              value={party}
+              onChange={setParty}
+              onNameFocusChange={setEditingName}
+              nameTarget={
+                editing === "new" && showName ? "customer" : undefined
+              }
+            />
             <div className="modal-actions">
               <button
                 type="button"
@@ -246,6 +262,9 @@ export function Customers({ notify }: PageProps) {
               </button>
               <button
                 className="button primary"
+                data-walkthrough={
+                  editing === "new" && !showName ? "customer" : undefined
+                }
                 disabled={busy || !party.name.trim()}
               >
                 {busy ? "Saving…" : "Save customer"}
@@ -486,6 +505,7 @@ export function Presets({ notify }: PageProps) {
 }
 export function SettingsPage({ notify }: PageProps) {
   const tour = useWalkthrough();
+  const [editingName, setEditingName] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [record, setRecord] = useState<SettingsRecord>();
@@ -549,21 +569,33 @@ export function SettingsPage({ notify }: PageProps) {
   // navigate away from changes if someone skipped the business step.
   const protectChanges =
     tour.step !== "business" && (dirty || uploading || busy);
+  const showName = editingName || !settings.business.name.trim();
   return (
     <>
       <WalkthroughGuide
         blocked={protectChanges}
+        title={
+          tour.step === "business"
+            ? showName
+              ? "Name your business"
+              : "Save your business details"
+            : undefined
+        }
         detail={
           protectChanges
             ? "Save your changes to business settings before continuing."
-            : undefined
+            : tour.step === "business"
+              ? showName
+                ? "Enter the name customers should see. Add an address if you like, then choose Save settings."
+                : "Choose Save settings to reuse these details on new invoices."
+              : undefined
         }
       />
       <div className="page-heading settings-heading">
         <h1>Business settings</h1>
         <button
           className="button primary"
-          data-walkthrough="business"
+          data-walkthrough={showName ? undefined : "business"}
           disabled={busy || uploading}
           onClick={() => void save()}
         >
@@ -584,6 +616,8 @@ export function SettingsPage({ notify }: PageProps) {
             <PartyFields
               value={settings.business}
               onChange={(p) => update("business", p)}
+              nameTarget={showName ? "business" : undefined}
+              onNameFocusChange={setEditingName}
             />
           </section>
           <section className="panel settings-section">

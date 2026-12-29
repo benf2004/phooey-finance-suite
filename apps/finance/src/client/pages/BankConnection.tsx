@@ -3,6 +3,7 @@ import {
   SyncDateRange,
   type SyncRange,
 } from "../../../../../packages/shared/SyncDates";
+import { useWalkthrough } from "../../../../../packages/shared/Walkthrough";
 import "./bank-sync.css";
 import { managedSyncNotice } from "../../../../../packages/shared/managed-sync";
 import { isPreview, privateLink, requestSignIn } from "../preview";
@@ -10,7 +11,7 @@ import { DeleteAccountButton } from "./DeleteAccount";
 import { BankHistoryCheck } from "./BankHistoryCheck";
 import type { HistoryCheck } from "../../shared/sync-history";
 import type { Account } from "../../shared/models";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ChevronDown, ExternalLink, History, RefreshCw } from "lucide-react";
 import { useWorkspace } from "../context";
 import { post } from "../api";
@@ -39,8 +40,11 @@ export function BankConnection({
   syncing?: boolean;
 }) {
   const { refresh, notify, hosted } = useWorkspace();
+  const tour = useWalkthrough();
   const imported = connection?.importedAccounts ?? [];
+  const tokenFieldId = useId();
   const [token, setToken] = useState("");
+  const [requestedToken, setRequestedToken] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [removeUnselected, setRemoveUnselected] = useState(false);
   const [start, setStart] = useState("");
@@ -105,9 +109,21 @@ export function BankConnection({
   const manage = managing || setup;
   const canSync =
     !syncing && !busy && !dirty && !!connection?.selectedAccounts.length;
+  const validDates =
+    selectionRange.start >= "1970-01-01" &&
+    selectionRange.start <= selectionRange.end &&
+    selectionRange.end <= today;
+  const tokenTarget = connection
+    ? null
+    : error || (requestedToken && !token)
+      ? "paste"
+      : token
+        ? "connect"
+        : "link";
   const sync = (dates?: SyncRange) =>
     void run(async () => {
       await post("/sync", dates ?? {});
+      tour.complete("simplefin");
       notify("Sync queued");
     });
   const tokenForm = (
@@ -126,12 +142,22 @@ export function BankConnection({
       {hosted && <p className="muted">{managedSyncNotice}</p>}
       <Field label="SimpleFIN setup token">
         <input
+          id={tokenFieldId}
           type="password"
+          onFocus={() => setRequestedToken(true)}
+          data-walkthrough={tokenTarget === "paste" ? "simplefin" : undefined}
+          data-walkthrough-title={
+            error ? "Check the setup token" : "Paste your setup token"
+          }
+          data-walkthrough-detail="Copy the setup token from SimpleFIN into this field. Keep it private and use a fresh token if the connection fails."
           autoComplete="off"
           disabled={isPreview}
           required
           value={token}
-          onChange={(e) => setToken(e.target.value)}
+          onChange={(e) => {
+            setToken(e.target.value);
+            if (!connection) setError(null);
+          }}
           placeholder={
             isPreview ? "Sign in to connect a bank" : "Paste setup token"
           }
@@ -140,6 +166,9 @@ export function BankConnection({
       <div className="actions">
         <Button
           busy={busy}
+          data-walkthrough={tokenTarget === "connect" ? "simplefin" : undefined}
+          data-walkthrough-title="Connect to SimpleFIN"
+          data-walkthrough-detail="Choose Connect SimpleFIN to see the available accounts. You’ll choose which ones to import next."
           disabled={!isPreview && !token}
           type={isPreview ? "button" : "submit"}
           onClick={requestSignIn}
@@ -148,6 +177,12 @@ export function BankConnection({
         </Button>
         <a
           className="text-link"
+          data-walkthrough={tokenTarget === "link" ? "simplefin" : undefined}
+          data-walkthrough-focus={tokenFieldId}
+          data-walkthrough-action="I have a setup token"
+          data-walkthrough-title="Get a SimpleFIN setup token"
+          data-walkthrough-detail="Choose Get a setup token to open SimpleFIN in a new tab. SimpleFIN bills separately."
+          onClick={() => setRequestedToken(true)}
           {...privateLink("https://bridge.simplefin.org/simplefin/create")}
           target="_blank"
           rel="noreferrer"
@@ -166,7 +201,22 @@ export function BankConnection({
         ) : (
           <>
             {!setup && (
-              <div className="bank-overview">
+              <div
+                className="bank-overview"
+                data-walkthrough={!manage ? "simplefin" : undefined}
+                data-walkthrough-title={
+                  syncing
+                    ? "Sync in progress"
+                    : "Review your SimpleFIN connection"
+                }
+                data-walkthrough-detail={
+                  syncing
+                    ? "Check the bank sync queue for progress. You can keep working while the import runs."
+                    : connection.selectedAccounts.length
+                      ? "Use Sync now for the latest activity or Manage accounts to change which accounts you import."
+                      : "Syncing is paused. Choose Manage accounts to select accounts and start importing again."
+                }
+              >
                 <div>
                   <strong>
                     SimpleFIN ·{" "}
@@ -236,6 +286,7 @@ export function BankConnection({
                       });
                       if (selected.length) {
                         await post("/sync", selectionRange);
+                        tour.complete("simplefin");
                         notify("Selected accounts queued for import");
                       } else notify("Bank sync paused");
                     });
@@ -247,6 +298,11 @@ export function BankConnection({
                       type="button"
                       variant="ghost"
                       busy={busy}
+                      data-walkthrough={
+                        !choices.length ? "simplefin" : undefined
+                      }
+                      data-walkthrough-title="Look for available accounts"
+                      data-walkthrough-detail="Check your bank connection in SimpleFIN, then choose Refresh list to look for accounts."
                       onClick={() =>
                         void run(async () => {
                           await post("/sync/discover", {});
@@ -259,6 +315,13 @@ export function BankConnection({
                   </div>
                   <fieldset
                     className="bank-account-list"
+                    data-walkthrough={
+                      choices.length && !selected.length
+                        ? "simplefin"
+                        : undefined
+                    }
+                    data-walkthrough-title="Choose accounts to import"
+                    data-walkthrough-detail="Check the accounts you want in Finance. Leave unrelated accounts unchecked."
                     disabled={busy || syncing}
                     aria-label="Accounts to import"
                   >
@@ -326,13 +389,19 @@ export function BankConnection({
                   )}
                   {selected.length > 0 && (
                     <>
-                      <SyncDates
-                        range={selectionRange}
-                        onChange={setSelectionRange}
-                        min="1970-01-01"
-                        today={today}
-                        disabled={busy || syncing}
-                      />
+                      <div
+                        data-walkthrough={!validDates ? "simplefin" : undefined}
+                        data-walkthrough-title="Choose how far back to sync"
+                        data-walkthrough-detail="Enter the first date to import and check the end date. You can still select more accounts above."
+                      >
+                        <SyncDates
+                          range={selectionRange}
+                          onChange={setSelectionRange}
+                          min="1970-01-01"
+                          today={today}
+                          disabled={busy || syncing}
+                        />
+                      </div>
                       <small className="muted">
                         Available history varies by bank. Import a CSV for older
                         transactions.
@@ -340,7 +409,21 @@ export function BankConnection({
                     </>
                   )}
                   <div className="actions">
-                    <Button busy={busy} disabled={!choices.length || syncing}>
+                    <Button
+                      busy={busy}
+                      disabled={!choices.length || syncing}
+                      data-walkthrough={
+                        choices.length && selected.length && validDates
+                          ? "simplefin"
+                          : undefined
+                      }
+                      data-walkthrough-title="Review before syncing"
+                      data-walkthrough-detail={
+                        removeUnselected && removed.length
+                          ? "You’ve chosen to delete unselected accounts and their transactions. Review that option before saving."
+                          : "Check the selected accounts and dates. When you’re ready, start the import and follow progress in the bank sync queue."
+                      }
+                    >
                       {selected.length
                         ? connection.selectionReady
                           ? "Save & sync"

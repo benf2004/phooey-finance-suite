@@ -794,6 +794,8 @@ function PlanScreen() {
                 <button
                   className="primary"
                   data-walkthrough="setup-budget"
+                  data-walkthrough-action="Open budget setup"
+                  data-walkthrough-detail="Choose Set up budget, pick a period and an account, then enter a limit for one category."
                   onClick={() => create()}
                 >
                   <Plus aria-hidden />

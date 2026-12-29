@@ -426,6 +426,7 @@ function App() {
             <InvoicerWalkthrough
               ready={businesses.some((business) => business.id === businessId)}
               path={path}
+              compact={compact}
               navigate={(next) => {
                 if (!canLeaveDraft()) return;
                 if (next === "/") {
@@ -480,6 +481,21 @@ function App() {
                   />
                 )}
               </main>
+              {mobileMenu && (
+                <Modal title="More" onClose={() => setMobileMenu(false)}>
+                  <WalkthroughGuide
+                    dialog
+                    onlyFor="business"
+                    detail="Choose Business settings to add the details that appear on new invoices."
+                  />
+                  <div className="more-nav">
+                    <nav aria-label="More destinations">
+                      {destinations.slice(2)}
+                    </nav>
+                    {sidebarBottom}
+                  </div>
+                </Modal>
+              )}
             </InvoicerWalkthrough>
             <footer className="suite-footer">
               <a
@@ -514,6 +530,7 @@ function App() {
             <button
               onClick={() => setMobileMenu(true)}
               aria-label="More"
+              data-walkthrough="nav-more"
               aria-haspopup="dialog"
               aria-expanded={mobileMenu}
               aria-current={
@@ -524,16 +541,6 @@ function App() {
               <span>More</span>
             </button>
           </nav>
-          {mobileMenu && (
-            <Modal title="More" onClose={() => setMobileMenu(false)}>
-              <div className="more-nav">
-                <nav aria-label="More destinations">
-                  {destinations.slice(2)}
-                </nav>
-                {sidebarBottom}
-              </div>
-            </Modal>
-          )}
           {addingBusiness && (
             <Modal
               title="Add business"

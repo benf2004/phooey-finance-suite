@@ -2,12 +2,22 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { createPortal } from "react-dom";
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronLeft,
+  Landmark,
+  Minus,
+  X,
+} from "lucide-react";
+import { runShortcut, useSpotlight } from "./walkthrough-spotlight";
 import type { WalkthroughRequest, WalkthroughState } from "./walkthrough-state";
 import "./walkthrough.css";
 
@@ -19,6 +29,10 @@ export type WalkthroughStep = {
   detail: string;
   target?: string;
   action?: { label: string; run: () => void };
+  alternative?: { label: string; run: () => void; step: string };
+  skipLabel?: string;
+  onSkipStep?: () => void;
+  resumeFrom?: string;
   canContinue?: boolean;
   blocked?: boolean;
 };
@@ -34,6 +48,8 @@ type Guide = {
   resume: () => void;
   dismiss: () => void;
   skip: () => void;
+  goTo: (step: string) => void;
+  previous?: string;
   advance: () => void;
 };
 const Context = createContext<Guide | null>(null);
@@ -83,7 +99,10 @@ export function WalkthroughProvider({
 
   const index = Math.max(
     0,
-    steps.findIndex((s) => s.id === state?.step),
+    steps.findIndex(
+      (s) =>
+        s.id === state?.step || (s.resumeFrom && s.resumeFrom === state?.step),
+    ),
   );
   const current = steps[index];
   const next = steps[index + 1];
@@ -128,6 +147,8 @@ export function WalkthroughProvider({
           resume: () => change("resume", "active"),
           dismiss: () => change("dismiss", "paused"),
           skip: () => change("skip", "skipped"),
+          goTo: (id) => change("progress", "active", id),
+          previous: steps[index - 1]?.id,
           advance: () =>
             next
               ? change("progress", "active", next.id)
@@ -166,31 +187,12 @@ type GuideProps = {
   blocked?: boolean;
 };
 
-export function WalkthroughGuide({
-  dialog,
-  onlyFor,
-  title,
-  detail,
-  blocked,
-}: GuideProps) {
+export function WalkthroughGuide(props: GuideProps) {
   const guide = useContext(Context);
-  const ref = useRef<HTMLDivElement>(null);
-  const active = guide?.state.status === "active";
-  const step = active ? guide.current.id : null;
-  useEffect(() => {
-    if (
-      !dialog &&
-      step &&
-      ref.current &&
-      !document.querySelector("dialog[open]")
-    ) {
-      const top = ref.current.getBoundingClientRect().top;
-      if (top < 0 || top > window.innerHeight)
-        ref.current.scrollIntoView({ block: "start" });
-    }
-  }, [dialog, step]);
+  const description = useId();
   if (!guide) return null;
   const { current, index, total, state } = guide;
+  const { dialog, onlyFor, title, detail } = props;
   if (state.status === "resume" && !dialog)
     return (
       <div
@@ -219,41 +221,27 @@ export function WalkthroughGuide({
         </div>
       </div>
     );
-  if (!active || (onlyFor && ![onlyFor].flat().includes(current.id)))
+  if (
+    state.status !== "active" ||
+    (onlyFor && ![onlyFor].flat().includes(current.id))
+  )
     return null;
-  const last = index + 1 === total;
-  const action = blocked || current.blocked ? undefined : current.action;
-  const target = current.target ?? current.id;
+  if (!dialog)
+    return createPortal(<Spotlight {...props} guide={guide} />, document.body);
+
+  // Native dialogs sit in the browser's top layer. Keep help inside the form,
+  // out of the way of its fields, validation messages and submit controls.
   return (
     <div
       role="region"
-      ref={ref}
-      className="web-tour"
+      className="web-tour web-tour-dialog"
       aria-label={guide.product + " walkthrough"}
     >
-      {!dialog &&
-        !blocked &&
-        !current.blocked &&
-        /^[a-z0-9-]+$/.test(target) && (
-          <style media="screen">{`
-        [data-walkthrough="${target}"]:not(:disabled):not(:focus-visible) {
-          outline: 2px solid var(--suite-brand);
-          outline-offset: 3px;
-          box-shadow: 0 0 0 6px color-mix(in srgb, var(--suite-brand) 14%, transparent);
-        }`}</style>
-        )}
       <div className="web-tour-top">
         <div className="web-tour-position">
-          {!dialog && (
-            <span aria-hidden="true">
-              {Array.from({ length: total }, (_, n) => (
-                <i key={n} data-on={n <= index} />
-              ))}
-            </span>
-          )}
           Step {index + 1} of {total}
         </div>
-        {dialog && !last && (
+        {index + 1 < total && (
           <button
             type="button"
             className="web-tour-skip"
@@ -266,42 +254,196 @@ export function WalkthroughGuide({
           Skip walkthrough
         </button>
       </div>
-      <div className="web-tour-body">
-        <div className="web-tour-copy" aria-live="polite" aria-atomic="true">
-          <strong>{title ?? current.title}</strong>
-          <span>{detail ?? current.detail}</span>
-        </div>
-        {!dialog && (
-          <div className="web-tour-actions">
-            {action && (
-              <button
-                type="button"
-                className="web-tour-primary"
-                onClick={action.run}
-              >
-                {action.label}
-                <ArrowRight size={15} aria-hidden="true" />
-              </button>
-            )}
-            <button
-              type="button"
-              className={
-                !action && (current.canContinue || last)
-                  ? "web-tour-primary"
-                  : ""
-              }
-              onClick={guide.advance}
-            >
-              {last ? "Finish" : current.canContinue ? "Next" : "Skip step"}
-            </button>
-          </div>
-        )}
+      <div
+        className="web-tour-copy"
+        id={description}
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <strong>{title ?? current.title}</strong>
+        <span>{detail ?? current.detail}</span>
       </div>
-      {guide.failed && (
-        <small role="status">
-          Couldn’t save walkthrough progress. You can keep going.
-        </small>
-      )}
+      {guide.failed && <ProgressError />}
+    </div>
+  );
+}
+
+function ProgressError() {
+  return (
+    <small role="status">
+      Couldn’t save walkthrough progress. You can keep going.
+    </small>
+  );
+}
+
+function Spotlight({
+  guide,
+  title,
+  detail,
+  blocked,
+}: GuideProps & { guide: Guide }) {
+  const { current, previous, total, index } = guide;
+  const [minimized, setMinimized] = useState(false);
+  const description = useId();
+  const disabled = blocked || current.blocked;
+  const name = disabled ? "" : (current.target ?? current.id);
+  const { ref, hint } = useSpotlight(name, current.id, description, minimized);
+
+  useEffect(() => {
+    function minimize(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !ref.current?.hidden &&
+        !document.querySelector(
+          'dialog[open], [role="listbox"], [role="menu"], .ph-select-popup',
+        )
+      ) {
+        setMinimized(true);
+      }
+    }
+    window.addEventListener("keydown", minimize);
+    return () => window.removeEventListener("keydown", minimize);
+  }, [ref]);
+
+  const last = index + 1 === total;
+  const alternative = disabled ? undefined : current.alternative;
+  const target = hint.target;
+  const instruction = detail ?? hint.detail ?? current.detail;
+  const throughMore =
+    target?.dataset.walkthrough === "nav-more" &&
+    !instruction.startsWith("Open More");
+  const shortcut =
+    !disabled && hint.action && target
+      ? {
+          label: hint.typing ? "Done typing" : hint.action,
+          run: () => runShortcut(target, !!hint.typing),
+        }
+      : undefined;
+  const action = disabled ? undefined : (current.action ?? shortcut);
+  const skipLabel = disabled ? undefined : current.skipLabel;
+  const position = (
+    <>
+      Step {index + 1} of {total}
+    </>
+  );
+
+  return (
+    <div className="web-tour-layer" ref={ref} data-minimized={minimized}>
+      <div className="web-tour-spotlight" aria-hidden="true" />
+      <div
+        className="web-tour web-tour-card"
+        role="region"
+        aria-label={guide.product + " walkthrough"}
+        onMouseDown={(event) => {
+          // Blurring an inline editor can move the card before click fires.
+          if (hint.typing) event.preventDefault();
+        }}
+      >
+        <div className="web-tour-content">
+          {minimized ? (
+            <button type="button" onClick={() => setMinimized(false)}>
+              <BookOpen size={16} aria-hidden="true" /> Show walkthrough ·{" "}
+              {position}
+            </button>
+          ) : (
+            <>
+              <div className="web-tour-top">
+                <div className="web-tour-position">
+                  <span aria-hidden="true">
+                    {Array.from({ length: total }, (_, n) => (
+                      <i key={n} data-on={n <= index} />
+                    ))}
+                  </span>
+                  {position}
+                </div>
+                <button
+                  type="button"
+                  title="Minimize walkthrough"
+                  aria-label="Minimize walkthrough"
+                  onClick={() => setMinimized(true)}
+                >
+                  <Minus size={17} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="web-tour-end"
+                  title="Skip walkthrough"
+                  aria-label="Skip walkthrough"
+                  onClick={guide.skip}
+                >
+                  Skip walkthrough <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+              <div
+                className="web-tour-copy"
+                id={description}
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                <strong>{title ?? hint.title ?? current.title}</strong>
+                <span>
+                  {throughMore && "Open More for the full menu. "}
+                  {instruction}
+                </span>
+              </div>
+              {(alternative || action) && (
+                <div className="web-tour-actions">
+                  {action && (
+                    <button
+                      type="button"
+                      className="web-tour-primary"
+                      onClick={action.run}
+                    >
+                      {action.label}
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                  {alternative && (
+                    <button
+                      type="button"
+                      className="web-tour-alternative"
+                      onClick={() => {
+                        guide.goTo(alternative.step);
+                        alternative.run();
+                      }}
+                    >
+                      <Landmark size={16} aria-hidden="true" />{" "}
+                      {alternative.label}
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="web-tour-footer">
+                {previous && (
+                  <button type="button" onClick={() => guide.goTo(previous)}>
+                    <ChevronLeft aria-hidden="true" size={16} /> Back
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={
+                    !action && (current.canContinue || last)
+                      ? "web-tour-primary"
+                      : ""
+                  }
+                  onClick={() => {
+                    guide.advance();
+                    if (!disabled) current.onSkipStep?.();
+                  }}
+                >
+                  {last
+                    ? "Finish"
+                    : current.canContinue
+                      ? "Next"
+                      : (skipLabel ?? "Skip step")}
+                </button>
+              </div>
+              {guide.failed && <ProgressError />}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

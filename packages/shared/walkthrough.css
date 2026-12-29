@@ -20,7 +20,6 @@
   border-radius: 16px;
 }
 .web-tour-top,
-.web-tour-body,
 .web-tour-resume,
 .web-tour-settings {
   display: flex;
@@ -167,5 +166,207 @@ dialog .web-tour {
   .web-tour-resume,
   .web-tour-settings {
     padding: 12px;
+  }
+}
+
+/* The mask is a shadow, so the real app remains interactive everywhere. */
+.web-tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+  --tour-dim: rgb(9 19 37 / 55%);
+}
+.web-tour-layer[hidden],
+.web-tour-layer[data-side="dock"] .web-tour-spotlight {
+  display: none;
+}
+.web-tour-layer:not([data-side]) {
+  visibility: hidden;
+}
+.web-tour-layer[data-editing] {
+  --tour-dim: rgb(9 19 37 / 24%);
+}
+.web-tour-spotlight {
+  position: absolute;
+  border-radius: 15px;
+  box-shadow:
+    0 0 0 2px var(--suite-surface),
+    0 0 0 4px var(--suite-brand),
+    0 0 0 200vmax var(--tour-dim);
+}
+@media screen {
+  dialog [data-walkthrough-active]:not(:focus-visible) {
+    outline: 2px solid var(--suite-brand);
+    outline-offset: 2px;
+  }
+  dialog [data-walkthrough-active] {
+    box-shadow: 0 0 0 7px
+      color-mix(in srgb, var(--suite-brand) 16%, transparent);
+  }
+}
+.web-tour.web-tour-card {
+  position: absolute;
+  width: 352px;
+  margin: 0;
+  padding: 0;
+  pointer-events: auto;
+  border-radius: 18px;
+  border: 1px solid var(--suite-line);
+  background: var(--suite-surface);
+  box-shadow:
+    0 14px 46px rgb(4 13 33 / 23%),
+    0 3px 9px rgb(4 13 33 / 12%);
+}
+.web-tour-content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 18px 12px;
+}
+.web-tour-card::before {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  background: inherit;
+  border: solid var(--suite-line);
+  border-width: 1px 0 0 1px;
+  pointer-events: none;
+}
+[data-side="dock"] .web-tour-card::before {
+  display: none;
+}
+[data-side="below"] .web-tour-card::before {
+  left: var(--arrow-offset);
+  top: 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+[data-side="above"] .web-tour-card::before {
+  left: var(--arrow-offset);
+  bottom: 0;
+  transform: translate(-50%, 50%) rotate(225deg);
+}
+[data-side="right"] .web-tour-card::before {
+  left: 0;
+  top: var(--arrow-offset);
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+[data-side="left"] .web-tour-card::before {
+  right: 0;
+  top: var(--arrow-offset);
+  transform: translate(50%, -50%) rotate(135deg);
+}
+.web-tour-card .web-tour-top {
+  gap: 0;
+  margin-right: -8px;
+}
+.web-tour-card .web-tour-position {
+  margin-right: auto;
+  gap: 10px;
+  font-weight: 650;
+}
+.web-tour-card .web-tour-position i {
+  height: 4px;
+}
+.web-tour-card .web-tour-top button {
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  color: var(--suite-muted);
+}
+.web-tour-card .web-tour-top .web-tour-end {
+  width: auto;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 4px;
+  padding-inline: 6px;
+}
+.web-tour-card .web-tour-copy {
+  gap: 6px;
+  margin: 6px 0 14px;
+  line-height: 1.5;
+}
+.web-tour-card .web-tour-copy strong {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+}
+.web-tour-card .web-tour-actions {
+  margin-bottom: 12px;
+  gap: 8px;
+}
+.web-tour-card .web-tour-actions button {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding-inline: 10px;
+}
+.web-tour-card button.web-tour-alternative {
+  background: var(--suite-tint);
+}
+.web-tour-card button[type]:hover:not(.web-tour-primary) {
+  background: var(--suite-tint);
+  text-decoration: none;
+}
+.web-tour-footer {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  border-top: 1px solid var(--suite-line);
+  padding-top: 8px;
+  margin: 0 -6px -6px;
+}
+.web-tour-footer button[type]:not(.web-tour-primary) {
+  color: var(--suite-muted);
+  gap: 2px;
+  padding-inline: 8px;
+  font-weight: 550;
+}
+.web-tour-footer button:last-child {
+  margin-left: auto;
+}
+.web-tour-layer[data-minimized="true"] .web-tour-card {
+  width: max-content;
+  border-radius: 24px;
+}
+[data-minimized="true"] .web-tour-content {
+  padding: 3px;
+}
+@media (max-width: 480px) {
+  .web-tour-content {
+    padding: 6px 14px 10px;
+  }
+  .web-tour-card .web-tour-copy strong {
+    font-size: 18px;
+  }
+  .web-tour-card .web-tour-top button {
+    width: 40px;
+    min-height: 40px;
+  }
+}
+@media (max-width: 370px) {
+  .web-tour-end svg {
+    display: none;
+  }
+  .web-tour-card .web-tour-position {
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .web-tour-spotlight,
+  .web-tour-card {
+    animation: web-tour-appear 160ms ease-out;
+  }
+  @keyframes web-tour-appear {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+@media print {
+  .web-tour-layer {
+    display: none !important;
   }
 }

@@ -59,12 +59,31 @@ export default function Accounts() {
           <>
             <Button
               variant="secondary"
-              onClick={requestSignIn ?? (() => navigate("/connections"))}
+              data-walkthrough="connect-bank"
+              data-walkthrough-detail="Choose Connect a bank to import activity from SimpleFIN. You can skip this step to keep entering transactions by hand."
+              onClick={
+                requestSignIn ??
+                (() => {
+                  tour.complete("account");
+                  navigate("/connections");
+                })
+              }
             >
               <Link2 size={16} />
               Connect a bank
             </Button>
-            <Button data-walkthrough="account" onClick={() => setEdit(null)}>
+            <Button
+              data-walkthrough="account"
+              data-walkthrough-action="Choose account type"
+              data-walkthrough-detail={
+                tour.step === "account"
+                  ? accounts.length
+                    ? "Check your balances below. Choose Add account for a new manual account, or continue with the ones you have."
+                    : "Choose Add account to pick an account type and enter your opening balance."
+                  : undefined
+              }
+              onClick={() => setEdit(null)}
+            >
               <Plus size={16} />
               Add account
             </Button>
@@ -227,6 +246,11 @@ function AccountEditor({
   onSaved: () => void;
 }) {
   const submit = useSubmit();
+  const { step } = useWalkthrough();
+  const guide =
+    !account && (step === "account" || step === "transaction")
+      ? step
+      : undefined;
   const today = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(today);
   const [record, setRecord] = useState(!account);
@@ -256,9 +280,17 @@ function AccountEditor({
         {!account && (
           <WalkthroughGuide
             dialog
-            onlyFor={["account", "transaction"]}
-            title="Choose an account type"
-            detail="For purchases and payments, try a checking account or credit card. Assets and vehicles track changes in value instead."
+            onlyFor={["account", "simplefin", "transaction"]}
+            title={
+              step === "simplefin"
+                ? "Bank sync is optional"
+                : "Choose an account type"
+            }
+            detail={
+              step === "simplefin"
+                ? "Finish or close this form to explore SimpleFIN."
+                : "Try Checking account for a bank balance or Credit card for purchases. Assets and vehicles track changes in value."
+            }
           />
         )}
         <AccountTypeGrid
@@ -276,12 +308,24 @@ function AccountEditor({
       {!account && (
         <WalkthroughGuide
           dialog
-          onlyFor={["account", "transaction"]}
-          title="Name your account"
+          onlyFor={["account", "simplefin", "transaction"]}
+          title={
+            step === "simplefin"
+              ? "Bank sync is optional"
+              : !data.name.trim()
+                ? "Name your account"
+                : valued
+                  ? "Enter a value"
+                  : "Check the balance"
+          }
           detail={
-            valued
-              ? "Enter a name and value. To record transactions, you’ll need a separate spending account."
-              : "Choose a name you’ll recognize and enter the current balance. You can update it later."
+            step === "simplefin"
+              ? "Finish or close this form to explore SimpleFIN. Your changes are still here."
+              : !data.name.trim()
+                ? "Enter a name you’ll recognize in your ledger, like Studio checking."
+                : valued
+                  ? "Add the value and date, then save. To record transactions, you’ll need a separate spending account."
+                  : "Enter the current balance, then choose Save account. You can update the balance later."
           }
         />
       )}
@@ -313,6 +357,7 @@ function AccountEditor({
         <Field label="Account name">
           <input
             autoFocus
+            data-walkthrough={!data.name.trim() ? guide : undefined}
             required
             value={data.name}
             onChange={(e) => setData({ ...data, name: e.target.value })}
@@ -404,6 +449,7 @@ function AccountEditor({
           >
             <MoneyInput
               required
+              data-walkthrough={data.name.trim() ? guide : undefined}
               disabled={account?.source === "simplefin"}
               value={data.balance}
               onChange={(v) => setData({ ...data, balance: v })}
@@ -415,11 +461,7 @@ function AccountEditor({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            type="submit"
-            busy={busy}
-            data-walkthrough={!account ? "account" : undefined}
-          >
+          <Button type="submit" busy={busy}>
             Save account
           </Button>
         </div>

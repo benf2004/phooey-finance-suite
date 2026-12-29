@@ -33,32 +33,58 @@ export function FinanceWalkthrough({
       : { label: "Go to " + label, run: () => navigate(path) };
   const accountAction = visit("/accounts", "Accounts");
   const accountTarget = accountAction ? "nav-accounts" : "account";
+  const onConnections = active === "/connections";
+  const manualPath = hasAccount && active === "/accounts";
   const steps: WalkthroughStep[] = [
     {
       id: "account",
       title: hasAccount ? "Review your accounts" : "Add a business account",
       detail: hasAccount
-        ? "Use an existing account or add another to track your income and expenses."
+        ? "Open Accounts to review your balances, or use SimpleFIN to check bank syncing."
         : accountAction
-          ? "Start with an account you use for business. You can enter the balance by hand or connect a bank."
+          ? "Choose Accounts to enter a balance yourself, or use SimpleFIN to import bank activity."
           : "Choose Add account to enter a balance by hand. You can connect a bank later.",
       action: accountAction,
+      alternative: {
+        label: "Use SimpleFIN",
+        step: "simplefin",
+        run: () => navigate("/connections"),
+      },
       target: accountTarget,
       canContinue: hasAccount && !accountAction,
+    },
+    {
+      id: "simplefin",
+      title: "Sync with SimpleFIN (optional)",
+      detail: onConnections
+        ? "Use Bank connection to set up SimpleFIN or check your current sync."
+        : "Open Connections to import transactions from your bank. You can skip this if you prefer manual entries.",
+      action: visit("/connections", "Connections"),
+      target: onConnections
+        ? "simplefin"
+        : active === "/accounts"
+          ? "connect-bank"
+          : "nav-connections",
+      skipLabel: manualPath ? "Go to Transactions" : undefined,
+      onSkipStep: manualPath ? () => navigate("/transactions") : undefined,
     },
     {
       id: "transaction",
       title: "Record a transaction",
       detail: !hasAccount
-        ? "You need an account like checking or cash to record a transaction. Add one now or continue to Payees."
+        ? onConnections
+          ? "If your import is running, wait here for your accounts to appear. You can also add a manual account or continue to Payees."
+          : "You need an account like checking or cash to record a transaction. Add one now or continue to Payees."
         : onLedger
-          ? "Choose Add transaction and enter a recent purchase. Include a payee to track who you paid."
-          : "Record a recent purchase or payment to see how it affects your cash flow.",
+          ? "Choose Add transaction for a purchase or payment that isn’t already in your ledger."
+          : "Open Transactions to review any bank imports and add a missing purchase or payment.",
       action: hasAccount
         ? visit("/transactions", "Transactions")
         : accountAction,
       target: !hasAccount
-        ? accountTarget
+        ? onConnections
+          ? "sync-queue"
+          : accountTarget
         : onLedger
           ? "transaction"
           : "nav-transactions",
@@ -68,7 +94,7 @@ export function FinanceWalkthrough({
       id: "payees",
       title: "Manage your payees",
       detail:
-        "Choose New payee or open an existing name to group bank descriptions and set a default category.",
+        "Open Payees to group bank descriptions under a familiar name and set a default category.",
       action: visit("/payees", "Payees"),
       target: active === "/payees" ? "payees" : "nav-payees",
       canContinue: active === "/payees",
@@ -76,8 +102,7 @@ export function FinanceWalkthrough({
     {
       id: "reports",
       title: "See where your money goes",
-      detail:
-        "Pick a date range on Overview to see cash flow and expenses by category. Select a total to see its transactions.",
+      detail: "Open Overview to see your cash flow and expenses by category.",
       action: visit("/", "Overview"),
       target: active === "/" ? "reports" : "nav-overview",
       canContinue: active === "/",

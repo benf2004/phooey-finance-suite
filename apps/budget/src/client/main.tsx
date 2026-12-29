@@ -506,6 +506,14 @@ function Frame({
                         ? "add-transaction"
                         : undefined
                   }
+                  data-walkthrough-action={
+                    addAccount ? "Open account form" : "Open transaction form"
+                  }
+                  data-walkthrough-detail={
+                    !addAccount && page === "transactions"
+                      ? "Choose Add transaction to record a purchase. If your bank already imported it, skip this step to avoid a duplicate."
+                      : undefined
+                  }
                   onPointerEnter={
                     !addAccount && !addBill ? loadEntry : undefined
                   }
@@ -639,6 +647,7 @@ function Frame({
             ))}
           <button
             aria-label="More pages"
+            data-walkthrough="nav-more"
             aria-controls="navigation"
             aria-expanded={menu}
             onClick={(event) => {

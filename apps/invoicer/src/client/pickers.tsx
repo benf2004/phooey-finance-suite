@@ -46,7 +46,8 @@ export function InvoicePicker({
   onChange,
   placeholder = label,
   searchLabel,
-}: PickerProps & { choices: Choice[] }) {
+  guideCustomer,
+}: PickerProps & { choices: Choice[]; guideCustomer?: boolean }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -148,6 +149,10 @@ export function InvoicePicker({
         type="button"
         ref={trigger}
         className="picker-trigger"
+        data-walkthrough={guideCustomer && !open ? "draft" : undefined}
+        data-walkthrough-title="Choose who to bill"
+        data-walkthrough-detail="Choose a saved customer to fill in Bill To, or type a name in the box below."
+        data-walkthrough-action="Open customer list"
         aria-label={label}
         aria-describedby={id + "-value"}
         aria-expanded={open}
@@ -167,7 +172,13 @@ export function InvoicePicker({
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (
-        <div className="picker-menu" ref={menu}>
+        <div
+          className="picker-menu"
+          ref={menu}
+          data-walkthrough={guideCustomer ? "draft" : undefined}
+          data-walkthrough-title="Select a customer"
+          data-walkthrough-detail="Search by name or email, then choose the customer for this invoice."
+        >
           <div className="picker-search">
             <Search size={16} aria-hidden="true" />
             <input

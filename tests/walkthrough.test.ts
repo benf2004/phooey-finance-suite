@@ -104,6 +104,29 @@ it("isolates hosted products and claims a reminder only once across concurrent v
   });
 });
 
+it.each(["budget", "finance", "invoicer"] as const)(
+  "only saves SimpleFIN progress in products with bank connections (%s)",
+  async (product) => {
+    const db = sqlite(
+      "apps/" + product + "/migrations",
+    ) as unknown as D1Database;
+    const run = (input: unknown) =>
+      walkthrough(db, product === "budget" ? "owner" : "admin", product, input);
+    const { revision } = await state(run(visit));
+    const progress = run({ action: "progress", step: "simplefin", revision });
+    if (product === "invoicer") {
+      expect((await progress).status).toBe(400);
+      return;
+    }
+    await state(progress);
+    const reminder = await state(run(visit));
+    expect(reminder).toMatchObject({ status: "resume", step: "simplefin" });
+    expect(
+      await state(run({ action: "resume", revision: reminder.revision })),
+    ).toMatchObject({ status: "active", step: "simplefin" });
+  },
+);
+
 it("allows personal progress for a Budget viewer without requiring a writable household", async () => {
   const { db, env } = gatewayFixture();
   const origin = "https://budget.example.test";

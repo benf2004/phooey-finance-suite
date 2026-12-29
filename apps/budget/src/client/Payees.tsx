@@ -202,6 +202,7 @@ function PayeeDetails({
               <label>
                 Name
                 <input
+                  data-walkthrough="payees"
                   data-focus
                   required
                   maxLength={100}
@@ -833,7 +834,12 @@ export function Payees({
     <section className="org-root">
       <div className="org-tabs" role="group" aria-label="Organize sections">
         {tabs.map(([id, label, , Icon]) => (
-          <button key={id} aria-pressed={tab === id} onClick={() => go(id)}>
+          <button
+            key={id}
+            data-walkthrough={id === "payees" ? "nav-payees" : undefined}
+            aria-pressed={tab === id}
+            onClick={() => go(id)}
+          >
             <Icon aria-hidden />
             {label}
           </button>
@@ -846,6 +852,7 @@ export function Payees({
             type="search"
             aria-label={tab === "payees" ? "Search payees and aliases" : hint}
             data-walkthrough={tab === "payees" ? "search-payees" : undefined}
+            data-walkthrough-detail="Type a payee or bank name here, then open a result to see its transactions."
             placeholder={tab === "payees" ? "Payee or bank name" : hint}
             value={query}
             onChange={(e) => setSearch({ ...search, [tab]: e.target.value })}
@@ -878,6 +885,8 @@ export function Payees({
           <button
             className="primary"
             data-walkthrough={tab === "payees" ? "add-payee" : undefined}
+            data-walkthrough-action="Open payee form"
+            data-walkthrough-detail="Choose Add payee to save a name for future purchases, or open a payee below to update it."
             onClick={() =>
               open(
                 tab === "organize" ? (

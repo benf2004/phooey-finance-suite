@@ -75,7 +75,7 @@ function Recurrence({
   return (
     <>
       <div className={date ? "pair target-fields" : undefined}>
-        <label>
+        <label data-walkthrough={calendar ? "limits" : undefined}>
           {label}
           <Select
             value={rule}
@@ -672,8 +672,10 @@ export function PlanEditor({
         onlyFor="limits"
         detail={
           first
-            ? "Choose how often your budget resets and which accounts to include."
-            : "Choose a category and enter a spending limit. You can add categories here if you need them."
+            ? "Choose how often your budget resets and which accounts to include, then select Continue."
+            : categories.length
+              ? "Enter a limit for each selected category, then save your spending limits."
+              : "Search for a category or type a new name and choose Create."
         }
       />
       {guided && tour.step !== "limits" && (

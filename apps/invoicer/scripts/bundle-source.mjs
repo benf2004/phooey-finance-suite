@@ -9,6 +9,7 @@ const shared = [
   "packages/shared/ProductHub.tsx",
   "packages/shared/Walkthrough.tsx",
   "packages/shared/walkthrough-state.ts",
+  "packages/shared/walkthrough-spotlight.ts",
   "packages/shared/walkthrough-server.ts",
   "packages/shared/walkthrough.css",
   "packages/shared/product-hub.css",

@@ -33,12 +33,43 @@ try {
     const guide = page.getByRole("region", {
       name: "Invoicer walkthrough",
     });
+    const capture = async (name) => {
+      if (process.env.PHOOEY_REVIEW)
+        await page.screenshot({
+          path: `${process.env.PHOOEY_REVIEW}/invoicer-setup-${width}-${name}.png`,
+          animations: "disabled",
+        });
+    };
     const checkStep = async (step) => {
       await expect(guide).toContainText("Step " + step + " of 5");
       await expect(button("Skip walkthrough")).toBeInViewport();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
+    };
+    const spotlight = async (control) => {
+      await expect(control).toHaveAttribute("data-walkthrough-active", "");
+      await expect(control).toBeInViewport();
+      await expect
+        .poll(() =>
+          control.evaluate((el) => {
+            const ring = document
+              .querySelector(".web-tour-spotlight")
+              ?.getBoundingClientRect();
+            const rect = el.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            return (
+              !!ring &&
+              ring.left < x &&
+              ring.right > x &&
+              ring.top < y &&
+              ring.bottom > y &&
+              el.contains(document.elementFromPoint(x, y))
+            );
+          }),
+        )
+        .toBe(true);
     };
     const settings = {
       business: { name: "", address: "", phone: "", email: "", taxId: "" },
@@ -136,6 +167,7 @@ try {
       await button("Skip step").click();
       await button("Start a new draft").click();
       await expect(button("Save draft")).toBeVisible();
+      await spotlight(page.getByLabel("Bill to", { exact: true }));
       await button("Skip step").click();
       await button("Preview PDF").click();
       await expect(page.locator(".pdf-page").first()).toBeVisible({
@@ -151,44 +183,116 @@ try {
     }
     await page.goto(origin);
     await checkStep(1);
-    await button("Go to Business settings").click();
-    await page.getByLabel("Name", { exact: true }).fill("Example Studio");
+    await capture("welcome");
+    const businessLink = page.getByRole("link", { name: "Business settings" });
+    if (width < 800) {
+      await spotlight(button("More"));
+      await button("More").click();
+      const menu = page.getByRole("dialog", { name: "More" });
+      await expect(menu.getByText("Step 1 of 5")).toBeVisible();
+      await expect(businessLink).toHaveAttribute("data-walkthrough-active", "");
+      await capture("more");
+      await businessLink.click();
+    } else {
+      await spotlight(businessLink);
+      await button("Go to Business settings").click();
+    }
+    const businessName = page.getByLabel("Name", { exact: true });
+    await spotlight(businessName);
+    await capture("business");
+    await button("Enter name").click();
+    await expect(businessName).toBeFocused();
+    await businessName.fill("Example Studio");
+    await spotlight(businessName);
+    await button("Done typing").click();
+    await spotlight(button("Save settings"));
     expect(writes).toEqual([]);
     await button("Save settings").click();
     await checkStep(2);
     await expect(page).toHaveURL(origin + "/settings");
+    await spotlight(page.getByRole("link", { name: "Customers" }));
     await button("Go to Customers").click();
+    await spotlight(button("Add customer"));
     await button("Add customer").click();
     const dialog = page.getByRole("dialog", { name: "Add customer" });
     await expect(dialog.getByText("Step 2 of 5")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();
     await checkStep(2);
-    await button("Add customer").click();
-    await dialog.getByLabel("Name", { exact: true }).fill("Example Client");
+    await button("Open customer form").click();
+    const customerName = dialog.getByLabel("Name", { exact: true });
+    await expect(customerName).toHaveAttribute("data-walkthrough-active", "");
+    await capture("customer");
+    await customerName.fill("Example Client");
+    await customerName.blur();
+    await expect(button("Save customer")).toHaveAttribute(
+      "data-walkthrough-active",
+      "",
+    );
     await button("Save customer").click();
     await expect(dialog).not.toBeVisible();
     await checkStep(3);
     await expect(page).toHaveURL(origin + "/customers");
+    await spotlight(
+      width < 800
+        ? button("Start a new invoice")
+        : page.getByRole("link", { name: "Invoices", exact: true }),
+    );
     await button("Start a new draft").click();
-    await button("Choose customer").click();
+    await spotlight(button("Choose customer"));
+    await capture("recipient");
+    await button("Open customer list").click();
+    await spotlight(page.locator(".picker-menu"));
+    await capture("picker");
     await page.getByRole("option", { name: /Example Client/ }).click();
-    await page.getByLabel("Item 1 description").fill("");
+    const description = page.getByLabel("Item 1 description");
+    await spotlight(description);
+    await capture("description");
+    await description.fill("");
     await expect(button("Save draft")).toBeDisabled();
     await expect(guide).toContainText("Step 3 of 5");
-    await page.getByLabel("Item 1 description").fill("Consulting");
+    await description.fill("Consulting");
+    await button("Done typing").click();
+    const rate = page.getByLabel("Item 1 rate");
+    await spotlight(rate);
+    await rate.fill("120");
+    await button("Done typing").click();
+    await spotlight(button("Save draft"));
+    await capture("save");
     expect(invoices).toHaveLength(0);
     await button("Save draft").click();
     await checkStep(4);
     await expect(page).toHaveURL(origin + "/invoices/example");
-    await button("Preview PDF").click();
+    await spotlight(button("Preview PDF"));
+    if (width === 1280) {
+      await button("Back").click();
+      await checkStep(3);
+      await expect(guide).toContainText("Your draft is saved");
+      await spotlight(button("Preview PDF"));
+    }
+    await button("Show preview").click();
     await expect(page.locator(".pdf-page").first()).toBeVisible({
       timeout: 15000,
     });
     await checkStep(5);
+    if (width === 1280) {
+      await button("Back").click();
+      await checkStep(4);
+      await spotlight(button("Edit invoice"));
+      await button("Return to invoice").click();
+      await spotlight(button("Preview PDF"));
+      await button("Show preview").click();
+      await checkStep(5);
+    }
     await button("Go to Invoices").click();
+    await spotlight(button("Overdue"));
+    await capture("payments");
     await button("Overdue").click();
     await expect(button("Overdue")).toHaveAttribute("aria-pressed", "true");
+    await spotlight(button("Paid"));
+    await button("Show paid invoices").click();
+    await expect(button("Paid")).toHaveAttribute("aria-pressed", "true");
+    await spotlight(button("All invoices"));
     await button("Finish").click();
     await expect.poll(() => state.status).toBe("completed");
     await expect(guide).toHaveCount(0);
@@ -200,7 +304,6 @@ try {
     await page.getByRole("link", { name: "Business settings" }).click();
     await button("Replay walkthrough").click();
     await checkStep(1);
-    const businessName = page.getByLabel("Name", { exact: true });
     await businessName.fill("Unsaved studio");
     await button("Skip step").click();
     await checkStep(2);

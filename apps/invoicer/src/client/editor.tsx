@@ -1,5 +1,6 @@
 import { InvoiceOptions, InvoiceSheet } from "./invoice-sheet";
 import { useWalkthrough } from "@shared/Walkthrough";
+import { useDraftWalkthrough } from "./InvoicerWalkthrough";
 import { PresetPicker, InvoicePicker } from "./pickers";
 import { downloadBytes } from "./local-files";
 import { InvoiceStatus } from "./invoice-status";
@@ -102,6 +103,7 @@ export function Editor({
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [previewSeen, setPreviewSeen] = useState(false);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array>();
   const [pdfError, setPdfError] = useState("");
   const [payment, setPayment] = useState(false);
@@ -129,6 +131,14 @@ export function Editor({
   const latest = useRef(doc);
   const editable = !saved || activeDraft(saved);
   const { totals, error: calculationError } = checkInvoice(doc);
+  const draftGuide = useDraftWalkthrough(
+    doc,
+    customers.length > 0,
+    tour.step === "draft" && !saved && !preview,
+  );
+  // Creating a draft replaces the URL but leaves this editor mounted. Back
+  // should revisit the saved draft without suggesting a second save.
+  const revisitDraft = tour.step === "draft" && !id && !!saved;
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
@@ -459,9 +469,26 @@ export function Editor({
         <div className="heading-actions">
           <button
             className="button"
-            data-walkthrough={preview ? undefined : "preview"}
+            data-walkthrough={revisitDraft ? "draft" : "preview"}
+            data-walkthrough-title={
+              revisitDraft ? "Your draft is saved" : undefined
+            }
+            data-walkthrough-detail={
+              preview
+                ? "Check the layout and total. Return to the invoice to review its details."
+                : revisitDraft
+                  ? "You can keep editing this draft. Choose Preview PDF to see what your customer would receive."
+                  : undefined
+            }
+            data-walkthrough-action={
+              preview ? "Return to invoice" : "Show preview"
+            }
             disabled={busy || uploading || (!!calculationError && !preview)}
-            onClick={() => setPreview(!preview)}
+            onClick={() => {
+              if (revisitDraft && !preview) tour.complete("draft");
+              setPreviewSeen(false);
+              setPreview(!preview);
+            }}
           >
             {preview ? (
               <>
@@ -495,7 +522,11 @@ export function Editor({
           {editable && (
             <button
               className="button primary"
-              data-walkthrough="draft"
+              data-walkthrough={
+                draftGuide.save || (preview && !saved) ? "draft" : undefined
+              }
+              data-walkthrough-title="Keep this as a draft"
+              data-walkthrough-detail="Check the total and choose Save draft. You can still make changes. Nothing goes to your customer."
               disabled={
                 busy ||
                 uploading ||
@@ -608,8 +639,11 @@ export function Editor({
                   <PdfViewer
                     data={pdfBytes}
                     onReady={
-                      tour.step === "preview"
-                        ? () => tour.complete("preview")
+                      tour.step === "preview" && !previewSeen
+                        ? () => {
+                            setPreviewSeen(true);
+                            tour.complete("preview");
+                          }
                         : undefined
                     }
                   />
@@ -621,6 +655,7 @@ export function Editor({
           ) : (
             <InvoiceSheet
               doc={doc}
+              draftGuide={draftGuide}
               update={update}
               totals={totals}
               editable={editable}
@@ -653,6 +688,7 @@ export function Editor({
                 customers.length > 0 && (
                   <InvoicePicker
                     label="Choose customer"
+                    guideCustomer={draftGuide.picker}
                     searchLabel="Search customers"
                     value={selectedCustomer}
                     choices={customers.map(({ id, party }) => ({

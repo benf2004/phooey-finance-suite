@@ -5,6 +5,7 @@ import {
 } from "../../../../../packages/shared/ReportDatePicker";
 import { PayeeIcon, usePayeeName } from "../Payees";
 import { Select } from "../../../../../packages/shared/Select";
+import { useWalkthrough } from "../../../../../packages/shared/Walkthrough";
 import { isCash } from "../../../../../packages/shared/account-kinds";
 import { roundedTax, upcomingTaxes } from "../tax-schedule";
 import { shortDate } from "../report-selection";
@@ -84,6 +85,8 @@ const dateFormat = new Intl.DateTimeFormat("en-US", {
 });
 
 export default function Overview() {
+  const { step } = useWalkthrough();
+  const [showTotals, setShowTotals] = useState(false);
   const nameFor = usePayeeName();
   const {
     accounts,
@@ -177,7 +180,12 @@ export default function Overview() {
           <Button onClick={() => navigate("/transactions?new=1")}>
             <Plus size={16} /> Add transaction
           </Button>
-          <div className="explorer-filters" data-walkthrough="reports">
+          <div
+            className="explorer-filters"
+            data-walkthrough={showTotals ? undefined : "reports"}
+            data-walkthrough-title="Choose a date range"
+            data-walkthrough-detail="Pick a period to update cash flow and expenses by category. Try the month of a recent purchase."
+          >
             <ReportDatePicker<CalendarPeriod>
               presets={presets}
               dates={{ start: from, end: to }}
@@ -190,6 +198,7 @@ export default function Overview() {
               Dialog={RangeDialog}
               onChange={(range) => {
                 if (!details.reset()) return;
+                if (step === "reports") setShowTotals(true);
                 if (typeof range === "string") setPeriod(range);
                 else {
                   setCustomRange({ from: range.start, to: range.end });
@@ -222,7 +231,16 @@ export default function Overview() {
         <div className="overview-primary">
           <section className="flow-panel" aria-label="Cash flow">
             <div className="flow-head">
-              <div className="flow-metrics">
+              <div
+                className="flow-metrics"
+                data-walkthrough={showTotals ? "reports" : undefined}
+                data-walkthrough-title="Read your cash flow"
+                data-walkthrough-detail={
+                  income || expenses
+                    ? "Select a total to see the transactions behind it. Net cash flow is income minus expenses."
+                    : "These totals use posted transactions. Try another date range if no activity appears."
+                }
+              >
                 {(
                   [
                     {

@@ -119,6 +119,7 @@ export function LimitPicker({
         <input
           id={id}
           data-focus
+          data-walkthrough={!selected.size ? "limits" : undefined}
           type="search"
           autoComplete="off"
           maxLength={100}
@@ -223,6 +224,7 @@ export function LimitPicker({
               {checked ? (
                 <input
                   inputMode="decimal"
+                  data-walkthrough={key === picked[0] ? "limits" : undefined}
                   aria-label={o.label + " limit"}
                   placeholder="0"
                   required
