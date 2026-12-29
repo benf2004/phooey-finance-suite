@@ -210,11 +210,13 @@ extension FlowTests {
         let choose = app.buttons["Choose tags"].firstMatch
         reveal(choose, in: app)
         tap(choose)
-        tap(app.buttons["Remove Essentials"])
-        tap(app.buttons["Add Essentials"])
-        tap(app.buttons["Add Weekend"])
-        XCTAssertTrue(app.buttons["Remove Essentials"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.buttons["Remove Weekend"].exists)
+        // The underlying editor also has removal buttons for the same tags.
+        let picker = app.collectionViews.containing(.textField, identifier: "tags.input").firstMatch
+        tap(picker.buttons["Remove Essentials"])
+        tap(picker.buttons["Add Essentials"])
+        tap(picker.buttons["Add Weekend"])
+        XCTAssertTrue(picker.buttons["Remove Essentials"].waitForExistence(timeout: 4))
+        XCTAssertTrue(picker.buttons["Remove Weekend"].exists)
         capture("LargeTags")
         tap(app.buttons["tags.done"])
         tap(app.navigationBars.buttons["Save"])
