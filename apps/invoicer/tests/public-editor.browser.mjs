@@ -1,4 +1,5 @@
 import { chooseOption } from "../../../tests/choose-option.mjs";
+import { checkBetaBadge } from "../../../tests/beta-badge.mjs";
 // Run with Node 24 from invoicer/ after a root build.
 // Route the actual public assets on both the marketing domain and local preview path.
 import { chromium, expect } from "@playwright/test";
@@ -98,6 +99,7 @@ try {
       "https://phooey.foo/",
     );
     await expect(page.getByRole("link", { name: "invoicer", exact: true })).toHaveAttribute("href", "../");
+    await checkBetaBadge(page);
     await page.getByRole("link", { name: "Back to Phooey Invoicer" }).click();
     await expect(page).toHaveURL(base);
     await page.locator('label[for="view-editor"]').click();

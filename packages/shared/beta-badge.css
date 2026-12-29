@@ -1,0 +1,31 @@
+a.beta-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+a.beta-badge span {
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--suite-muted) 32%, transparent);
+  border-radius: 999px;
+  background: var(--suite-canvas);
+  color: var(--suite-brand);
+  font: 750 10px/1.1 "DM Sans", system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+a.beta-badge:any-link:hover {
+  text-decoration: none;
+}
+a.beta-badge:is(:hover, :focus-visible) span {
+  border-color: currentColor;
+  background: var(--suite-tint);
+}
+a.beta-badge:focus-visible {
+  outline: none;
+}
+a.beta-badge:focus-visible span {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

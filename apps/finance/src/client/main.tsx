@@ -1,4 +1,5 @@
 import { AccountBrand } from "../../../../packages/shared/AccountBrand";
+import { BetaBadge } from "../../../../packages/shared/BetaBadge";
 import type { Payee } from "../shared/payees";
 import React, {
   Suspense,
@@ -136,6 +137,7 @@ function Wordmark({ onHome }: { onHome: () => void }) {
         >
           finance
         </a>
+        <BetaBadge />
       </div>
     </div>
   );

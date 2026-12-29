@@ -1129,13 +1129,6 @@ button.line:hover {
   justify-content: space-between;
   gap: 4px;
 }
-.sidebar-top .brand {
-  font-size: 19px;
-  padding-left: 8px;
-}
-.sidebar-top .brand img {
-  width: 76px;
-}
 .sidebar-top .sample {
   display: none;
 }
@@ -1186,6 +1179,16 @@ nav button.selected,
   background: color-mix(in srgb, var(--blue) 12%, var(--paper));
 }
 @media (min-width: 851px) {
+  .shell:not(.collapsed) .sidebar-top {
+    margin-right: -8px;
+  }
+  .sidebar-top .brand {
+    padding-left: 0;
+    font-size: 16px;
+  }
+  .sidebar-top .brand img {
+    width: 62px;
+  }
   .shell {
     transition: grid-template-columns 150ms ease-out;
   }
@@ -1206,9 +1209,6 @@ nav button.selected,
 @media (max-width: 850px) {
   .sidebar-toggle {
     display: none;
-  }
-  .sidebar-top .brand {
-    padding-left: 0;
   }
   .mobile-menu {
     margin-left: auto;

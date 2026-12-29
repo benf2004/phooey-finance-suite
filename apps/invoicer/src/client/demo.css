@@ -58,6 +58,18 @@ body {
     font-size: 13px;
   }
 }
+@media (max-width: 360px) {
+  .demo-brand {
+    gap: 3px;
+  }
+  .demo-brand a {
+    font-size: 16px;
+  }
+  .demo-brand img {
+    width: 60px;
+    height: auto;
+  }
+}
 @media (scripting: none) {
   #invoice-demo > [role="status"] {
     display: none;

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { BetaBadge } from "@shared/BetaBadge";
 import { createRoot } from "react-dom/client";
 import { Download, Eye, PencilLine, RotateCcw } from "lucide-react";
 import { documentSchema, money, type InvoiceDocument } from "../shared/model";
@@ -120,6 +121,7 @@ function Demo() {
   }
   return (
     <>
+      {brand && createPortal(<BetaBadge />, brand)}
       <div className="demo-tools">
         <div className="demo-total" aria-live="polite">
           <span>Balance due · {doc.currency}</span>
@@ -216,6 +218,7 @@ function Demo() {
   );
 }
 
+const brand = document.querySelector(".demo-brand");
 const host = document.getElementById("invoice-demo")!;
 const root = createRoot(host);
 root.render(<Demo />);

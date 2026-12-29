@@ -1,3 +1,4 @@
+import { BetaBadge } from "../../../../packages/shared/BetaBadge";
 import { Select } from "../../../../packages/shared/Select";
 import {
   useLayoutEffect,
@@ -35,6 +36,7 @@ export function Brand({
       >
         budget
       </a>
+      <BetaBadge />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import { createServer } from "vite";
+import { checkBetaBadge } from "../../../tests/beta-badge.mjs";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -41,6 +42,7 @@ try {
   for (const width of [1120, 390]) {
     await page.setViewportSize({ width, height: 820 });
     await page.goto(origin + "/#budget");
+    await checkBetaBadge(page);
     if (width < 850) await button("More pages").click();
     await expect(hub).toHaveAttribute("aria-expanded", "false");
     await expect(links).toHaveCount(0);
@@ -98,6 +100,7 @@ try {
       await expect(links.nth(1)).toBeVisible();
       await heading.hover();
       await expect(links).toHaveCount(0);
+      await expect(button("Collapse sidebar")).toBeInViewport({ ratio: 1 });
       await button("Collapse sidebar").click();
       await hub.press("ArrowRight");
       await expect(links.first()).toBeFocused();

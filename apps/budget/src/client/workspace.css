@@ -575,6 +575,14 @@ main.welcome article > section {
   }
 }
 @media (max-width: 385px) {
+  .shell > aside {
+    padding-inline: 8px;
+  }
+  .shell .sidebar-top .sample {
+    margin-left: 0;
+    padding-inline: 6px;
+    font-size: 11px;
+  }
   .shell > main {
     padding-inline: 12px;
   }

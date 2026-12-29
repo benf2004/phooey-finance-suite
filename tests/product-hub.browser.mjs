@@ -1,6 +1,7 @@
 // Run after npm run build and VITE_BUDGET_URL=https://budget.phooey.foo/auth/login npm --prefix apps/invoicer run build:hosted.
 // Every request is fulfilled locally, including session and workspace data.
 import { chromium, expect } from "@playwright/test";
+import { checkBetaBadge } from "./beta-badge.mjs";
 
 const accountUrl = "https://account.phooey.foo/cloud/account";
 const budgetUrl = "https://budget.phooey.foo/auth/login";
@@ -72,6 +73,7 @@ try {
         return route.abort();
       });
       await page.goto(url);
+      await checkBetaBadge(page);
       const button = (name) => page.getByRole("button", { name, exact: true });
       const hub = button("phooey! hub");
       const flyout = page.locator("#hub-links");
@@ -123,6 +125,7 @@ try {
       await expect(flyout).toHaveCount(0);
       await expect(hub).toBeFocused();
       if (!mobile) {
+        await expect(button("Collapse sidebar")).toBeInViewport({ ratio: 1 });
         await button("Collapse sidebar").click();
         await hub.click();
         await expect(links.first()).toBeVisible();

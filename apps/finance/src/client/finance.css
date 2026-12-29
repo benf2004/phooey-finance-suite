@@ -290,13 +290,17 @@ body {
 .app .sidebar .sidebar-header {
   min-height: 40px;
   margin-bottom: 22px;
+  gap: 4px;
+}
+.app:not(.sidebar-collapsed) .sidebar-header {
+  margin-right: -8px;
 }
 .app .sidebar .brand-lockup {
   gap: 4px;
-  font-size: 19px;
+  font-size: 16px;
 }
 .app .sidebar .brand-lockup img {
-  width: 78px;
+  width: 62px;
 }
 .app .sidebar nav a {
   min-height: 43px;
@@ -776,6 +780,12 @@ body {
   }
 }
 @media (max-width: 370px) {
+  .app .topbar .brand-lockup {
+    font-size: 16px;
+  }
+  .app .topbar .brand-lockup img {
+    width: 62px;
+  }
   .transaction-editor .field-row {
     grid-template-columns: minmax(0, 1fr);
   }

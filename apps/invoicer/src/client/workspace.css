@@ -44,13 +44,16 @@
   justify-content: space-between;
   min-height: 40px;
 }
+.invoice-app:not(.is-collapsed) .nav-heading {
+  margin-right: -8px;
+}
 .suite-brand {
-  font-size: 19px;
+  font-size: 16px;
   letter-spacing: -0.04em;
   color: var(--ink);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-weight: 520;
 }
 .suite-brand > a {
@@ -58,7 +61,7 @@
   color: inherit;
 }
 .suite-brand img {
-  width: 78px;
+  width: 62px;
   height: auto;
 }
 @media (prefers-color-scheme: dark) {

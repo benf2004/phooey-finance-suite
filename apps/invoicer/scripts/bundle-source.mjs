@@ -17,6 +17,8 @@ const shared = [
   "packages/shared/BusinessAvatar.tsx",
   "packages/shared/AccountBrand.tsx",
   "packages/shared/account-brand.css",
+  "packages/shared/BetaBadge.tsx",
+  "packages/shared/beta-badge.css",
   "packages/shared/avatar-color.ts",
   "packages/shared/business-avatar.css",
 ];

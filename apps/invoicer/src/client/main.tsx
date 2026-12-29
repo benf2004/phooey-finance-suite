@@ -1,4 +1,5 @@
 import { AccountBrand } from "@shared/AccountBrand";
+import { BetaBadge } from "@shared/BetaBadge";
 import { ProductHub } from "@shared/ProductHub";
 import { Select } from "@shared/Select";
 import { WalkthroughGuide } from "@shared/Walkthrough";
@@ -671,6 +672,7 @@ function Wordmark({ onHome }: { onHome: () => void }) {
       >
         invoicer
       </a>
+      <BetaBadge />
     </div>
   );
 }
