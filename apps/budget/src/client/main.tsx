@@ -352,6 +352,7 @@ function Frame({
       </button>
       {hasHub && (
         <ProductHub
+          product="budget"
           key={requestedPage}
           accountUrl={accountUrl}
           financeUrl={bundled ? "/" : session.financeUrl + "/cloud/open"}

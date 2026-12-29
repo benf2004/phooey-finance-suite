@@ -267,6 +267,7 @@ function App() {
   });
   const hub = (budgetUrl || financeUrl || accountUrl) && (
     <ProductHub
+      product="invoicer"
       key={path}
       accountUrl={accountUrl}
       budgetUrl={budgetUrl}

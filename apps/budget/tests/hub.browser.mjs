@@ -53,7 +53,9 @@ try {
     await expect(hub).toHaveAttribute("aria-expanded", "true");
     await expect(heading).toHaveText("Dashboard");
     await expect(page).toHaveURL(origin + "/#budget");
-    await expect(links).toHaveText(["Account settings", "Finance", "Invoicer"]);
+    await expect(links).toHaveText(["Account settings", "Finance", "Invoicer", "Help"]);
+    await expect(links.last()).toHaveAttribute("href", "https://docs.phooey.foo/budget/");
+    await expect(links.last()).toHaveAttribute("target", "_blank");
     await expect(links.last()).toBeInViewport({ ratio: 1 });
     await expect(button("Dashboard")).toBeInViewport({ ratio: 1 });
     const flyout = page.locator("#hub-links");
@@ -111,7 +113,7 @@ try {
   }
 
   await page.goto(origin + "/#hub");
-  await expect(links).toHaveText(["Account settings", "Finance", "Invoicer"]);
+  await expect(links).toHaveText(["Account settings", "Finance", "Invoicer", "Help"]);
   await expect(heading).toHaveText("Dashboard");
   delete session.financeUrl;
   await page.reload();

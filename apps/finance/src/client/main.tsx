@@ -694,6 +694,7 @@ function App() {
                 session.invoicerUrl ||
                 session.accountUrl) && (
                 <ProductHub
+                  product="finance"
                   key={active}
                   accountUrl={session.accountUrl}
                   budgetUrl={session.budgetUrl}
