@@ -53,7 +53,7 @@ struct InvoiceListScreen: View {
               Text(invoiceAmount(settled ? invoice.totals.total : invoice.totals.balanceDue, invoice.currency))
                 .font(.headline).monospacedDigit().accessibilityLabel(settled ? "Total" : "Balance due")
                 .accessibilityValue(invoiceAmount(settled ? invoice.totals.total : invoice.totals.balanceDue, invoice.currency))
-              InvoiceStatus(status: invoice.status)
+              InvoiceStatus(status: invoice.displayStatus)
             }
           }.padding(.vertical, 4).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityElement(children: .combine)
@@ -355,7 +355,7 @@ private struct NativeInvoiceEditor: View {
         Group {
           Section {
             LabeledContent {
-              InvoiceStatus(status: record?.status ?? "draft")
+              InvoiceStatus(status: record?.displayStatus ?? "draft")
             } label: {
               Text(document["currency"]?.text ?? "USD").font(.headline).foregroundStyle(Color.financeAction)
                 .accessibilityLabel("Currency " + (document["currency"]?.text ?? "USD"))

@@ -1,4 +1,5 @@
 import { canTransact } from "../../../../packages/shared/account-kinds";
+import { deferTransfers, deferredTransfers } from "./deferred-transfers";
 import { autoMatchTransfers } from "../transfers";
 import { matchScheduled } from "../planned-postings";
 import { currencyDigits, parseCurrency, supportedCurrency } from "../currency";
@@ -11,7 +12,11 @@ import {
 } from "../../../../packages/bank/simplefin";
 import { addDays, dateInZone } from "../engine-calendar";
 import type { Data, Transaction } from "../model";
-import { statementPayee } from "./categorization";
+import {
+  statementPayee,
+  tagLimitMessage,
+  withinTagLimit,
+} from "./categorization";
 import { day, key, annotate } from "./ledger";
 import {
   type JobContext,
@@ -24,6 +29,7 @@ import {
   permitted,
   resumeJob,
   transferScanReady,
+  transferGuard,
   stage,
   stageRows,
 } from "./jobs-common";
@@ -859,6 +865,7 @@ function mergeBankRecord(data: Data, item: Entry) {
     review: possible || undefined,
   };
   annotate(data, entry, true);
+  check(withinTagLimit(entry), tagLimitMessage);
   entry.note ??= entry.rawPayee;
   data.transactions.push(entry);
 }
@@ -1068,7 +1075,13 @@ export async function syncBatch(ctx: JobContext, job: Job) {
         ),
     );
   if (!(await permitted(ctx, job))) return;
-  if (done && !error && (await transferScanReady(ctx.db, job.id))) {
+  const ready = done && (await transferScanReady(ctx.db, job.id));
+  if (ready)
+    extra.push(
+      ...transferGuard(ctx.db, job.id),
+      ...(await deferredTransfers(ctx, data)),
+    );
+  if (ready && !error) {
     const included = new Set(map.values());
     const changed = data.transactions.filter(
       (t) =>
@@ -1078,6 +1091,14 @@ export async function syncBatch(ctx: JobContext, job: Job) {
         (!payload.through || t.date <= payload.through),
     );
     autoMatchTransfers(data, new Set(changed.map((t) => t.id)));
+  } else if (done && !error) {
+    extra.push(
+      deferTransfers(ctx, job.id, {
+        accounts: [...new Set(map.values())],
+        start: payload.start,
+        through: payload.through,
+      }),
+    );
   }
   await ctx.save(data, extra);
   if (windowDone)

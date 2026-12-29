@@ -16,8 +16,16 @@ export function cleanList(items: string[] = []) {
       return true;
     });
 }
-export function parseTags(value: string) {
-  return cleanList(value.split(","));
+
+// Each source is validated separately, but defaults and rules can add tags.
+// Check the final lists at write time so previews can still show every match.
+export const MAX_TAGS = 100;
+export const tagLimitMessage = `Use at most ${MAX_TAGS} tags per transaction or split, including defaults and rules.`;
+export function withinTagLimit(t: Transaction) {
+  return (
+    (t.tags?.length ?? 0) <= MAX_TAGS &&
+    !t.splits?.some((s) => (s.tags?.length ?? 0) > MAX_TAGS)
+  );
 }
 
 export function findPayee(

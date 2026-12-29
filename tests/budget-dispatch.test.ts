@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { sqlite } from "./fixtures/hosted";
 import type { Env, Maintenance } from "../apps/budget/src/server/access";
 import { dispatchDue, runDue } from "../apps/budget/src/server/scheduler";
-import { queue } from "../apps/budget/src/worker";
+import { queue, scheduled } from "../apps/budget/src/worker";
 
 const start = 1800000000;
 const clock = (seconds: number) => vi.setSystemTime((start + seconds) * 1000);
@@ -35,6 +35,21 @@ function setup(count: number) {
   };
   return { env, db, sendBatch, messages, tick };
 }
+
+it("dispatches only one batch per sharded worker tick", async () => {
+  const { env, db, sendBatch, messages } = setup(201);
+  try {
+    for (let minute = 1; minute <= 3; minute++) {
+      clock(minute * 60);
+      await scheduled({ ...env, SHARDED: "true" }, Date.now());
+      expect(sendBatch).toHaveBeenCalledTimes(minute);
+      expect(messages).toHaveLength(Math.min(minute * 100, 201));
+    }
+    expect(new Set(messages.map((job) => job.householdId)).size).toBe(201);
+  } finally {
+    db.close();
+  }
+});
 
 it("dispatches 5,000 simultaneous checks once each in 50 minute ticks with headroom for retries", async () => {
   const { env, db, sendBatch, messages, tick } = setup(5000);

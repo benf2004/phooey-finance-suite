@@ -54,6 +54,8 @@ typealias InvoiceFields = [String: InvoiceValue]
 struct NativeInvoice: Decodable, Identifiable {
   let id: String, number: String, status: String, revision: Int, document: InvoiceFields
   let archivedAt: String?
+  let overdue: Bool?
+  var displayStatus: String { status == "issued" && overdue == true ? "overdue" : status }
   let totals: Totals
   struct Totals: Decodable { let subtotal: Int, total: Int, balanceDue: Int }
   var currency: String { document["currency"]?.text ?? "USD" }

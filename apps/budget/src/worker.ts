@@ -624,9 +624,10 @@ export async function scheduled(env: Env, scheduledTime?: number) {
   const reg = registry(env);
   const time = now();
   if (hosted(env)) {
-    if(env.SHARDED==="true"){
-      await probeShard({...env,CONTROL:reg},"budget").catch(()=>console.error("budget.shard.probe.failed"));
-      await dispatchDue(env,time);
+    if (env.SHARDED === "true") {
+      await probeShard({ ...env, CONTROL: reg }, "budget").catch(() =>
+        console.error("budget.shard.probe.failed"),
+      );
     }
     await dispatchDue(env, time);
     // Keep registry cleanup on its existing ten-minute cadence.

@@ -291,6 +291,7 @@ export function autoMatchTransfers(
   data: Data,
   changed?: Set<string>,
   batches: EditBatch[] = [],
+  onPair?: (before: Transaction[], after: Transaction[]) => void,
 ) {
   if (!changed || changed.size) {
     // The latest edit touching either leg owns the pair. Earlier edits keep
@@ -313,8 +314,9 @@ export function autoMatchTransfers(
         rows.push(out, incoming);
         matched.set(owner, rows);
       }
-      for (const row of pairEntries(out, incoming, true))
-        replacements.set(row.id, row);
+      const linked = pairEntries(out, incoming, true);
+      onPair?.([out, incoming], linked);
+      for (const row of linked) replacements.set(row.id, row);
     }
     for (const [edit, rows] of matched) {
       const after = new Map(edit.after.map((t) => [t.id, t]));

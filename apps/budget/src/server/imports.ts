@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Data } from "../model";
 import { applyImport, prepareImport, type Staged } from "./import-plan";
+import { deferTransfers, deferredTransfers } from "./deferred-transfers";
 import { importChanges } from "./import-undo";
 export { previewCSV } from "./import-plan";
 import {
@@ -9,6 +10,7 @@ import {
   guard,
   permitted,
   transferScanReady,
+  transferGuard,
   stage,
   stageRows,
   check,
@@ -142,17 +144,35 @@ export async function importBatch(ctx: JobContext, job: Job) {
       .all<{ id: string }>();
     for (const prior of previous.results) previousJobs.add(prior.id);
   }
+  const ready = done && (await transferScanReady(ctx.db, job.id));
   applyImport(
     data,
     rows.slice(job.processed, end),
     job.id,
-    done && (await transferScanReady(ctx.db, job.id)),
+    ready,
     previousJobs,
   );
   if (!(await permitted(ctx, job))) return;
+  // Capture this job's undo history before matching other completed imports.
+  const changes = importChanges(
+    ctx,
+    job.id,
+    before,
+    data.transactions,
+    previousJobs,
+  );
+  if (ready)
+    changes.push(
+      ...transferGuard(ctx.db, job.id),
+      ...(await deferredTransfers(ctx, data)),
+    );
+  else if (done)
+    changes.push(
+      deferTransfers(ctx, job.id, { imports: [job.id, ...previousJobs] }),
+    );
   await ctx.save(data, [
     ...guard(ctx, job),
-    ...importChanges(ctx, job.id, before, data.transactions, previousJobs),
+    ...changes,
     ctx.db
       .prepare(
         `UPDATE budget_jobs SET processed=?,status=?,lease=NULL,

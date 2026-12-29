@@ -1517,10 +1517,10 @@ export class Ledger {
         .all<ReportEntry>()
     ).results;
     const { currencies, groups } = summarizeReport(rows);
+    const { sql, args } = await this.where({ reviewed: "0" });
     const review = await this.db
-      .prepare(
-        "SELECT COUNT(*) count FROM transactions WHERE deleted=0 AND reviewed=0",
-      )
+      .prepare(`SELECT COUNT(*) count FROM transactions t WHERE ${sql}`)
+      .bind(...args)
       .first<{ count: number }>();
     return { from, to, currencies, groups, reviewCount: review?.count ?? 0 };
   }

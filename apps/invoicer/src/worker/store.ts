@@ -36,7 +36,8 @@ export async function validateBranding(db: D1Database, branding: Branding, busin
     await validateImage(bytes);
   }
 }
-export async function resolveDocument(db: D1Database, value: unknown, businessId = 'default') {
+type DocumentSource = 'input' | 'snapshot';
+export async function resolveDocument(db: D1Database, value: unknown, businessId = 'default', source: DocumentSource = 'input') {
   const input = invoiceInputSchema.parse(value);
   const { settings } = await getSettings(db, businessId);
   let preset: Branding | undefined;
@@ -52,7 +53,11 @@ export async function resolveDocument(db: D1Database, value: unknown, businessId
     if (!row) throw new AppError(422, 'invalid_customer', 'Customer not found');
     customer = partySchema.parse(JSON.parse(row.document));
   }
-  const branding = brandingSchema.parse({ ...settings.branding, ...preset, ...input.branding, labels: { ...settings.branding.labels, ...preset?.labels, ...input.branding?.labels } });
+  // On replacement or duplication, even an empty label map is a complete saved choice.
+  const labels = source === 'snapshot' && input.branding?.labels !== undefined
+    ? input.branding.labels
+    : { ...settings.branding.labels, ...preset?.labels, ...input.branding?.labels };
+  const branding = brandingSchema.parse({ ...settings.branding, ...preset, ...input.branding, labels });
   // An explicit inline logo supersedes a saved asset; both representations are never retained.
   if (input.branding?.logoData) branding.logoAssetId = null;
   if (input.branding?.logoAssetId) branding.logoData = null;
@@ -62,7 +67,7 @@ export async function resolveDocument(db: D1Database, value: unknown, businessId
   try { totals = calculate(document); } catch (e) { throw new AppError(422, 'invalid_amount', (e as Error).message); }
   return { document, totals, status: input.status };
 }
-export async function createInvoice(db: D1Database, value: unknown, key?: string, businessId = 'default') {
+export async function createInvoice(db: D1Database, value: unknown, key?: string, businessId = 'default', source: DocumentSource = 'input') {
   if (key !== undefined && (key.length < 1 || key.length > 200 || !/^[\x21-\x7e]+$/.test(key))) throw new AppError(400, 'invalid_idempotency_key', 'Idempotency-Key must contain 1–200 printable ASCII characters');
   const hash = await sha(canonical(value));
   async function replay() {
@@ -73,7 +78,7 @@ export async function createInvoice(db: D1Database, value: unknown, key?: string
     return { invoice: await getInvoice(db, row.invoice_id, businessId), replayed: true };
   }
   const prior = await replay(); if (prior) return prior;
-  const { document, totals, status } = await resolveDocument(db, value, businessId);
+  const { document, totals, status } = await resolveDocument(db, value, businessId, source);
   if (status === 'issued' && (!document.business.name || !document.billTo.name)) throw new AppError(422, 'missing_party', 'Business and customer names are required to issue an invoice');
   const id = crypto.randomUUID();
   const statements = [db.prepare('INSERT INTO invoices (id, business_id, document, totals, amount_paid) VALUES (?, ?, ?, ?, ?)').bind(id, businessId, JSON.stringify(document), JSON.stringify(totals), totals.amountPaid)];
@@ -87,7 +92,7 @@ export async function updateDraft(db: D1Database, id: string, value: unknown, bu
   const revision = z.object({ revision: z.number().int().positive() }).parse(value).revision;
   const current = await getInvoice(db, id, businessId);
   if (current.status !== 'draft' || current.archivedAt) throw new AppError(409, 'frozen_invoice', 'Only active drafts can be edited; duplicate an issued invoice to make corrections');
-  const { document, totals } = await resolveDocument(db, value, businessId);
+  const { document, totals } = await resolveDocument(db, value, businessId, 'snapshot');
   const result = await db.prepare("UPDATE invoices SET document = ?, totals = ?, amount_paid = ?, revision = revision + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND revision = ? AND business_id = ? AND state = 'draft' AND archived_at IS NULL").bind(JSON.stringify(document), JSON.stringify(totals), totals.amountPaid, id, revision, businessId).run();
   checkChange(result); return getInvoice(db, id, businessId);
 }

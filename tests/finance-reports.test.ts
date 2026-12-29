@@ -41,6 +41,29 @@ function fixture() {
 }
 
 describe("Finance Overview breakdowns", () => {
+  it("counts only unreviewed transactions visible in the register", async () => {
+    const { ledger, db } = fixture();
+    try {
+      db.exec(`
+        UPDATE accounts SET source='simplefin' WHERE id='b';
+        UPDATE transactions SET reviewed=1 WHERE id NOT IN ('one','two','three');
+        UPDATE transactions SET deleted=1 WHERE id='two';
+      `);
+      for (const [archived, expected] of [
+        [1, 1],
+        [0, 2],
+      ]) {
+        db.prepare("UPDATE accounts SET archived=? WHERE id='b'").run(archived);
+        const report = await ledger.report("2026-02-01", "2026-02-28");
+        const rows = await ledger.transactions({ reviewed: "0" });
+        expect(rows.total).toBe(expected);
+        expect(report.reviewCount).toBe(rows.total);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
   it("returns matched portions only, even on a paged ledger, and retains the whole purchase", async () => {
     const { ledger, db } = fixture();
     try {

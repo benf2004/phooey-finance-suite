@@ -429,6 +429,29 @@ async function connect(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 describe("SimpleFIN Bridge", () => {
+  it("refuses a sync that combines too many rule and category tags before saving", async () => {
+    const f = await fixture();
+    bank();
+    const data = await f.ctx.load();
+    data.categories[0].defaultTags = Array.from(
+      { length: 100 },
+      (_, i) => "Tag " + i,
+    );
+    data.rules[0].tags = ["Extra"];
+    await f.ctx.save(data);
+    const { jobId } = (await connect(f)).data;
+    await f.drain();
+    expect((await f.ctx.load()).transactions).toHaveLength(0);
+    expect(
+      f.raw
+        .prepare("SELECT status,error FROM budget_jobs WHERE id=?")
+        .get(jobId),
+    ).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("100 tags"),
+    });
+  });
+
   it("bounds a one-day sync to household midnights across daylight saving", async () => {
     const f = await fixture();
     const data = await f.ctx.load();
@@ -794,33 +817,44 @@ describe("SimpleFIN Bridge", () => {
       payee: "Juniper Books", note: "JUNIPER 102 DENVER CO", rawPayee: "JUNIPER 102 DENVER CO",
     }]);
   });
-  it("matches a posted bank entry to a prior manual card payment after completing the feed", async () => {
-    const f = await fixture();
-    const { raw } = bank();
-    const data = await f.ctx.load();
-    data.transactions.push({
-      id: "manual",
-      type: "income",
-      date: new Date(raw.accounts[0].transactions[0].posted * 1000)
-        .toISOString()
-        .slice(0, 10),
-      amount: 4250,
-      payee: "Card payment",
-      accountId: "a",
-    });
-    await f.ctx.save(data);
-    await connect(f);
-    await f.drain();
-    const rows = (await f.ctx.load()).transactions;
-    expect(rows).toHaveLength(2);
-    expect(
-      rows.every((t) => t.transferOrigin?.automatic && t.type === "transfer"),
-    ).toBe(true);
-    expect(
-      rows.find((t) => t.providerId === "tx")?.transferOrigin?.categoryId,
-    ).toBe("food");
-    expect(rows[0].transferId).toBe(rows[1].transferId);
-  });
+  it.each([false, true])(
+    "matches a posted bank entry to a prior manual card payment (overlapping CSV: %s)",
+    async (overlap) => {
+      const f = await fixture();
+      const { raw } = bank();
+      const data = await f.ctx.load();
+      data.transactions.push({
+        id: "manual",
+        type: "income",
+        date: new Date(raw.accounts[0].transactions[0].posted * 1000)
+          .toISOString()
+          .slice(0, 10),
+        amount: 4250,
+        payee: "Card payment",
+        accountId: "a",
+      });
+      await f.ctx.save(data);
+      await connect(f);
+      if (overlap) {
+        await f.consume(); // Stage the bank window before adding a second job.
+        expect((await f.call("/imports", csv(1))).status).toBe(202);
+        await f.consume();
+        expect(
+          (await f.ctx.load()).transactions.some((row) => row.transferId),
+        ).toBe(false);
+      }
+      await f.drain();
+      const rows = (await f.ctx.load()).transactions.filter((t) => !t.importId);
+      expect(rows).toHaveLength(2);
+      expect(
+        rows.every((t) => t.transferOrigin?.automatic && t.type === "transfer"),
+      ).toBe(true);
+      expect(
+        rows.find((t) => t.providerId === "tx")?.transferOrigin?.categoryId,
+      ).toBe("food");
+      expect(rows[0].transferId).toBe(rows[1].transferId);
+    },
+  );
   it("refetches an expired window without counting its committed page twice", async () => {
     const f = await fixture();
     const { raw } = bank();

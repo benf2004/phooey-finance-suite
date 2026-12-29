@@ -12,7 +12,8 @@ struct FinanceInvoiceChecks {
   ) -> NativeInvoice {
     NativeInvoice(
       id: "test", number: "", status: status, revision: revision, document: fields,
-      archivedAt: archived ? "2026-12-01" : nil, totals: .init(subtotal: 100, total: 100, balanceDue: 100))
+      archivedAt: archived ? "2026-12-01" : nil, overdue: nil,
+      totals: .init(subtotal: 100, total: 100, balanceDue: 100))
   }
 
   static func rejects(_ status: Int, _ operation: () async throws -> Void) async throws {
@@ -154,7 +155,24 @@ struct FinanceInvoiceChecks {
     precondition(cleared)
   }
 
+  static func invoiceStatus() throws {
+    for (status, flag, expected) in [
+      ("issued", ",\"overdue\":true", "overdue"),
+      ("issued", ",\"overdue\":false", "issued"),
+      ("issued", "", "issued"),
+      ("paid", ",\"overdue\":true", "paid"),
+    ] {
+      let response = """
+        {"id":"test","number":"INV-1","status":"\(status)","revision":1,"document":{},
+         "totals":{"subtotal":100,"total":100,"balanceDue":100}\(flag)}
+        """
+      let record = try JSONDecoder().decode(NativeInvoice.self, from: Data(response.utf8))
+      precondition(record.status == status && record.displayStatus == expected)
+    }
+  }
+
   static func main() async throws {
+    try invoiceStatus()
     try await rejectedIssue()
     try await rejectedIssueAfterCreation()
     try await retryAsDraft()

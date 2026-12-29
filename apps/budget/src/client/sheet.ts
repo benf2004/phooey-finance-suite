@@ -1,6 +1,6 @@
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import type { Data, Transaction } from "../model";
-import { cleanList, parseTags } from "../server/categorization";
+import { cleanList } from "../server/categorization";
 import { pathAt } from "../planning";
 import { parseCurrency, inputFor } from "../currency";
 import { entrySchema } from "../server/ledger";
@@ -85,6 +85,28 @@ export function typeName(t: Transaction) {
         ? "Refund"
         : "Expense";
 }
+// Keep simple lists compatible with external spreadsheets. Use the same JSON
+// array format as CSV exports when a plain cell would change a tag on paste.
+export function tagCellText(tags: string[] = []) {
+  const plain = tags.join(", ");
+  return tags.some((tag) => tag.includes(",")) ||
+    plain.startsWith("[") ||
+    clipboardCell(plain) !== plain
+    ? JSON.stringify(tags)
+    : plain;
+}
+function parseTags(value: string) {
+  if (value.startsWith("[")) {
+    try {
+      const items: unknown = JSON.parse(value);
+      if (Array.isArray(items) && items.every((tag) => typeof tag === "string"))
+        return cleanList(items);
+    } catch {
+      // An ordinary tag can start with a bracket.
+    }
+  }
+  return cleanList(value.split(","));
+}
 export function cellText(data: Data, t: Transaction, key: Column) {
   switch (key) {
     case "note":
@@ -109,7 +131,7 @@ export function cellText(data: Data, t: Transaction, key: Column) {
       return amount === null ? "" : inputFor(amount, data.settings.currency);
     }
     case "tags":
-      return t.tags?.join(", ") ?? "";
+      return tagCellText(t.tags);
     case "type":
       return typeName(t);
     case "pending":

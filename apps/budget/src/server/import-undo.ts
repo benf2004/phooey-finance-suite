@@ -22,7 +22,14 @@ export function importChanges(
     statements.push(
       ctx.db
         .prepare(
-          "INSERT INTO budget_import_batches(job,id,prior,imported) SELECT ?,value->>0,value->>1,value->>2 FROM json_each(?) WHERE true ON CONFLICT(job,id) DO UPDATE SET imported=excluded.imported",
+          // Only extend an existing checkpoint when the next page started
+          // from that exact row. Otherwise undo must stop at the user's edit.
+          `INSERT INTO budget_import_batches(job,id,prior,imported)
+           SELECT ?,value->>0,value->>1,value->>2 FROM json_each(?) WHERE true
+           ON CONFLICT(job,id) DO UPDATE SET
+             prior=CASE WHEN budget_import_batches.imported IS excluded.prior
+               THEN budget_import_batches.prior ELSE excluded.prior END,
+             imported=excluded.imported`,
         )
         .bind(job, JSON.stringify(rows)),
     );

@@ -6,7 +6,12 @@ import {
   parseCSV,
 } from "../../../../packages/shared/csv";
 import type { Data, Transaction } from "../model";
-import { statementPayee } from "./categorization";
+import {
+  cleanList,
+  statementPayee,
+  tagLimitMessage,
+  withinTagLimit,
+} from "./categorization";
 import { annotate, entrySchema, key } from "./ledger";
 import { check, digest, JobError } from "./jobs-common";
 import { supportedCurrency } from "../currency";
@@ -332,6 +337,7 @@ export function previewCSV(data: Data, input: unknown) {
         Object.assign(entry, statementPayee(data, entry.payee, description));
       }
       annotate(data, entry, !own);
+      check(withinTagLimit(entry), tagLimitMessage);
       if (!own) entry.note ??= entry.rawPayee;
       row.entry = entry;
       row.payee = entry.payee;
@@ -458,7 +464,7 @@ export async function prepareImport(data: Data, input: unknown) {
           match.categoryId ??
           (match.splits?.length ? undefined : entry.categoryId),
         note: match.note ?? entry.note,
-        tags: [...new Set([...(match.tags ?? []), ...(entry.tags ?? [])])],
+        tags: cleanList([...(match.tags ?? []), ...(entry.tags ?? [])]),
         reference: match.reference ?? entry.reference,
         edited: true,
         replace: true,
@@ -494,6 +500,7 @@ export function applyImport(
   const existing = new Map(data.transactions.map((t, i) => [t.id, i]));
   for (const row of rows) {
     const { replace, currency, ...t } = row;
+    check(withinTagLimit(t), tagLimitMessage);
     check(
       data.accounts.some(
         (a) =>

@@ -154,9 +154,14 @@ export function draftDetails(seed: Transaction | undefined, currency: string) {
       })) ?? [],
   };
 }
+// A single account can cover just one category of a multi-account receipt.
+// Keep its allocation intact, including any note, tags and linked refunds.
+function minimumParts(current?: Transaction) {
+  return current?.paymentId && current.splits?.length === 1 ? 1 : 2;
+}
 // Compute in currency minor units, using the same parser as the saved transaction.
 export function splitBalance(
-  draft: Pick<Draft, "value" | "parts">,
+  draft: Pick<Draft, "value" | "parts" | "current">,
   currency: string,
 ) {
   try {
@@ -174,7 +179,7 @@ export function splitBalance(
       valid:
         remaining === 0 &&
         empty < 0 &&
-        draft.parts.length >= 2 &&
+        draft.parts.length >= minimumParts(draft.current) &&
         draft.parts.every((p) => p.categoryId),
     };
   } catch {
@@ -222,7 +227,7 @@ export function transactionAction(draft: Draft): Action {
     : undefined;
   if (
     splits &&
-    (splits.length < 2 ||
+    (splits.length < minimumParts(current) ||
       splits.reduce((n, s) => s.amount + n, 0) !== sign * total)
   )
     throw new Error(

@@ -1,8 +1,13 @@
 import { expect, it, vi } from "vitest";
+import { applyActions } from "../apps/budget/src/actions";
 import { excludedRows } from "../apps/budget/src/client/jobs";
 import { undoImport } from "../apps/budget/src/server/import-undo";
 import { previewCSV, queueCSV } from "../apps/budget/src/server/imports";
-import { processJob, type JobContext } from "../apps/budget/src/server/jobs";
+import {
+  processJob,
+  scheduleSync,
+  type JobContext,
+} from "../apps/budget/src/server/jobs";
 import { storage } from "../apps/budget/src/server/storage";
 import { sqlite } from "./fixtures/hosted";
 
@@ -181,4 +186,122 @@ it("only retries a running import after its lease expires", async () => {
   raw.exec("UPDATE budget_jobs SET lease_until=unixepoch()-1");
   expect(await queueCSV(ctx, data, csv)).toEqual(first);
   expect(enqueue).toHaveBeenCalledWith(first.jobId);
+});
+
+async function undo(ctx: JobContext, job: string) {
+  const { revision } = await ctx.load();
+  return undoImport(
+    ctx,
+    new Request("https://test/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job, revision }),
+    }),
+    "/imports/undo",
+  );
+}
+
+it("keeps edits between pages of the same import when the last page links a transfer", async () => {
+  const { ctx, deposit } = await fixture();
+  const { jobId } = await queueCSV(ctx, await ctx.load(), csv);
+  await processJob(jobId, ctx);
+  const partial = await ctx.load();
+  const debit = partial.transactions.find((t) => t.amount === -100)!;
+  applyActions(
+    partial,
+    {
+      kind: "transaction",
+      value: { ...debit, note: "Keep this note" },
+    },
+    false,
+  );
+  await ctx.save(partial);
+  const edited = partial.transactions.find((t) => t.id === debit.id)!;
+  await processJob(jobId, ctx);
+  expect(
+    (await ctx.load()).transactions.filter((t) => t.transferId),
+  ).toHaveLength(2);
+  expect(await undo(ctx, jobId)).toMatchObject({ removed: 50, restored: 2 });
+  expect((await ctx.load()).transactions).toEqual([deposit, edited]);
+});
+
+it.each([false, true])(
+  "checks deferred imports only after all jobs finish (ambiguous: %s)",
+  async (ambiguous) => {
+    const { ctx, deposit } = await fixture();
+    const data = await ctx.load();
+    const first = await queueCSV(ctx, data, {
+      accountId: "checking",
+      text: "Date,Payee,Amount\n2026-01-03,Debit,-1.00",
+    });
+    const second = await queueCSV(ctx, data, {
+      accountId: "checking",
+      text:
+        "Date,Payee,Amount\n2026-01-03,Cafe," + (ambiguous ? "-1.00" : "-3.00"),
+    });
+    await processJob(first.jobId, ctx);
+    expect((await ctx.load()).transactions.some((t) => t.transferId)).toBe(
+      false,
+    );
+    await processJob(second.jobId, ctx);
+    const completed = await ctx.load();
+    expect(completed.transactions.filter((t) => t.transferId)).toHaveLength(
+      ambiguous ? 0 : 2,
+    );
+    // The last job must not take ownership of the first job's matched rows.
+    expect(await undo(ctx, second.jobId)).toMatchObject({
+      removed: 1,
+      restored: 0,
+    });
+    expect(await undo(ctx, first.jobId)).toMatchObject({
+      removed: 1,
+      restored: ambiguous ? 0 : 1,
+    });
+    expect((await ctx.load()).transactions).toEqual([deposit]);
+  },
+);
+
+it("retries a transfer scan if another statement is queued before the final commit", async () => {
+  const { ctx } = await fixture();
+  const { jobId } = await queueCSV(ctx, await ctx.load(), {
+    accountId: "checking",
+    text: "Date,Payee,Amount\n2026-01-03,Debit,-1.00",
+  });
+  const save = ctx.save;
+  let other: string | undefined;
+  ctx.save = async (...args) => {
+    ctx.save = save;
+    const job = await queueCSV(ctx, await ctx.load(), {
+      accountId: "checking",
+      text: "Date,Payee,Amount\n2026-01-03,Also plausible,-1.00",
+    });
+    other = job.jobId;
+    return save(...args);
+  };
+  await processJob(jobId, ctx);
+  expect((await ctx.load()).transactions).toHaveLength(1);
+  await processJob(jobId, ctx);
+  await processJob(other!, ctx);
+  const completed = await ctx.load();
+  expect(completed.transactions).toHaveLength(3);
+  expect(completed.transactions.some((t) => t.transferId)).toBe(false);
+});
+
+it("recovers a deferred transfer when the other file expires before its first page", async () => {
+  const { ctx, files, deposit } = await fixture();
+  const first = await queueCSV(ctx, await ctx.load(), {
+    accountId: "checking",
+    text: "Date,Payee,Amount\n2026-01-03,Debit,-1.00",
+  });
+  const second = await queueCSV(ctx, await ctx.load(), csv);
+  await processJob(first.jobId, ctx);
+  files.clear();
+  await processJob(second.jobId, ctx);
+  await scheduleSync(ctx, { bankSync: false });
+  const data = await ctx.load();
+  expect(data.transactions.filter((t) => t.transferId)).toHaveLength(2);
+  await scheduleSync(ctx, { bankSync: false });
+  expect((await ctx.load()).revision).toBe(data.revision);
+  await undo(ctx, first.jobId);
+  expect((await ctx.load()).transactions).toEqual([deposit]);
 });

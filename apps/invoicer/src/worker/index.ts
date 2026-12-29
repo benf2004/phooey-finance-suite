@@ -244,7 +244,7 @@ app.post('/api/v1/invoices/:id/:action', async c => {
   if (current.revision !== revision) throw new AppError(409, 'revision_conflict', 'This invoice changed. Reload it before trying again.');
   if (action === 'duplicate') {
     const input = { ...current.document, invoiceNumber: '', amountPaid: '0', status: 'draft' };
-    return c.json((await createInvoice(c.env.DB, input, undefined, c.get('businessId'))).invoice, 201);
+    return c.json((await createInvoice(c.env.DB, input, undefined, c.get('businessId'), 'snapshot')).invoice, 201);
   }
   if (current.archivedAt && action !== 'restore') throw new AppError(409, 'archived_invoice', 'Restore this invoice first');
   const update = (set: string, condition = '', values: (string | number | null)[] = []) => c.env.DB.prepare(`UPDATE invoices SET ${set}, revision = revision + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND revision = ? ${condition}`).bind(...values, id, revision);

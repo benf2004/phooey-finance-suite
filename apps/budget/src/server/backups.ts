@@ -129,7 +129,7 @@ export async function backups(req: Request, path: string, ctx: JobContext) {
         "UPDATE budget_jobs SET status='cancelled',lease=NULL,lease_until=0,fingerprint=NULL WHERE status<>'complete'",
       ),
       ctx.db.prepare(
-        "UPDATE budget_jobs SET fingerprint=NULL WHERE status='complete'",
+        "UPDATE budget_jobs SET fingerprint=NULL,payload=json_remove(payload,'$.transferScope') WHERE status='complete'",
       ),
       ctx.db.prepare(
         "UPDATE budget_connection SET generation=lower(hex(randomblob(16))),selected='[]',mappings='{}',last_success=NULL,status='paused',error=NULL",

@@ -90,17 +90,25 @@ export function guard(ctx: JobContext, job: Job) {
 
 // A later page can supply another candidate. Never infer a unique pair from
 // a partially applied job, including a failed statement that can be resumed.
+const unfinished = `SELECT 1 FROM budget_jobs WHERE id<>? AND
+  (status IN ('queued','running') OR
+  (kind='import' AND processed>0 AND status IN ('failed','paused'))) LIMIT 1`;
 export async function transferScanReady(db: D1Database, completingJob = "") {
-  const active = await db
-    .prepare(
-      `SELECT 1 FROM budget_jobs WHERE id<>? AND
-        (status IN ('queued','running') OR
-        (kind='import' AND processed>0 AND status IN ('failed','paused')))
-       LIMIT 1`,
-    )
-    .bind(completingJob)
-    .first();
-  return !active;
+  return !(await db.prepare(unfinished).bind(completingJob).first());
+}
+
+// A new job can be queued without changing the ledger revision. Repeat the
+// readiness check in the write batch so a raced match rolls back for retry.
+export function transferGuard(db: D1Database, completingJob = "") {
+  const id = crypto.randomUUID();
+  return [
+    db
+      .prepare(
+        `INSERT INTO budget_job_guards(id,valid) VALUES(?,NOT EXISTS(${unfinished}))`,
+      )
+      .bind(id, completingJob),
+    db.prepare("DELETE FROM budget_job_guards WHERE id=?").bind(id),
+  ];
 }
 
 export async function permitted(ctx: JobContext, job: Job) {

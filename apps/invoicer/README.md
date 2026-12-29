@@ -250,6 +250,8 @@ Creation idempotency keys are kept in D1. Identical retries return the same invo
 
 Business defaults apply first, then the selected `presetId` (or the default preset), then inline overrides. `customerId` supplies billing details; inline `billTo` fields override them. An invoice always saves resolved details, never live references. `PUT` replaces a draft: send a complete document, rather than a patch.
 
+When updating a draft, send the saved `branding.labels` map, including `{}` for standard labels. Draft updates and duplicates preserve those labels even if business or preset defaults have changed.
+
 A logo can be `branding.logoAssetId` from `/assets` or `branding.logoData`, a PNG/JPEG base64 data URL. Remote logo URLs are never fetched. Uploads require actual PNG/JPEG bytes, at most 256 KiB and 2048 × 2048 pixels. The UI resizes before uploading. Assets are immutable and retained so old invoices keep their logos.
 
 Automatic numbers are assigned only when issued. D1's trigger allocates and increments the counter atomically; a unique constraint prevents duplicate numbers. Explicit numbers do not consume the counter. The configurable counter can advance but cannot move backward. If an explicit number collides with a future automatic number, advance the counter in Settings.

@@ -174,6 +174,34 @@ describe('business isolation and integration keys',()=>{
     expect(pdf.value.result.isError).not.toBe(true);
     expect(Buffer.from(pdf.value.result.content[0].resource.blob,'base64').subarray(0,5).toString()).toBe('%PDF-');
   });
+  it('keeps a draft’s saved labels when the default branding or preset changes', async () => {
+    const {request} = fixture();
+    const draft = (await request('/api/v1/invoices', 'POST', input)).value;
+    expect(draft.document.branding.labels).toEqual({});
+    const preset = (await request('/api/v1/presets', 'POST', {
+      name: 'New preset', branding: {labels: {item: 'Service'}},
+    })).value;
+    const {revision, settings} = (await request('/api/v1/settings')).value;
+    settings.branding.labels = {title: 'NEW INVOICE'};
+    settings.defaultPresetId = preset.id;
+    expect((await request('/api/v1/settings', 'PUT', {revision, settings})).status).toBe(200);
+    const fresh = (await request('/api/v1/invoices', 'POST', {
+      ...input, branding: {labels: {date: 'Issued on'}},
+    })).value;
+    expect(fresh.document.branding.labels).toEqual({title:'NEW INVOICE', item:'Service', date:'Issued on'});
+
+    const path = '/api/v1/invoices/' + draft.id;
+    const saved = await request(path, 'PUT', {...draft.document, notes: 'Revised', revision: draft.revision});
+    expect(saved.status).toBe(200);
+    expect((await request(path)).value.document).toEqual({...draft.document, notes: 'Revised'});
+    const edited = (await request(path, 'PUT', {
+      ...saved.value.document, revision: saved.value.revision,
+      branding: {...draft.document.branding, labels: {item: 'Hours'}},
+    })).value;
+    expect(edited.document.branding.labels).toEqual({item: 'Hours'});
+    const copy = (await request(path + '/duplicate', 'POST', {revision: edited.revision})).value;
+    expect(copy.document.branding.labels).toEqual({item: 'Hours'});
+  });
   it('preserves custom labels across save, reload and issuing',async()=>{
     const {request}=fixture();
     const created=await request('/api/v1/invoices','POST',{...input,branding:{labels:{title:'CONSULTING INVOICE',date:'Issued on',item:'Service'}}});

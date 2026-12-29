@@ -16,16 +16,19 @@ import {
   manualPair,
   unlinkPair,
 } from "../transfers";
-import { categoryChange } from "../planning";
+import { categoryChange, splitCarry } from "../planning";
 // Browser-safe so the local demo and Worker exercise the same validation and ledger rules.
 import { supportedCurrency } from "../currency";
 import { z } from "zod";
-import type { Action, Data, Transaction } from "../model";
+import type { Action, AssignmentChange, Data, Transaction } from "../model";
 import { aliasKey } from "../../../../packages/shared/payee-matching";
 import { merchantDomain } from "../../../../packages/shared/merchant-domain";
 import {
   annotate,
   cleanList,
+  MAX_TAGS,
+  tagLimitMessage,
+  withinTagLimit,
   findPayee,
   orderedRules,
   previewPayee,
@@ -70,7 +73,7 @@ const accountSchema = z
 const isoCodes = new Set<string>(Intl.supportedValuesOf("currency"));
 const tagsSchema = z
   .array(z.string().trim().min(1).max(70))
-  .max(100)
+  .max(MAX_TAGS)
   .transform(cleanList);
 const linkSchema = z
   .url()
@@ -290,7 +293,7 @@ function putTransaction(data: Data, input: Transaction) {
   matchOccurrence(data, t.occurrence, account.id, t.id);
   if (
     previous?.paymentId &&
-    (previous.pending !== t.pending ||
+    (!!previous.pending !== !!t.pending ||
       previous.amount !== t.amount ||
       previous.accountId !== t.accountId ||
       previous.date !== t.date ||
@@ -332,6 +335,7 @@ function putTransaction(data: Data, input: Transaction) {
     t.paymentId = previous.paymentId;
     retainAttribution(data, previous, t);
   } else annotate(data, t);
+  if (!withinTagLimit(t)) throw Error(tagLimitMessage);
   if (!!t.originalCurrency !== (t.originalAmount !== undefined))
     throw Error("Enter both the original currency and amount.");
   if (t.refundOf) validateRefund(data, t);
@@ -636,14 +640,67 @@ function remember(
   name: string,
   before: Transaction[],
   after: Transaction[],
+  assignments?: AssignmentChange[],
 ) {
-  const change = { id: crypto.randomUUID(), name, before, after };
+  const change = { id: crypto.randomUUID(), name, before, after, assignments };
   if (JSON.stringify(change).length > 900_000)
     throw Error("Choose a smaller batch to keep it undoable.");
   data.edits = [
     ...(data.edits ?? []).filter((e) => !e.undone).slice(-19),
     change,
   ];
+}
+
+// Save only the affected links. Replacing a duplicate must not assign the
+// same purchase twice, and undo must preserve unrelated tracker edits.
+function planAssignments(data: Data, ids: Set<string>, keep?: string) {
+  const changes: AssignmentChange[] = [];
+  const updates = new Map<{ entries?: string[] }, string[]>();
+  for (const collection of ["projects", "goals"] as const)
+    for (const tracker of data[collection] ?? []) {
+      if (!tracker.entries?.some((id) => ids.has(id))) continue;
+      const removed: AssignmentChange["removed"] = [];
+      const entries = tracker.entries.filter((id, i) => {
+        if (!ids.has(id)) return true;
+        removed.push([i, id]);
+        return false;
+      });
+      const added = keep && !entries.includes(keep) ? keep : undefined;
+      if (added) entries.splice(removed[0][0], 0, added);
+      changes.push({ collection, id: tracker.id, removed, added });
+      updates.set(tracker, entries);
+    }
+  return {
+    changes: changes.length ? changes : undefined,
+    apply() {
+      for (const [tracker, entries] of updates) tracker.entries = entries;
+    },
+  };
+}
+
+function restoreAssignments(
+  data: Data,
+  changes: AssignmentChange[] = [],
+  keep?: string,
+) {
+  const updates = new Map<{ entries?: string[] }, string[]>();
+  for (const { collection, id, removed, added } of changes) {
+    const tracker = data[collection]?.find((t) => t.id === id);
+    // A user may have explicitly unassigned the purchase after merging.
+    if (!tracker || (keep && !tracker.entries?.includes(keep))) continue;
+    const entries = (tracker.entries ?? []).filter((entry) => entry !== added);
+    const assigned = new Set(entries);
+    for (const [index, entry] of removed) {
+      if (!assigned.has(entry)) entries.splice(index, 0, entry);
+      assigned.add(entry);
+    }
+    if (entries.length > 5000)
+      throw Error(
+        "Remove some assigned transactions before restoring these rows.",
+      );
+    updates.set(tracker, entries);
+  }
+  for (const [tracker, entries] of updates) tracker.entries = entries;
 }
 
 function trashRows(data: Data, ids: string[]) {
@@ -665,13 +722,16 @@ function trashRows(data: Data, ids: string[]) {
     )
   )
     throw Error("Include linked refunds or unlink them first.");
+  const assignments = planAssignments(data, marked);
   const group = {
     id: crypto.randomUUID(),
     rows: data.transactions.filter((t) => marked.has(t.id)),
+    assignments: assignments.changes,
     date: new Date().toISOString(),
   };
   if (JSON.stringify(group).length > 900_000)
     throw Error("Delete fewer rows at a time.");
+  assignments.apply();
   (data.trash ??= []).push(group);
   data.edits = data.edits?.filter(
     (e) => ![...e.before, ...e.after].some((t) => marked.has(t.id)),
@@ -681,6 +741,7 @@ function trashRows(data: Data, ids: string[]) {
 
 function validateReplay(data: Data, rows: Transaction[]) {
   for (const t of rows) {
+    if (!withinTagLimit(t)) throw Error(tagLimitMessage);
     accountFor(data, t.accountId);
     if (t.transferOrigin?.categoryId)
       categoryFor(data, t.transferOrigin.categoryId);
@@ -759,6 +820,23 @@ function replay(data: Data, id: string, redo: boolean) {
     dismissGroup(values);
     dismissGroup(restored.filter((t) => ids.has(t.id)));
   }
+  if (
+    record.name === "Merge duplicates" &&
+    record.before.length === 2 &&
+    record.after.length === 1
+  ) {
+    if (redo) {
+      const removed = new Set([...ids].filter((id) => !changed.has(id)));
+      const assignments = planAssignments(data, removed, values[0].id);
+      if (
+        JSON.stringify({ ...record, assignments: assignments.changes }).length >
+        900_000
+      )
+        throw Error("Too many assignments to redo this merge.");
+      assignments.apply();
+      record.assignments = assignments.changes;
+    } else restoreAssignments(data, record.assignments, record.after[0].id);
+  }
   data.transactions = restored;
   record.undone = !redo;
 }
@@ -796,6 +874,12 @@ function fund(
   const row = trial.transactions.at(-1)!;
   const paymentId = crypto.randomUUID();
   const allocations = row.splits?.map((s) => ({ ...s })) ?? [];
+  const original = row.originalAmount
+    ? splitCarry(
+        row.originalAmount,
+        legs.map((leg) => leg.amount),
+      )
+    : [];
   const result = legs.map((leg, i) => {
     let need = leg.amount;
     const splits = [];
@@ -813,6 +897,10 @@ function fund(
       accountId: leg.accountId,
       paymentId,
       amount: -leg.amount,
+      // A leg may round to zero in the original currency. Its optional
+      // currency and strictly positive amount must be stored together.
+      originalCurrency: original[i] ? row.originalCurrency : undefined,
+      originalAmount: original[i] || undefined,
       splits: splits.length ? splits : undefined,
     };
   });
@@ -1208,12 +1296,15 @@ function extendedAction(data: Data, a: Action): boolean {
       ] as const)
         merged[k] ??= remove[k];
       entrySchema.parse(merged);
+      const assignments = planAssignments(data, new Set([remove.id]), keep.id);
       remember(
         data,
         "Merge duplicates",
         structuredClone([keep, remove]),
         structuredClone([merged]),
+        assignments.changes,
       );
+      assignments.apply();
       data.transactions = data.transactions.filter((t) => t !== remove);
       upsert(data.transactions, merged);
       return true;
@@ -1260,7 +1351,13 @@ function extendedAction(data: Data, a: Action): boolean {
           transactions: [...data.transactions, ...entry.rows],
         };
         validateReplay(next, entry.rows);
+        restoreAssignments(data, entry.assignments);
         data.transactions = next.transactions;
+      } else if (!entry.assignments) {
+        // Older trash retained links. Leave a reused live ID alone.
+        const removed = new Set(entry.rows.map((row) => row.id));
+        for (const row of data.transactions) removed.delete(row.id);
+        planAssignments(data, removed).apply();
       }
       data.trash = data.trash?.filter((item) => item !== entry);
       return true;

@@ -15,6 +15,12 @@ import {
 } from "../src/client/sheet";
 import { gridDestination } from "../../../packages/shared/grid";
 import { applyActions } from "../src/actions";
+import { backupEnvelope } from "../src/backup";
+import {
+  applyImport,
+  prepareImport,
+  previewCSV,
+} from "../src/server/import-plan";
 const day = "2026-03-04";
 const purchase: Transaction = {
   id: "r",
@@ -52,6 +58,82 @@ function household() {
   }));
   return d;
 }
+describe("combined transaction tag limits", () => {
+  const tags = Array.from({ length: 100 }, (_, i) => "Tag " + i);
+  const rule: Rule = {
+    id: "rule",
+    match: "market",
+    categoryId: "",
+    tags: ["One more"],
+  };
+
+  it("rejects overflowing defaults on purchases and individual splits before saving", () => {
+    const d = household();
+    d.categories[0].defaultTags = rule.tags;
+    for (const value of [
+      { ...purchase, categoryId: "Food", tags },
+      {
+        ...purchase,
+        splits: [
+          { categoryId: "Food", amount: -6000, tags },
+          { categoryId: "Home", amount: -6000 },
+        ],
+      },
+    ]) {
+      expect(() => applyActions(d, { kind: "transaction", value })).toThrow(
+        /100 tags/,
+      );
+      expect(d.transactions).toHaveLength(0);
+    }
+    d.categories[0].defaultTags = ["tag 99"];
+    applyActions(d, {
+      kind: "transaction",
+      value: { ...purchase, categoryId: "Food", tags },
+    });
+    expect(d.transactions[0].tags).toEqual(tags);
+    expect(() => backupEnvelope(d)).not.toThrow();
+  });
+
+  it("rejects automatic and historical rule changes exceeding the tag limit", () => {
+    const d = household();
+    d.rules.push(rule);
+    const value = { ...purchase, tags };
+    expect(() => applyActions(d, { kind: "transaction", value })).toThrow(
+      /100 tags/,
+    );
+    d.transactions.push(value);
+    expect(() =>
+      applyActions(d, { kind: "applyRule", ruleId: rule.id, ids: [value.id] }),
+    ).toThrow(/100 tags/);
+    expect(d.transactions[0].tags).toEqual(tags);
+    expect(() => backupEnvelope(d)).not.toThrow();
+  });
+
+  it("flags excessive CSV defaults and rejects overflowing merges before staging", async () => {
+    const d = household();
+    const csv = (tag: string) => ({
+      accountId: "cash",
+      text:
+        "Date,Payee,Amount,Tags,Category\n" +
+        day +
+        ",Market,-120.00," +
+        tag +
+        ",Food",
+      revision: d.revision,
+      decisions: { 2: "merge" },
+    });
+    d.categories[0].defaultTags = tags;
+    expect(previewCSV(d, csv("Extra")).rows[0].error).toMatch(/100 tags/);
+    delete d.categories[0].defaultTags;
+    d.transactions.push({ ...purchase, tags });
+    await expect(prepareImport(d, csv("Extra"))).rejects.toThrow(/100 tags/);
+    const { staged } = await prepareImport(d, csv("TAG 99"));
+    applyImport(d, staged, "import");
+    expect(d.transactions[0].tags).toEqual(tags);
+    expect(() => backupEnvelope(d)).not.toThrow();
+  });
+});
+
 describe("Budget ledger extensions", () => {
   it("accepts the full account group name in categorization rules", () => {
     const d = household();
@@ -321,6 +403,27 @@ describe("Spreadsheet", () => {
       { ...next, columns: legacy.columns },
     ])
       expect(settingsFor(JSON.stringify(custom))).toMatchObject(custom);
+  });
+  it("round-trips tag names through the spreadsheet clipboard without splitting them", () => {
+    const d = household();
+    for (const tags of [
+      ["Travel, work", "Weekend"],
+      ['["Literal"]', "Multiple\twords", "Line\nbreak"],
+      ["=SUM(1)", "Weekend"],
+    ]) {
+      const source = { ...purchase, tags };
+      const copied = clipboardCell(cellText(d, source, "tags"));
+      const matrix = parseRange(copied);
+      expect(matrix).toEqual([[copied]]);
+      const [result] = previewPaste(d, [purchase], ["tags"], matrix, day);
+      expect(result.value?.tags).toEqual(tags);
+    }
+    expect(cellText(d, { ...purchase, tags: ["Food", "Home"] }, "tags")).toBe(
+      "Food, Home",
+    );
+    expect(rowFromDraft(d, purchase, { tags: "Food, Home" }, day).tags).toEqual(
+      ["Food", "Home"],
+    );
   });
   it("copies computed values, blocks base amount edits, and preserves paste positions across that column", () => {
     const d = household();

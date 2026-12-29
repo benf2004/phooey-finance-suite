@@ -37,6 +37,7 @@ import { tagNames, tone } from "./LedgerFields";
 import type { Transaction } from "../model";
 import {
   cellText,
+  tagCellText,
   headings,
   allColumns,
   lockedCell,
@@ -395,7 +396,7 @@ export function Spreadsheet({
     rows[i]
       ? cellText(data, rows[i], c)
       : c === "tags"
-        ? (blank.tags?.join(", ") ?? "")
+        ? tagCellText(blank.tags)
         : (blank[c] ?? "");
   const choices = (key: Column) => {
     switch (key) {

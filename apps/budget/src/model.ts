@@ -144,12 +144,24 @@ export type Payee = {
 };
 export type Tag = { id: string; name: string; reminder?: string };
 export type Template = { id: string; name: string; entry: Transaction };
-export type TrashItem = { id: string; rows: Transaction[]; date: string };
+export type AssignmentChange = {
+  collection: "projects" | "goals";
+  id: string;
+  removed: [index: number, transactionId: string][];
+  added?: string;
+};
+export type TrashItem = {
+  id: string;
+  rows: Transaction[];
+  date: string;
+  assignments?: AssignmentChange[];
+};
 export type EditBatch = {
   id: string;
   name: string;
   before: Transaction[];
   after: Transaction[];
+  assignments?: AssignmentChange[];
   undone?: boolean;
 };
 

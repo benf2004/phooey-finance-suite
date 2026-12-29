@@ -1,3 +1,4 @@
+import { recoverDeferredTransfers } from "./deferred-transfers";
 import { undoImport } from "./import-undo";
 import { fundScheduled } from "./funding";
 import { backups, dailyBackup } from "./backups";
@@ -218,6 +219,7 @@ export async function scheduleSync(
     );
     await cleanup(ctx);
   }
+  await recoverDeferredTransfers(ctx);
   if (bankSync) await autoSync(ctx, "scheduled");
   await dailyBackup(ctx);
 }
