@@ -281,6 +281,20 @@ function retainAttribution(data: Data, previous: Transaction, t: Transaction) {
   else delete t.ruleId;
 }
 
+// After a handoff the account is manual, but each row keeps its bank provenance.
+// Only an explicit Pending → Posted edit can settle an outstanding hold.
+export function canPostDetached(data: Data, row: Transaction) {
+  return !!(
+    row.pending &&
+    (row.providerId || row.source === "simplefin") &&
+    !row.paymentId &&
+    !row.transferId &&
+    data.accounts.some(
+      (a) => a.id === row.accountId && !a.providerId && !a.archived,
+    )
+  );
+}
+
 function putTransaction(data: Data, input: Transaction) {
   const t: Transaction = entrySchema.parse(input);
   const previous = data.transactions.find((row) => row.id === t.id);
@@ -310,7 +324,8 @@ function putTransaction(data: Data, input: Transaction) {
         "The bank controls this purchase’s account, amount, and date",
       );
     t.providerId = previous.providerId;
-    t.pending = previous.pending;
+    if (t.pending !== false || !canPostDetached(data, previous))
+      t.pending = previous.pending;
   }
   if (t.splits?.length) {
     if (t.type === "transfer")

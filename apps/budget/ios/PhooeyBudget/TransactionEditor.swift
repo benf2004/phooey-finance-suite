@@ -369,7 +369,7 @@ struct TransactionEditor: View {
             if !newTransfer && !matchingExisting {
                 Toggle(isOn: $draft.ledgerBool("pending")) {
                     LedgerFieldLabel(title: "Pending", symbol: "clock")
-                }.disabled(locked).frame(minHeight: 44)
+                }.disabled(locked && entry?.canPostDetached(in: account) != true).frame(minHeight: 44)
             }
         } footer: {
             if locked && !matchingExisting {

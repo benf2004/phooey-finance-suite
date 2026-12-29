@@ -3,7 +3,7 @@ import type { Data, Transaction } from "../model";
 import { cleanList } from "../server/categorization";
 import { pathAt } from "../planning";
 import { parseCurrency, inputFor } from "../currency";
-import { entrySchema } from "../server/ledger";
+import { canPostDetached, entrySchema } from "../server/ledger";
 import { describeError, registerPayee } from "./format";
 import { baseValue } from "./ledger-amount";
 
@@ -142,7 +142,11 @@ export function cellText(data: Data, t: Transaction, key: Column) {
       return t[key] ?? "";
   }
 }
-export function lockedCell(t: Transaction | undefined, key: Column) {
+export function lockedCell(
+  t: Transaction | undefined,
+  key: Column,
+  data?: Data,
+) {
   if (key === "baseAmount") return true;
   if (!t) return false;
   if (t.transferId) return true;
@@ -150,7 +154,8 @@ export function lockedCell(t: Transaction | undefined, key: Column) {
     return true;
   if (
     (t.providerId || t.source === "simplefin") &&
-    ["accountId", "date", "amount", "pending"].includes(key)
+    (["accountId", "date", "amount"].includes(key) ||
+      (key === "pending" && (!data || !canPostDetached(data, t))))
   )
     return true;
   if (
@@ -187,7 +192,7 @@ export function rowFromDraft(
     if (original && cellText(data, original, key) === values[key]) continue;
     // Allow a full-row paste to span the computed column without shifting cells.
     if (key === "baseAmount") continue;
-    if (original && lockedCell(original, key))
+    if (original && lockedCell(original, key, data))
       throw Error(
         headings[key] + " is protected. Review the linked transaction.",
       );

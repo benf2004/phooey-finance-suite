@@ -304,6 +304,17 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(TagNames.additions(input, selected: [], suggestions: []), ["travel", "work"])
     }
 
+    func testOnlyDetachedBankHoldsCanBePostedInTheEditor() {
+        let linked: JSON = ["id": "cash", "providerId": "bank-cash"]
+        let detached: JSON = ["id": "cash"]
+        var hold: JSON = ["source": "simplefin", "accountId": "cash", "pending": true]
+        XCTAssertTrue(LedgerColumn.pending.protected(hold, account: linked))
+        XCTAssertFalse(LedgerColumn.pending.protected(hold, account: detached))
+        XCTAssertTrue(LedgerColumn.amount.protected(hold, account: detached))
+        hold["pending"] = .bool(false)
+        XCTAssertTrue(LedgerColumn.pending.protected(hold, account: detached))
+    }
+
     func testProtectedColumnsTagCleanupAndSafeClipboard() {
         let imported: JSON = ["source": "simplefin", "amount": -450]
         XCTAssertTrue(LedgerColumn.amount.protected(imported))

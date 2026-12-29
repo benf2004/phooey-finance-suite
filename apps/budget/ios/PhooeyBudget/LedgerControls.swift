@@ -270,6 +270,11 @@ extension JSON {
     var bankEntry: Bool {
         !self["providerId"].string.isEmpty || self["source"].string == "simplefin"
     }
+    func canPostDetached(in account: JSON) -> Bool {
+        bankEntry && self["pending"].bool && self["paymentId"].isNull && self["transferId"].isNull
+            && !account.id.isEmpty && account.id == self["accountId"].string
+            && account["providerId"].string.isEmpty && !account["archived"].bool
+    }
     var ledgerOption: LedgerOption {
         let kind = self["kind"].string
         return LedgerOption(

@@ -32,10 +32,11 @@ enum LedgerColumn: String, CaseIterable, Identifiable {
         default: return []
         }
     }
-    func protected(_ row: JSON) -> Bool {
+    func protected(_ row: JSON, account: JSON = .null) -> Bool {
         if self == .baseAmount || !row["transferId"].isNull { return true }
         if row["type"].string == "transfer" && [.type, .categoryId].contains(self) { return true }
-        if row.bankEntry && [.accountId, .date, .amount, .pending].contains(self) { return true }
+        if row.bankEntry && [.accountId, .date, .amount].contains(self) { return true }
+        if row.bankEntry && self == .pending { return !row.canPostDetached(in: account) }
         if (!row["paymentId"].isNull || !row["refundOf"].isNull || !row["splits"].array.isEmpty)
             && [.type, .amount, .accountId, .categoryId].contains(self)
         {
@@ -211,7 +212,8 @@ struct LedgerSpreadsheet: View {
             Color(uiColor: .secondarySystemBackground))
     }
     private func rowView(_ row: JSON, _ index: Int) -> some View {
-        HStack(spacing: 0) {
+        let account = store.account(row["accountId"].string)
+        return HStack(spacing: 0) {
             NavigationLink {
                 TransactionDetail(entry: row)
             } label: {
@@ -221,7 +223,7 @@ struct LedgerSpreadsheet: View {
             ForEach(Array(columns.enumerated()), id: \.element.id) { col, key in
                 let slot = SheetCell(row: index, column: col)
                 let text = cellText(slot)
-                let readOnly = !writable || key.protected(row)
+                let readOnly = !writable || key.protected(row, account: account)
                 Button {
                     if range && selected != nil {
                         endpoint = slot

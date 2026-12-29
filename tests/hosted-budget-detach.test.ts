@@ -1,4 +1,9 @@
 import { expect, it } from "vitest";
+import {
+  lockedCell,
+  previewPaste,
+  rowFromDraft,
+} from "../apps/budget/src/client/sheet";
 import { addDays, dateInZone } from "../apps/budget/src/engine-calendar";
 import { balancesAt } from "../apps/budget/src/engine-reports";
 import { applyEnvelope, envelopeSummary } from "../apps/budget/src/envelopes";
@@ -137,6 +142,63 @@ it("detaches a departing owner's card without double-counting posted activity or
   expect((await ctx.load()).allocations).toMatchObject([
     { source: "automatic", amount: 1000 },
   ]);
+});
+
+it("lets editors post a detached bank hold without changing imported history", async () => {
+  const ctx = fixture();
+  const data = await ctx.load();
+  const hold = {
+    id: "hold",
+    accountId: cash.id,
+    date: day,
+    type: "expense" as const,
+    amount: -200,
+    payee: "Store",
+    source: "simplefin" as const,
+    providerId: "bank-hold",
+    pending: true,
+  };
+  data.accounts = [{ ...cash, providerId: "bank-cash" }];
+  data.transactions = [hold];
+  const post = {
+    kind: "transaction" as const,
+    value: { ...hold, pending: false },
+  };
+  expect(lockedCell(hold, "pending", data)).toBe(true);
+  expect(
+    previewPaste(data, [hold], ["pending"], [["Posted"]], day)[0].error,
+  ).toMatch(/protected/);
+  applyLedger(data, post);
+  expect(data.transactions[0].pending).toBe(true);
+  await ctx.save(data);
+  await detachBankAccounts(ctx.db, "home");
+
+  const detached = await ctx.load();
+  const row = detached.transactions[0];
+  expect(row.pending).toBe(true);
+  expect(lockedCell(row, "pending", detached)).toBe(false);
+  expect(lockedCell(row, "amount", detached)).toBe(true);
+  expect(() =>
+    applyLedger(detached, { ...post, value: { ...post.value, amount: -201 } }),
+  ).toThrow(/bank controls/);
+  const cell = rowFromDraft(detached, row, { pending: "Posted" }, day);
+  const [paste] = previewPaste(detached, [row], ["pending"], [["Posted"]], day);
+  expect(paste.error).toBe("");
+  expect(paste.value).toEqual(cell);
+  const spreadsheet = structuredClone(detached);
+  applyLedger(spreadsheet, { kind: "editRows", rows: [cell], label: "Post" });
+  expect(spreadsheet.transactions[0]).toMatchObject(post.value);
+
+  applyLedger(detached, post);
+  await ctx.save(detached);
+  const saved = await ctx.load();
+  expect(saved.transactions[0]).toMatchObject(post.value);
+  expect(balancesAt(saved, saved.accounts, saved.transactions, day).cash).toBe(
+    8800,
+  );
+  expect(lockedCell(saved.transactions[0], "pending", saved)).toBe(true);
+  applyLedger(saved, { kind: "transaction", value: hold });
+  expect(saved.transactions[0].pending).toBe(false);
 });
 
 it("repairs previously disconnected accounts after expiry, retaining funding review and subsequent edits", async () => {

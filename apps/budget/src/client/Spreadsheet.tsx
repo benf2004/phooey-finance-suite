@@ -427,7 +427,7 @@ export function Spreadsheet({
     if (!edit || busy || editing) return;
     const { r } = pos(cell),
       key = cell.column as Column;
-    if (lockedCell(rows[r], key)) {
+    if (lockedCell(rows[r], key, data)) {
       fail(
         key === "baseAmount"
           ? "Base amount is calculated from the amount and exchange rate."
@@ -860,7 +860,7 @@ export function Spreadsheet({
                     const cell = { row: id, column: key };
                     const editingNow = editing && sameCell(editing.cell, cell);
                     const select = editingNow && choices(key);
-                    const locked = lockedCell(t, key);
+                    const locked = lockedCell(t, key, data);
                     const transfer =
                       t?.type === "transfer" && key === transferColumn;
                     const amount =

@@ -10,6 +10,7 @@ import {
   withAliases,
 } from "../../../../packages/shared/PayeeAliases";
 import { previewPayee } from "../server/categorization";
+import { canPostDetached } from "../server/ledger";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import {
   WalkthroughGuide,
@@ -1458,7 +1459,7 @@ export function TransactionForm({
             >
               <input
                 type="checkbox"
-                disabled={locked}
+                disabled={locked && !(t && canPostDetached(data, t))}
                 checked={draft.pending}
                 onChange={(e) => set({ pending: e.target.checked })}
               />
