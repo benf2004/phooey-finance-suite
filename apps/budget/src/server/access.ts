@@ -403,11 +403,25 @@ export async function members(env: Env, h: Access) {
     ...people,
   ]);
 }
+const lastMember =
+  "EXISTS(SELECT 1 FROM budget_last_members WHERE household=?1 AND person=?2)";
+
+export async function reviewLeave(env: Env, h: Access, person: string) {
+  const retire =
+    hosted(env) &&
+    !!(await registry(env)
+      .prepare("SELECT 1 WHERE " + lastMember)
+      .bind(h.id, person)
+      .first());
+  return Response.json({ retire });
+}
+
 export async function changeRole(
   env: Env,
   req: Request,
   h: Access,
   id: string,
+  retire = false,
 ) {
   check(id !== h.owner, 400, "The Owner must keep access.");
   const db = registry(env);
@@ -421,11 +435,21 @@ export async function changeRole(
       )
       .bind(h.id, id, h.id, h.owner)
       .run();
+  // The roster can change after the leave prompt. Reject the DELETE itself
+  // if the reviewed outcome no longer matches, before the erasure trigger runs.
+  const guardRetirement = hosted(env) && h.role !== "owner";
   const result =
     req.method === "DELETE"
       ? await db
-          .prepare("DELETE FROM budget_members WHERE household=? AND person=?" + ownership)
-          .bind(h.id, id, h.id, h.owner)
+          .prepare(
+            "DELETE FROM budget_members WHERE household=? AND person=?" +
+              ownership +
+              (guardRetirement ? " AND " + lastMember + "=?" : ""),
+          )
+          .bind(
+            h.id, id, h.id, h.owner,
+            ...(guardRetirement ? [Number(retire)] : []),
+          )
           .run()
       : await db
           .prepare(
@@ -433,6 +457,12 @@ export async function changeRole(
           )
           .bind(role.parse((await body(req)).role), h.id, id, h.id, h.owner)
           .run();
+  if (guardRetirement)
+    check(
+      result.meta.changes,
+      409,
+      "Household membership changed. Choose Leave Household again to review what will happen.",
+    );
   check(result.meta.changes, 404, "Member not found.");
   if (req.method === "DELETE")
     await db

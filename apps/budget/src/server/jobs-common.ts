@@ -44,7 +44,11 @@ export function check(ok: unknown, message: string, status = 400): asserts ok {
 }
 
 export { now, hash as digest } from "./helpers";
-export function stage(ctx: JobContext, jobId: string, prefix = "imports") {
+export function stage(
+  ctx: Pick<JobContext, "householdId">,
+  jobId: string,
+  prefix = "imports",
+) {
   return prefix + "/" + encodeURIComponent(ctx.householdId) + "/" + jobId;
 }
 // Uploads have unique paths. If access changes or the guarded D1 checkpoint

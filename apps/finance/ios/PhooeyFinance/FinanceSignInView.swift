@@ -2,6 +2,7 @@ import AuthenticationServices
 import SwiftUI
 
 struct FinanceSignInView: View {
+  var cancellation = SignInCancellation.signOut
   @EnvironmentObject private var session: WorkspaceSession
   @Environment(\.authorizationController) private var controller
   @ViewState private var flow = FinanceSignIn()
@@ -122,7 +123,9 @@ struct FinanceSignInView: View {
       }
     }
     if session.expired {
-      Button("Return to Sign In", role: .cancel) { session.clearLocalSession() }
+      Button(cancellation.label, role: .cancel) {
+        cancellation.perform(clearSession: session.clearLocalSession)
+      }
     } else {
       Button("Create an Account") { session.browserSignIn(.signup) }
         .font(.headline).frame(minHeight: 44)

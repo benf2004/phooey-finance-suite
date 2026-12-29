@@ -15,11 +15,33 @@ func randomSecret() throws -> String {
 }
 
 struct WorkspaceError: LocalizedError {
+  static let sessionExpired = WorkspaceError("Your session expired. Sign in to continue.", status: 401)
+
   let errorDescription: String?
   let status: Int?
   init(_ text: String, status: Int? = nil) {
     errorDescription = text
     self.status = status
+  }
+}
+
+// A sheet opened by an editor can return there without tearing down the workspace.
+enum SignInCancellation {
+  case signOut
+  case dismiss(String, () -> Void)
+
+  var label: String {
+    switch self {
+    case .signOut: "Return to Sign In"
+    case .dismiss(let label, _): label
+    }
+  }
+
+  @MainActor func perform(clearSession: () -> Void) {
+    switch self {
+    case .signOut: clearSession()
+    case .dismiss(_, let dismiss): dismiss()
+    }
   }
 }
 

@@ -30,7 +30,21 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
       .bind(fingerprint)
       .first<{ id: string; status: string }>();
   const replay = await existing();
-  if (replay) {
+  if (replay?.status === "cancelled") {
+    // Older handoffs left a cancelled import holding its unique fingerprint.
+    // Release only that job so concurrent retries still share a single upload.
+    await db.batch([
+      db
+        .prepare("INSERT OR IGNORE INTO budget_cleanup(path) VALUES(?)")
+        .bind(stage(ctx, replay.id)),
+      db
+        .prepare(
+          `UPDATE budget_jobs SET fingerprint=NULL,payload='{}'
+           WHERE id=? AND status='cancelled' AND fingerprint=?`,
+        )
+        .bind(replay.id, fingerprint),
+    ]);
+  } else if (replay) {
     // A client may be retrying after the initial queue send failed. The D1
     // lease makes a second delivery safe even if the first did get through.
     if (replay.status === "queued") await ctx.enqueue(replay.id);

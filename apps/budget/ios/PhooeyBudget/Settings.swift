@@ -392,10 +392,7 @@ private struct HouseholdSharing: View {
                 }
             } else {
                 Button("Leave Household", role: .destructive) {
-                    change = Change(
-                        label: "Leave Household?", action: "Leave Household",
-                        explanation: "You’ll lose access to all household records.",
-                        path: "/leave", method: "POST")
+                    Task { await reviewLeave() }
                 }.disabled(!store.online || busy || !store.entries.isEmpty)
                 if !store.entries.isEmpty {
                     Text("Sync or discard pending entries before leaving.").font(.footnote).foregroundStyle(.secondary)
@@ -417,6 +414,25 @@ private struct HouseholdSharing: View {
         } message: { decision in
             Text(decision.explanation)
         }
+    }
+
+    private func reviewLeave() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        message = nil
+        do {
+            let review = try await store.request("/leave")
+            let retire = review["retire"].bool
+            change = Change(
+                label: retire ? "Delete Household and Leave?" : "Leave Household?",
+                action: retire ? "Delete Household and Leave" : "Leave Household",
+                explanation: retire
+                    ? "You’re the last member. Leaving permanently deletes this household, its financial history and its files. You can’t undo this."
+                    : "You’ll lose access to all household records.",
+                path: "/leave", method: "POST",
+                payload: retire ? ["retire": .string(store.household.id)] : [:])
+        } catch { message = error.localizedDescription }
     }
 
     private func reload(_ decision: Change? = nil) async {

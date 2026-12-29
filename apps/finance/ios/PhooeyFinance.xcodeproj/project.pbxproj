@@ -18,6 +18,7 @@
 		AD7A2808EB0FB419BE391EF6 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DC9CC520F15CA8D56E78C542 /* Foundation.framework */; };
 		FF03C080A540000000000001 /* FinanceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF03C0C0A540000000000001; };
 		FF03C080A540000000000002 /* Invoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF03C0C0A540000000000002; };
+		FF03C080A540000000000005 /* InvoiceDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF03C0C0A540000000000005; };
 		FF03C080A540000000000004 /* Payees.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF03C0C0A540000000000004; };
 		FF03C080A540000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FF03C0C0A540000000000003; };
 /* End PBXBuildFile section */
@@ -36,6 +37,7 @@
 		DC9CC520F15CA8D56E78C542 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		FF03C0C0A540000000000001 /* FinanceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceViews.swift; sourceTree = "<group>"; };
 		FF03C0C0A540000000000002 /* Invoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Invoices.swift; sourceTree = "<group>"; };
+		FF03C0C0A540000000000005 /* InvoiceDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceDraft.swift; sourceTree = "<group>"; };
 		FF03C0C0A540000000000004 /* Payees.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Payees.swift; sourceTree = "<group>"; };
 		FF03C0C0A540000000000003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -78,6 +80,7 @@
 				BF1301000000000000000001 /* FinanceAuthorization.swift */,
 				BF1300000000000000000001 /* FinanceSignIn.swift */,
 				FF03C0C0A540000000000002 /* Invoices.swift */,
+				FF03C0C0A540000000000005 /* InvoiceDraft.swift */,
 				FF03C0C0A540000000000004 /* Payees.swift */,
 				BC1000000000000000000001 /* MerchantIcon.swift */,
 				BC1100000000000000000001 /* PayeeAliases.swift */,
@@ -181,6 +184,7 @@
 				BF1301000000000000000002 /* FinanceAuthorization.swift in Sources */,
 				BF1300000000000000000002 /* FinanceSignIn.swift in Sources */,
 				FF03C080A540000000000002 /* Invoices.swift in Sources */,
+				FF03C080A540000000000005 /* InvoiceDraft.swift in Sources */,
 				FF03C080A540000000000004 /* Payees.swift in Sources */,
 				FF03C080A540000000000001 /* FinanceViews.swift in Sources */,
 			);

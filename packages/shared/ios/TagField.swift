@@ -7,11 +7,16 @@ enum TagNames {
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 
-    // Accept pasted lists, but never split a tag already stored in the ledger.
-    static func additions(_ text: String, selected: [String], suggestions: [String]) -> [String] {
+    // A nil catalog is still loading. Defer ambiguous pasted lists until we can
+    // tell whether the entire input is a single tag already stored in the ledger.
+    static func additions(_ text: String, selected: [String], suggestions: [String]?) -> [String]? {
         let existing = Set(selected.map { $0.lowercased() })
-        let names = suggestions.first { $0.lowercased() == text.lowercased() }.map { [$0] }
-            ?? unique(text.components(separatedBy: CharacterSet(charactersIn: ",\n\r")))
+        if existing.contains(text.lowercased()) { return [] }
+        let separators = CharacterSet(charactersIn: ",\n\r")
+        if suggestions == nil && text.rangeOfCharacter(from: separators) != nil { return nil }
+        let suggestions = suggestions ?? []
+        if let exact = suggestions.first(where: { $0.lowercased() == text.lowercased() }) { return [exact] }
+        let names = unique(text.components(separatedBy: separators))
         return names.filter { !existing.contains($0.lowercased()) }.map { name in
             suggestions.first { $0.lowercased() == name.lowercased() } ?? name
         }
@@ -55,17 +60,18 @@ struct TagPicker: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selection: [String]
     let source: TagSource
-    @State private var suggestions = [String]()
+    @State private var suggestions: [String]?
     @State private var query = ""
     @FocusState private var typing: Bool
 
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let selected = Set(selection.map { $0.lowercased() })
-        let matches = suggestions.filter {
+        let matches = (suggestions ?? []).filter {
             !selected.contains($0.lowercased()) && (search.isEmpty || $0.localizedStandardContains(search))
         }
-        let additions = TagNames.additions(search, selected: selection, suggestions: suggestions)
+        let candidates = TagNames.additions(search, selected: selection, suggestions: suggestions)
+        let additions = candidates ?? []
         let tooLong = additions.contains { $0.utf16.count > source.length }
         let full = selection.count >= source.limit
         let tooMany = selection.count + additions.count > source.limit
@@ -100,6 +106,7 @@ struct TagPicker: View {
                 } footer: {
                     if full || tooMany { Text("Choose up to \(source.limit) tags.") }
                     else if tooLong { Text("Use up to \(source.length) characters per tag.") }
+                    else if candidates == nil { Text("Checking saved tags…") }
                     else if !search.isEmpty && additions.isEmpty { Text("Already selected") }
                 }
                 if !selection.isEmpty {
@@ -134,17 +141,19 @@ struct TagPicker: View {
                 }
             }
             .task {
+                let initial = selection
                 let loaded = await source.load()
-                suggestions = TagNames.unique(selection + loaded)
+                let names = TagNames.unique(initial + selection + loaded)
                     .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-                if suggestions.isEmpty { typing = true }
+                suggestions = names
+                if names.isEmpty { typing = true }
             }
         }
     }
 
     private func add(_ names: [String]) {
         selection += names
-        suggestions = TagNames.unique(suggestions + names)
+        if let suggestions { self.suggestions = TagNames.unique(suggestions + names) }
         query = ""
     }
 }

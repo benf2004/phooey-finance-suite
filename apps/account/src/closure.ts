@@ -23,7 +23,6 @@ import { invoiceEntry } from "./invoicer-domain";
 type Closure = {
   customer: string;
   admin_actor: string | null;
-  admin_review: number;
   workspace: string | null;
   household: string | null;
   stage: "billing" | "workspace" | "identity" | "budget" | "complete";
@@ -51,10 +50,13 @@ async function impact(env: HostedEnv, c: Customer) {
       .first<Household>(),
     db
       .prepare(
-        "SELECT m.household,h.label FROM budget_members m JOIN budget_households h ON h.id=m.household WHERE m.person=? ORDER BY m.household",
+        `SELECT m.household,h.label,last.person IS NOT NULL AS retire
+         FROM budget_members m JOIN budget_households h ON h.id=m.household
+         LEFT JOIN budget_last_members last ON last.household=m.household AND last.person=m.person
+         WHERE m.person=? ORDER BY m.household`,
       )
       .bind(c.id)
-      .all<{ household: string; label: string }>(),
+      .all<{ household: string; label: string; retire: number }>(),
   ]);
   const people = home
     ? (
@@ -108,7 +110,9 @@ export async function closurePage(
   }
   const info = await impact(env, c);
   const digest = await hash(JSON.stringify(info));
-  const { slot, home, people, others } = info;
+  const { slot, home, people } = info;
+  const retiring = info.others.filter((h) => h.retire);
+  const others = info.others.filter((h) => !h.retire);
   const unissued = await env.CONTROL.prepare(
     "SELECT 1 FROM suite_gifts WHERE buyer=? AND state='paid' AND digest IS NULL LIMIT 1",
   )
@@ -127,6 +131,11 @@ export async function closurePage(
       400,
       "Type the confirmation exactly.",
     );
+    assert(
+      !retiring.length || fields.get("retire") === "yes",
+      400,
+      "Confirm permanent deletion of the households where you are the last member.",
+    );
     const review = await consume(
       env,
       "close-account",
@@ -140,10 +149,18 @@ export async function closurePage(
       "Account details changed. Review closure again.",
     );
     const receipt = randomToken();
-    // The INSERT and its trigger revoke access together. Recheck owner, billing,
-    // session freshness and security version before queuing irreversible work.
+    // The INSERT and its trigger revoke access together. Recheck the exact set
+    // of ledgers to erase in case another member left during confirmation.
     const job = await env.CONTROL.prepare(
-      "INSERT INTO suite_closures(customer,receipt,workspace,household,personal_only) SELECT c.id,?,?,?,? FROM customers c JOIN sessions s ON c.id=s.customer WHERE c.id=? AND c.security_version=? AND c.billing_revision=? AND s.digest=? AND s.expires>? AND (SELECT id FROM workspaces WHERE owner=c.id) IS ? AND (SELECT id FROM budget_households WHERE owner=c.id AND state IN ('active','deleting')) IS ? RETURNING customer",
+      `INSERT INTO suite_closures(customer,receipt,workspace,household,personal_only)
+       SELECT c.id,?,?,?,? FROM customers c JOIN sessions s ON c.id=s.customer
+       WHERE c.id=? AND c.security_version=? AND c.billing_revision=? AND s.digest=? AND s.expires>?
+         AND (SELECT id FROM workspaces WHERE owner=c.id) IS ?
+         AND (SELECT id FROM budget_households WHERE owner=c.id AND state IN ('active','deleting')) IS ?
+         AND (SELECT json_group_array(household) FROM (
+           SELECT household FROM budget_last_members WHERE person=c.id ORDER BY household
+         ))=?
+       RETURNING customer`,
     )
       .bind(
         await hash(receipt),
@@ -157,6 +174,7 @@ export async function closurePage(
         now() + 86400 - 600,
         slot?.id ?? null,
         home?.id ?? null,
+        JSON.stringify(retiring.map((h) => h.household)),
       )
       .first();
     assert(job, 409, "Your account changed. Review closure again.");
@@ -172,7 +190,10 @@ export async function closurePage(
   }
   assert(req.method === "GET", 405, "Use GET or POST.");
   const ticket = await challenge(env,"close-account",{ session, customer:c.id,digest },600);
-  if(native)return Response.json({ticket,household:home?.label,people:people.length,others:others.length,apple:(c.apple_until??0)>now(),personal},{headers:{"Cache-Control":"no-store"}});
+  if (native) return Response.json({
+    ticket, household: home?.label, people: people.length, others: others.length,
+    retiring: retiring.map((h) => h.label), apple: (c.apple_until ?? 0) > now(), personal,
+  }, { headers: { "Cache-Control": "no-store" } });
   const owned = slot
     ? "<li>Finance · your accounts, transactions, subscriptions to bank feeds, files, and assistant access.</li><li>Invoicer · any businesses, customers, invoices, API keys and branding stored in your workspace.</li>"
     : "";
@@ -192,6 +213,10 @@ export async function closurePage(
       others.map((h) => escape(h.label)).join(", ") +
       ". Other members keep their data.</p>"
     : "";
+  const lastMember = retiring.length
+    ? "<li>You are the last member of these Budget households. Closing your account permanently deletes their financial history and files.<ul>" +
+      retiring.map((h) => "<li>" + escape(h.label) + "</li>").join("") + "</ul></li>"
+    : "";
   const exports = [
     slot &&
       link(
@@ -205,7 +230,7 @@ export async function closurePage(
         invoiceEntry(env),
         "Open Invoicer to save invoices",
       ),
-    home &&
+    (home || retiring.length > 0) &&
       env.BUDGET_ORIGIN &&
       link(env.BUDGET_ORIGIN + "/#settings", "Budget settings · Data"),
   ]
@@ -221,6 +246,7 @@ export async function closurePage(
       "<h2>What will be deleted</h2><ul>" +
       owned +
       shared +
+      lastMember +
       "<li>Your hosted profile, sign-in methods and active sessions.</li></ul>" +
       memberships +
       (exports
@@ -238,7 +264,11 @@ export async function closurePage(
         ? ""
         : '<form method="post" action="/cloud/closure"><input type="hidden" name="ticket" value="' +
           escape(ticket) +
-          '"><label>Type ' +
+          '">' +
+          (retiring.length
+            ? '<label><input type="checkbox" name="retire" value="yes" required> Permanently delete the households where I am the last member</label>'
+            : "") +
+          '<label>Type ' +
           confirmation +
           '<input required autocomplete="off" name="confirmation"></label><button>Close account permanently</button></form>'),
     200,
@@ -489,7 +519,7 @@ export async function processClosure(env: HostedEnv, customer: string) {
       await advance("budget");
     }
     if (job.stage === "budget") {
-      if (job.admin_review && await db.prepare(
+      if (await db.prepare(
         "SELECT 1 FROM budget_custody WHERE (source=?1 AND cleanup=1) OR retiring=?1",
       ).bind(customer).first()) return;
       if (

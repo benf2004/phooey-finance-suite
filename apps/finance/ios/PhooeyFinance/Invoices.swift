@@ -3,68 +3,6 @@ import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Carry the complete document through a mobile edit, including branding, tax and custom fields.
-indirect enum InvoiceValue: Codable, Equatable {
-  case text(String)
-  case number(Decimal)
-  case object([String: Self])
-  case array([Self])
-  case flag(Bool)
-  case null
-
-  init(from decoder: Decoder) throws {
-    let c = try decoder.singleValueContainer()
-    if c.decodeNil() {
-      self = .null
-    } else if let s = try? c.decode(String.self) {
-      self = .text(s)
-    } else if let b = try? c.decode(Bool.self) {
-      self = .flag(b)
-    } else if let n = try? c.decode(Decimal.self) {
-      self = .number(n)
-    } else if let a = try? c.decode([Self].self) {
-      self = .array(a)
-    } else {
-      self = .object(try c.decode([String: Self].self))
-    }
-  }
-  func encode(to encoder: Encoder) throws {
-    var c = encoder.singleValueContainer()
-    switch self {
-    case .text(let s): try c.encode(s)
-    case .number(let n): try c.encode(n)
-    case .flag(let b): try c.encode(b)
-    case .array(let a): try c.encode(a)
-    case .object(let o): try c.encode(o)
-    case .null: try c.encodeNil()
-    }
-  }
-  var text: String {
-    if case .text(let s) = self { return s }
-    return ""
-  }
-  var object: [String: Self] {
-    if case .object(let o) = self { return o }
-    return [:]
-  }
-  var array: [Self] {
-    if case .array(let a) = self { return a }
-    return []
-  }
-}
-typealias InvoiceFields = [String: InvoiceValue]
-struct NativeInvoice: Decodable, Identifiable {
-  let id: String, number: String, status: String, revision: Int, document: InvoiceFields
-  let archivedAt: String?
-  let totals: Totals
-  struct Totals: Decodable { let subtotal: Int, total: Int, balanceDue: Int }
-  var currency: String { document["currency"]?.text ?? "USD" }
-  var customer: String {
-    let name = document["billTo"]?.object["name"]?.text ?? ""
-    return name.isEmpty ? "Unassigned customer" : name
-  }
-  var title: String { number.isEmpty ? "Draft invoice" : number }
-}
 private let invoiceAPI = "invoicer/api/v1/"
 private struct EditorSelection: Identifiable {
   let id = UUID(), invoice: NativeInvoice?, document: InvoiceFields
@@ -309,11 +247,12 @@ private struct PDFCanvas: UIViewRepresentable {
 private struct NativeInvoiceEditor: View {
   @EnvironmentObject private var session: WorkspaceSession
   @Environment(\.dismiss) private var dismiss
-  @ViewState private var record: NativeInvoice?
-  @ViewState private var document: InvoiceFields
-  @ViewState private var original: InvoiceFields
-  @ViewState private var saveKey = UUID().uuidString
-  @ViewState private var pendingCreate: Data?
+  @ViewState private var draft: InvoiceDraft
+  private var record: NativeInvoice? { draft.record }
+  private var document: InvoiceFields {
+    get { draft.document }
+    nonmutating set { draft.document = newValue }
+  }
   @ViewState private var working = false
   @ViewState private var savedCount = 0
   @ViewState private var showTerms: Bool
@@ -322,21 +261,18 @@ private struct NativeInvoiceEditor: View {
   @ViewState private var conflict = false
   @ViewState private var confirmReload = false
   @ViewState private var message: String?
-  @ViewState private var showSignIn = false
   @ViewState private var preview: PreviewPDF?
   let didSave: (NativeInvoice) -> Void
   init(record: NativeInvoice?, document: InvoiceFields, didSave: @escaping (NativeInvoice) -> Void)
   {
     _showTerms = State(initialValue: Self.hasTerms(document))
-    _record = State(initialValue: record)
-    _document = State(initialValue: document)
-    _original = State(initialValue: document)
+    _draft = State(initialValue: InvoiceDraft(record: record, document: document))
     self.didSave = didSave
   }
   private static func hasTerms(_ document: InvoiceFields) -> Bool {
     ["notes", "paymentTerms"].contains { !(document[$0]?.text ?? "").isEmpty }
   }
-  private var dirty: Bool { original != document }
+  private var dirty: Bool { draft.dirty }
   private var editable: Bool {
     record == nil || (record?.status == "draft" && record?.archivedAt == nil)
   }
@@ -413,7 +349,7 @@ private struct NativeInvoiceEditor: View {
         if let message {
           Section { Text(message).accessibilityLabel("Invoice message. " + message) }
         }
-        if conflict && record != nil {
+        if draft.reloadID != nil || (conflict && record != nil) {
           Button("Reload saved invoice") { confirmReload = true }
         }
         Group {
@@ -486,16 +422,18 @@ private struct NativeInvoiceEditor: View {
           }
         }
         if session.expired {
-          Button("Sign in to continue") { showSignIn = true }.disabled(session.busy)
+          Button("Sign in to continue") { draft.showSignIn = true }.disabled(session.busy)
           if let signInMessage = session.message { Text(signInMessage) }
         }
         Section {
           Button("Preview PDF", systemImage: "doc.richtext") { Task { await openPDF() } }
-          if editable { Button("Issue invoice") { confirmIssue = true } }
+          if editable {
+            Button("Issue invoice") { confirmIssue = true }.disabled(draft.reloadID != nil)
+          }
         }.disabled(working)
         if working { ProgressView("Working") }
       }
-      .onChange(of: original) { if Self.hasTerms(original) { showTerms = true } }
+      .onChange(of: draft.original) { if Self.hasTerms(draft.original) { showTerms = true } }
       .financeEditorKeyboard()
       .sensoryFeedback(.success, trigger: savedCount)
       .listSectionSpacing(12)
@@ -508,7 +446,7 @@ private struct NativeInvoiceEditor: View {
         if editable {
           ToolbarItem(placement: .confirmationAction) {
             Button("Save draft") { Task { await save(issue: false) } }.disabled(
-              working || (record != nil && !dirty))
+              working || draft.reloadID != nil || (record != nil && !dirty))
           }
         }
       }
@@ -532,10 +470,11 @@ private struct NativeInvoiceEditor: View {
       } message: {
         Text("Issuing locks the invoice details. You can review the PDF first.")
       }
-      .sheet(isPresented: $showSignIn) {
-        FinanceSignInView().interactiveDismissDisabled(session.busy)
+      .sheet(isPresented: $draft.showSignIn) {
+        FinanceSignInView(cancellation: draft.signInCancellation)
+          .interactiveDismissDisabled(session.busy)
       }
-      .onChange(of: session.expired) { if !session.expired { showSignIn = false } }
+      .onChange(of: session.expired) { if !session.expired { draft.showSignIn = false } }
       .sheet(item: $preview) { value in
         PDFPreviewSheet(data: value.data, number: record?.number ?? "")
       }
@@ -547,14 +486,12 @@ private struct NativeInvoiceEditor: View {
     return try encoder.encode(fields)
   }
   private func reload() async {
-    guard let record, !working else { return }
+    guard let id = draft.reloadID ?? record?.id, !working else { return }
     working = true
     defer { working = false }
     do {
-      let current: NativeInvoice = try await session.get(invoiceAPI + "invoices/" + record.id)
-      self.record = current
-      document = current.document
-      original = current.document
+      let current: NativeInvoice = try await session.get(invoiceAPI + "invoices/" + id)
+      draft.reload(current)
       conflict = false
       message = nil
       didSave(current)
@@ -566,69 +503,16 @@ private struct NativeInvoiceEditor: View {
     message = nil
     defer { working = false }
     do {
-      var fields = document
-      var result: NativeInvoice
-      if record == nil, let prior = pendingCreate {
-        var attempted = fields
-        attempted["status"] = .text(issue ? "issued" : "draft")
-        if try encoded(attempted) != prior {
-          let bytes = try await session.data(
-            invoiceAPI + "invoices", method: "POST", body: prior, key: saveKey)
-          let recovered = try JSONDecoder().decode(NativeInvoice.self, from: bytes)
-          record = recovered
-          original = recovered.document
-          pendingCreate = nil
-          didSave(recovered)
-          if recovered.status != "draft" {
-            document = recovered.document
-            message = "The earlier request issued this invoice. Its saved details are shown."
-            return
-          }
-        }
+      try await draft.save(issue: issue, didSave: didSave) { path, method, fields, key in
+        let bytes = try await session.data(
+          invoiceAPI + path, method: method, body: encoded(fields), key: key)
+        return try JSONDecoder().decode(NativeInvoice.self, from: bytes)
       }
-      if let saved = record {
-        if dirty {
-          fields["revision"] = .number(Decimal(saved.revision))
-          result = try JSONDecoder().decode(
-            NativeInvoice.self,
-            from: await session.data(
-              invoiceAPI + "invoices/" + saved.id, method: "PUT", body: encoded(fields)))
-        } else {
-          result = saved
-        }
-      } else {
-        fields["status"] = .text(issue ? "issued" : "draft")
-        let payload = try encoded(fields)
-        pendingCreate = payload
-        result = try JSONDecoder().decode(
-          NativeInvoice.self,
-          from: await session.data(
-            invoiceAPI + "invoices", method: "POST", body: payload, key: saveKey))
-        pendingCreate = nil
-      }
-      func accept(_ result: NativeInvoice) {
-        record = result
-        document = result.document
-        original = result.document
-        didSave(result)
-      }
-      accept(result)
-      if issue && result.status == "draft" {
-        let body = try encoded(["revision": .number(Decimal(result.revision))])
-        result = try JSONDecoder().decode(
-          NativeInvoice.self,
-          from: await session.data(
-            invoiceAPI + "invoices/" + result.id + "/issue", method: "POST", body: body))
-        accept(result)
-      }
+      conflict = false
       savedCount += 1
       message = issue ? "Invoice issued." : "Draft saved."
     } catch {
-      if let status = (error as? WorkspaceError)?.status, (400..<500).contains(status) {
-        conflict = status == 409 && record != nil
-        pendingCreate = nil
-        saveKey = UUID().uuidString
-      }
+      if (error as? WorkspaceError)?.status == 409 { conflict = true }
       message = error.localizedDescription
     }
   }

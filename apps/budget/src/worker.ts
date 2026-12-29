@@ -14,7 +14,7 @@ import {
 } from "../../../packages/shards/storage";
 import { dispatchDue, runDue } from "./server/scheduler";
 import { autoSync } from "./server/bank";
-import { transferScanReady } from "./server/jobs-common";
+import { stage, transferScanReady } from "./server/jobs-common";
 import { logoKey } from "../../../packages/shared/logo-key";
 import { walkthrough } from "../../../packages/shared/walkthrough-server";
 import { preferences, dispatch, note } from "./server/notify";
@@ -47,6 +47,7 @@ import {
   logout,
   members,
   registry,
+  reviewLeave,
   session,
   type Access,
   type Env,
@@ -311,16 +312,20 @@ async function route(
       ),
     });
   }
+  if (read && rest === "/leave" && !owner) return reviewLeave(env, h, actor.id);
   if (method === "POST" && rest === "/leave" && !owner) {
-    await registry(env)
-      .prepare("DELETE FROM budget_grants WHERE household=? AND person=?")
-      .bind(id, actor.id)
-      .run();
+    const retire = req.body ? (await body(req, 1024)).retire : undefined;
+    check(
+      retire === undefined || retire === id,
+      400,
+      "Check the household to delete.",
+    );
     const response = await changeRole(
       env,
       new Request(req.url, { method: "DELETE" }),
       h,
       actor.id,
+      retire === id,
     );
     await forgetMember(ctx.db, actor.id);
     await note(ctx.db, "household");
@@ -565,11 +570,18 @@ AND max(updated,lease_until) < unixepoch()-3600 LIMIT 1`,
 // Acknowledge only after checking the bound database and removing credentials.
 async function detachSharedOwners(env: Env) {
   const control = registry(env);
+  // Rotate the batch before opening any household so even a timeout cannot
+  // leave the same unavailable shard at the front of every run.
   const jobs = await control
     .prepare(
-      `SELECT h.id,h.binding,k.source FROM budget_custody k
-     JOIN budget_households h ON h.id=k.household AND h.owner=k.principal
-     WHERE k.shared=1 AND k.cleanup=1 AND h.state='active' LIMIT 5`,
+      `UPDATE budget_custody SET cleanup_attempted=max(unixepoch(),cleanup_attempted+1)
+       WHERE household IN (
+         SELECT k.household FROM budget_custody k
+         JOIN budget_households h ON h.id=k.household AND h.owner=k.principal
+         WHERE k.shared=1 AND k.cleanup=1 AND h.state='active'
+         ORDER BY k.cleanup_attempted,k.household LIMIT 5
+       ) RETURNING household AS id,source,
+         (SELECT h.binding FROM budget_households h WHERE h.id=budget_custody.household) AS binding`,
     )
     .all<{ id: string; binding: string; source: string }>();
   for (const job of jobs.results) {
@@ -582,8 +594,16 @@ async function detachSharedOwners(env: Env) {
           .bind(job.source),
         db
           .prepare(
-            `UPDATE budget_jobs SET status='cancelled',lease=NULL,lease_until=0,error=NULL
-          WHERE actor=? AND status IN ('running','queued','paused','failed')`,
+            `INSERT OR IGNORE INTO budget_cleanup(path)
+             SELECT ?||id FROM budget_jobs WHERE actor=? AND kind='import'
+             AND status IN ('running','queued','paused','failed')`,
+          )
+          .bind(stage({ householdId: job.id }, ""), job.source),
+        db
+          .prepare(
+            `UPDATE budget_jobs SET status='cancelled',lease=NULL,lease_until=0,error=NULL,
+             fingerprint=NULL,payload=CASE WHEN kind='import' THEN '{}' ELSE payload END
+             WHERE actor=? AND status IN ('running','queued','paused','failed')`,
           )
           .bind(job.source),
       ]);

@@ -174,7 +174,7 @@ final class WorkspaceSession: NSObject, ObservableObject,
     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     if http.statusCode == 401 {
       expired = true
-      throw WorkspaceError("Your session expired. Sign in to continue.")
+      throw WorkspaceError.sessionExpired
     }
     guard (200..<300).contains(http.statusCode) else {
       let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]

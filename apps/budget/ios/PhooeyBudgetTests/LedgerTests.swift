@@ -292,6 +292,18 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(TagNames.unique(choices + ["weekend", " Gas "]), ["Weekend", "Travel, work", "Gas"])
     }
 
+    func testTagPickerDefersAmbiguousListsUntilSuggestionsLoad() {
+        let input = "travel, work"
+        let stored = ["Travel, work"]
+        XCTAssertEqual(TagNames.additions(input, selected: stored, suggestions: nil), [])
+        XCTAssertNil(TagNames.additions(input, selected: [], suggestions: nil))
+        XCTAssertEqual(TagNames.additions("Gas", selected: [], suggestions: nil), ["Gas"])
+
+        XCTAssertEqual(TagNames.additions(input, selected: [], suggestions: stored), stored)
+        XCTAssertEqual(TagNames.additions(input, selected: stored, suggestions: stored), [])
+        XCTAssertEqual(TagNames.additions(input, selected: [], suggestions: []), ["travel", "work"])
+    }
+
     func testProtectedColumnsTagCleanupAndSafeClipboard() {
         let imported: JSON = ["source": "simplefin", "amount": -450]
         XCTAssertTrue(LedgerColumn.amount.protected(imported))

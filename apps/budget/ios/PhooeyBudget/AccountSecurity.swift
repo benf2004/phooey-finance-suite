@@ -15,6 +15,7 @@ struct AccountSecurity: View {
     @State private var pending: JSON = .null
     @State private var review: JSON = .null
     @State private var confirmation = ""
+    @State private var confirmRetirement = false
     @State private var name = ""
     @State private var email = ""
     @State private var phone = ""
@@ -289,9 +290,15 @@ struct AccountSecurity: View {
                         "Household: " + review["household"].string + " · " + String(review["people"].int)
                             + " other members lose access.")
                 }
-                Text(
-                    "You leave " + String(review["others"].int)
-                        + " other households. Their data stays intact.")
+                let retiring = review["retiring"].array.map(\.string)
+                if !retiring.isEmpty {
+                    Text("You’re the last member of these households. Closing your account permanently deletes their financial history and files.")
+                    Text(verbatim: retiring.joined(separator: "\n")).fontWeight(.medium)
+                    Toggle("Permanently delete these households", isOn: $confirmRetirement)
+                }
+                if review["others"].int > 0 {
+                    Text("You’ll also leave \(review["others"].int) other households. Their data stays intact.")
+                }
                 if review["apple"].bool {
                     Text(
                         "Apple billing continues after deletion. Cancel with Apple first. Deletion is immediate and you can’t restore purchases to another account."
@@ -302,13 +309,19 @@ struct AccountSecurity: View {
                     .textInputAutocapitalization(.characters)
                 Button("Permanently Delete Account", role: .destructive) {
                     perform {
+                        let retire = confirmRetirement && !retiring.isEmpty ? "&retire=yes" : ""
                         _ = try await call(
                             "native/closure",
-                            form: "confirmation=CLOSE+MY+ACCOUNT&ticket=" + review["ticket"].string)
+                            form: "confirmation=CLOSE+MY+ACCOUNT&ticket=" + review["ticket"].string + retire)
                         dismiss()
                         await store.signOut()
                     }
-                }.disabled(confirmation != "CLOSE MY ACCOUNT")
+                }.disabled(confirmation != "CLOSE MY ACCOUNT" || (!retiring.isEmpty && !confirmRetirement))
+                Button("Cancel", role: .cancel) {
+                    review = .null
+                    confirmation = ""
+                    confirmRetirement = false
+                }
             }
         }
     }

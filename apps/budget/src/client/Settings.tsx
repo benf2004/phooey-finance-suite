@@ -394,18 +394,29 @@ function Household({
           {!owner && (
             <button
               className="danger-action"
+              disabled={busy}
               onClick={async () => {
-                if (
-                  window.confirm(
-                    "Leave this household and lose access to its records?",
-                  )
-                ) {
-                  try {
-                    await api.request(household.id, "/leave", {});
-                    onRemoved();
-                  } catch (e) {
-                    setError(describeError(e));
-                  }
+                setBusy(true);
+                setError("");
+                try {
+                  const { retire } = await api.request<{ retire: boolean }>(
+                    household.id,
+                    "/leave",
+                  );
+                  const warning = retire
+                    ? `You are the last member of “${household.name}”. Leaving permanently deletes this household, its financial history and its files. This cannot be undone. Delete the household and leave?`
+                    : "Leave this household and lose access to its records?";
+                  if (!window.confirm(warning)) return;
+                  await api.request(
+                    household.id,
+                    "/leave",
+                    retire ? { retire: household.id } : {},
+                  );
+                  onRemoved();
+                } catch (e) {
+                  setError(describeError(e));
+                } finally {
+                  setBusy(false);
                 }
               }}
             >
