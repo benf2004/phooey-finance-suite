@@ -16,6 +16,7 @@ import {
 import { id, hash, assert } from "./util";
 import {
   transactionSchema,
+  simplefinDescription,
   typeSchema,
   accountSchema,
   dateSchema,
@@ -652,6 +653,13 @@ export async function restore(ledger: Ledger, input: unknown) {
   for (const r of data.tables.rules)
     ruleSchema.parse({ ...r, enabled: !!r.enabled, tags:r.tags===undefined ? undefined : JSON.parse(String(r.tags)) });
   for (const t of data.tables.transactions) {
+    // Older sync jobs stored unbounded provider descriptions. Repair those
+    // rows before both schema validation and insertion into the new ledger.
+    if (t.source === "simplefin" && typeof t.description === "string")
+      t.description = simplefinDescription(
+        t.description,
+        typeof t.merchant === "string" ? t.merchant : "",
+      );
     z.string().max(500).nullish().parse(t.payee_label);
     z.union([z.literal(0), z.literal(1)]).optional().parse(t.payee_manual);
     transactionSchema.parse({

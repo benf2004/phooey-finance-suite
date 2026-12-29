@@ -1,4 +1,6 @@
 import { resetData, cleanupFiles } from "../apps/finance/src/server/reset";
+import { bucketMarker } from "../apps/finance/src/server/file-identity";
+import { workspaceFiles } from "../packages/shards/storage";
 import { categoryFixtures } from "./fixtures";
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -480,6 +482,57 @@ describe("durable jobs and recovery", () => {
       merchant: "Juniper Books", description: "POS JUNIPER 102 DENVER CO",
     });
   });
+  it("round-trips blank and oversized SimpleFIN descriptions without losing bank data", async () => {
+    await connection();
+    const data = providerData(5);
+    const rows = data.accounts[0].transactions;
+    rows[0].description = "";
+    rows[1].description = "a".repeat(501);
+    rows[2].description = "b".repeat(499) + "🌱";
+    Object.assign(rows[3], { description: " ", memo: " ", payee: "Books" });
+    Object.assign(rows[4], {
+      description: "",
+      memo: "Card payment",
+      payee: "Books",
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
+    const { jobId } = await requestSync(env);
+    await run(jobId);
+    await run(jobId);
+    const descriptions = async () =>
+      (await env.DB.prepare(
+        "SELECT description,raw_json FROM transactions ORDER BY provider_id",
+      ).all<{ description: string; raw_json: string }>()).results;
+    const before = await descriptions();
+    expect(before.map((row) => row.description)).toEqual([
+      "Bank transaction",
+      "a".repeat(500),
+      "b".repeat(499),
+      "Books",
+      "Card payment",
+    ]);
+    expect(before.map((row) => JSON.parse(row.raw_json).description)).toEqual(
+      rows.map((row) => row.description),
+    );
+    const snapshot = await backup(ledger);
+    await env.DB.exec("DELETE FROM transactions; DELETE FROM connections;");
+    await restore(ledger, snapshot);
+    expect(await descriptions()).toEqual(before);
+  });
+  it("repairs only SimpleFIN descriptions in legacy backups", async () => {
+    const accountId = await account();
+    await env.DB.prepare(
+      "INSERT INTO transactions(id,account_id,posted,amount,description,type,source) VALUES ('blank',?1,'2026-01-01',-100,'','expense','simplefin'),('long',?1,'2026-01-02',-200,?2,'expense','simplefin')",
+    ).bind(accountId, "L".repeat(501)).run();
+    const snapshot = await backup(ledger);
+    await env.DB.exec("DELETE FROM transactions");
+    const invalid = structuredClone(snapshot);
+    (invalid.tables.transactions![0] as { source: string }).source = "manual";
+    await expect(restore(ledger, invalid)).rejects.toThrow(/description/);
+    await restore(ledger, snapshot);
+    expect((await ledger.transaction("blank")).description).toBe("Bank transaction");
+    expect((await ledger.transaction("long")).description).toBe("L".repeat(500));
+  });
   it("imports staged provider data in bounded batches and preserves manual edits", async () => {
     await connection();
     vi.stubGlobal(
@@ -713,7 +766,13 @@ describe("settings data deletion", () => {
     await run(reset.jobId);
     expect(await env.FILES.get("imports/old.csv")).toBeNull();
   });
-  it("resets app data and MCP access while preserving the current admin login", async () => {
+  it.each(["standalone", "sharded"])("resets %s app data and MCP access while preserving the current admin login", async (mode) => {
+    const other = workspaceFiles(env.FILES, "other");
+    if (mode === "sharded") {
+      env.FILES = workspaceFiles(env.FILES, "current");
+      await other.put("imports/old.csv", "other workspace");
+      await env.FILES.put(bucketMarker, "current");
+    }
     await seedResetData();
     const reset = await resetData(
       env,
@@ -752,7 +811,11 @@ describe("settings data deletion", () => {
     while (Date.now() <= payload.cutoff)
       await new Promise((r) => setTimeout(r, 2));
     await env.FILES.put("imports/new.csv", "new data after reset");
-    await run(reset.jobId);
+    expect((await run(reset.jobId))?.status).toBe("complete");
+    if (mode === "sharded") {
+      expect(await (await other.get("imports/old.csv"))!.text()).toBe("other workspace");
+      expect(await (await env.FILES.get(bucketMarker))!.text()).toBe("current");
+    }
     expect(await env.FILES.get("imports/old.csv")).toBeNull();
     expect(await (await env.FILES.get("imports/new.csv"))!.text()).toBe(
       "new data after reset",

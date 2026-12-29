@@ -48,7 +48,19 @@ export const splitSchema = z.object({
   type: typeSchema,
   notes: z.string().max(2000).default(""),
 });
-const descriptionSchema = z.string().trim().min(1).max(500);
+const descriptionLimit = 500;
+const descriptionSchema = z.string().trim().min(1).max(descriptionLimit);
+// SimpleFIN keeps the full provider text in raw_json. Bound the editable
+// description to the ledger schema without splitting a UTF-16 surrogate pair.
+export function simplefinDescription(description: string, fallback = "") {
+  const text = description.trim() ? description : fallback.trim() || "Bank transaction";
+  if (text.length <= descriptionLimit) return text;
+  return text
+    .trimStart()
+    .slice(0, descriptionLimit)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd();
+}
 const merchantSchema = z.string().max(200);
 export const transactionFieldSchema = z.discriminatedUnion("field", [
   z.object({ field: z.literal("description"), value: descriptionSchema }),

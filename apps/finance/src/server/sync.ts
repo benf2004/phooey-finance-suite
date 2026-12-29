@@ -4,7 +4,7 @@ import { z } from "zod";
 import { type AppEnv, encrypt, decrypt, rateLimit } from "./auth";
 import { assert, id, now, AppError } from "./util";
 import { Ledger, ruleMatches } from "./ledger";
-import { dateSchema } from "../shared/models";
+import { dateSchema, simplefinDescription } from "../shared/models";
 import { parseMoney } from "../shared/money";
 import {
   bridgeURL,
@@ -577,10 +577,11 @@ export async function syncWindow(
           : payload.transactionsTo
         : posted;
     }
-    const description = tx.description.trim()
-      ? tx.description
-      : tx.memo || tx.payee || "";
     const merchant = tx.payee || "";
+    const description = simplefinDescription(
+      tx.description,
+      tx.memo?.trim() || merchant,
+    );
     const raw = {
       account_id: accountId,
       amount,

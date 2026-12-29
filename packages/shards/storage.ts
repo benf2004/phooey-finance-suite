@@ -137,7 +137,10 @@ export function workspaceFiles(
       });
       return {
         ...page,
-        objects: page.objects.map((obj) => ({ key: local(obj.key) })),
+        objects: page.objects.map((obj) => ({
+          key: local(obj.key),
+          uploaded: obj.uploaded,
+        })),
         delimitedPrefixes: (page.delimitedPrefixes ?? []).map(local),
       };
     },
