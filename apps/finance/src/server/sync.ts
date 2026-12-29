@@ -4,7 +4,12 @@ import { z } from "zod";
 import { type AppEnv, encrypt, decrypt, rateLimit } from "./auth";
 import { assert, id, now, AppError } from "./util";
 import { Ledger, ruleMatches } from "./ledger";
-import { dateSchema, simplefinDescription } from "../shared/models";
+import {
+  dateSchema,
+  simplefinAccountName,
+  simplefinDescription,
+  simplefinInstitution,
+} from "../shared/models";
 import { parseMoney } from "../shared/money";
 import {
   bridgeURL,
@@ -217,6 +222,19 @@ type AccountChoice = {
   institution: string;
   currency: string;
 };
+function accountLabels(
+  data: z.infer<typeof accountSetSchema>,
+  account: z.infer<typeof accountSetSchema>["accounts"][number],
+) {
+  return {
+    name: simplefinAccountName(account.name),
+    institution: simplefinInstitution(
+      account.org?.name ??
+        data.connections?.find((c) => c.conn_id === account.conn_id)?.org_name ??
+        "",
+    ),
+  };
+}
 export function providerMessages(data: z.infer<typeof accountSetSchema>) {
   return [
     ...new Set([
@@ -298,12 +316,8 @@ export async function discoverSimplefinAccounts(env: AppEnv) {
   // Cache names only: discovery never persists balances or transactions to the ledger.
   const accounts: AccountChoice[] = data.accounts.map((account) => ({
     id: account.id,
-    name: account.name,
+    ...accountLabels(data, account),
     currency: account.currency,
-    institution:
-      account.org?.name ??
-      data.connections?.find((c) => c.conn_id === account.conn_id)?.org_name ??
-      "",
   }));
   const problems = providerMessages(data);
   const result = await env.DB.prepare(
@@ -529,17 +543,13 @@ export async function syncWindow(
       const accountId = "sf:" + account.id;
       const balance = parseMoney(account.balance);
       const captured = new Date(account["balance-date"] * 1000).toISOString();
-      const institution =
-        account.org?.name ??
-        data.connections?.find((c) => c.conn_id === account.conn_id)
-          ?.org_name ??
-        "";
+      const { name, institution } = accountLabels(data, account);
       statements.push(
         env.DB.prepare(
           "INSERT INTO accounts(id,name,institution,kind,currency,balance,balance_at,source,provider_id) VALUES(?,?,?,'other',?,?,?,'simplefin',?) ON CONFLICT(id) DO UPDATE SET archived=0,balance=CASE WHEN excluded.balance_at>=accounts.balance_at THEN excluded.balance ELSE accounts.balance END,balance_at=MAX(accounts.balance_at,excluded.balance_at),institution=excluded.institution",
         ).bind(
           accountId,
-          account.name,
+          name,
           institution,
           account.currency,
           balance,
@@ -578,10 +588,10 @@ export async function syncWindow(
         : posted;
     }
     const merchant = tx.payee || "";
-    const description = simplefinDescription(
-      tx.description,
-      tx.memo?.trim() || merchant,
-    );
+    // Match the full bank text before bounding the editable ledger field.
+    const description = tx.description.trim()
+      ? tx.description
+      : tx.memo?.trim() || merchant;
     const raw = {
       account_id: accountId,
       amount,
@@ -603,7 +613,10 @@ export async function syncWindow(
     // A provisional descriptor can be replaced when the bank posts a charge.
     // Learn from that new descriptor only on an untouched, unclassified hold.
     const settling = `transactions.pending=1 AND excluded.pending=0
-      AND (transactions.description<>excluded.description OR transactions.merchant<>excluded.merchant) AND transactions.user_edited=0
+      AND (transactions.description<>excluded.description OR transactions.merchant<>excluded.merchant
+        OR CASE WHEN json_valid(transactions.raw_json) THEN
+          json_extract(transactions.raw_json,'$.description')<>json_extract(excluded.raw_json,'$.description') END)
+      AND transactions.user_edited=0
       AND transactions.reviewed=0 AND transactions.category_id IS NULL
       AND transactions.type!='transfer' AND transactions.transfer_id IS NULL
       AND NOT EXISTS(SELECT 1 FROM splits WHERE transaction_id=transactions.id)`;
@@ -630,7 +643,7 @@ export async function syncWindow(
         tx.id,
         posted,
         amount,
-        description,
+        simplefinDescription(description),
         merchant,
         type,
         rule?.category_id ?? guessed.category_id ?? null,

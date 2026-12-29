@@ -16,7 +16,9 @@ import {
 import { id, hash, assert } from "./util";
 import {
   transactionSchema,
+  simplefinAccountName,
   simplefinDescription,
+  simplefinInstitution,
   typeSchema,
   accountSchema,
   dateSchema,
@@ -622,6 +624,11 @@ export async function restore(ledger: Ledger, input: unknown) {
   );
   const valued = new Set<unknown>();
   for (const a of data.tables.accounts) {
+    if (a.source === "simplefin") {
+      if (typeof a.name === "string") a.name = simplefinAccountName(a.name);
+      if (typeof a.institution === "string")
+        a.institution = simplefinInstitution(a.institution);
+    }
     const account = accountSchema.parse({
       ...a,
       vehicle: a.vehicle == null ? undefined : JSON.parse(String(a.vehicle)),

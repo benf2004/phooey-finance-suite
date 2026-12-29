@@ -19,6 +19,7 @@ import {
 } from "../apps/finance/src/server/files";
 import {
   connectSimplefin,
+  discoverSimplefinAccounts,
   selectSimplefinAccounts,
   claimJob,
   requestSync,
@@ -481,6 +482,81 @@ describe("durable jobs and recovery", () => {
     expect((await ledger.transactions()).items[0]).toMatchObject({
       merchant: "Juniper Books", description: "POS JUNIPER 102 DENVER CO",
     });
+  });
+  it("matches full SimpleFIN descriptions on first sync and when a hold settles", async () => {
+    await connection();
+    await ledger.saveRule({
+      name: "Office supplies",
+      pattern: "Supply Depot",
+      category_id: "office",
+    });
+    const payee = {
+      id: crypto.randomUUID(), revision: 1, name: "Market", domain: "",
+      aliases: ["Market order"], aliasModes: { "Market order": "contains" },
+      tags: ["Personal"], category_id: "groceries",
+    };
+    await env.DB.prepare("INSERT INTO settings(key,value) VALUES('finance-payees',?)")
+      .bind(JSON.stringify([payee])).run();
+    const data = providerData(3);
+    const [hold, posted, market] = data.accounts[0].transactions;
+    const prefix = "X".repeat(500);
+    hold.description = prefix + " pending";
+    posted.description = prefix + " Supply Depot";
+    market.description = prefix + " Market order";
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
+    const sync = async () => {
+      const { jobId } = await requestSync(env);
+      await run(jobId);
+      await run(jobId);
+      return (await env.DB.prepare(
+        "SELECT description,category_id,payee_label,tags FROM transactions ORDER BY provider_id",
+      ).all()).results;
+    };
+    expect(await sync()).toMatchObject([
+      { description: prefix, category_id: null },
+      { description: prefix, category_id: "office" },
+      { description: prefix, payee_label: "Market", category_id: "groceries", tags: '["Personal"]' },
+    ]);
+    hold.pending = false;
+    hold.description = posted.description;
+    expect((await sync())[0]).toMatchObject({ description: prefix, category_id: "office" });
+  });
+  it("bounds SimpleFIN account labels without replacing a user rename", async () => {
+    await connection();
+    const data = providerData(1);
+    const name = "A".repeat(99);
+    const institution = "B".repeat(100);
+    Object.assign(data.accounts[0], {
+      name: name + "🍃", org: { name: institution + " Branch" },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
+    expect((await discoverSimplefinAccounts(env))?.accounts[0]).toMatchObject({
+      name, institution,
+    });
+    const sync = async () => {
+      const { jobId } = await requestSync(env);
+      await run(jobId);
+      await run(jobId);
+      return (await ledger.accounts())[0];
+    };
+    const account = await sync();
+    expect(account).toMatchObject({ name, institution });
+    await ledger.saveAccount({ ...account, name: "My checking" }, account.id);
+    expect((await sync()).name).toBe("My checking");
+  });
+  it("repairs invalid SimpleFIN account labels in backups only for provider accounts", async () => {
+    await env.DB.prepare(
+      "INSERT INTO accounts(id,source,name,institution) VALUES('blank','simplefin','   ',?1),('long','simplefin',?1,'')",
+    ).bind("A".repeat(101)).run();
+    const snapshot = await backup(ledger);
+    const invalid = structuredClone(snapshot);
+    (invalid.tables.accounts![0] as { source: string }).source = "manual";
+    await expect(restore(ledger, invalid)).rejects.toThrow(/name/);
+    await restore(ledger, snapshot);
+    expect(await ledger.accounts()).toMatchObject([
+      { id: "long", name: "A".repeat(100) },
+      { id: "blank", name: "Bank account", institution: "A".repeat(100) },
+    ]);
   });
   it("round-trips blank and oversized SimpleFIN descriptions without losing bank data", async () => {
     await connection();

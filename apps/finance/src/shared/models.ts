@@ -29,9 +29,10 @@ export const categorySchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/)
     .default("#28634a"),
 });
+const accountLabelLimit = 100;
 export const accountSchema = z.object({
-  name: z.string().trim().min(1).max(100),
-  institution: z.string().max(100).default(""),
+  name: z.string().trim().min(1).max(accountLabelLimit),
+  institution: z.string().max(accountLabelLimit).default(""),
   kind: z.enum([...accountKinds, "other"] as const).default("checking"),
   vehicle: vehicleSchema.optional(),
   value_date: dateSchema.optional(),
@@ -50,16 +51,26 @@ export const splitSchema = z.object({
 });
 const descriptionLimit = 500;
 const descriptionSchema = z.string().trim().min(1).max(descriptionLimit);
-// SimpleFIN keeps the full provider text in raw_json. Bound the editable
-// description to the ledger schema without splitting a UTF-16 surrogate pair.
-export function simplefinDescription(description: string, fallback = "") {
-  const text = description.trim() ? description : fallback.trim() || "Bank transaction";
-  if (text.length <= descriptionLimit) return text;
+// Bound editable bank fields without splitting a UTF-16 surrogate pair.
+function bankText(text: string, limit: number) {
+  if (text.length <= limit) return text;
   return text
     .trimStart()
-    .slice(0, descriptionLimit)
+    .slice(0, limit)
     .replace(/[\uD800-\uDBFF]$/, "")
     .trimEnd();
+}
+export function simplefinAccountName(name: string) {
+  return bankText(name.trim() || "Bank account", accountLabelLimit);
+}
+export function simplefinInstitution(institution: string) {
+  return bankText(institution, accountLabelLimit);
+}
+export function simplefinDescription(description: string, fallback = "") {
+  return bankText(
+    description.trim() ? description : fallback.trim() || "Bank transaction",
+    descriptionLimit,
+  );
 }
 const merchantSchema = z.string().max(200);
 export const transactionFieldSchema = z.discriminatedUnion("field", [
