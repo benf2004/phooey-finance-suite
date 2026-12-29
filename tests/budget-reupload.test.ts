@@ -67,27 +67,35 @@ const csv = {
     ).join("\n"),
 };
 
-it.each(["handoff", "expired file", "legacy handoff"])(
+const exported = {
+  ...csv,
+  text: csv.text
+    .split("\n")
+    .map(
+      (line, i) =>
+        line +
+        (i
+          ? ",row-" + i + ",checking,"
+          : ",Transaction ID,Account ID,Category ID"),
+    )
+    .join("\n"),
+};
+
+it.each([
+  "handoff",
+  "expired file",
+  "legacy handoff",
+  "legacy export",
+  "legacy export with fingerprint",
+])(
   "recovers earlier pages for transfer matching and undo after %s",
   async (reason) => {
     const { ctx, raw, files, deposit } = await fixture();
     // Phooey exports retain their original transaction IDs. Regular
     // statements receive deterministic IDs derived from the file.
     const source =
-      reason === "handoff"
-        ? {
-            ...csv,
-            text: csv.text
-              .split("\n")
-              .map(
-                (line, i) =>
-                  line +
-                  (i
-                    ? ",row-" + i + ",checking,"
-                    : ",Transaction ID,Account ID,Category ID"),
-              )
-              .join("\n"),
-          }
+      reason === "handoff" || reason.startsWith("legacy export")
+        ? exported
         : csv;
     const { jobId } = await queueCSV(ctx, await ctx.load(), source);
     await processJob(jobId, ctx);
@@ -105,10 +113,10 @@ it.each(["handoff", "expired file", "legacy handoff"])(
       files.clear();
       await processJob(jobId, ctx);
     } else {
-      raw.exec(
-        "UPDATE budget_jobs SET status='cancelled',fingerprint=NULL,payload='{}'",
-      );
-      if (reason === "legacy handoff")
+      raw.exec("UPDATE budget_jobs SET status='cancelled',payload='{}'");
+      if (reason !== "legacy export with fingerprint")
+        raw.exec("UPDATE budget_jobs SET fingerprint=NULL");
+      if (reason.startsWith("legacy"))
         raw.exec("UPDATE budget_jobs SET generation=NULL");
       ctx.actorId = "editor";
       ctx.role = "editor";
@@ -149,6 +157,145 @@ it.each(["handoff", "expired file", "legacy handoff"])(
     expect((await ctx.load()).transactions).toEqual([deposit, edited]);
   },
 );
+
+it.each([false, true])(
+  "does not adopt an unrelated legacy export (fingerprint retained: %s)",
+  async (retained) => {
+    const { ctx, raw } = await fixture();
+    const old = await queueCSV(ctx, await ctx.load(), exported);
+    await processJob(old.jobId, ctx);
+    raw.exec(
+      "UPDATE budget_jobs SET status='cancelled',generation=NULL,payload='{}'",
+    );
+    if (!retained) raw.exec("UPDATE budget_jobs SET fingerprint=NULL");
+    const data = await ctx.load();
+    const different = {
+      ...exported,
+      // When available the old fingerprint must also cover the unprocessed tail.
+      text: exported.text.replace(
+        retained ? "Store 51," : "Store 50,",
+        "Different,",
+      ),
+    };
+    const retry = await queueCSV(ctx, data, {
+      ...different,
+      skipRows: Array.from(excludedRows(previewCSV(data, different))),
+    });
+    await processJob(retry.jobId, ctx);
+    expect(await undo(ctx, retry.jobId)).toMatchObject({
+      removed: 1,
+      restored: 0,
+    });
+    expect((await ctx.load()).transactions).toEqual(data.transactions);
+  },
+);
+
+it("replaces a stale failed atomic import after a fresh preview", async () => {
+  const { ctx, raw, deposit } = await fixture();
+  const original = await ctx.load();
+  const source = {
+    accountId: "savings",
+    text: "Date,Payee,Amount,Notes\n2026-01-03,Deposit,1,From file",
+    decisions: { 2: "replace" },
+  };
+  const first = await queueCSV(ctx, original, {
+    ...source,
+    revision: original.revision,
+  });
+  original.transactions[0].note = "Later edit";
+  await ctx.save(original);
+  await processJob(first.jobId, ctx);
+  const status = raw.prepare("SELECT status FROM budget_jobs WHERE id=?");
+  expect(status.get(first.jobId)?.status).toBe("failed");
+  const current = await ctx.load();
+  const fresh = { ...source, revision: previewCSV(current, source).revision };
+  const [retry, duplicate] = await Promise.all([
+    queueCSV(ctx, current, fresh),
+    queueCSV(ctx, current, fresh),
+  ]);
+  expect(retry.jobId).not.toBe(first.jobId);
+  expect(duplicate).toEqual(retry);
+  expect(status.get(first.jobId)?.status).toBe("cancelled");
+  await processJob(retry.jobId, ctx);
+  expect(status.get(retry.jobId)?.status).toBe("complete");
+  expect((await ctx.load()).transactions[0].note).toBe("From file");
+  await undo(ctx, retry.jobId);
+  expect((await ctx.load()).transactions).toEqual([
+    { ...deposit, note: "Later edit" },
+  ]);
+});
+
+it("keeps edited export IDs on replay and when reimporting a different purged row", async () => {
+  const { ctx } = await fixture();
+  const source = {
+    ...exported,
+    text: exported.text
+      .split("\n")
+      .slice(0, 3)
+      .join("\n")
+      .replace("-1.00", "-9.00"),
+  };
+  const first = await queueCSV(ctx, await ctx.load(), source);
+  await processJob(first.jobId, ctx);
+  const data = await ctx.load();
+  const edited = data.transactions.find((t) => t.id === "row-1")!;
+  edited.note = "Corrected note";
+  // Both IDs are still selected in the preview because both were edited.
+  data.transactions.find((t) => t.id === "row-2")!.note = "Another edit";
+  await ctx.save(data);
+  expect(await queueCSV(ctx, await ctx.load(), source)).toEqual(first);
+  const current = await ctx.load();
+  applyActions(current, { kind: "trashRows", ids: ["row-2"] });
+  applyActions(current, { kind: "purgeRows", id: current.trash![0].id });
+  await ctx.save(current);
+  const retry = await queueCSV(ctx, await ctx.load(), source);
+  await processJob(retry.jobId, ctx);
+  const result = await ctx.load();
+  expect(result.transactions).toHaveLength(3);
+  expect(result.transactions.find((t) => t.id === "row-1")).toEqual(edited);
+  const restored = result.transactions.find((t) => t.id === "row-2")!;
+  expect(restored.importId).toBe(retry.jobId);
+  restored.note = "New note";
+  await ctx.save(result);
+  expect(await queueCSV(ctx, await ctx.load(), source)).toEqual(retry);
+});
+
+it("reimports a purged row without duplicating or undoing the other rows", async () => {
+  const { ctx } = await fixture();
+  const source = {
+    accountId: "checking",
+    text: "Date,Payee,Amount\n2026-01-03,Tea,-2\n2026-01-04,Bread,-5",
+  };
+  const first = await queueCSV(ctx, await ctx.load(), source);
+  await processJob(first.jobId, ctx);
+  const data = await ctx.load();
+  expect(await queueCSV(ctx, data, source)).toEqual(first);
+  const tea = data.transactions.find((t) => t.payee === "Tea")!;
+  applyActions(data, { kind: "trashRows", ids: [tea.id] });
+  applyActions(data, { kind: "purgeRows", id: data.trash![0].id });
+  await ctx.save(data);
+  const current = await ctx.load();
+  expect(previewCSV(current, source).rows[0].duplicate).toBe(false);
+  const fresh = { ...source, revision: current.revision };
+  const [retry, duplicate] = await Promise.all([
+    queueCSV(ctx, current, fresh),
+    queueCSV(ctx, current, fresh),
+  ]);
+  expect(retry.jobId).not.toBe(first.jobId);
+  expect(retry).toEqual(duplicate);
+  await processJob(retry.jobId, ctx);
+  const restored = await ctx.load();
+  expect(restored.transactions).toHaveLength(3);
+  expect(restored.transactions.find((t) => t.id === tea.id)?.importId).toBe(
+    retry.jobId,
+  );
+  expect(await undo(ctx, retry.jobId)).toMatchObject({
+    removed: 1,
+    restored: 0,
+  });
+  expect((await ctx.load()).transactions).toEqual(current.transactions);
+  expect(await undo(ctx, first.jobId)).toMatchObject({ removed: 1 });
+});
 
 it("keeps an unrelated import separate when the same purchases appear in two statements", async () => {
   const { ctx, files } = await fixture();

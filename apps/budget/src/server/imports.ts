@@ -1,12 +1,18 @@
 import { z } from "zod";
 import type { Data } from "../model";
-import { applyImport, prepareImport, type Staged } from "./import-plan";
+import {
+  applyImport,
+  importComparison,
+  prepareImport,
+  type Staged,
+} from "./import-plan";
 import { deferTransfers, deferredTransfers } from "./deferred-transfers";
 import { importChanges } from "./import-undo";
 export { previewCSV } from "./import-plan";
 import {
   type JobContext,
   type Job,
+  digest,
   guard,
   permitted,
   transferScanReady,
@@ -16,6 +22,87 @@ import {
   check,
   JobError,
 } from "./jobs-common";
+
+type ImportPlan = Awaited<ReturnType<typeof prepareImport>>;
+
+// Legacy Phooey exports kept the original IDs without a file digest.
+// Compare the entire committed prefix with the saved checkpoints so edits
+// made since the interruption don't prevent recovery.
+async function legacyExport(
+  db: D1Database,
+  { sourceRows, generation }: ImportPlan,
+) {
+  const first = sourceRows[0];
+  const id = first.match?.importId;
+  if (!id || !first.entry?.id || first.entry.id !== first.match?.id) return;
+  const job = await db
+    .prepare(
+      `SELECT processed,fingerprint FROM budget_jobs WHERE id=? AND kind='import'
+       AND status='cancelled' AND generation IS NULL AND total=?
+       AND processed>0 AND processed<total`,
+    )
+    .bind(id, sourceRows.length)
+    .first<{ processed: number; fingerprint: string | null }>();
+  if (!job) return;
+  if (job.fingerprint) {
+    // The original selection covered the whole file, including the rows
+    // now excluded as duplicates.
+    const original = await digest(
+      JSON.stringify([generation.slice(4), sourceRows.map((r) => r.row)]),
+    );
+    if (original !== job.fingerprint) return;
+  }
+  const saved = await db
+    .prepare(
+      `SELECT id,imported FROM budget_import_batches
+       WHERE job=? AND json_extract(imported,'$.importId')=? ORDER BY rowid`,
+    )
+    .bind(id, id)
+    .all<{ id: string; imported: string }>();
+  if (
+    saved.results.length === job.processed &&
+    saved.results.every((row, i) => {
+      const entry = sourceRows[i].entry;
+      return (
+        entry?.id === row.id &&
+        importComparison(entry) === importComparison(JSON.parse(row.imported))
+      );
+    })
+  )
+    return id;
+}
+
+// An edited export row previews as a duplicate with a generated ID. Check
+// its original ID as well, including any earlier reimports of this file.
+async function missingRows(
+  db: D1Database,
+  data: Data,
+  completed: string,
+  { accepted, staged, generation }: ImportPlan,
+) {
+  const live = new Set(data.transactions.map((t) => t.id));
+  const owners = new Set([completed]);
+  if (accepted.some((r) => r.entry?.id && r.match?.importId)) {
+    const prior = await db
+      .prepare(
+        "SELECT id FROM budget_jobs WHERE kind='import' AND generation=? AND status='complete'",
+      )
+      .bind(generation)
+      .all<{ id: string }>();
+    for (const job of prior.results) owners.add(job.id);
+  }
+  return staged.filter((item, i) => {
+    const { entry, match, row } = accepted[i];
+    if (live.has(item.id) || live.has(generation + "-" + row)) return false;
+    return !(
+      entry?.id &&
+      entry.id === match?.id &&
+      match.importId &&
+      owners.has(match.importId)
+    );
+  });
+}
+
 export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
   let result;
   try {
@@ -24,31 +111,33 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
     if (error instanceof JobError || error instanceof z.ZodError) throw error;
     throw new JobError("Check the file layout and 5,000 row limit.");
   }
-  const { staged: rows, accountId, fingerprint, atomic, generation } = result;
+  const { accountId, fingerprint, atomic, generation } = result;
+  let rows = result.staged;
   const db = ctx.db;
   const existing = () =>
     db
       .prepare(
-        "SELECT id,status,lease_until<unixepoch() AS expired FROM budget_jobs WHERE fingerprint=?",
+        `SELECT id,status,processed,lease_until<unixepoch() AS expired,
+         json_extract(payload,'$.revision') AS revision FROM budget_jobs WHERE fingerprint=?`,
       )
       .bind(fingerprint)
-      .first<{ id: string; status: string; expired: number }>();
+      .first<{
+        id: string;
+        status: string;
+        processed: number;
+        expired: number;
+        revision: number | null;
+      }>();
   const replay = await existing();
-  if (replay?.status === "cancelled") {
-    // Older handoffs left a cancelled import holding its unique fingerprint.
-    // Release only that job so concurrent retries still share a single upload.
-    await db.batch([
-      db
-        .prepare("INSERT OR IGNORE INTO budget_cleanup(path) VALUES(?)")
-        .bind(stage(ctx, replay.id)),
-      db
-        .prepare(
-          `UPDATE budget_jobs SET fingerprint=NULL,generation=?,payload='{}'
-           WHERE id=? AND status='cancelled' AND fingerprint=?`,
-        )
-        .bind(generation, replay.id, fingerprint),
-    ]);
-  } else if (replay) {
+  const stale =
+    replay?.status === "failed" &&
+    atomic &&
+    !replay.processed &&
+    replay.revision !== data.revision;
+  if (replay?.status === "complete") {
+    rows = await missingRows(db, data, replay.id, result);
+    if (!rows.length) return { jobId: replay.id };
+  } else if (replay && replay.status !== "cancelled" && !stale) {
     // A client may be retrying after the initial queue send failed. The D1
     // lease makes a second delivery safe even if the first did get through.
     if (
@@ -58,6 +147,7 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
       await ctx.enqueue(replay.id);
     return { jobId: replay.id };
   }
+  const legacy = await legacyExport(db, result);
   const id = crypto.randomUUID();
   const path = stage(ctx, id);
   const saved = await stageRows(ctx, path, rows, async () => {
@@ -67,11 +157,46 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
       "Your import access changed.",
       403,
     );
-    const insert = await db
+    // Release only the observed job, in the same revision-guarded batch as
+    // its replacement. A completed job still owns its original undo history.
+    const current = `EXISTS(SELECT 1 FROM budget_identity WHERE household=? AND version=1)
+      AND coalesce((SELECT revision FROM budget_settings WHERE singleton=1),0)=?`;
+    const batch: D1PreparedStatement[] = [];
+    if (replay) {
+      const release =
+        replay.status === "complete"
+          ? "fingerprint=NULL"
+          : "fingerprint=NULL,status='cancelled',payload='{}',generation=?";
+      batch.push(
+        db
+          .prepare(
+            `UPDATE budget_jobs SET ${release}
+           WHERE id=? AND status=? AND fingerprint=? AND ${current}`,
+          )
+          .bind(
+            ...(replay.status === "complete" ? [] : [generation]),
+            replay.id,
+            replay.status,
+            fingerprint,
+            ctx.householdId,
+            data.revision,
+          ),
+      );
+      if (replay.status !== "complete")
+        batch.push(
+          db
+            .prepare(
+              `INSERT OR IGNORE INTO budget_cleanup(path)
+             SELECT ? FROM budget_jobs WHERE id=? AND status='cancelled' AND fingerprint IS NULL`,
+            )
+            .bind(stage(ctx, replay.id), replay.id),
+        );
+    }
+    const insert = db
       .prepare(
         `INSERT INTO budget_jobs(id,kind,actor,fingerprint,generation,payload,total)
-        SELECT ?,'import',?,?,?,?,? WHERE EXISTS(SELECT 1 FROM budget_identity WHERE household=? AND version=1) AND coalesce((SELECT revision FROM budget_settings WHERE singleton=1),0)=?
-        ON CONFLICT(fingerprint) DO NOTHING`,
+        SELECT ?,'import',?,?,?,?,? WHERE ${current}
+        ON CONFLICT(fingerprint) DO NOTHING RETURNING id`,
       )
       .bind(
         id,
@@ -86,13 +211,23 @@ export async function queueCSV(ctx: JobContext, data: Data, input: unknown) {
         rows.length,
         ctx.householdId,
         data.revision,
-      )
-      .run();
-    return !!insert.meta.changes;
+      );
+    const index = batch.push(insert) - 1;
+    if (legacy)
+      batch.push(
+        db
+          .prepare(
+            `UPDATE budget_jobs SET generation=? WHERE id=? AND generation IS NULL
+           AND status='cancelled' AND EXISTS(SELECT 1 FROM budget_jobs WHERE id=?)`,
+          )
+          .bind(generation, legacy, id),
+      );
+    const saved = await db.batch(batch);
+    return !!saved[index].results.length;
   });
   if (!saved) {
     const prior = await existing();
-    check(prior, "Import changed. Try again.", 409);
+    check(prior && prior.id !== replay?.id, "Import changed. Try again.", 409);
     return { jobId: prior.id };
   }
   await ctx.enqueue(id);

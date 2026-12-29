@@ -93,7 +93,7 @@ const norm = (s: string) =>
     .trim();
 const exactKey = (t: Transaction) =>
   JSON.stringify([t.accountId, t.date, t.amount, norm(t.payee)]);
-function comparison(t: Transaction) {
+export function importComparison(t: Transaction) {
   return JSON.stringify([
     t.date,
     t.payee,
@@ -365,7 +365,7 @@ export function previewCSV(data: Data, input: unknown) {
       row.match = match;
       row.exact =
         !!reliable &&
-        comparison(reliable) === comparison(entry) &&
+        importComparison(reliable) === importComparison(entry) &&
         (!!entry.id || reliable.source === "csv");
       row.duplicate = !!match || seen.has(k);
       row.canReplace =
@@ -488,7 +488,15 @@ export async function prepareImport(data: Data, input: unknown) {
   }
   // A reupload can omit duplicates from earlier pages. The source stays
   // stable even when that changes the selected rows and job fingerprint.
-  return { staged, fingerprint, atomic, accountId, generation: "csv-" + file };
+  return {
+    staged,
+    fingerprint,
+    atomic,
+    accountId,
+    generation: "csv-" + file,
+    sourceRows: rows,
+    accepted,
+  };
 }
 export function applyImport(
   data: Data,
