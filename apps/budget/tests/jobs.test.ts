@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
-import { transferScanReady } from "../src/server/jobs-common";
+import { merchantScanReady, transferScanReady } from "../src/server/jobs-common";
 import { autoSync } from "../src/server/bank";
 import { storage } from "../src/server/storage";
 import {
@@ -855,6 +855,97 @@ describe("SimpleFIN Bridge", () => {
       expect(rows[0].transferId).toBe(rows[1].transferId);
     },
   );
+  it.each(["ambiguous", "unique", "disconnect"])(
+    "keeps a CSV waiting for a partial bank feed through maintenance and later uploads (%s)",
+    async (recovery) => {
+      const f = await fixture();
+      const { raw, state } = bank();
+      const debit = raw.accounts[0].transactions[0];
+      const date = new Date(debit.posted * 1000).toISOString().slice(0, 10);
+      await connect(f);
+      raw.errors.push("Incomplete account history");
+      const { jobId: job } = (
+        await f.call("/imports", {
+          accountId: "a",
+          text: "Date,Payee,Amount\n" + date + ",Deposit,42.50",
+        })
+      ).data;
+      // The CSV completes between staging and applying the bank statement.
+      await f.drain();
+      const pending = () =>
+        f.raw
+          .prepare(
+            "SELECT json_type(payload,'$.transferScope') AS scope FROM budget_jobs WHERE id=?",
+          )
+          .get(job)?.scope;
+      const linked = async () =>
+        (await f.ctx.load()).transactions.filter((t) => t.transferId);
+      expect((await f.call("/connection")).data.status).toBe("attention");
+      expect(await merchantScanReady(f.ctx.db)).toBe(true);
+      expect(await linked()).toHaveLength(0);
+      expect(pending()).toBe("object");
+      await scheduleSync(f.ctx, { bankSync: false });
+      expect((await f.call("/imports", csv(1))).status).toBe(202);
+      await f.drain();
+      expect(await linked()).toHaveLength(0);
+      expect(pending()).toBe("object");
+
+      if (recovery === "disconnect") {
+        await f.call("/connection", undefined, "o", "DELETE");
+        await scheduleSync(f.ctx, { bankSync: false });
+      } else {
+        raw.errors.length = 0;
+        if (recovery === "ambiguous") {
+          state.accounts = 502;
+          await f.call("/connection/refresh", {});
+          await f.drain();
+          await scheduleSync(f.ctx, { bankSync: false });
+          expect(pending()).toBe("object");
+          state.accounts = 200;
+          raw.accounts[0].transactions.push({ ...debit, id: "another" });
+        }
+        expect((await f.call("/connection/refresh", {})).status).toBe(200);
+        await f.drain();
+      }
+      expect(pending()).toBeNull();
+      expect(await linked()).toHaveLength(recovery === "ambiguous" ? 0 : 2);
+      const { revision } = await f.ctx.load();
+      expect((await f.call("/imports/undo", { job, revision })).status).toBe(
+        200,
+      );
+      expect(await linked()).toHaveLength(0);
+    },
+  );
+  it.each(["paused", "failed"])(
+    "waits for the rest of a %s bank statement after a committed page",
+    async (status) => {
+      const f = await fixture();
+      const { raw, state } = bank();
+      const debit = raw.accounts[0].transactions[0];
+      raw.accounts[0].transactions = Array.from({ length: 101 }, (_, i) => ({
+        ...debit,
+        id: "tx-" + i,
+      }));
+      const { jobId } = (await connect(f)).data;
+      await f.consume();
+      await f.consume();
+      expect((await f.ctx.load()).transactions).toHaveLength(100);
+      f.raw
+        .prepare("UPDATE budget_jobs SET status=? WHERE id=?")
+        .run(status, jobId);
+      expect(await transferScanReady(f.ctx.db)).toBe(false);
+      // Starting a new refresh retires the partial job. If that fetch
+      // fails, the previously committed page is still incomplete.
+      state.accounts = 502;
+      expect((await f.call("/connection/refresh", {})).status).toBe(200);
+      await f.drain();
+      expect(await transferScanReady(f.ctx.db)).toBe(false);
+      state.accounts = 200;
+      expect((await f.call("/connection/refresh", {})).status).toBe(200);
+      await f.drain();
+      expect(await transferScanReady(f.ctx.db)).toBe(true);
+    },
+  );
   it("refetches an expired window without counting its committed page twice", async () => {
     const f = await fixture();
     const { raw } = bank();
@@ -1087,6 +1178,7 @@ describe("SimpleFIN Bridge", () => {
     await f.drain();
     expect((await f.ctx.load()).observations).toEqual(before.observations);
     expect((await f.call("/connection")).data.status).toBe("attention");
+    expect(await transferScanReady(f.ctx.db)).toBe(true);
     expect(
       f.raw.prepare("SELECT attempts FROM budget_jobs WHERE id=?").get(id)
         ?.attempts,

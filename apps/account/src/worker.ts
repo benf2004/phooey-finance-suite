@@ -52,7 +52,7 @@ import {
   type HostedEnv,
   type Slot,
 } from "./control";
-import { beginMobile, authorizeMobile, exchangeMobile } from "./mobile";
+import { beginMobile, authorizeMobile, exchangeMobile, reconnectFinance } from "./mobile";
 import { resourceResponse } from "./marketing/pages";
 import { productSignup } from "./marketing/catalog";
 import { productFooter } from "./marketing/footer";
@@ -65,7 +65,7 @@ import { nativeProfile } from "./native-account";
 import { appleNotice,refreshApple } from "./storekit";
 import { startTrial } from "./trials";
 import { runTrialUpgrades, trialUpgradeCron } from "./trial-upgrades";
-import { existingSignup, signupContinuation, signupProduct } from "./signup-destination";
+import { existingSignup, isExistingSignup, signupContinuation, signupProduct } from "./signup-destination";
 import { continueSignup, retryPersonalSignup } from "./signup-activation";
 import { addBudget, checkout, billingPortal, webhook, refreshCheckout, refreshHeldCheckouts, switchTrial } from "./billing";
 import { accountPage, accountUpdate, saveHostedName } from "./account";
@@ -425,8 +425,11 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
   const productSignOut = p === "/api/logout" || (!isPortal && p === "/invoicer/auth/logout");
   if (productSignOut && !dashboard) return productLogout(env, req);
   const c = await customer(env, req, dashboard ? "dashboard" : "session");
-  if (isApp && p === signupContinuation && req.method === "GET")
-    return c ? continueSignup(env, req, c) : redirect("/cloud/start?next=" + encodeURIComponent(signupContinuation));
+  if (isApp && p === signupContinuation && req.method === "GET") {
+    if (c) return continueSignup(env, req, c);
+    const next = isExistingSignup(p + url.search) ? p + url.search : signupContinuation;
+    return redirect("/cloud/start?next=" + encodeURIComponent(next));
+  }
   if (isApp && p === signupContinuation + "/budget" && req.method === "GET")
     return retryPersonalSignup(env, req);
   if (isApp && (p === budgetEmailPath || p.startsWith(budgetEmailPath+"/"))) return budgetEmailRoute(req,env,c);
@@ -532,7 +535,12 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       const assigned = await workspace(env, c.id);
       return redirect(assigned && active(c) ? workspaceLink(env, assigned, true) : "/cloud/account");
     }
-    if (p === "/dashboard" || p === "/dashboard/") return redirect(c ? "/cloud/open" : "/cloud/start");
+    if (p === "/dashboard" || p === "/dashboard/") {
+      if (c) return redirect("/cloud/open");
+      // A bare start is general signup (Budget). Keep the Finance intent
+      // if a visitor chooses to create an account on the sign-in screen.
+      return redirect(env.BUDGET_ORIGIN ? "/cloud/start?next=/dashboard" : "/cloud/start");
+    }
     if (splitHost && isApp && p === "/" && read) return redirect("/cloud/account");
     if (p === "/cloud/open" || p === "/") {
       if (!c) return redirect(marketing(env) + "/");
@@ -544,8 +552,11 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if (req.method === "GET" && (p === "/cloud/social/google" || p === "/cloud/social/apple"))
       return startSocial(env, req, p.endsWith("google") ? "google" : "apple");
     if ((p === "/cloud/start" || p === "/cloud/signup") && req.method === "GET") {
-      const retry = readCookie(req, "signup_plan");
       if (!url.searchParams.has("next")) {
+        // An abandoned sign-in may be restarted as signup. Its app hint
+        // must not redirect an unrelated visit to the sign-in screen.
+        const hint = readCookie(req, "signup_plan");
+        const retry = p === "/cloud/signup" ? hint.replace(/^signup-/, "") : hint;
         if (p === "/cloud/signup" && retry === "budget-invite" && budgetInvitesEnabled(env))
           return redirect(invitePath, cookie("signup_plan", "", 0));
         if (p === "/cloud/signup" && retry === "budget-handoff" && env.BUDGET_ORIGIN) {
@@ -557,7 +568,14 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
         }
         if (isPlan(retry)) return redirect(p + "?next=" + encodeURIComponent("/cloud/account?plan=" + retry));
         if (retry === "invoicer") return redirect(p + "?next=/invoicer/");
-        if (retry === "mobile" && readCookie(req, "mobile")) return redirect(p + "?next=/cloud/account");
+        if (retry === "mobile") {
+          if (readCookie(req, "mobile")) return redirect(p + "?next=/cloud/account");
+          if (p === "/cloud/signup") {
+            const expired = reconnectFinance();
+            expired.headers.append("Set-Cookie", cookie("signup_plan", "", 0));
+            return expired;
+          }
+        }
       }
       const destination = signInDestination(url.searchParams.get("next") ?? undefined);
       const product = p === "/cloud/signup" ? signupProduct(destination, !!readCookie(req, "mobile")) : undefined;

@@ -88,11 +88,28 @@ export function guard(ctx: JobContext, job: Job) {
   ];
 }
 
-// A later page can supply another candidate. Never infer a unique pair from
-// a partially applied job, including a failed statement that can be resumed.
-const unfinished = `SELECT 1 FROM budget_jobs WHERE id<>? AND
+const pendingWrites = `SELECT 1 FROM budget_jobs WHERE id<>? AND
   (status IN ('queued','running') OR
-  (kind='import' AND processed>0 AND status IN ('failed','paused'))) LIMIT 1`;
+  (kind='import' AND processed>0 AND status IN ('failed','paused')))`;
+
+// Merchant discovery can use committed payees even if the bank feed needs a retry.
+export async function merchantScanReady(db: D1Database) {
+  return !(await db.prepare(pendingWrites + " LIMIT 1").bind("").first());
+}
+
+// A missing page can supply another transfer candidate. A warning marks a
+// partial feed "complete", so check the active connection's latest sync too.
+// A retry cancels older failed jobs before fetching any rows. Keep a
+// previously committed partial page in view until a clean refresh succeeds.
+const unfinished = `${pendingWrites}
+  UNION ALL SELECT 1 FROM budget_connection c WHERE (
+    SELECT processed>0 AND (status IN ('paused','failed','cancelled')
+      OR (status='complete' AND error IS NOT NULL))
+    FROM budget_jobs WHERE kind='sync' AND generation=c.generation
+      AND (processed>0 OR status IN ('queued','running')
+        OR (status='complete' AND error IS NULL))
+    ORDER BY rowid DESC LIMIT 1
+  ) LIMIT 1`;
 export async function transferScanReady(db: D1Database, completingJob = "") {
   return !(await db.prepare(unfinished).bind(completingJob).first());
 }

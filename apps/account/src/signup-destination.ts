@@ -15,6 +15,7 @@ export function signupProduct(
   webBudget = false,
 ): SignupProduct | undefined {
   switch (destination) {
+    case "/dashboard":
     case "/cloud/account?plan=finance":
     case "/cloud/finance":
       return "finance";

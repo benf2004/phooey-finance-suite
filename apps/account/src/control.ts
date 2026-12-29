@@ -146,6 +146,7 @@ export const setupReturnDestination = (value?: string) =>
     value.length <= 10000 &&
     !/[\r\n\\]/.test(value)) ||
   value === "/admin" ||
+  value === "/dashboard" ||
   value === reviewPath ||
   (value && workspacePages.has(value)) ||
   value === "/cloud/signup/separate" ||
@@ -522,8 +523,10 @@ export async function startIdentity(
     : destination === "/cloud/budget" && product ? "budget" : "";
   const retry = budgetInvite ? "budget-invite"
     : destination === "/cloud/budget" && !product ? "budget-handoff"
-    : signup && (product === "invoicer" || product === "mobile") ? product
-    : isPlan(plan) ? plan : "";
+    : isPlan(plan) ? plan
+    // Sign-in can switch to signup in place. Save the app even if the
+    // original browser-bound Finance or Invoicer handoff has expired.
+    : product && product !== "budget" ? (fromSignIn ? "signup-" : "") + product : "";
   response.headers.append("Set-Cookie", cookie("signup_plan", retry, retry ? 3600 : 0));
   // A fresh sign-in abandons outstanding checks for a previous identity.
   for (const name of ["pending", "ceremony"])

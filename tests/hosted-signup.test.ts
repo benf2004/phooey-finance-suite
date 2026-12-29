@@ -155,6 +155,60 @@ it("keeps the Invoicer destination on email signup and skips a duplicate profile
   expect(f.invitations).toEqual([]);
 });
 
+it("opens Finance when switching to signup from the Finance dashboard link", async () => {
+  const { env, request } = fixture();
+  env.ACCOUNT_ORIGIN = "https://account.example.test";
+  env.BUDGET_ORIGIN = "https://budget.example.test";
+  const dashboard = await request(env.ACCOUNT_ORIGIN + "/dashboard");
+  const f = await signupProxy(dashboard.headers.get("Location")!, false, true);
+  await f.post({ ...confirm, budgetSeparate: false });
+  const created = await f.callback();
+  const headers = { Cookie: cookie(created, "session") };
+  const opened = await f.request(created.headers.get("Location")!, { headers });
+  expect(opened.headers.get("Location")).toBe("/cloud/open");
+});
+
+it.each([
+  ["?open=finance", "?open=finance"],
+  ["?open=invoicer", "?open=invoicer"],
+  ["?open=budget&other=discard", ""],
+  ["?open=https://other.test/", ""],
+])("keeps only a known app on a signed-out continuation with %s", async (query, safe) => {
+  const { request } = fixture();
+  const next = "/cloud/signup/continue";
+  const login = await request(app + next + query);
+  expect(login.headers.get("Location")).toBe("/cloud/start?next=" + encodeURIComponent(next + safe));
+});
+
+it.each([
+  ["/cloud/start?next=/cloud/finance", "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dfinance"],
+  ["/cloud/start?next=/cloud/invoicer", "/cloud/signup?next=/invoicer/"],
+  ["/cloud/start?next=/invoicer/", "/cloud/signup?next=/invoicer/"],
+])("keeps the product when an expired signup began at %s", async (path, target) => {
+  const f = await signupProxy(path, false, true);
+  const restart = await f.request(app + "/cloud/signup", { headers: { Cookie: f.retryCookie } });
+  expect(restart.headers.get("Location")).toBe(target);
+  const normal = await f.request(app + "/cloud/start", { headers: { Cookie: f.retryCookie } });
+  expect(new URL(normal.headers.get("Location")!, app).pathname).toBe("/oauth2/v1/authorize");
+  expect(f.sql.prepare("SELECT * FROM product_trials").all()).toEqual([]);
+});
+
+it("asks the user to reconnect Finance when the native request expires before signup restarts", async () => {
+  const f = await signupProxy("/cloud/signup", false, true);
+  const browser = await f.request(app + "/cloud/mobile/start?method=signup&challenge=" + "p".repeat(43) + "&state=" + "s".repeat(43));
+  const mobile = cookie(browser, "mobile");
+  const login = await f.request(app + browser.headers.get("Location"), { headers: { Cookie: mobile } });
+  const retry = cookie(login, "signup_plan");
+  const restart = (Cookie: string) => f.request(app + "/cloud/signup", { headers: { Cookie } });
+  const live = await restart(retry + "; " + mobile);
+  expect(live.headers.get("Location")).toBe("/cloud/signup?next=/cloud/account");
+  const expired = await restart(retry);
+  expect(expired.status).toBe(410);
+  expect(await expired.text()).toContain("sign in again from Finance");
+  expect(cookie(expired, "signup_plan")).toBe("__Host-phooey_signup_plan=");
+  expect(f.sql.prepare("SELECT * FROM product_trials").all()).toEqual([]);
+});
+
 it.each([
   ["/cloud/start", "https://budget.example.test/auth/login"],
   ["/cloud/start?next=/cloud/account?plan=finance", "/cloud/open"],

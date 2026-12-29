@@ -1075,13 +1075,11 @@ export async function syncBatch(ctx: JobContext, job: Job) {
         ),
     );
   if (!(await permitted(ctx, job))) return;
-  const ready = done && (await transferScanReady(ctx.db, job.id));
-  if (ready)
+  if (done && !error && (await transferScanReady(ctx.db, job.id))) {
     extra.push(
       ...transferGuard(ctx.db, job.id),
       ...(await deferredTransfers(ctx, data)),
     );
-  if (ready && !error) {
     const included = new Set(map.values());
     const changed = data.transactions.filter(
       (t) =>

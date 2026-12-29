@@ -53,7 +53,7 @@ export async function beginMobile(env: HostedEnv, req: Request) {
   return redirect(target, cookie("mobile", pending, 600));
 }
 
-function reconnectFinance() {
+export function reconnectFinance() {
   return page(
     "Return to Finance",
     "<p>The connection to the app expired. Close this window and sign in again from Finance with the same account.</p>",
