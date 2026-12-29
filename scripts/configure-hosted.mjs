@@ -90,6 +90,13 @@ if (m.melodyClient) {
   if (!m.appOrigin) throw Error("Configure the Finance app domain for Melody.");
   const gateway = configs[0][1];
   gateway.vars.MELODY_CLIENT = m.melodyClient;
+  if (m.financeGoogleServerClient) {
+    const google = await readFile(resolve(root, "apps/finance/ios/GoogleSignIn.xcconfig"), "utf8");
+    const prefix = /^FINANCE_GOOGLE_CLIENT_PREFIX\s*=\s*(\d+-[a-z0-9]+)\s*$/m.exec(google)?.[1];
+    if (!prefix) throw Error("Configure the Google iOS client for foo.phooey.finance.");
+    gateway.vars.FINANCE_GOOGLE_IOS_CLIENT = prefix + ".apps.googleusercontent.com";
+    gateway.vars.FINANCE_GOOGLE_SERVER_CLIENT = m.financeGoogleServerClient;
+  }
   gateway.services = [{ binding: "MELODY", service: "phooey-finance-melody" }];
 }
 if (m.appOrigin) {

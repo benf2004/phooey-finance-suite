@@ -1,6 +1,6 @@
 import AuthenticationServices
 import CryptoKit
-import Security
+import GoogleSignIn
 import SwiftUI
 
 // Use the DynamicProperty wrapper supported by the iOS 17 deployment target.
@@ -9,23 +9,15 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 @main
 struct PhooeyFinanceApp: App {
   var body: some Scene {
-    WindowGroup { FinanceWorkspace() }
+    WindowGroup {
+      FinanceWorkspace().onOpenURL { url in
+        if FinanceAuthorization.googleConfigured { _ = GIDSignIn.sharedInstance.handle(url) }
+      }
+    }
   }
 }
 
 let portal = URL(string: "https://finance.phooey.foo")!
-
-private func base64URL(_ data: Data) -> String {
-  data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
-    .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-}
-private func randomSecret() throws -> String {
-  var bytes = [UInt8](repeating: 0, count: 32)
-  guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-    throw URLError(.unknown)
-  }
-  return base64URL(Data(bytes))
-}
 
 @MainActor
 final class WorkspaceSession: NSObject, ObservableObject,
@@ -66,19 +58,16 @@ final class WorkspaceSession: NSObject, ObservableObject,
     UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
       ?? ASPresentationAnchor()
   }
-  @Published private(set) var method: FinanceMethod?
-  func signIn(_ choice: FinanceMethod? = nil) {
+  func browserSignIn(_ choice: FinanceMethod? = nil) {
     guard !busy else { return }
-    method = choice
     do {
-      let verifier = try randomSecret()
-      let state = try randomSecret()
+      let proof = try MobileProof()
       var url = URLComponents(
         url: portal.appendingPathComponent("cloud/mobile/start"), resolvingAgainstBaseURL: false)!
       url.queryItems = [
         URLQueryItem(
-          name: "challenge", value: base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))),
-        URLQueryItem(name: "state", value: state),
+          name: "challenge", value: proof.challenge),
+        URLQueryItem(name: "state", value: proof.state),
       ]
       if let choice { url.queryItems?.append(.init(name: "method", value: choice.rawValue)) }
       busy = true
@@ -97,15 +86,10 @@ final class WorkspaceSession: NSObject, ObservableObject,
             }
             return
           }
-          guard let callback, callback.host == "signin",
-            let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems,
-            parts.first(where: { $0.name == "state" })?.value == state,
-            let code = parts.first(where: { $0.name == "code" })?.value
-          else {
-            self.message = "Sign-in expired. Please sign in again."
-            return
-          }
-          do { try await self.redeem(code, verifier) } catch {
+          do {
+            let code = try proof.code(from: callback?.absoluteString ?? "")
+            try await self.redeem(code, proof.verifier)
+          } catch {
             self.message = error.localizedDescription
           }
         }
@@ -124,13 +108,14 @@ final class WorkspaceSession: NSObject, ObservableObject,
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(fields)
-    let (data, response) = try await transport.data(for: request)
-    guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+    let (data, response) = try await signInTransport.data(for: request)
+    try Task.checkCancellation()
+    guard let http = response as? HTTPURLResponse, http.url == url, http.statusCode == 200 else {
       throw URLError(.userAuthenticationRequired)
     }
     return (data, http)
   }
-  private func redeem(_ code: String, _ verifier: String) async throws {
+  func redeem(_ code: String, _ verifier: String) async throws {
     struct Ticket: Decodable {
       let origin: URL
       let ticket: String
@@ -146,7 +131,8 @@ final class WorkspaceSession: NSObject, ObservableObject,
       let cookie = HTTPCookie.cookies(
         withResponseHeaderFields: ["Set-Cookie": header], for: grant.origin
       ).first,
-      cookie.name == "__Host-phooey_dashboard"
+      cookie.name == "__Host-phooey_dashboard", cookie.isSecure, cookie.isHTTPOnly, cookie.path == "/",
+      cookie.domain == grant.origin.host, !cookie.value.isEmpty
     else { throw URLError(.userAuthenticationRequired) }
     HTTPCookieStorage.shared.setCookie(cookie)
     UserDefaults.standard.set(grant.origin, forKey: "workspace")
@@ -247,15 +233,6 @@ final class WorkspaceSession: NSObject, ObservableObject,
   }
 }
 
-struct WorkspaceError: LocalizedError {
-  let errorDescription: String?
-  let status: Int?
-  init(_ text: String, status: Int? = nil) {
-    errorDescription = text
-    self.status = status
-  }
-}
-
 struct FinanceWorkspace: View {
   @StateObject private var session = WorkspaceSession()
   @ViewState private var settings = false
@@ -288,7 +265,7 @@ struct FinanceWorkspace: View {
           if !session.expired { await session.refreshAccountURL() }
         }
         .accessibilityHidden(session.expired)
-        .overlay { if session.expired { signInView } }
+        .overlay { if session.expired { FinanceSignInView() } }
         .sheet(isPresented: $settings) { WorkspaceSettings() }
         .onDisappear { settings = false }
         .alert(
@@ -302,93 +279,11 @@ struct FinanceWorkspace: View {
           Text(session.message ?? "")
         }
       } else {
-        signInView
+        FinanceSignInView()
       }
     }.environmentObject(session).tint(.financeAction)
   }
 
-  private var signInView: some View {
-    GeometryReader { geometry in
-      ScrollView {
-        VStack(spacing: 16) {
-          HStack(spacing: 8) {
-            Image("PhooeyMark").resizable().scaledToFit().frame(maxWidth: 138)
-            Text("finance").font(.system(.largeTitle, design: .rounded, weight: .bold))
-              .foregroundStyle(Color.financeAction)
-          }
-          .dynamicTypeSize(...DynamicTypeSize.xLarge)
-          .accessibilityElement(children: .ignore).accessibilityLabel("Phooey Finance")
-          .padding(.bottom, 8)
-          Text(session.expired ? "Sign in again" : "Your business at a glance")
-            .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-          Text(session.expired ? "Your session expired." : "Review cash flow, organize transactions and send invoices.")
-            .foregroundStyle(.secondary).frame(maxWidth: 330)
-          if let message = session.message {
-            Label(message, systemImage: "exclamationmark.circle")
-              .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
-          }
-          VStack(spacing: 12) {
-            ForEach(FinanceMethod.signInChoices, id: \.self) { method in
-              Button { session.signIn(method) } label: {
-                HStack(spacing: 8) {
-                  if session.busy && session.method == method {
-                    ProgressView().tint(method == .apple ? Color(uiColor: .systemBackground) : .financeAction)
-                  } else if method == .google {
-                    Image("GoogleMark").resizable().scaledToFit().frame(width: 22, height: 22)
-                  } else {
-                    Image(systemName: method.symbol).font(.title3)
-                  }
-                  Text(method.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .foregroundStyle(method == .apple ? Color(uiColor: .systemBackground) : .primary)
-                .background(method == .apple ? Color.primary : Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.secondary.opacity(0.28)) }
-                .contentShape(Capsule())
-              }
-              .buttonStyle(.plain).accessibilityLabel(method.title)
-              .accessibilityIdentifier("finance.signIn." + method.rawValue)
-            }
-          }
-          if session.expired {
-            Button("Return to Sign In", role: .cancel) { session.clearLocalSession() }
-          } else {
-            Button("Create an Account") { session.signIn(.signup) }
-              .font(.headline).frame(minHeight: 44)
-          }
-          Text("Continue in Phooey Account to confirm your workspace.")
-            .font(.footnote).foregroundStyle(.secondary)
-        }
-        .disabled(session.busy).multilineTextAlignment(.center)
-        .frame(maxWidth: 440).padding(24)
-        .frame(maxWidth: .infinity, minHeight: geometry.size.height)
-      }
-    }.background(Color(uiColor: .systemGroupedBackground))
-  }
-}
-
-enum FinanceMethod: String {
-  case apple, google, email, passkey, signup
-  static var signInChoices: [Self] { [.apple, .google, .email, .passkey] }
-  var title: String {
-    switch self {
-    case .apple: "Continue with Apple"
-    case .google: "Continue with Google"
-    case .email: "Continue with Email"
-    case .passkey: "Use a Passkey"
-    case .signup: "Create an Account"
-    }
-  }
-  var symbol: String {
-    switch self {
-    case .apple: "apple.logo"
-    case .google: "globe"
-    case .email: "envelope"
-    case .passkey: "person.badge.key"
-    case .signup: "person.badge.plus"
-    }
-  }
 }
 
 private struct WorkspaceSettings: View {

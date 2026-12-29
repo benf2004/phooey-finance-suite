@@ -26,6 +26,8 @@ export type HostedEnv = AppEnv & {
   BUDGET?: Fetcher;
   WORKSPACE_CAPACITY?: Fetcher;
   BUDGET_ORIGIN?: string;
+  FINANCE_GOOGLE_SERVER_CLIENT?: string;
+  FINANCE_GOOGLE_IOS_CLIENT?: string;
   BUDGET_GOOGLE_SERVER_CLIENT?: string;
   BUDGET_GOOGLE_IOS_CLIENT?: string;
   BUDGET_PROMO_ORIGIN?: string;
@@ -909,7 +911,7 @@ export async function afterPrimary(
     );
     res.headers.append("Set-Cookie", cookie("login", "", 0));
     res.headers.append("Set-Cookie", cookie("signup", "", 0));
-    if (destination === "/cloud/budget") {
+    if (destination === "/cloud/budget" || destination === "/cloud/account") {
       const methods = [policy.otp && "code", policy.security_key && !primaryKey && "key"];
       res.headers.set("X-Phooey-Factors", methods.filter(Boolean).join(","));
     }

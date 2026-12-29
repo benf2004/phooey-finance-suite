@@ -151,11 +151,13 @@ async function native() {
   return { env, sql, request, nonce, provider, melody, post, enroll, exchange };
 }
 
-it("associates the signed Budget app with the passkey RP only", async () => {
+it("associates the signed Budget and Finance apps with the Account passkey RP only", async () => {
   const { request } = await native();
   const path = "/.well-known/apple-app-site-association";
   expect(await (await request(portal + path)).json()).toEqual({
-    webcredentials: { apps: ["BCU8ZR2922." + bundle] },
+    webcredentials: {
+      apps: ["BCU8ZR2922." + bundle, "BCU8ZR2922.foo.phooey.finance"],
+    },
   });
   expect((await request(app + path)).status).not.toBe(200);
 });
@@ -480,4 +482,167 @@ it("allows Apple linking outside the billing pilot only after fresh authenticati
   ).toMatchObject({ customer: "owner" });
   sql.exec("UPDATE sessions SET expires=unixepoch()+1800");
   expect((await post(path + "options", cookie(finish))).status).toBe(403);
+});
+
+async function financeLogin() {
+  const f = await native();
+  const financeClient = "finance-ios.apps.googleusercontent.com";
+  f.env.FINANCE_GOOGLE_IOS_CLIENT = financeClient;
+  f.env.FINANCE_GOOGLE_SERVER_CLIENT = web;
+  const verifier = "f".repeat(43);
+  const state = "s".repeat(43);
+  const start = async () => {
+    const res = await f.request(
+      portal +
+        "/cloud/mobile/start?" +
+        new URLSearchParams({
+          challenge: await pkceChallenge(verifier),
+          state,
+        }),
+    );
+    expect(res.headers.get("location")).toBe("/cloud/account");
+    return cookie(res);
+  };
+  const mobile = await start();
+  const provider = async (name: Provider, changes = {}) => {
+    const path = "finance/" + name;
+    const options = await f.post(path + "/options", mobile);
+    expect(options.status).toBe(200);
+    const values = (await options.json()) as { nonce: string };
+    if (name === "google")
+      expect(values).toMatchObject({
+        clientID: financeClient,
+        serverClientID: web,
+      });
+    const identityToken = await new SignJWT({
+      iss: socialAccounts[name].issuer,
+      sub: "linked",
+      ...(name === "apple"
+        ? { aud: "foo.phooey.finance" }
+        : { aud: web, azp: financeClient }),
+      nonce: values.nonce,
+      iat: now(),
+      exp: now() + 300,
+      ...changes,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .sign(keys.privateKey);
+    return (entry = mobile) =>
+      f.post(path + "/finish", entry + "; " + cookie(options), {
+        identityToken,
+      });
+  };
+  const approve = (result: Response) =>
+    f.request(portal + "/cloud/mobile/authorize", {
+      method: "POST",
+      headers: { Cookie: cookie(result) + "; " + mobile, Origin: portal },
+    });
+  const exchange = async (result: Response) => {
+    expect(await result.json()).toEqual({ next: portal + "/cloud/account" });
+    expect(cookie(result)).toMatch(/^__Host-phooey_session=/);
+    const callback = new URL((await approve(result)).headers.get("location")!);
+    expect(
+      callback.origin === "null" &&
+        callback.protocol === "phooeyfinance:" &&
+        callback.host === "signin",
+    ).toBe(true);
+    expect(callback.searchParams.get("state")).toBe(state);
+    const code = callback.searchParams.get("code");
+    const post = (url: string, body: object) =>
+      f.request(url, {
+        method: "POST",
+        headers: {
+          Origin: new URL(url).origin,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const redeem = () =>
+      post(app + "/cloud/mobile/exchange", { code, verifier });
+    const grant = (await (await redeem()).json()) as {
+      origin: string;
+      ticket: string;
+    };
+    expect((await redeem()).status).toBe(400);
+    const accepted = await post(grant.origin + "/cloud/mobile/accept", {
+      ticket: grant.ticket,
+    });
+    expect(cookie(accepted)).toMatch(/^__Host-phooey_dashboard=/);
+  };
+  return { ...f, mobile, start, provider, approve, exchange };
+}
+
+it.each(["apple", "google"] as const)(
+  "requires a linked Finance %s identity and a single-use workspace grant",
+  async (name) => {
+    const f = await financeLogin();
+    const finish = await f.provider(name);
+    const result = await finish();
+    expect((await finish()).status).toBe(400);
+    expect(f.melody).toHaveBeenCalledTimes(1);
+    await f.exchange(result);
+  },
+);
+
+it("rejects Budget starts, other mobile attempts, foreign clients and unlinked email matches in Finance", async () => {
+  const f = await financeLogin();
+  expect((await f.post("finance/apple/options", f.nonce)).status).toBe(400);
+  expect((await (await f.provider("apple"))(await f.start())).status).toBe(403);
+  expect((await (await f.provider("apple", { aud: bundle }))()).status).toBe(
+    401,
+  );
+  expect((await (await f.provider("google", { azp: google }))()).status).toBe(
+    401,
+  );
+  expect((await (await f.provider("apple", { nonce: "wrong" }))()).status).toBe(
+    401,
+  );
+  expect(
+    (
+      await (
+        await f.provider("apple", {
+          ...newIdentity,
+          email: "owner@example.test",
+        })
+      )()
+    ).status,
+  ).toBe(403);
+  expect(f.sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+  expect(f.melody).not.toHaveBeenCalled();
+});
+
+it("finishes native Finance passkeys at Account with the Finance mobile proof", async () => {
+  const f = await financeLogin();
+  const key = await f.enroll("primary");
+  const login = await f.request(portal + "/cloud/start?next=/cloud/account", {
+    headers: { Cookie: f.mobile },
+  });
+  const options = await f.post("login/options", cookie(login));
+  const { challenge } = (await options.json()) as { challenge: string };
+  await f.exchange(
+    await f.post(
+      "login/finish",
+      cookie(login) + "; " + cookie(options),
+      key.authenticate(challenge, "owner"),
+    ),
+  );
+});
+
+it("waits for Finance second factor and rechecks workspace access at approval", async () => {
+  const f = await financeLogin();
+  const key = await f.enroll("second");
+  const pending = await (await f.provider("apple"))();
+  expect(pending.headers.get("X-Phooey-Factors")).toBe("key");
+  expect(await pending.json()).toEqual({ next: "/cloud/security/verify" });
+  expect(f.sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+  const options = await f.post("second/options", cookie(pending));
+  const { challenge } = (await options.json()) as { challenge: string };
+  const result = await f.post(
+    "second/finish",
+    cookie(pending) + "; " + cookie(options),
+    key.authenticate(challenge, "owner"),
+  );
+  expect(await result.json()).toEqual({ next: portal + "/cloud/account" });
+  f.sql.exec("UPDATE customers SET paid_until=0");
+  expect((await f.approve(result)).status).toBe(403);
 });

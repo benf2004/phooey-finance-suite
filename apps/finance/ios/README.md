@@ -11,9 +11,9 @@ Open either Swift file below, then choose **Editor → Canvas**. Click **Resume*
 | OverviewPreview | PhooeyFinance/FinanceViews.swift | Compare the income and expense lines, then select Figures to read each month. |
 | InvoiceEditorPreview | PhooeyFinance/Invoices.swift | Change the rate on the $800 invoice and watch the balance due update. |
 
-Run the scheme to use the actual app. The SwiftUI welcome screen offers Apple, Google, email, passkey and account creation. The system authorization sheet handles credentials and workspace approval. The native app does not accept a Budget credential or a standalone server key. Saving, issuing and exporting PDFs require a configured hosted workspace.
+Run the scheme to use the actual app. Sign in with an existing Phooey Account, complete any required verification, then tap **Open Workspace**. Email, password recovery, verification codes and workspace approval use SwiftUI. Passkeys, security keys and Sign in with Apple use AuthenticationServices. Google uses its iOS SDK when configured. **Create an Account** and **Sign in with Browser** open the system authorization sheet. Saving, issuing and exporting PDFs require a configured hosted workspace.
 
-**Compatibility.** The Account gateway and Melody overlay in this branch use an optional method hint to focus the chosen provider. Until both ship, earlier hosts can show the standard sign-in chooser again. An existing browser session can go straight to workspace approval. Switch Account removes this device’s workspace cookie and starts the next sign-in in an ephemeral browser. Sign Out Everywhere remains a separate confirmed action.
+Switch Account removes this device’s workspace cookie and asks the browser to use an ephemeral session next time. Sign Out Everywhere remains a separate confirmed action.
 
 Each accepted grant can carry an opaque view scope derived from the verified account and workspace. The app preserves an open draft across reauthentication only when the in-memory scope and origin match. A changed or missing scope resets workspace views. Older hosts omit the scope, and reopening an app with a restored cookie starts with no in-memory scope. Save work before reauthentication when possible.
 
@@ -36,12 +36,15 @@ The workbook uses system surfaces, SF Pro text styles, aligned financial numeral
 | Income | #145C40 · 7.97:1 | #91D6B0 · 10.09:1 |
 | Expenses | #9E4021 · 6.54:1 | #FFA87D · 9.03:1 |
 
-The iOS deployment target is 17.0. The app uses SwiftUI, Swift Charts and PDFKit. System-browser authentication preserves the existing single-use mobile code and workspace session. The native register currently supports browsing and searching. Transaction creation and advanced invoice branding settings are available in the web workspace.
+The iOS deployment target is 17.0. The app uses SwiftUI, Swift Charts and PDFKit. Both sign-in paths use the same single-use mobile code and workspace session. The native register currently supports browsing and searching. Transaction creation and advanced invoice branding settings are available in the web workspace.
 
 Machine-local signing may be set in Signing.local.xcconfig beside the project (ignored by Git); choose the correct Apple team and verify App Group/device provisioning in Xcode before a physical build.
 
-## Email sign-in boundary
+## Native sign-in setup
 
-The native Email button opens Phooey Account in ASWebAuthenticationSession. The mobile start route selects email at `/cloud/start?next=/cloud/account&mobileMethod=email`. After sign-in, Account verifies Finance access and the assigned workspace before issuing the single-use mobile grant.
+- Deploy the matching Account gateway separately before testing native providers. It serves the Finance and Budget passkey association on `account.phooey.foo` and lists the allowed second factors. Older gateways may require **Sign in with Browser**.
+- For `foo.phooey.finance`, enable Sign in with Apple and Associated Domains on the signing team. Check that the application identifier matches the Account association and group Apple sign-in with the existing Phooey primary App ID so linked identities match. Verify on a signed device before release.
+- For [Google Sign-In](https://developers.google.com/identity/sign-in/ios/start-integrating), register an iOS OAuth client specifically for `foo.phooey.finance`. Set `FINANCE_GOOGLE_CLIENT_PREFIX` in `GoogleSignIn.xcconfig` to its public ID without `.apps.googleusercontent.com`. Set `financeGoogleServerClient` in the private hosted manifest to the corresponding web client ID and regenerate configs as described in the root instructions. Until the iOS client is configured, Google uses browser sign-in. Never put a client secret in the app.
+- To run the synthetic client checks on macOS, compile from the repository root with `xcrun swiftc apps/finance/ios/PhooeyFinance/FinanceSignIn.swift tests/FinanceSignInChecks.swift -o /tmp/finance-signin-checks`, then run `/tmp/finance-signin-checks`. The gateway fixtures run with `npm test -- tests/hosted-budget-native.test.ts tests/hosted-auth-regression.test.ts`.
 
-Budget’s native form selects password or registration before email verification. The Account proxy in `apps/account/src/signup.ts` accepts that `continue` step only for `/cloud/budget` with a live Budget start nonce. Even a valid Budget nonce cannot authorize this step for `/cloud/account`. A native equivalent requires a Finance-scoped start proof and a supported handoff from the completed native session to the workspace grant. Never reuse Budget cookies or infer Finance access from a Budget session.
+The app holds the Account session only in memory. It uses a Finance mobile start and a separate Account login challenge. After verification, the explicit approval posts to `/cloud/mobile/authorize`. The server checks Finance access and the assigned workspace. Only the workspace dashboard cookie persists. Budget sessions, Budget registration proofs and standalone server keys cannot open Finance. New accounts and provider linking remain in Phooey Account.

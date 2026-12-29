@@ -28,6 +28,7 @@ import {
   type HostedEnv,
   type Customer,
 } from "./control";
+import { financeProvider } from "./native-providers";
 import { budgetProvider, finishBudgetSignup } from "./budget-native";
 import { reviewLink } from "./link-review";
 import { escape, page } from "./html";
@@ -119,6 +120,12 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   const isPost = req.method === "POST";
   assert(isPost || req.method === "GET", 405, "Use GET or POST.");
   if (isPost) checkOrigin(req);
+  const finance = /^\/finance\/(apple|google)\/(options|finish)$/.exec(path);
+  if (finance && isPost) {
+    const provider = finance[1] === "apple" ? "apple" : "google";
+    const result = await financeProvider(env, req, provider, finance[2] === "options");
+    return result.status === 303 ? browserResult(result) : result;
+  }
   const connect=/^\/budget-link\/(apple|google)\/(options|finish)$/.exec(path);
   if(connect && isPost && env.BUDGET_ORIGIN){
     const start=connect[2]==="options";

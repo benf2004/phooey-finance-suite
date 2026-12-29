@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>phooeyfinance</string></array></dict></array>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>phooeyfinance</string></array></dict>
+<dict><key>CFBundleURLSchemes</key><array><string>com.googleusercontent.apps.$(FINANCE_GOOGLE_CLIENT_PREFIX)</string></array></dict>
+</array>
+<key>GIDClientID</key><string>$(FINANCE_GOOGLE_CLIENT_PREFIX).apps.googleusercontent.com</string>
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations</key>
 <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>

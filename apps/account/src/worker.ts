@@ -5,7 +5,7 @@ import { headroom } from "./shards";
 import { maintenance } from "../../../packages/shards/storage";
 import { isPlan } from "./pricing";
 import { workspaceService } from "./product-routing";
-import { budgetAssociation } from "./budget-native";
+import { passkeyAssociation } from "./native-providers";
 import { z } from "zod";
 import legacy from "../../finance/src/server/index";
 import { checkOrigin } from "../../finance/src/server/auth";
@@ -288,8 +288,8 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     }
   }
   if (isApp && env.MELODY) {
-    if (read && env.BUDGET_ORIGIN && p === "/.well-known/apple-app-site-association")
-      return Response.json(budgetAssociation);
+    if (read && p === "/.well-known/apple-app-site-association")
+      return Response.json(passkeyAssociation(env));
     if (p === "/cloud/security" || p.startsWith("/cloud/security/")) return securityRoute(req,env);
     if (p === "/finance-security.js" && read) return env.ASSETS.fetch(req);
     if (p.startsWith("/cloud/social/")) return new Response("Gone", { status: 410 });

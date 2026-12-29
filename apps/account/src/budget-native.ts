@@ -1,5 +1,10 @@
 import { accountJson } from "./account-credentials";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import {
+  verifyProvider,
+  linkedAccount,
+  providerProfile,
+  budgetBundle as bundle,
+} from "./native-providers";
 import { z } from "zod";
 import { rateLimit } from "../../finance/src/server/auth";
 import { assert, hash, now, readJSON } from "../../finance/src/server/util";
@@ -22,17 +27,6 @@ import {
   socialAccounts,
   type Provider,
 } from "./identities";
-
-const bundle = "foo.phooey.budget";
-export const budgetAssociation = {
-  webcredentials: { apps: ["BCU8ZR2922." + bundle] },
-};
-const keys = {
-  apple: createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys")),
-  google: createRemoteJWKSet(
-    new URL("https://www.googleapis.com/oauth2/v3/certs"),
-  ),
-};
 
 export async function requireNativeStart(env: HostedEnv, budget: string) {
   assert(
@@ -121,23 +115,12 @@ export async function budgetProvider(
     403,
     "Restart Budget sign-in.",
   );
-  const verified = await jwtVerify(identityToken, keys[provider], {
-    issuer: google ? [issuer, "accounts.google.com"] : issuer,
+  const claims = await verifyProvider(
+    provider,
+    identityToken,
+    secret,
     audience,
-    algorithms: ["RS256"],
-    requiredClaims: ["exp", "iat", "sub", "nonce"],
-    maxTokenAge: "5m",
-  }).catch(() => null);
-  const claims = verified?.payload;
-  assert(
-    typeof claims?.sub === "string" &&
-      claims.sub &&
-      claims.sub.length <= 255 &&
-      claims.aud === audience &&
-      claims.nonce === (await hash(secret)) &&
-      (!google || claims.azp === env.BUDGET_GOOGLE_IOS_CLIENT),
-    401,
-    "Couldn’t verify " + name + " sign-in. Try again.",
+    env.BUDGET_GOOGLE_IOS_CLIENT,
   );
 
   // Returning users are identified only by subject, even on the signup screen.
@@ -175,13 +158,7 @@ export async function budgetProvider(
     );
     return socialChangeResult(env, owner, provider, "linked");
   }
-  const account = await env.CONTROL.prepare(
-    `SELECT c.id,c.security_version FROM login_identities i JOIN customers c ON c.id=i.customer
-     WHERE i.subject=? AND c.pending_free=0
-     AND NOT EXISTS(SELECT 1 FROM retired_budget_login_subjects r WHERE r.subject=i.subject)`,
-  )
-    .bind(subject)
-    .first<{ id: string; security_version: number }>();
+  const account = await linkedAccount(env, subject);
   if (account) {
     await providerProfile(env, provider, claims.sub);
     return afterPrimary(
@@ -301,47 +278,5 @@ export async function finishBudgetSignup(env: HostedEnv, req: Request) {
     email,
     "/cloud/budget",
     profile,
-  );
-}
-
-async function providerProfile(
-  env: HostedEnv,
-  provider: Provider,
-  subject: string,
-  email?: string,
-  linking = false,
-) {
-  assert(env.MELODY, 503, "Account verification is unavailable.");
-  const response = await env.MELODY.fetch(
-    new Request("https://finance-internal.invalid/account", {
-      method: "POST",
-      // Workers supports manual redirects. Only a successful JSON response
-      // from the private binding can authorize this identity.
-      redirect: "manual",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: linking
-          ? "provider-link"
-          : email
-            ? "provider-signup"
-            : "provider-login",
-        provider,
-        subject,
-        email,
-      }),
-    }),
-  ).catch(() => null);
-  assert(
-    response?.status !== 409,
-    403,
-    "This sign-in is unavailable. Try another method.",
-  );
-  const verifiedProfile = response?.ok
-    ? await response.json<{ subject?: string }>().catch(() => null)
-    : null;
-  assert(
-    verifiedProfile?.subject === subject,
-    503,
-    "Account verification is unavailable. Try again later.",
   );
 }

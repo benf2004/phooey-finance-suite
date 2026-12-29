@@ -322,6 +322,7 @@ private struct NativeInvoiceEditor: View {
   @ViewState private var conflict = false
   @ViewState private var confirmReload = false
   @ViewState private var message: String?
+  @ViewState private var showSignIn = false
   @ViewState private var preview: PreviewPDF?
   let didSave: (NativeInvoice) -> Void
   init(record: NativeInvoice?, document: InvoiceFields, didSave: @escaping (NativeInvoice) -> Void)
@@ -485,7 +486,7 @@ private struct NativeInvoiceEditor: View {
           }
         }
         if session.expired {
-          Button("Sign in to continue") { session.signIn() }.disabled(session.busy)
+          Button("Sign in to continue") { showSignIn = true }.disabled(session.busy)
           if let signInMessage = session.message { Text(signInMessage) }
         }
         Section {
@@ -531,6 +532,10 @@ private struct NativeInvoiceEditor: View {
       } message: {
         Text("Issuing locks the invoice details. You can review the PDF first.")
       }
+      .sheet(isPresented: $showSignIn) {
+        FinanceSignInView().interactiveDismissDisabled(session.busy)
+      }
+      .onChange(of: session.expired) { if !session.expired { showSignIn = false } }
       .sheet(item: $preview) { value in
         PDFPreviewSheet(data: value.data, number: record?.number ?? "")
       }
