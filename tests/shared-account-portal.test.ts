@@ -133,6 +133,97 @@ describe("optional shared account host", () => {
       expect(callback.searchParams.get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     } finally { db.raw.close(); }
   });
+  it.each(["finance", "invoicer"])("opens the requested %s workspace after signup on the account host", async product => {
+    const { db, env, request, service } = gatewayFixture();
+    try {
+      env.ACCOUNT_ORIGIN = account;
+      env.BUDGET_ORIGIN = "https://budget.example.test";
+      env.INVOICER_ORIGIN = "https://invoicer.example.test";
+      env.BUDGET = { fetch: async () => new Response(null, { status: 204 }) } as unknown as Fetcher;
+      db.raw.exec(`INSERT INTO workspaces VALUES('spare001','@spare001',NULL);
+        INSERT INTO budget_households(id,state,binding) VALUES('spare001','ready','BUDGET_DB_spare001')`);
+      Object.assign(env, { WORKSPACE_SERVICE_spare001: { fetch: service } });
+      env.MELODY_CLIENT = "test";
+      env.MELODY = {
+        fetch: async (req: Request) => Response.json(req.url.endsWith("/token")
+          ? { access_token: "verified" }
+          : { authId: "web-owner", email: "new@example.test", emailVerified: true,
+              socialAccountType: null, socialAccountId: null, attributes: { displayName: "Sam" } }),
+      } as Fetcher;
+      const finance = product === "finance";
+      const signup = finance ? location(await request(app + "/cloud/signup"))
+        : account + "/cloud/signup?next=%2Finvoicer%2F";
+      const login = await request(signup);
+      const state = new URL(location(login)).searchParams.get("state");
+      const created = await request(account + "/cloud/callback?code=test&state=" + state, {
+        headers: { Cookie: cookie(login) },
+      });
+      const headers = { Cookie: cookie(created) };
+      expect(location(created)).toBe(account + "/cloud/signup/continue");
+      const continuation = await request(location(created), { headers });
+      expect(location(continuation)).toBe(account + (finance ? "/cloud/open" : "/invoicer/"));
+      const launch = await request(location(continuation), { headers });
+      const origin = finance ? app : env.INVOICER_ORIGIN;
+      expect(location(launch)).toBe(origin + (finance ? "/cloud/enter" : "/auth/login"));
+      const start = await request(location(launch));
+      const grant = await request(location(start), { headers });
+      const accepted = await request(location(grant), { headers: { Cookie: cookie(start) } });
+      expect(accepted.headers.get("location")).toBe("/");
+      const session = db.raw.prepare(`SELECT s.audience,c.email,c.trial_plan FROM sessions s
+        JOIN hosted_accounts c ON c.id=s.customer WHERE s.digest=?`).get(await hash(cookie(accepted).split("=")[1]));
+      expect(session).toEqual({ audience: origin, email: "new@example.test", trial_plan: "bundle" });
+    } finally { db.raw.close(); }
+  });
+  it.each([false, true])("keeps the Finance signup destination and starts one bundle (expired mobile request=%s)", async expired => {
+    const { db, env, request } = gatewayFixture();
+    try {
+      env.ACCOUNT_ORIGIN = account;
+      env.BUDGET_ORIGIN = "https://budget.example.test";
+      env.BUDGET = { fetch: async () => new Response(null, { status: 204 }) } as unknown as Fetcher;
+      db.raw.exec(`INSERT INTO workspaces VALUES('spare001','@spare001',NULL);
+        INSERT INTO budget_households(id,state,binding) VALUES('spare001','ready','BUDGET_DB_spare001')`);
+      env.MELODY_CLIENT = "test";
+      env.MELODY = {
+        fetch: async (req: Request) => Response.json(req.url.endsWith("/token")
+          ? { access_token: "verified" }
+          : { authId: "mobile-owner", email: "new@example.test", emailVerified: true,
+              socialAccountType: null, socialAccountId: null, attributes: { displayName: "Sam" } }),
+      } as Fetcher;
+      const state = "s".repeat(43);
+      const browser = await request(account + "/cloud/mobile/start?method=signup&challenge=" + "p".repeat(43) + "&state=" + state);
+      expect(browser.headers.get("location")).toBe("/cloud/signup?next=/cloud/account");
+      const login = await request(location(browser), { headers: { Cookie: cookie(browser) } });
+      const oauth = new URL(location(login)).searchParams.get("state");
+      const signup = await request(account + "/cloud/callback?code=verified&state=" + oauth, {
+        headers: { Cookie: cookie(login) },
+      });
+      expect(location(signup)).toBe(account + "/cloud/signup/continue");
+      const Cookie = cookie(signup) + (expired ? "" : "; " + cookie(browser));
+      const confirmation = await request(location(signup), { headers: { Cookie } });
+      const html = await confirmation.text();
+      expect(html).not.toContain("Account settings");
+      const trials = () => db.raw.prepare("SELECT plan,deadline-started AS seconds FROM product_trials").all();
+      expect(trials()).toEqual([{ plan: "bundle", seconds: 30 * 86400 }]);
+      if (expired) {
+        expect(confirmation.status).toBe(410);
+        expect(html).toContain("sign in again from Finance");
+        expect(html).not.toContain("/cloud/mobile/authorize");
+        return;
+      }
+      expect(confirmation.status).toBe(200);
+      expect(html).toContain("new@example.test");
+      expect(html).toContain('action="/cloud/mobile/authorize"');
+      expect(html).toContain("Open Finance");
+      const approve = () => request(account + "/cloud/mobile/authorize", {
+        method: "POST", headers: { Cookie, Origin: account, Accept: "text/html" },
+      });
+      const callback = new URL((await approve()).headers.get("location")!);
+      expect(callback.protocol).toBe("phooeyfinance:");
+      expect(callback.searchParams.get("state")).toBe(state);
+      expect((await approve()).status).toBe(410);
+      expect(trials()).toEqual([{ plan: "bundle", seconds: 30 * 86400 }]);
+    } finally { db.raw.close(); }
+  });
   it("uses the account host for Stripe checkout success, cancel and billing portal return without a real charge",async()=>{
     const {db,env,request}=gatewayFixture();
     env.ACCOUNT_ORIGIN=account;env.STRIPE_SECRET="synthetic-test-key";env.STRIPE_PRICE="price_bundle";env.STRIPE_FINANCE_PRICE="price_synthetic";

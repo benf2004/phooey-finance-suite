@@ -24,6 +24,8 @@ const client = "budget-test";
 const codes = new Map();
 const tokens = new Set();
 const states = new Map();
+// Scenarios run serially. Each fresh signup uses a distinct Google identity.
+let googleAccount = "member";
 const html = (body) =>
   new Response(body, { headers: { "Content-Type": "text/html" } });
 const failed = () => new Response("Invalid mock sign-in", { status: 400 });
@@ -83,11 +85,11 @@ async function identity(req) {
     tokens.delete(req.headers.get("authorization"))
   )
     return Response.json({
-      authId: "mock",
-      email: "member@example.test",
+      authId: googleAccount,
+      email: googleAccount + "@example.test",
       emailVerified: true,
       socialAccountType: "Google",
-      socialAccountId: "member",
+      socialAccountId: googleAccount,
     });
   return failed();
 }
@@ -144,7 +146,14 @@ const mf = new Miniflare(
         name: "budget",
         script: worker.outputFiles[0].text,
         bindings: { ...origins, PORTAL: portal, BUDGET_SECRET: randomUUID() },
-        d1Databases: { CONTROL: "control", BUDGET_DB_one: "budget" },
+        d1Databases: {
+          CONTROL: "control",
+          BUDGET_DB_one: "budget",
+          BUDGET_DB_two: "budget-two",
+          BUDGET_DB_three: "budget-three",
+          BUDGET_DB_four: "budget-four",
+          BUDGET_DB_five: "budget-five",
+        },
         r2Buckets: ["FILES"],
         queueProducers: { JOBS: "jobs" },
         assets: assets("apps/budget/dist-hosted"),
@@ -166,18 +175,29 @@ async function migrate(db, dir) {
 let browser;
 try {
   const control = await mf.getD1Database("CONTROL", "portal");
-  const db = await mf.getD1Database("BUDGET_DB_one", "budget");
   await migrate(control, "apps/account/hosted/migrations");
-  await migrate(db, "apps/budget/migrations");
   await control.exec(
     `INSERT INTO customers(id,email,subject,paid_until) VALUES('member','member@example.test','https://accounts.google.com|member',unixepoch()+3600);
- INSERT INTO workspaces VALUES ('one','https://workspace.example.test','member');
- INSERT INTO budget_households(id,binding,state) VALUES ('one','BUDGET_DB_one','ready');`.replaceAll(
+ INSERT INTO workspaces VALUES ('one','https://workspace.example.test','member'),('two','@two',NULL),('three','@three',NULL),('four','@four',NULL),('five','@five',NULL);`.replaceAll(
       "\n",
       " ",
     ),
   );
-  await db.exec("INSERT INTO budget_identity VALUES(1,'one',1)");
+  for (const slot of ["one", "two", "three", "four", "five"]) {
+    const binding = "BUDGET_DB_" + slot;
+    const db = await mf.getD1Database(binding, "budget");
+    await migrate(db, "apps/budget/migrations");
+    await control
+      .prepare(
+        "INSERT INTO budget_households(id,binding,state) VALUES (?,?,'ready')",
+      )
+      .bind(slot, binding)
+      .run();
+    await db
+      .prepare("INSERT INTO budget_identity VALUES(1,?,1)")
+      .bind(slot)
+      .run();
+  }
   browser = await chromium.launch({
     ...(!existsSync(chromium.executablePath()) ? { channel: "chrome" } : {}),
     args: [
@@ -186,14 +206,17 @@ try {
     ],
   });
   for (const width of [1200, 390]) {
-    for (const [start, click, expected] of [
+    for (const [start, click, expected, fresh] of [
       [promo + "/", "Sign in", "budget"],
       [budget + "/#transactions", "Continue with phooey! account", "transactions"],
       [promo + "/", "Try for free", "budget"],
+      [promo + "/", "Try for free", "budget", true],
+      [promo + "/", "Sign in", "budget", true],
       [budget + "/#connections", "Continue with phooey! account", "connections"],
       [budget + "/auth/login?next=reports", null, "reports"],
       [budget + "/auth/login?next=%2F%2Fevil.test", null, "budget"],
     ]) {
+      googleAccount = fresh ? (click === "Sign in" ? "switch" : "new") + width : "member";
       const context = await browser.newContext({
         ignoreHTTPSErrors: true,
         serviceWorkers: "block",
@@ -204,6 +227,10 @@ try {
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       const trace = [];
+      page.on("console", (message) => {
+        if (/content security policy/i.test(message.text()))
+          trace.push(message.text());
+      });
       await context.route("**/*", (route) =>
         [promo, budget, portal].includes(new URL(route.request().url()).origin)
           ? route.continue()
@@ -226,18 +253,56 @@ try {
         expect(auth.searchParams.get("step")).toBe(
           click === "Try for free" ? "sign_up" : null,
         );
-        const session = page.waitForResponse(
-          (r) => r.url() === budget + "/api/session" && r.status() === 200,
+        let submit = google;
+        if (fresh) {
+          await google.click();
+          await expect(page).toHaveURL(portal + "/cloud/signup/profile");
+          await expect(
+            page.getByText(/Try Budget, Finance and Invoicer free for 30 days/),
+          ).toBeVisible();
+          await page.getByLabel("Your name").fill("New owner");
+          submit = page.getByRole("button", { name: "Create account" });
+        }
+        const [result] = await Promise.all([
+          page.waitForResponse(
+            (r) => r.url() === budget + "/api/session" && r.status() === 200,
+          ),
+          submit.click(),
+        ]);
+        const { userId, households } = await result.json();
+        expect(trace.join(" ")).not.toMatch(
+          /\/cloud\/(account|checkout|trial) |content security policy/i,
         );
-        await google.click();
-        // The signup link now opens the plan page for an existing subscriber.
-        if (click === "Try for free")
-          await page.getByRole("link", { name: "Open Budget" }).click();
-        const result = await session;
-        expect((await result.json()).userId).toBe("member");
+        if (fresh) {
+          const current = await control
+            .prepare(
+              `SELECT c.id, c.trial_plan, c.trial_until, c.finance_until, c.budget_until,
+                    t.started, c.stripe_customer, w.id AS workspace
+             FROM hosted_accounts c JOIN product_trials t ON c.id=t.customer
+             JOIN workspaces w ON w.owner=c.id WHERE c.email=?`,
+            )
+            .bind(googleAccount + "@example.test")
+            .first();
+          expect(current.id).toBe(userId);
+          expect(current.trial_plan).toBe("bundle");
+          expect(current.stripe_customer).toBeNull();
+          expect(current.trial_until).toBe(current.started + 30 * 86400);
+          expect(current.budget_until).toBe(current.trial_until);
+          expect(current.finance_until).toBe(current.trial_until);
+          expect(households).toMatchObject([
+            { id: current.workspace, role: "owner" },
+          ]);
+        } else {
+          expect(userId).toBe("member");
+          expect(
+            await control
+              .prepare("SELECT 1 FROM product_trials WHERE customer='member'")
+              .first(),
+          ).toBeNull();
+        }
         console.log(
           width,
-          click || "direct",
+          fresh ? "Create account" : click || "direct",
           expected,
           new URL(page.url()).hash,
         );
@@ -247,7 +312,7 @@ try {
           (r) => r.url() === budget + "/api/session" && r.status() === 200,
         );
         await page.reload();
-        expect((await (await refreshed).json()).userId).toBe("member");
+        expect((await (await refreshed).json()).userId).toBe(userId);
         await expect(page.locator("main").first()).toBeVisible();
         await expect(page).toHaveURL(budget + "/#" + expected);
         const cookies = await context.cookies(budget);

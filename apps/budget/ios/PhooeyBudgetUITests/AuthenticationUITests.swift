@@ -15,7 +15,7 @@
             XCTAssertFalse(app.buttons["Try free for 30 days"].exists)
             XCTAssertFalse(app.buttons["foo.phooey.budget.annual"].exists)
             XCTAssertFalse(app.buttons["Sign up"].exists)
-            XCTAssertTrue(app.staticTexts["No card required."].exists)
+            XCTAssertTrue(app.staticTexts["Includes Budget, Finance and Invoicer. No card required."].exists)
             XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "No automatic charge")).firstMatch.exists)
             XCTAssertFalse(app.buttons["Use invite link"].exists)
             XCTAssertFalse(app.textFields["signInEmail"].exists)
@@ -36,6 +36,7 @@
             app.launchArguments = ["-plans"]
             app.launch()
             XCTAssertTrue(app.buttons["Try free for 30 days"].waitForExistence(timeout: 12))
+            XCTAssertTrue(app.staticTexts["Includes Budget, Finance and Invoicer. No card required. No auto-renewal."].exists)
             XCTAssertTrue(app.buttons["foo.phooey.budget.annual"].exists)
             XCTAssertFalse(app.buttons["foo.phooey.bundle.annual"].exists)
             let description = app.staticTexts["Set spending limits and track expenses in one shared household budget."]

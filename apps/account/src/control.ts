@@ -1,6 +1,7 @@
 import { revokeBrowserSession } from "../../../packages/shared/web-sessions";
 import { claimShards, isSharded } from "./shards";
 import { isPlan, type Plan } from "./pricing";
+import { existingSignup, isExistingSignup, signupContinuation, signupProduct, type SignupProduct } from "./signup-destination";
 import { operationalAlert } from "./operations";
 import { z } from "zod";
 import { workspacePages } from "../../finance/src/shared/workspace-return";
@@ -11,7 +12,7 @@ import {
   socialAccounts,
   type Provider,
 } from "./identities";
-import { acceptBudgetInvite, budgetInvitesEnabled, pendingBudgetInvite } from "./budget-invites";
+import { acceptBudgetInvite, budgetInvitesEnabled } from "./budget-invites";
 import { budgetEmailPath, finishBudgetEmailProof, type BudgetEmailProof } from "./budget-email-change";
 import { budgetLoginFor, canSplitNewSuite, dedicatedBudgetEnabled } from "./suite-identities";
 import { rateLimit, type AppEnv } from "../../finance/src/server/auth";
@@ -148,6 +149,8 @@ export const setupReturnDestination = (value?: string) =>
   value === reviewPath ||
   (value && workspacePages.has(value)) ||
   value === "/cloud/signup/separate" ||
+  value === signupContinuation ||
+  (value && isExistingSignup(value)) ||
   value === "/cloud/signup/separate/manage" ||
   value === "/cloud/signup/budget-invite/manage" ||
   value === budgetEmailPath ||
@@ -331,7 +334,13 @@ export async function reserve(
     skip?: string[];
   } = {},
 ) {
-  assert(!(await pendingBudgetInvite(env,customerId)),409,"Finish or cancel your Budget invitation before activating the plan.");
+  // A separate login may still be waiting for its owner to finish MFA.
+  // Allocating a workspace now would make it impossible to link the login.
+  const waiting = await env.CONTROL.prepare(
+    `SELECT 1 FROM signup_trials WHERE customer=?1 AND budget_email IS NOT NULL
+     UNION ALL SELECT 1 FROM suite_budget_invites WHERE sponsor=?1 LIMIT 1`,
+  ).bind(customerId).first();
+  assert(!waiting, 409, "Finish or cancel your Budget invitation before activating the plan.");
   const existing = await workspace(env, customerId);
   if (existing && !isSharded(env)) return existing;
   const ready = needsBudget && env.BUDGET_ORIGIN
@@ -445,6 +454,14 @@ export async function startIdentity(
   const signup = urlIn.pathname === "/cloud/signup";
   const ordinaryLogin = !linkCustomer && !budgetSetup && !budgetLoginExpected &&
     !budgetInvite && !budgetEmail;
+  // Melody lets people switch to signup without starting another request.
+  // Keep ordinary logins on their original destination, including native
+  // sign-in callbacks which require an exact URL.
+  const mobile = !!readCookie(request, "mobile");
+  const fromSignIn = urlIn.pathname === "/cloud/start";
+  const product = ordinaryLogin && (signup || fromSignIn) && env.BUDGET_ORIGIN
+    ? signupProduct(destination, mobile, urlIn.searchParams.get("web") === "1") : undefined;
+  const showSignupProfile = !!product && budgetInvitesEnabled(env);
   // Like the link prefix, this hints at the initial view. It grants no permissions.
   const method = urlIn.searchParams.get("mobileMethod");
   const mobilePrefix = env.MELODY && ordinaryLogin && !signup && destination === "/cloud/account" &&
@@ -468,11 +485,15 @@ export async function startIdentity(
       budgetLoginExpected,
       budgetInvite,
       budgetEmail,
-      showSignupProfile: budgetInvitesEnabled(env) && signup,
+      product,
+      fromSignIn,
+      showSignupProfile,
       profileDigest: profileTicket ? await hash(profileTicket) : undefined,
     },
     600,
-    linkProvider ? "link-" + linkProvider + "." : mobilePrefix,
+    linkProvider ? "link-" + linkProvider + "." :
+      env.MELODY && budgetInvite ? "budget-invite." :
+      mobilePrefix || (env.MELODY && product ? (showSignupProfile ? "bundle-split." : "bundle.") : ""),
   );
   const url = env.MELODY
     ? new URL("/oauth2/v1/authorize", portal(env))
@@ -493,12 +514,17 @@ export async function startIdentity(
   // activate this ticket, and its server-side challenge lasts ten minutes.
   if (profileTicket)
     response.headers.append("Set-Cookie", cookie("signup", profileTicket, 1200));
-  // Melody's expired signup and cancellation links can restart without
-  // "next". Remember only a public offer, never an arbitrary return URL.
+  // Melody can restart without "next". Remember only a known destination,
+  // never an arbitrary URL or an invitation token. An interrupted invitation
+  // must not turn into a personal trial on restart.
   const plan = destination.startsWith("/cloud/account?plan=")
     ? destination.slice("/cloud/account?plan=".length)
-    : destination === "/cloud/budget" ? "budget" : "";
-  response.headers.append("Set-Cookie", cookie("signup_plan", isPlan(plan) ? plan : "", isPlan(plan) ? 3600 : 0));
+    : destination === "/cloud/budget" && product ? "budget" : "";
+  const retry = budgetInvite ? "budget-invite"
+    : destination === "/cloud/budget" && !product ? "budget-handoff"
+    : signup && (product === "invoicer" || product === "mobile") ? product
+    : isPlan(plan) ? plan : "";
+  response.headers.append("Set-Cookie", cookie("signup_plan", retry, retry ? 3600 : 0));
   // A fresh sign-in abandons outstanding checks for a previous identity.
   for (const name of ["pending", "ceremony"])
     response.headers.append("Set-Cookie", cookie(name, "", 0));
@@ -515,7 +541,7 @@ export async function finishIdentity(env: HostedEnv, req: Request) {
     "Restart sign-in in this browser.",
   );
   const {
-    verifier, linkCustomer, linkProvider, linkSession, destination, setupMfa, budgetSetup, budgetLoginExpected, budgetInvite, budgetEmail, showSignupProfile, profileDigest,
+    verifier, linkCustomer, linkProvider, linkSession, destination, setupMfa, budgetSetup, budgetLoginExpected, budgetInvite, budgetEmail, showSignupProfile, profileDigest, product, separateEmail, fromSignIn,
   } = await consume(env, env.MELODY ? "melody" : "identity", state);
   assert(query.get("code"), 400, "Sign-in was cancelled.");
   const identityFetch = (legacy: string, melody: string, init: RequestInit) =>
@@ -637,7 +663,7 @@ export async function finishIdentity(env: HostedEnv, req: Request) {
       assert(
         !setupMfa,
         409,
-        "Personal security setup is not available in this test flow yet. Restart without the optional extra factor.",
+        "Finish creating your Budget login first. You can add two-factor authentication in Budget settings.",
       );
       const collision = await env.CONTROL.prepare(
         `SELECT 1 FROM customers WHERE subject=? OR email=? COLLATE NOCASE
@@ -689,8 +715,12 @@ export async function finishIdentity(env: HostedEnv, req: Request) {
       p.email,
       destination,
       provider || showSignupProfile ? null : profile.data ?? null,
-      !provider && setupMfa === true,
-      boundTicket,
+      {
+        setupMfa: !provider && setupMfa === true,
+        profileTicket: boundTicket,
+        product, fromSignIn,
+        separateEmail: provider ? undefined : separateEmail,
+      },
     );
   }
   const p = z
@@ -710,6 +740,7 @@ export async function finishIdentity(env: HostedEnv, req: Request) {
     env.IDENTITY_ORIGIN + "|" + p.sub,
     p.email,
     destination,
+    undefined, { product, fromSignIn },
   );
 }
 export async function socialChangeResult(
@@ -763,6 +794,18 @@ export const signupProfile = z.object({
   ),
 });
 
+type SignupOptions = {
+  setupMfa?: boolean;
+  profileTicket?: string;
+  product?: SignupProduct;
+  fromSignIn?: boolean;
+  separateEmail?: string;
+};
+
+export function returningDestination({ destination, product, fromSignIn }: SignupOptions & { destination?: string }) {
+  return product && !fromSignIn ? existingSignup(product) : signInDestination(destination);
+}
+
 export async function completeSignIn(
   env: HostedEnv,
   subject: string,
@@ -771,8 +814,7 @@ export async function completeSignIn(
   // Melody passes null when a verified login still needs a profile. Legacy
   // authentication providers do not participate in the Melody signup flow.
   profile?: z.infer<typeof signupProfile> | null,
-  setupMfa = false,
-  profileTicket?: string,
+  { setupMfa, profileTicket, product, fromSignIn, separateEmail }: SignupOptions = {},
 ) {
   assert(!await env.CONTROL.prepare("SELECT 1 FROM retired_budget_login_subjects WHERE subject=?").bind(subject).first(),403,"This Budget sign-in was replaced. Use the new login.");
   // Resolve by subject. Only an unclaimed social login must also have an
@@ -828,6 +870,11 @@ export async function completeSignIn(
       UNION ALL SELECT id,security_version FROM customers WHERE subject=? LIMIT 1`,
     ).bind(subject, subject),
     recordLoginEmail(env, subject, email),
+    // Link the intent only to the fresh random ID inserted in this batch.
+    // Claimed gifts, existing identities and concurrent callbacks never match.
+    ...(canCreate && product ? [env.CONTROL.prepare(
+      "INSERT INTO signup_trials(customer,product,budget_email) SELECT id,?,? FROM customers WHERE id=?",
+    ).bind(product, separateEmail ?? null, newId)] : []),
   ]);
   const row = identity.results[0];
   if (!row && !canCreate) {
@@ -845,6 +892,8 @@ export async function completeSignIn(
         subject,
         email,
         destination: signInDestination(destination),
+        product,
+        fromSignIn,
         ...(setupMfa ? { setupMfa: true } : {}),
       }, 600, profileTicket ?? randomToken());
       const response = redirect("/cloud/signup/profile", cookie("signup", pending, 600));
@@ -852,8 +901,9 @@ export async function completeSignIn(
       return response;
     }
   }
+  const returning = returningDestination({ destination, product, fromSignIn });
   if (!row && provider)
-    throw new AccountLinkRequired(provider, signInDestination(destination), subject, email);
+    throw new AccountLinkRequired(provider, returning, subject, email);
   assert(row, 500, "Could not finish signing in.");
   await env.CONTROL.prepare(
     "INSERT INTO milestones(customer,event,day) SELECT ?,'signup',date('now') WHERE NOT EXISTS(SELECT 1 FROM milestones WHERE customer=? AND event='signup')",
@@ -862,12 +912,13 @@ export async function completeSignIn(
     .run();
   // A concurrent signup or link may have resolved to an existing customer.
   const registered = row.id === newId || claimed.results[0]?.id === row.id;
+  const next = product && row.id === newId ? signupContinuation : returning;
   return afterPrimary(
     env,
     row.id,
     false,
     row.security_version,
-    registered && setupMfa ? setupDestination(destination) : destination,
+    registered && setupMfa ? setupDestination(next) : next,
   );
 }
 export async function afterPrimary(
@@ -959,6 +1010,7 @@ export async function finishSession(
   );
   res.headers.append("Set-Cookie", cookie("login", "", 0));
   res.headers.append("Set-Cookie", cookie("signup", "", 0));
+  res.headers.append("Set-Cookie", cookie("signup_plan", "", 0));
   res.headers.append("Set-Cookie", cookie("pending", "", 0));
   return res;
 }

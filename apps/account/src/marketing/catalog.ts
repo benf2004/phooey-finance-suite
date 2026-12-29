@@ -66,7 +66,7 @@ export const catalogs: Record<Product, Catalog> = {
     compareIntro:
       "Compare prices, budgeting methods and household access. Each comparison explains what you can bring over from your current app.",
     price:
-      "$10 a year after a 30-day trial. SimpleFIN is optional and billed separately at $1.50 a month.",
+      "$10 a year for phooey! budget. Try all three apps free for 30 days. SimpleFIN is optional and billed separately at $1.50 a month.",
     rows: [
       [
         "Planning",
@@ -95,7 +95,7 @@ export const catalogs: Record<Product, Catalog> = {
     compareIntro:
       "Compare spreadsheet workflows, bank feeds and bookkeeping tools. See what to test with one month of records before you move your ledger.",
     price:
-      "$15 a year for phooey! finance and phooey! invoicer after a 30-day trial. SimpleFIN bills separately at $1.50 a month for optional bank sync.",
+      "$15 a year for phooey! finance and phooey! invoicer. Try free for 30 days without a card. SimpleFIN bills separately at $1.50 a month for optional bank sync.",
     rows: [
       [
         "Bookkeeping",
@@ -122,7 +122,8 @@ export const catalogs: Record<Product, Catalog> = {
     guideIntro: "Make an invoice, send a PDF and see who’s paid.",
     compareIntro:
       "Compare how each app delivers invoices, handles payments and follows up on overdue bills. Try a typical client job before switching.",
-    price: "Included with phooey! finance for $15 a year after a 30-day trial.",
+    price:
+      "Included with phooey! finance for $15 a year. Try free for 30 days without a card.",
     rows: [
       [
         "Invoicing",
@@ -143,26 +144,32 @@ export const catalogs: Record<Product, Catalog> = {
   },
 };
 
+export function productSignup(product: Product, portal: string) {
+  const next =
+    product === "invoicer" ? "/invoicer/" : "/cloud/account?plan=" + product;
+  return portal + "/cloud/signup?next=" + encodeURIComponent(next);
+}
+
 export function productActions(
   product: Product,
   links: ProductLinks,
   demo?: string,
 ) {
+  const portal = links.portal ?? "";
+  const signup = productSignup(product, portal);
   if (product === "budget") {
-    const login = links.budget + "/auth/login";
     return {
-      login,
-      signup: login + "?signup=1",
+      login: links.budget + "/auth/login",
+      signup,
       demo: links.budget + "/#demo/" + (demo ?? "budget"),
     };
   }
-  const portal = links.portal ?? "";
   return {
     login:
       product === "finance"
         ? portal + "/dashboard"
         : (links.invoicer || "https://invoicer.phooey.foo") + "/auth/login",
-    signup: portal + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dfinance",
+    signup,
     demo:
       product === "finance"
         ? "/dashboard-preview" + (demo ? "?view=" + demo : "")

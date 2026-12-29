@@ -174,9 +174,9 @@ describe("hosted plans", () => {
         throw Error(path);
       });
       const offer = await account("?plan=" + plan);
-      expect(offer).toContain(`name="plan" value="${plan}" required checked`);
+      expect(offer).toContain('action="/cloud/trial?plan=bundle"');
       expect(offer).toContain("30-day free trial");
-      expect(offer).toContain("$" + amount / 100 + "/year");
+      expect(offer).not.toContain('name="plan"');
       expect((await start("plan=" + plan)).status).toBe(303);
       expect(ready).toHaveBeenCalledTimes(budget ? 1 : 0);
       expect(forms).toHaveLength(1);
@@ -482,29 +482,24 @@ it("requires a paid invoice before applying a Finance upgrade and preserves the 
 });
 
 it.each(["budget", "finance", "bundle"])(
-  "waits for the web choice and starts only the submitted %s trial",
+  "offers one personal trial and maps an older %s selection to the bundle",
   async (plan) => {
     const { request, headers, account, owner } = await setup();
-    const html = await account();
-    expect(html).toContain('method="post" action="/cloud/trial"');
-    expect(html.match(/type="radio" name="plan"/g)).toHaveLength(3);
-    expect(html).not.toMatch(/name="plan"[^>]*checked/);
+    const html = await account("?plan=" + plan);
+    expect(html).toContain('method="post" action="/cloud/trial?plan=bundle"');
+    expect(html).not.toContain('name="plan"');
     expect(html).not.toContain("/cloud/checkout");
-    const preferred = plan === "budget" ? "bundle" : "budget";
-    expect(await account("?plan=" + preferred)).toContain(
-      `name="plan" value="${preferred}" required checked`,
-    );
     expect(owner().trial_until).toBe(0);
     const result = await request(app + "/cloud/trial", {
       method: "POST", headers, body: new URLSearchParams({ plan }),
     });
-    expect(result.headers.get("location")).toBe("/cloud/account?plan=" + plan);
+    expect(result.headers.get("location")).toBe("/cloud/account?plan=bundle");
     const current = owner();
-    expect(current.trial_plan).toBe(plan);
+    expect(current.trial_plan).toBe("bundle");
     expect(current.trial_until).toBeGreaterThan(0);
-    expect(current.budget_until).toBe(plan === "finance" ? 0 : current.trial_until);
-    expect(current.finance_until).toBe(plan === "budget" ? 0 : current.trial_until);
-    expect(await account()).not.toContain('class="trial-chooser"');
+    expect(current.budget_until).toBe(current.trial_until);
+    expect(current.finance_until).toBe(current.trial_until);
+    expect(await account()).not.toContain("Start my 30-day free trial");
   },
 );
 
@@ -522,12 +517,12 @@ it("requires one unambiguous web trial choice and respects product availability"
   env.SHARDED = "true";
   env.PRODUCT_ROUTES = true;
   const paused = await account("?plan=bundle");
-  expect(paused.match(/name="plan"[^>]*disabled/g)).toHaveLength(3);
+  expect(paused).toContain("New trials are temporarily paused");
   expect(paused).not.toContain("Start my 30-day free trial");
   env.SHARDED = "false";
   env.BUDGET_ORIGIN = undefined;
   const finance = await account();
-  expect(finance.match(/type="radio" name="plan"/g)).toHaveLength(1);
-  expect(finance).toContain('name="plan" value="finance" required checked');
+  expect(finance).toContain('action="/cloud/trial?plan=finance"');
+  expect(finance).not.toContain("plan=bundle");
   expect(owner().trial_until).toBe(0);
 });

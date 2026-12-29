@@ -1,6 +1,7 @@
 import { assert, now } from "../../finance/src/server/util";
 import {
   budgetSlotReady,
+  hasBudget,
   reserve,
   type Customer,
   type HostedEnv,
@@ -127,4 +128,25 @@ export async function startTrial(env: HostedEnv, c: Customer, plan: unknown) {
       .first();
     assert(existing, 409, "Your trial changed. Refresh your account.");
   }
+}
+
+// The only automatic starts are for a verified owner with a pending signup.
+// A retry must never close a checkout or expand a different existing offer.
+export async function activateSignup(env: HostedEnv, owner: Customer) {
+  if (owner.trial_plan === "bundle" && (owner.trial_until ?? 0) > now()) return true;
+  if (!eligibleForTrial(owner) || owner.checkout_id || owner.checkout_attempt) return false;
+  await startTrial(env, owner, "bundle");
+  return true;
+}
+
+// A separate login can finish the owner's pending signup, but never gets
+// the owner's session. The original work browser resumes its own destination.
+export async function activatePairedSignup(env: HostedEnv, personal: string) {
+  const owner = await env.CONTROL.prepare(
+    `SELECT c.* FROM suite_budget_logins l JOIN hosted_accounts c ON c.id=l.sponsor
+     JOIN signup_trials t ON t.customer=l.sponsor
+     WHERE l.personal=? AND l.state='active' AND t.budget_email IS NULL`,
+  ).bind(personal).first<Customer>();
+  if (!owner) return true; // Pre-rollout pairing, or already finished in the work tab.
+  return hasBudget(owner) || activateSignup(env, owner);
 }

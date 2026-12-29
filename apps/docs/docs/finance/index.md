@@ -2,7 +2,9 @@
 
 [Open Phooey Finance](https://finance.phooey.foo/) to track business transactions and maintain your ledger.
 
-[Hosted Finance](https://getfinance.phooey.foo/pricing/) costs **$15/year** and includes [Invoicer](../invoicer/index.md). Choose **Add Budget for $4/year** for a total of $19/year. New subscribers can try their selected plan for 30 days without a card.
+Sign up to open Finance and try all three apps free for 30 days. No card is required, and the trial ends without a charge.
+
+[Hosted Finance](https://getfinance.phooey.foo/pricing/) costs **$15/year** and includes [Invoicer](../invoicer/index.md). The $19/year bundle also includes [Budget](../budget/index.md).
 
 ## Set up your ledger
 

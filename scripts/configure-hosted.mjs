@@ -137,6 +137,8 @@ if (m.budgetOrigin) {
   if (!m.appOrigin || origins.has(host)) throw Error('Budget requires a separate domain and a suite app domain.');
   origins.add(host);
   gateway.vars.BUDGET_ORIGIN=host;
+  // One-time expansion of active trials. Independent of the merchant collector.
+  gateway.triggers.crons.push("2-59/5 * * * *");
   const google = await readFile(resolve(root, "apps/budget/ios/GoogleSignIn.xcconfig"), "utf8");
   const prefix = /^BUDGET_GOOGLE_CLIENT_PREFIX\s*=\s*(\d+-[a-z0-9]+)\s*$/m.exec(google)?.[1];
   if (prefix && m.budgetGoogleServerClient) {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assert, hash } from "../../finance/src/server/util";
+import { AppError, assert, hash, now } from "../../finance/src/server/util";
 import {
   hasFinance,
   canonicalOnly,
@@ -14,6 +14,7 @@ import {
   type HostedEnv,
 } from "./control";
 import { rateLimit } from "../../finance/src/server/auth";
+import { escape, form, page } from "./html";
 
 const proof = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 async function digest(value: string) {
@@ -51,6 +52,39 @@ export async function beginMobile(env: HostedEnv, req: Request) {
       : "/cloud/account";
   return redirect(target, cookie("mobile", pending, 600));
 }
+
+function reconnectFinance() {
+  return page(
+    "Return to Finance",
+    "<p>The connection to the app expired. Close this window and sign in again from Finance with the same account.</p>",
+    410,
+  );
+}
+
+export async function mobileSignupConfirmation(
+  env: HostedEnv,
+  req: Request,
+  c: Customer,
+) {
+  assert(hasFinance(c), 403, "An active workspace is required.");
+  // Setup may take longer than the native handoff. A page load must neither
+  // consume the pending request nor issue a new one without the device.
+  const token = readCookie(req, "mobile");
+  const pending =
+    token &&
+    (await env.CONTROL.prepare(
+      "SELECT 1 FROM challenges WHERE digest=? AND audience='mobile-browser' AND expires>?",
+    )
+      .bind(await hash(token), now())
+      .first());
+  if (!pending) return reconnectFinance();
+  return page(
+    "Your workspace is ready",
+    `<p class="page-lead">Continue in Finance as <strong>${escape(c.email)}</strong>.</p>` +
+      form("/cloud/mobile/authorize", "Open Finance"),
+  );
+}
+
 export async function authorizeMobile(
   env: HostedEnv,
   req: Request,
@@ -58,11 +92,18 @@ export async function authorizeMobile(
 ) {
   const slot = await workspace(env, c.id);
   assert(slot && hasFinance(c), 403, "An active workspace is required.");
-  const pending = await consume(
-    env,
-    "mobile-browser",
-    readCookie(req, "mobile"),
-  );
+  let pending: { proof: string; state: string };
+  try {
+    pending = await consume(env, "mobile-browser", readCookie(req, "mobile"));
+  } catch (error) {
+    if (
+      error instanceof AppError &&
+      error.status === 400 &&
+      req.headers.get("Accept")?.includes("text/html")
+    )
+      return reconnectFinance();
+    throw error;
+  }
   const code = await challenge(
     env,
     "mobile-token:" + pending.proof,

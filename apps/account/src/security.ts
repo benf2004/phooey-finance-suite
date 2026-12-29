@@ -20,6 +20,7 @@ import {
   portal,
   readCookie,
   redirect,
+  returningDestination,
   startIdentity,
   socialChangeResult,
   setupDestination,
@@ -326,7 +327,7 @@ export async function securityRoute(req: Request, env: HostedEnv) {
         const destination = reauth
           ? "/cloud/security"
           : login
-            ? signInDestination(JSON.parse(login.payload).destination)
+            ? returningDestination(JSON.parse(login.payload))
             : undefined;
         return browserResult(
           await afterPrimary(

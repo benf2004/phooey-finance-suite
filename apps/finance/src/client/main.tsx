@@ -311,7 +311,10 @@ function PreviewDialog({ info, close }: { info: boolean; close: () => void }) {
           <a className="button primary" href={signInUrl}>
             Sign in
           </a>
-          <a className="button secondary" href="/cloud/signup">
+          <a
+            className="button secondary"
+            href="/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dfinance"
+          >
             Start free trial
           </a>
           {info && (

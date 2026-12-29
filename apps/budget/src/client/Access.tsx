@@ -78,7 +78,7 @@ export function Landing({
             </a>
             {config?.portal && config.hosted && (
               <a className="secondary" href="/auth/login?signup=1">
-                Try Budget · $10/year
+                Try free for 30 days
               </a>
             )}
           </div>

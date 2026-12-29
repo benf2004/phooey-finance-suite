@@ -58,7 +58,10 @@ export async function budgetHandoff(req: Request, env: HostedEnv) {
     // Carry the offer in the verified sign-in destination. It must survive
     // profile setup and MFA without relying on a second, expiring nonce.
     if (signup) return redirect("/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbudget");
-    return redirect("/cloud/start?next=/cloud/budget", cookie("budget_nonce", nonce, 600));
+    // A person can switch to signup on the sign-in screen. Only an
+    // ordinary web visit may start a personal trial in that case.
+    const web = singleParam(params, "web") === "1" ? "&web=1" : "";
+    return redirect("/cloud/start?next=/cloud/budget" + web, cookie("budget_nonce", nonce, 600));
   }
   // A signup starts on Budget's offer. Ordinary sign-ins, invitations and
   // native handoffs keep their existing destinations.
@@ -210,8 +213,8 @@ export async function budgetDomain(req: Request, env: HostedEnv) {
       400,
       "Open a valid invitation.",
     );
-    // Keep the page on the Budget host. The portal needs only the nonce
-    // and whether to start at the sign-up screen.
+    // Keep the requested page and any invitation token on the Budget host.
+    // A household join uses the same unmarked handoff as native Budget.
     const next = singleParam(url.searchParams, "next");
     const signup = !invite && singleParam(url.searchParams, "signup") === "1";
     const entry = budgetPage(next) ? nonce + "." + next : nonce;
@@ -219,7 +222,7 @@ export async function budgetDomain(req: Request, env: HostedEnv) {
       portal(env) +
         "/cloud/budget?nonce=" +
         nonce +
-        (signup ? "&signup=1" : ""),
+        (signup ? "&signup=1" : invite ? "" : "&web=1"),
       cookie("budget_enter", entry, 600),
     );
     res.headers.append(

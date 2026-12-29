@@ -253,7 +253,7 @@ struct PhooeyAccount: View {
             }
             .buttonStyle(.borderedProminent).controlSize(.large).tint(Color.budgetAction)
             .disabled(busy).accessibilityHint("Creates your household and starts your free trial")
-            Text("No card required. No auto-renewal.")
+            Text("Includes Budget, Finance and Invoicer. No card required. No auto-renewal.")
                 .font(.footnote).foregroundStyle(Color.budgetMuted).multilineTextAlignment(.center)
         }
     }

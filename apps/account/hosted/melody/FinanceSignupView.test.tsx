@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, waitFor } from '@testing-library/dom'
 import { flushSync, render } from 'hono/jsx/dom'
-import { messageConfig } from 'configs'
+import { messageConfig, typeConfig } from 'configs'
 import { View } from 'pages/hooks'
 import SignUp from './SignUp'
 
 const email = 'sam@example.test'
-function setup() {
+function setup(state = 'example', locale: typeConfig.Locale = 'en') {
+  window.history.replaceState({}, '', '/identity/v1/view/authorize?step=sign_up&state=' + state + '&code_challenge=pkce')
   const root = document.getElementById('root')!
   const onSwitchView = vi.fn()
-  render(<SignUp locale='en' onSwitchView={onSwitchView} />, root)
+  render(<SignUp locale={locale} onSwitchView={onSwitchView} />, root)
   const input = (name: string) => root.querySelector<HTMLInputElement>(`[name="${name}"]`)!
   const type = (name: string, value: string) => flushSync(() => fireEvent.input(input(name), { target: { value } }))
   const submit = () => fireEvent.click(root.querySelector('button[type=submit]')!)
@@ -32,7 +33,6 @@ function setup() {
 
 beforeEach(() => {
   document.body.innerHTML = '<div id="root"></div>'
-  window.history.replaceState({}, '', '/identity/v1/view/authorize?step=sign_up&state=example&code_challenge=pkce')
   vi.stubGlobal('__initialProps', { termsLink: '/terms', privacyPolicyLink: '/privacy' })
   vi.stubGlobal('fetch', vi.fn(async (_, init) => {
     const { action } = JSON.parse(init.body)
@@ -47,6 +47,92 @@ afterEach(() => {
 })
 
 describe('Finance signup form', () => {
+  it.each([
+    { prefix: 'bundle.', offer: true, split: false, mfa: true },
+    { prefix: 'bundle-split.', offer: true, split: true, mfa: true },
+    { prefix: 'budget-invite.', offer: false, split: false, mfa: false },
+    { prefix: 'mobile-email.', offer: false, split: false, mfa: true },
+    { prefix: '', offer: false, split: false, mfa: true },
+  ])('shows only the available signup options for $prefix', async ({ prefix, offer, split, mfa }) => {
+    const { root, input, type, submit, request, send, verify, onSwitchView } = setup(prefix + 'x'.repeat(43))
+    expect(root.textContent?.includes('Budget, Finance and Invoicer free for 30 days')).toBe(offer)
+    expect(input('budgetSeparate')).toBeNull()
+    await send()
+    await verify()
+    if (split) expect(input('budgetSeparate').checked).toBe(false)
+    else expect(input('budgetSeparate')).toBeNull()
+    if (mfa) expect(input('setupMfa').checked).toBe(false)
+    else expect(input('setupMfa')).toBeNull()
+    expect(input('budgetEmail')).toBeNull()
+    type('displayName', 'Sam Lee')
+    type('password', 'Password1!')
+    type('confirmPassword', 'Password1!')
+    submit()
+    await waitFor(() => expect(onSwitchView).toHaveBeenCalledWith(View.Consent))
+    for (const i of [0, 1, 2]) {
+      expect(request(i)).not.toHaveProperty('budgetEmail')
+      expect(request(i)).not.toHaveProperty('setupMfa')
+      if (i === 2 && split) expect(request(i).budgetSeparate).toBe(false)
+      else expect(request(i)).not.toHaveProperty('budgetSeparate')
+    }
+  })
+
+  it('explains the offer and separate email option in French', async () => {
+    const { root, send, verify } = setup('bundle-split.' + 'x'.repeat(43), 'fr')
+    expect(root.textContent).toContain('30 jours d’essai gratuit')
+    await send()
+    await verify()
+    expect(root.textContent).toContain('Utiliser une autre adresse pour Budget')
+  })
+
+  it('requires a distinct Budget email only when selected and submits it once with the profile', async () => {
+    const { root, input, type, submit, request, send, verify, onSwitchView } = setup('bundle-split.' + 'x'.repeat(43))
+    await send()
+    await verify()
+    type('displayName', 'Sam Lee')
+    type('password', 'Password1!')
+    type('confirmPassword', 'Password1!')
+    flushSync(() => fireEvent.click(input('budgetSeparate')))
+    expect(input('budgetEmail').getAttribute('aria-required')).toBe('true')
+    for (const value of ['', 'incorrect', 'test@example', ' SAM@example.test ']) {
+      type('budgetEmail', value)
+      submit()
+      await waitFor(() => expect(input('budgetEmail').getAttribute('aria-invalid')).toBe('true'))
+      expect(document.activeElement).toBe(input('budgetEmail'))
+      expect(fetch).toHaveBeenCalledTimes(2)
+    }
+    expect(root.querySelector('#error-budgetEmail')?.textContent).toContain('different email')
+    type('budgetEmail', ' personal@example.test ')
+    flushSync(() => fireEvent.click(input('setupMfa')))
+    let finish!: (response: Response) => void
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    submit()
+    await waitFor(() => expect(input('budgetEmail').disabled).toBe(true))
+    expect(input('budgetSeparate').disabled).toBe(true)
+    expect(request(2)).toMatchObject({ email, budgetSeparate: true, budgetEmail: 'personal@example.test', setupMfa: true })
+    finish(Response.json({ nextPage: View.Consent }))
+    await waitFor(() => expect(onSwitchView).toHaveBeenCalledWith(View.Consent))
+  })
+
+  it('clears the optional address on deselection and when changing the main email', async () => {
+    const { input, type, click, send, verify } = setup('bundle-split.' + 'x'.repeat(43))
+    await send()
+    await verify()
+    const toggle = () => flushSync(() => fireEvent.click(input('budgetSeparate')))
+    toggle()
+    type('budgetEmail', 'personal@example.test')
+    toggle()
+    expect(input('budgetEmail')).toBeNull()
+    toggle()
+    expect(input('budgetEmail').value).toBe('')
+    type('budgetEmail', 'personal@example.test')
+    click('Change email')
+    await send('other@example.test')
+    await verify()
+    expect(input('budgetSeparate').checked).toBe(false)
+    expect(input('budgetEmail')).toBeNull()
+  })
+
   it('asks only for email before sending and directs a typo back to the field', async () => {
     const { root, onSwitchView, input, type, submit, click } = setup()
     expect(root.querySelectorAll('input')).toHaveLength(1)

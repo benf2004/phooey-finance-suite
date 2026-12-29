@@ -653,7 +653,7 @@ describe("subscriber workspace", () => {
       const signup = await (await request(app + "/cloud/account?plan=bundle", { headers })).text();
       expect(signup).toContain("30-day free trial");
       expect(signup).toContain("without a card");
-      expect(signup).toContain("$19/year");
+      expect(signup).toContain('action="/cloud/trial?plan=bundle"');
       expect((await start()).status).toBe(503);
       expect(forms).toHaveLength(0);
       unitAmount = 1900;

@@ -26,6 +26,11 @@ function host() {
   f.env.BUDGET_INVITES = "true";
   f.env.BUDGET_ORIGIN = "https://budget.example.test";
   f.env.MELODY_CLIENT = "test";
+  f.db.raw.exec(`
+    INSERT INTO workspaces VALUES('mybudget','https://slot2.example.test',NULL);
+    INSERT INTO budget_households(id,binding,state) VALUES('mybudget','BUDGET_DB_mybudget','ready');
+  `);
+  f.env.BUDGET = { fetch: async () => new Response(null, { status: 204 }) } as unknown as Fetcher;
   const messages: any[] = [];
   let address = "personal@example.test",
     verified = true,
@@ -58,8 +63,8 @@ function host() {
     },
   } as Fetcher;
   async function profile(plan: string) {
-    const initial = await f.request(app + "/cloud/signup?next=" +
-      encodeURIComponent("/cloud/account?plan=" + plan));
+    const next = plan === "invoicer" ? "/invoicer/" : "/cloud/account?plan=" + plan;
+    const initial = await f.request(app + "/cloud/signup" + (plan ? "?next=" + encodeURIComponent(next) : ""));
     expect(initial.status).toBe(303);
     const state = new URL(initial.headers.get("Location")!).searchParams.get(
       "state",
@@ -84,7 +89,7 @@ function host() {
   }
   async function signup() {
     const { html, confirm, proof } = await profile("bundle");
-    expect(html).toContain("Finance, Invoicer and Budget · $19/year");
+    expect(html).toContain("Try Budget, Finance and Invoicer free for 30 days.");
     expect(html).toContain(
       'name="budgetSeparate" id="budget-separate" aria-label="Use a different login for Budget">',
     );
@@ -95,7 +100,7 @@ function host() {
       'role="tooltip">Use your personal email for Budget instead of your work email.',
     );
     expect(html).not.toContain("Choose your sign-ins");
-    expect(html).toContain("<label>Business name<input");
+    expect(html).not.toContain('name="businessName"');
     expect(html).not.toContain("Business name (optional)");
     expect(html).toContain(
       'Budget email <span class="signup-required" aria-hidden="true">*</span>',
@@ -115,7 +120,11 @@ function host() {
       budgetEmail: address,
     });
     expect(done.status).toBe(303);
-    expect(done.headers.get("Location")).toContain(path + "/manage?sent=1");
+    expect(done.headers.get("Location")).toBe(app + "/cloud/signup/continue");
+    const waiting = await f.request(app + "/cloud/signup/continue", {
+      headers: { Cookie: cookie(done, "session") },
+    });
+    expect(waiting.headers.get("Location")).toContain(path + "/manage?sent=1");
     expect(messages).toHaveLength(1);
     expect(messages[0].to).toBe(address);
     return { work: cookie(done, "session"), link: messages[0].url };
@@ -156,22 +165,33 @@ function host() {
 }
 describe("optional signup invitation", () => {
   it.each([
-    ["budget", "Budget · $10/year"],
-    ["finance", "Finance with Invoicer · $15/year"],
-    ["bundle", "Finance, Invoicer and Budget · $19/year"],
-  ])("keeps the %s offer from verified signup through checkout selection", async (plan, label) => {
+    ["", "https://budget.example.test/auth/login"],
+    ["budget", "https://budget.example.test/auth/login"],
+    ["finance", "/cloud/open"],
+    ["invoicer", "/invoicer/"],
+    ["bundle", "https://budget.example.test/auth/login"],
+  ])("starts one bundle trial and opens the requested product for %s", async (plan, destination) => {
     const f = host();
     const { html, confirm } = await f.profile(plan);
-    expect(html).toContain(label + " after a 30-day free trial. No card required.");
-    expect(html.includes('name="budgetSeparate"')).toBe(plan === "bundle");
-    expect(html.includes('name="businessName"')).toBe(plan !== "budget");
+    expect(html).toContain("Try Budget, Finance and Invoicer free for 30 days.");
+    expect(html).toContain('name="budgetSeparate"');
+    expect(html.includes('name="businessName"')).toBe(["finance","invoicer"].includes(plan));
     const done = await confirm();
-    const destination = app + "/cloud/account?plan=" + plan;
-    expect(done.headers.get("Location")).toBe(destination);
-    const account = await f.request(destination, {
-      headers: { Cookie: cookie(done, "session") },
-    });
-    expect(await account.text()).toContain(`name="plan" value="${plan}" required checked`);
+    expect(done.headers.get("Location")).toBe(app + "/cloud/signup/continue");
+    const headers = { Cookie: cookie(done, "session") };
+    const start = now();
+    const response = await f.request(done.headers.get("Location")!, { headers });
+    expect(response.headers.get("Location")).toBe(destination);
+    const trial = () => f.db.raw.prepare("SELECT * FROM product_trials").all();
+    expect(trial()).toHaveLength(1);
+    expect(trial()[0].plan).toBe("bundle");
+    expect(Number(trial()[0].started)).toBeGreaterThanOrEqual(start);
+    expect(Number(trial()[0].deadline) - Number(trial()[0].started)).toBe(30 * 86400);
+    const before = trial();
+    await f.request(done.headers.get("Location")!, { headers });
+    expect(trial()).toEqual(before);
+    const account = await f.request(app + "/cloud/account", { headers });
+    expect(await account.text()).not.toContain('name="plan"');
   });
 
   it("leaves ordinary signup unchanged when unchecked; does not send mail", async () => {
@@ -219,6 +239,59 @@ describe("optional signup invitation", () => {
     ).toBe(1);
     expect((await f.request(link)).status).toBe(410);
   });
+  it("retries a temporary Budget outage with only the invited login and starts one trial for the sponsor", async () => {
+    const f = host();
+    const { link, work } = await f.invited();
+    const manage = app + path + "/manage?status=1";
+    const status = (Cookie: string) =>
+      f.request(manage, { headers: { Cookie } });
+    expect((await status("")).status).toBe(401);
+    expect(await (await status(work)).json()).toEqual({ ready: false });
+
+    const budget = f.env.BUDGET;
+    f.env.BUDGET = {
+      fetch: async () => new Response(null, { status: 503 }),
+    } as unknown as Fetcher;
+    const accepted = await f.open(link);
+    const retry = "/cloud/signup/continue/budget";
+    expect(accepted.headers.get("Location")).toBe(retry);
+    expect(cookie(accepted, "session")).toBe("");
+    const personal = cookie(accepted, "budget_portal");
+    expect(personal).toMatch(/budget_portal=.+/);
+    expect((await status(personal)).status).toBe(401);
+    expect(await (await status(work)).json()).toEqual({ ready: true });
+    expect((await f.request(link)).status).toBe(410);
+
+    const resume = (Cookie: string) =>
+      f.request(app + retry, { headers: { Cookie } });
+    expect((await resume(work)).status).toBe(401);
+    const waiting = await resume(personal);
+    expect(waiting.status).toBe(503);
+    expect(await waiting.text()).toContain(`href="${retry}">Try again`);
+    const trials = () => f.db.raw.prepare("SELECT * FROM product_trials").all();
+    expect(trials()).toHaveLength(0);
+
+    f.env.BUDGET = budget;
+    const resumed = await resume(personal);
+    expect(resumed.headers.get("Location")).toBe(
+      f.env.BUDGET_ORIGIN + "/auth/login",
+    );
+    expect(cookie(resumed, "session")).toBe("");
+    const pair = f.db.raw
+      .prepare("SELECT sponsor FROM suite_budget_logins")
+      .get()!;
+    const current = trials();
+    expect(current).toMatchObject([{ customer: pair.sponsor, plan: "bundle" }]);
+    expect(Number(current[0].deadline) - Number(current[0].started)).toBe(
+      30 * 86400,
+    );
+    await resume(personal);
+    await f.request(app + "/cloud/signup/continue", {
+      headers: { Cookie: work },
+    });
+    expect(trials()).toEqual(current);
+    expect(f.messages).toHaveLength(1);
+  });
   it.each(["Google", "Apple"] as const)(
     "accepts the verified %s stable identity",
     async (provider) => {
@@ -235,6 +308,19 @@ describe("optional signup invitation", () => {
       expect(user?.subject).toContain("stable-provider-id");
     },
   );
+  it("keeps an expired verification attempt on the invitation instead of starting a personal trial", async () => {
+    const f = host();
+    const { link } = await f.invited();
+    const token = cookie(await f.request(link), "budget_invite");
+    const started = await f.request(app + path, post({}, token));
+    const state = new URL(started.headers.get("Location")!).searchParams.get("state");
+    expect(state).toMatch(/^budget-invite\./);
+    const retry = await f.request(app + "/cloud/signup", {
+      headers: { Cookie: token + "; " + cookie(started, "signup_plan") },
+    });
+    expect(retry.headers.get("Location")).toBe(path);
+    expect(f.db.raw.prepare("SELECT * FROM product_trials").all()).toEqual([]);
+  });
   it("does not bind wrong or unverified identity", async () => {
     const f = host();
     const { link } = await f.invited();
@@ -249,6 +335,47 @@ describe("optional signup invitation", () => {
     expect(
       f.db.raw.prepare("SELECT count(*) n FROM suite_budget_invites").get()?.n,
     ).toBe(1);
+  });
+  it("returns a stale sponsor to the invitation after signing in again", async () => {
+    const f = host();
+    const { work } = await f.invited();
+    const manager = path + "/manage";
+    const reauth = "/cloud/security/reauth?next=" + manager;
+    const flow = String(
+      f.db.raw.prepare("SELECT digest FROM suite_budget_invites").get()!.digest,
+    );
+    f.db.raw
+      .prepare("UPDATE sessions SET expires=? WHERE digest=?")
+      .run(now() + 86400 - 601, await hash(work.split("=")[1]));
+    for (const action of ["resend", "cancel", "change"]) {
+      const blocked = await f.request(
+        app + manager,
+        post({ action, flow, email: "next@example.test" }, work),
+      );
+      expect(blocked.status).toBe(403);
+      expect(await blocked.text()).toContain(`href="${reauth}">Sign in again`);
+    }
+    expect(f.messages).toHaveLength(1);
+    const login = await f.request(app + reauth, { headers: { Cookie: work } });
+    const state = new URL(login.headers.get("Location")!).searchParams.get(
+      "state",
+    );
+    const signedIn = await f.request(
+      app + "/cloud/callback?code=work&state=" + state,
+      {
+        headers: { Cookie: work + "; " + cookie(login, "login") },
+      },
+    );
+    expect(signedIn.headers.get("Location")).toBe(app + manager);
+    const fresh = cookie(signedIn, "session");
+    const page = await f.request(app + manager, { headers: { Cookie: fresh } });
+    expect(await page.text()).toContain(`name="flow" value="${flow}"`);
+    const resent = await f.request(
+      app + manager,
+      post({ action: "resend", flow }, fresh),
+    );
+    expect(resent.headers.get("Location")).toBe(manager + "?sent=1");
+    expect(f.messages).toHaveLength(2);
   });
   it("rotates old invitation on change, revokes on cancel, never allocates while pending", async () => {
     const f = host();
@@ -280,7 +407,10 @@ describe("optional signup invitation", () => {
       app + path + "/manage",
       post({ action: "cancel", flow: String(invite.digest) }, work),
     );
-    expect(cancel.status).toBe(303);
+    expect(cancel.headers.get("Location")).toBe("/cloud/signup/continue");
+    const complete = await f.request(app + "/cloud/signup/continue", { headers: { Cookie: work } });
+    expect(complete.headers.get("Location")).toBe(f.env.BUDGET_ORIGIN + "/auth/login");
+    expect(f.db.raw.prepare("SELECT plan FROM product_trials").get()?.plan).toBe("bundle");
     expect((await f.request(f.messages[1].url)).status).toBe(410);
   });
   it("does not use a passwordless ceremony to bypass the invitation's verified-email proof", async () => {
@@ -401,16 +531,8 @@ describe("accepted Budget email change", () => {
         "SELECT subject,email,security_version FROM customers WHERE id=?",
       )
       .get(ids.personal)!;
-    f.db.raw
-      .prepare(
-        "INSERT INTO workspaces VALUES('mybudget','https://slot2.example.test',?)",
-      )
-      .run(ids.sponsor);
-    f.db.raw
-      .prepare(
-        "INSERT INTO budget_households(id,owner,binding,state) VALUES('mybudget',?,'BUDGET_DB_mybudget','active')",
-      )
-      .run(ids.personal);
+    expect(f.db.raw.prepare("SELECT owner FROM workspaces WHERE id='mybudget'").get()?.owner).toBe(ids.sponsor);
+    f.db.raw.prepare("UPDATE budget_households SET owner=?,state='active' WHERE id='mybudget'").run(ids.personal);
     f.db.raw
       .prepare("UPDATE customers SET paid_until=? WHERE id=?")
       .run(now() + 86400, ids.sponsor);

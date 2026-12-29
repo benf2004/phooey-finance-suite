@@ -8,7 +8,7 @@ Use the [shared product runbook](shared-products-runbook.md) for new capacity an
 
 ## Product plans
 
-Each marketing origin serves its own `/pricing/` page. Each page compares its base plan with the three-app bundle. Invoicer comes with Finance. Budget uses its own signup flow. Finance and the bundle link to account signup with the selected plan. Verify all three handoffs with the configured origins before rollout.
+Each marketing origin serves its own `/pricing/` page. Each page compares its base plan with the three-app bundle. Invoicer comes with Finance. New hosted customers can try all three apps free for 30 days without a card. The signup link determines which app opens first. General signup opens Budget. A paid plan starts only after a separate purchase.
 
 Use the existing private resource manifest and keep the corresponding launch provider inputs in sync. Set distinct fixed USD prices with an interval of one year. The gateway checks the selected price before opening Checkout. A missing standalone ID disables that checkout. Keep prior bundle IDs in `previousStripePrices` for renewal and cancellation events.
 
@@ -149,7 +149,22 @@ Point the Stripe webhook at `https://finance.phooey.foo/cloud/webhook` for check
 
 Apply CONTROL migration `0023_checkout_holds.sql` before updating Workers. For installations with a cloud reserve, deploy the private [capacity Worker](shared-products-runbook.md#automatic-workspace-refill) before the portal that calls it. Regenerate hosted configs from the verified manifest and deploy Budget with the `/ready/*` Worker route before the account gateway. Keep the expiry webhook enabled. The portal’s scheduled job also checks older holds against Stripe in batches of ten. Never clear an existing owner to free a slot.
 
-In staging, follow the Budget trial link through verification, optional second-factor setup and Stripe Checkout. Confirm the $10 annual price, a 30-day trial without a card, and an active household on return. Test cancellation, expired login, lost webhook delivery and concurrent signup. An eligible Finance trial owner can open `/cloud/account?plan=budget` and choose **Switch my trial to Budget**. Verify that Stripe updates the existing item, retains the trial deadline and ends Finance and Invoicer access. Paid Finance subscriptions retain the separate bundle upgrade path.
+In staging, start from each product and from general signup. Test email and social verification, optional two-factor setup and a separate Budget login. Verify that the intended app opens without visiting settings or Checkout. Check the same end date from a second device. Verify that joining a shared household preserves eligibility for a later trial. Test interrupted setup, expired login and concurrent signup. Paid Finance subscriptions retain the separate bundle upgrade path.
+
+### Upgrading active trials
+
+1. Before an authorized release, check capacity for the apps each trial lacks. On sharded storage, count missing cells by product and compare them with `shard_headroom`. Leave space for new signups. Existing workspace assignments stay in place, including any cells reserved before a failed readiness check.
+2. Back up CONTROL and pause new signups during the cutover using the existing maintenance switch. Let in-flight signup requests finish. After the Budget handoff repair, apply `0035_bundle_trial_upgrades.sql` and `0036_signup_trials.sql` in order. The first takes a one-time snapshot of eligible active trials on web and mobile. The second tracks unfinished signups.
+3. Regenerate the hosted configuration from the verified manifest. Release the updated pinned Melody overlay and Account gateway together before reopening signups. Check that the Budget-enabled portal has the `2-59/5 * * * *` schedule. It processes up to ten trials every five minutes, prioritizing the nearest deadlines among untried accounts. Each upgrade keeps the original workspace, start date and deadline. Existing access continues during a capacity shortage, a pending purchase or a failed probe.
+4. Monitor the `bundle_trial_upgrades` event and the counts below. Investigate repeated retries promptly. Check capacity, the private Budget readiness route and pending purchases. Skipped rows reflect changes in eligibility, ownership or terms. Expired rows stay expired. A successful upgrade never starts a subscription.
+
+```sql
+SELECT status, count(*) AS trials, max(attempts) AS most_attempts,
+       min(deadline) AS earliest_deadline
+FROM bundle_trial_upgrades GROUP BY status;
+```
+
+After all queues drain, a later release can remove this one schedule from `scripts/configure-hosted.mjs` and its handler from the Account gateway. Regenerate the hosted configuration and verify that the merchant and regular maintenance schedules remain intact. Keep the migration history and completed trial dates in place.
 
 ## Release rehearsal
 

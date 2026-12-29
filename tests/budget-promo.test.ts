@@ -89,11 +89,10 @@ it("serves only public Budget assets on the promo domain without cookies or app 
   ])
     expect(html).toContain(link);
   const links = Array.from(html.matchAll(/href="([^"]+)"/g), (m) => m[1]);
-  expect(
-    links.filter((href) => href === budget + "/auth/login?signup=1"),
-  ).toHaveLength(3);
-  expect(html).not.toContain(app + "/cloud/signup");
-  expect(html).not.toMatch(/\$19|all three apps|Add Budget/);
+  const signup = app + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbudget";
+  expect(links.filter((href) => href === signup)).toHaveLength(3);
+  expect(html).toContain("30 days free with all three apps");
+  expect(html).toContain("Your trial ends without a charge.");
   expect(html).not.toContain("{{");
   expect(html).not.toContain("source.tar.gz");
   expect(html).not.toMatch(/<script|<iframe|<form|\son\w+=/i);
@@ -105,12 +104,13 @@ it("serves only public Budget assets on the promo domain without cookies or app 
     expect(body).toContain("Budget pricing");
     expect(body).toContain("<b>$10</b>");
     expect(body).toContain("<b>$19</b>");
-    expect(body).toContain(app + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbundle");
+    expect(body).toContain(signup);
+    expect(body.match(/\/cloud\/signup/g)).toHaveLength(1);
     expect(body).toContain("Budget + Finance + Invoicer");
     expect(body.match(/Automatic bank sync via /g)).toHaveLength(2);
     expect(body).toContain("+$1.50/month");
     expect(body).toContain("https://docs.phooey.foo/budget/mcp/");
-    expect(body).toContain(budget + "/auth/login?signup=1");
+    expect(body).toContain("Budget, Finance and Invoicer free for 30 days");
     expect(body).not.toMatch(/\$15|\{\{|<script|<form/);
   }
   expect((await request(promo + "/pricing/", {method:"POST"})).status).toBe(405);
@@ -223,7 +223,7 @@ it("serves linked guides and comparisons only on the public Budget host", async 
       expect(footer).toContain('href="' + target + '"');
     if (paths.includes(path)) {
       expect(html).toContain('rel="canonical" href="' + promo + path + '"');
-      expect(html).toContain(env.BUDGET_ORIGIN + "/auth/login?signup=1");
+      expect(html).toContain(app + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbudget");
       expect(html.match(/<h1>/g)).toHaveLength(1);
       titles.add(html.match(/<title>(.+?)<\/title>/)![1]);
       if (path.startsWith("/features/") && path !== "/features/") {

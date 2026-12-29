@@ -117,20 +117,25 @@ try {
     await expect(page.locator(featured)).toHaveText(summary);
     if (name === "budget") {
       await expect(page.locator("#pricing .price")).toHaveText("$10 a year");
-      assert.doesNotMatch(html, /\$19|all three apps|Add Budget/);
+      await expect(page.locator(".intro small")).toContainText("all three apps");
     }
     if (name === "finance") {
       const add = page.getByRole("link", { name: "Add Budget for $4/year" });
-      await expect(add).toHaveAttribute("href", "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbundle");
+      await expect(add).toHaveAttribute("href", "/pricing/#budget");
     }
     if (name === "finance" || name === "invoicer")
       await expect(page.locator("#pricing .price")).toHaveText("$15 a year");
     if (name === "invoicer") {
       await expect(page.locator("#pricing h2")).toHaveText("Included with Finance");
-      await expect(page.locator("#pricing .button")).toHaveAttribute("href", "https://getfinance.phooey.foo/pricing/");
-      assert.doesNotMatch(html, /cloud\/signup/);
     }
+    const trial = page.locator('a[href*="/cloud/signup"]');
+    await expect(trial).toHaveCount(pricing ? 1 : 3);
+    const target = productName === "invoicer" ? "/invoicer/" : "/cloud/account?plan=" + productName;
+    for (const link of await trial.all())
+      await expect(link).toHaveAttribute("href", new RegExp("/cloud/signup\\?next=" + encodeURIComponent(target) + "$"));
     if (pricing) {
+      await expect(page.locator(".pricing-intro .button")).toBeVisible();
+      await expect(page.locator(".pricing-intro")).toContainText("Budget, Finance and Invoicer free for 30 days");
       const base = productName === "budget" ? "budget" : "finance";
       const plans = page.locator(".plan");
       await expect(plans).toHaveCount(2);
@@ -145,7 +150,6 @@ try {
         await expect(sync).toBeVisible();
         await expect(sync).toContainText("+$1.50/month (billed separately)");
         await expect(sync.getByRole("link")).toHaveAttribute("href", "https://beta-bridge.simplefin.org/");
-        await expect(plan.locator(".plan-action")).toBeVisible();
       }
       for (const product of ["Budget", "Finance", "Invoicer"])
         if (product.toLowerCase() !== productName)

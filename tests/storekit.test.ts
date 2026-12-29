@@ -52,7 +52,7 @@ async function setup() {
   return { ...f, current, web, cookie, mobile };
 }
 it.each(["finance", "budget"] as const)(
-  "shares the %s trial across web and native without a Stripe checkout",
+  "starts one bundle from %s and shares the same deadline across web and native",
   async (plan) => {
     const { current, web, mobile, db, env } = await setup();
     env.STOREKIT_ENVIRONMENT = "Production";
@@ -69,8 +69,18 @@ it.each(["finance", "budget"] as const)(
     expect(result.status).toBe(plan === "finance" ? 303 : 200);
     const end = current().trial_until!;
     expect(end).toBeGreaterThanOrEqual(start + 30 * 86400);
-    expect(current().budget_until).toBe(plan === "budget" ? end : 0);
-    expect(current().finance_until).toBe(plan === "finance" ? end : 0);
+    expect(current()).toMatchObject({
+      budget_until: end,
+      finance_until: end,
+      trial_plan: "bundle",
+    });
+    expect(await (await mobile("status")).json()).toMatchObject({
+      trialPlan: "bundle",
+      trialUntil: end,
+      eligible: false,
+      canExpand: false,
+    });
+    expect((await mobile("start")).status).toBe(200);
     expect((await web("/cloud/trial?plan=bundle")).status).toBe(303);
     expect((await mobile("expand")).status).toBe(200);
     expect(current()).toMatchObject({
@@ -91,6 +101,34 @@ it.each(["finance", "budget"] as const)(
     expect((await mobile("start")).status).toBe(409);
   },
 );
+it("keeps the remaining days when an older app expands a Budget trial", async () => {
+  const { db, mobile, current } = await setup();
+  const deadline = now() + 6 * 86400;
+  db.raw.prepare(
+    "INSERT INTO product_trials(customer,plan,started,deadline) VALUES('owner','budget',?,?)",
+  ).run(deadline - 30 * 86400, deadline);
+  expect(await (await mobile("status")).json()).toMatchObject({
+    trialPlan: "budget", trialUntil: deadline, canExpand: true,
+  });
+  expect(current().finance_until).toBe(0);
+  expect(await (await mobile("expand")).json()).toMatchObject({
+    trialPlan: "bundle", trialUntil: deadline, canExpand: false,
+  });
+  expect(current()).toMatchObject({ budget_until: deadline, finance_until: deadline });
+});
+
+it("can retry a native trial after Budget is available again", async () => {
+  const { current, env, mobile } = await setup();
+  const service = env.BUDGET;
+  env.BUDGET = undefined;
+  expect((await mobile("start")).status).toBe(503);
+  expect(current().trial_until).toBe(0);
+  env.BUDGET = service;
+  expect(await (await mobile("start")).json()).toMatchObject({
+    trialPlan: "bundle", eligible: false,
+  });
+});
+
 it("keeps a trial unused when capacity checks fail", async () => {
   const { current, env } = await setup();
   env.BUDGET = undefined;
@@ -417,7 +455,7 @@ it("retires an abandoned Stripe checkout before starting a Phooey trial", async 
     });
   expect((await mobile("start")).status).toBe(200);
   expect(provider).toHaveBeenCalledTimes(2);
-  expect(current()).toMatchObject({ checkout_id: null, trial_plan: "budget" });
+  expect(current()).toMatchObject({ checkout_id: null, trial_plan: "bundle" });
 });
 
 it("offers one Phooey trial outside the sandbox and keeps purchases restricted", async () => {
@@ -455,21 +493,21 @@ it("offers one Phooey trial outside the sandbox and keeps purchases restricted",
   await expect(
     preparePurchase(env, current(), "foo.phooey.budget.annual"),
   ).rejects.toThrow("unavailable");
-  expect(await view()).toContain('name="plan" value="budget" required checked');
+  expect(await view()).toContain('action="/cloud/trial?plan=bundle"');
   env.STOREKIT_SANDBOX_CUSTOMERS = "first, owner";
   expect(await (await mobile("status")).json()).toMatchObject({
     storeKitEnabled: true,
     canBuy: true,
     eligible: true,
   });
-  expect(await view()).toContain('name="plan" value="budget" required checked');
+  expect(await view()).toContain('action="/cloud/trial?plan=bundle"');
   expect((await web("/cloud/checkout?plan=budget")).status).toBe(409);
   env.STOREKIT_SANDBOX_CUSTOMERS = "";
   expect((await mobile("start")).status).toBe(200);
   const deadline = current().trial_until!;
   expect(deadline).toBeGreaterThanOrEqual(now() + 30 * 86400 - 2);
   expect(await (await mobile("status")).json()).toMatchObject({
-    eligible: false, canExpand: true, canBuy: false, storeKitEnabled: false,
+    trialPlan: "bundle", eligible: false, canExpand: false, canBuy: false, storeKitEnabled: false,
   });
   expect((await web("/cloud/trial?plan=bundle")).status).toBe(303);
   expect((await mobile("expand")).status).toBe(200);

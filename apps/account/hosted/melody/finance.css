@@ -314,7 +314,7 @@
   font-size: 15px;
   padding-block: 8px;
 }
-.finance-signup .signup-mfa {
+.finance-signup .signup-option {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -326,7 +326,7 @@
   background: var(--canvas);
   cursor: pointer;
 }
-.finance-signup .signup-mfa input {
+.finance-signup .signup-option input {
   flex: none;
   width: 16px;
   height: 16px;
@@ -336,7 +336,7 @@
   accent-color: var(--brand);
   cursor: pointer;
 }
-.finance-signup .signup-mfa input:focus-visible {
+.finance-signup .signup-option input:focus-visible {
   outline-offset: 3px;
 }
 .finance-signup .finance-hint,

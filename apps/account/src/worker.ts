@@ -54,6 +54,7 @@ import {
 } from "./control";
 import { beginMobile, authorizeMobile, exchangeMobile } from "./mobile";
 import { resourceResponse } from "./marketing/pages";
+import { productSignup } from "./marketing/catalog";
 import { productFooter } from "./marketing/footer";
 import {budgetPromo} from "./budget-promo";
 import {budgetDomain, budgetHandoff} from "./budget-domain";
@@ -63,6 +64,9 @@ import { socialProviders, startSocial, finishSocial } from "./social";
 import { nativeProfile } from "./native-account";
 import { appleNotice,refreshApple } from "./storekit";
 import { startTrial } from "./trials";
+import { runTrialUpgrades, trialUpgradeCron } from "./trial-upgrades";
+import { existingSignup, signupContinuation, signupProduct } from "./signup-destination";
+import { continueSignup, retryPersonalSignup } from "./signup-activation";
 import { addBudget, checkout, billingPortal, webhook, refreshCheckout, refreshHeldCheckouts, switchTrial } from "./billing";
 import { accountPage, accountUpdate, saveHostedName } from "./account";
 import { finishSignup, signupBody } from "./signup";
@@ -112,20 +116,17 @@ function productLinks(env: HostedEnv) {
   };
 }
 
-function suiteOffer(env: HostedEnv, response: Response) {
+function suiteOffer(env: HostedEnv, response: Response, product: "finance" | "invoicer") {
   if (!response.headers.get("content-type")?.includes("text/html")) return response;
   const links = new HTMLRewriter()
-    .on('a[href="https://getfinance.phooey.foo/pricing/"]', {
-      element(el) { el.setAttribute("href", marketing(env) + "/pricing/"); },
-    })
     .on('.price-page a[href="https://getfinance.phooey.foo/"]', {
       element(el) { el.setAttribute("href", marketing(env) + "/"); },
     })
     .on('.price-page a[href="https://getinvoicer.phooey.foo/"]', {
       element(el) { el.setAttribute("href", (env.INVOICER_MARKETING_ORIGIN ?? "https://getinvoicer.phooey.foo") + "/"); },
     })
-    .on('a[href="/cloud/signup"], [data-plan="finance"] .plan-action', {
-      element(el) { el.setAttribute("href", portal(env) + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dfinance"); },
+    .on('a[href*="/cloud/signup"]', {
+      element(el) { el.setAttribute("href", productSignup(product, portal(env))); },
     });
   links.on("footer[data-directory]", {
     element(el) {
@@ -146,9 +147,6 @@ function suiteOffer(env: HostedEnv, response: Response) {
     .on('.price-page a[href="https://getbudget.phooey.foo/"]', {
       element(el) { el.setAttribute("href", href); },
     })
-    .on("a.budget-option", {
-      element(el) { el.setAttribute("href", portal(env) + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dbundle"); },
-    })
     .on(".preview-links", {
       element(el) { el.append(` You can also <a href="${escape(env.BUDGET_ORIGIN!)}/#demo/budget">open a sample budget</a>.`, { html: true }); },
     })
@@ -160,7 +158,7 @@ async function marketingPage(env: HostedEnv, req: Request) {
   if (!res.headers.get("content-type")?.includes("text/html")) return res;
   return new HTMLRewriter().on('a[href="/dashboard"]', {
     element(link) { link.setAttribute("href", portal(env) + "/dashboard"); },
-  }).transform(suiteOffer(env, res));
+  }).transform(suiteOffer(env, res, "finance"));
 }
 async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
   const url = new URL(req.url),
@@ -202,11 +200,11 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     return redirect((env.INVOICER_MARKETING_ORIGIN ?? "https://getinvoicer.phooey.foo") + "/demo/");
   if (isPortal && env.INVOICER_MARKETING_ORIGIN === url.origin) {
     if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", {status:405});
-    if (p === "/") return suiteOffer(env, await env.ASSETS.fetch(new Request(new URL("/business/invoicer/",url),req)));
+    if (p === "/") return suiteOffer(env, await env.ASSETS.fetch(new Request(new URL("/business/invoicer/",url),req)), "invoicer");
     if (p === "/demo" || p === "/demo/index.html") return redirect("/demo/");
     if (p === "/demo/") return env.ASSETS.fetch(new Request(new URL("/business/invoicer/demo/", url), { method: req.method }));
     if (/^\/(?:business\/)?pricing(?:\/index\.html)?\/?$/.test(p))
-      return suiteOffer(env, await env.ASSETS.fetch(new Request(new URL("/business/invoicer/pricing/", url), { method: req.method })));
+      return suiteOffer(env, await env.ASSETS.fetch(new Request(new URL("/business/invoicer/pricing/", url), { method: req.method })), "invoicer");
     if (p.startsWith("/business/")) return env.ASSETS.fetch(req);
     return new Response("Not found",{status:404});
   }
@@ -281,8 +279,10 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
         const next = url.searchParams.get("next");
         if (p === "/cloud/account" && isPlan(plan))
           return redirect(portal(env) + p + "?plan=" + plan);
-        if ((p === "/cloud/start" || p === "/cloud/signup") && next?.startsWith("/cloud/account?plan=") && signInDestination(next) === next)
+        if ((p === "/cloud/start" || p === "/cloud/signup") && (next?.startsWith("/cloud/account?plan=") || next === "/invoicer/") && signInDestination(next) === next)
           return redirect(portal(env) + p + "?next=" + encodeURIComponent(next));
+        if (p === "/cloud/signup" && !next && env.BUDGET_ORIGIN)
+          return redirect(productSignup("finance", portal(env)));
         return redirect(portal(env) + p);
       }
       return new Response("Not found", { status: 404 });
@@ -310,11 +310,15 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       const resetIdentity = "X-Finance-Reset-Auth-Id";
       forwarded.headers.delete(resetIdentity);
       const res = await env.MELODY.fetch(forwarded);
-      if (signup?.setupMfa && res.ok) {
+      if (signup && res.ok && (signup.setupMfa || signup.offered)) {
+        const changes = {
+          ...(signup.setupMfa ? { setupMfa: true } : {}),
+          ...(signup.offered ? { showSignupProfile: false, separateEmail: signup.separateEmail } : {}),
+        };
         await env.CONTROL.prepare(
-          `UPDATE challenges SET payload=json_set(payload,'$.setupMfa',json('true'))
+          `UPDATE challenges SET payload=json_patch(payload,?)
            WHERE digest=? AND audience='melody' AND expires>?`,
-        ).bind(signup.digest, now()).run();
+        ).bind(JSON.stringify(changes), signup.digest, now()).run();
       }
       // Apple sends the browser back here by POST, even when the user cancels.
       // Never use the posted state to select a destination or modify an account.
@@ -421,6 +425,10 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
   const productSignOut = p === "/api/logout" || (!isPortal && p === "/invoicer/auth/logout");
   if (productSignOut && !dashboard) return productLogout(env, req);
   const c = await customer(env, req, dashboard ? "dashboard" : "session");
+  if (isApp && p === signupContinuation && req.method === "GET")
+    return c ? continueSignup(env, req, c) : redirect("/cloud/start?next=" + encodeURIComponent(signupContinuation));
+  if (isApp && p === signupContinuation + "/budget" && req.method === "GET")
+    return retryPersonalSignup(env, req);
   if (isApp && (p === budgetEmailPath || p.startsWith(budgetEmailPath+"/"))) return budgetEmailRoute(req,env,c);
   if (isApp && (p === invitePath || p === invitePath+"/manage")) return inviteRoute(req,env,c);
   if (isApp && p === "/cloud/signup/separate/complete") {
@@ -473,6 +481,8 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
           ? redirect(portal(env) + "/cloud/start?next=" + encodeURIComponent(safe))
           : beginFinance(req, env, safe);
       }
+      if (read && p === "/cloud/signup" && !url.search && env.BUDGET_ORIGIN)
+        return redirect(productSignup("finance", portal(env)));
       if (read && (p === "/cloud/signup" || p === "/cloud/account" || p === "/cloud/security" || p === "/admin"))
         return redirect(portal(env) + p + url.search);
       // Existing isolated workspaces (including the reviewer) still begin at
@@ -535,13 +545,26 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       return startSocial(env, req, p.endsWith("google") ? "google" : "apple");
     if ((p === "/cloud/start" || p === "/cloud/signup") && req.method === "GET") {
       const retry = readCookie(req, "signup_plan");
-      if (!url.searchParams.has("next") && isPlan(retry))
-        return redirect(p + "?next=" + encodeURIComponent("/cloud/account?plan=" + retry));
+      if (!url.searchParams.has("next")) {
+        if (p === "/cloud/signup" && retry === "budget-invite" && budgetInvitesEnabled(env))
+          return redirect(invitePath, cookie("signup_plan", "", 0));
+        if (p === "/cloud/signup" && retry === "budget-handoff" && env.BUDGET_ORIGIN) {
+          if (readCookie(req, "budget_nonce")) return redirect(p + "?next=/cloud/budget");
+          const expired = page("Restart from Budget",
+            "<p>Your sign-in expired. Reopen your household invitation or return to the Budget app to continue.</p>", 410);
+          expired.headers.append("Set-Cookie", cookie("signup_plan", "", 0));
+          return expired;
+        }
+        if (isPlan(retry)) return redirect(p + "?next=" + encodeURIComponent("/cloud/account?plan=" + retry));
+        if (retry === "invoicer") return redirect(p + "?next=/invoicer/");
+        if (retry === "mobile" && readCookie(req, "mobile")) return redirect(p + "?next=/cloud/account");
+      }
       const destination = signInDestination(url.searchParams.get("next") ?? undefined);
-      if(env.SHARDED==="true" && p==="/cloud/signup" && !c && destination.startsWith("/cloud/account?plan=")){
-        const plan=destination.slice("/cloud/account?plan=".length);
-        if(isPlan(plan) && !(await headroom(env.CONTROL))[plan])
-          return page("New signups for this plan are paused",
+      const product = p === "/cloud/signup" ? signupProduct(destination, !!readCookie(req, "mobile")) : undefined;
+      if (c && product && env.BUDGET_ORIGIN) return redirect(existingSignup(product));
+      if(env.SHARDED==="true" && product && !c){
+        if(!(await headroom(env.CONTROL))[env.BUDGET_ORIGIN ? "bundle" : "finance"])
+          return page("New signups are temporarily paused",
             '<p>Please try again later. Existing accounts still work.</p><a class="button" href="/cloud/start?next='+encodeURIComponent(destination)+'">Sign in to an existing account</a>',503);
       }
       const mode = url.searchParams.get("signins");
@@ -560,7 +583,8 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       }
       if (env.MELODY) return startIdentity(env, req);
       if (providers.length) {
-        const next = "?next=" + encodeURIComponent(destination);
+        const next = "?next=" + encodeURIComponent(destination) + (p === "/cloud/signup" ? "&amp;signup=1" : "") +
+          (destination === "/cloud/budget" && url.searchParams.get("web") === "1" ? "&amp;web=1" : "");
         return page("Sign in to phooey! account", '<div class="actions">' + providers.map(p => '<a class="button" href="/cloud/social/' + p + next + '">Continue with ' + (p === "apple" ? "Apple" : "Google") + '</a>').join("") + '</div>');
       }
       if (!env.IDENTITY_CLIENT || !env.IDENTITY_SECRET)
@@ -589,14 +613,15 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if(isApp&&p==="/cloud/closure")return closurePage(req,env,c,ctx);
     if (p === "/cloud/mobile/authorize" && req.method === "POST") return authorizeMobile(env, req, c);
     if (p === "/cloud/trial" && req.method === "POST") {
-      // Existing direct posts (including trial expansion) carry the plan
-      // in the URL. The chooser posts exactly one checked radio button.
+      // Older clients submit the product in the URL or form. Keep these
+      // links valid, but new hosted trials always cover all three apps.
       const fields = new URLSearchParams(await readText(req, 1024));
       const params = fields.size ? fields : url.searchParams;
       assert(!(fields.size && url.searchParams.size) && params.size === 1, 400, "Choose one plan.");
       const plan = params.get("plan");
-      await startTrial(env, c, plan);
-      return redirect("/cloud/account?plan="+plan);
+      assert(isPlan(plan), 400, "Choose a plan.");
+      await startTrial(env, c, env.BUDGET_ORIGIN ? "bundle" : plan);
+      return redirect("/cloud/account?plan="+(env.BUDGET_ORIGIN ? "bundle" : plan));
     }
     if (p === "/cloud/checkout" && req.method === "POST") {
       const plan = url.searchParams.size === 1 ? url.searchParams.get("plan") : null;
@@ -842,6 +867,10 @@ export default {
   async scheduled(event: ScheduledController, env: HostedEnv) {
     if(env.PHOOEY_MAINTENANCE==="true")return;
     if (!env.WORKSPACE_ID) {
+      if (event.cron === trialUpgradeCron) {
+        await runTrialUpgrades(env);
+        return;
+      }
       if (event.cron === "*/5 * * * *") return background(() => work(env, "hosted"));
       await retryClosures(env);
       await refreshHeldCheckouts(env);

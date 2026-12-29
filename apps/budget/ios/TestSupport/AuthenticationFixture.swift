@@ -276,7 +276,7 @@
                         guard needsHousehold && trialEligible else { return try response(status: 409) }
                         needsHousehold = false
                         trialEligible = false
-                        return try response(["eligible": false, "trialPlan": "budget"])
+                        return try response(["eligible": false, "trialPlan": "bundle"])
                     }
                     guard action == "status" else { return try response(status: 403) }
                     if expiring {

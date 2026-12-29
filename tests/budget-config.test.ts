@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { sqlite } from "./fixtures/hosted";
+import { trialUpgradeCron } from "../apps/account/src/trial-upgrades";
 
 it("generates one private Budget service, verifies distinct DBs, and leaves existing registries intact", () => {
   const dir = mkdtempSync(join(tmpdir(), "budget-manifest-"));
@@ -62,6 +63,9 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
     });
     expect(budget.workers_dev).toBe(false);
     expect(budget.routes).toBeUndefined();
+    expect(portal.triggers.crons).toContain(trialUpgradeCron);
+    expect(budget.triggers.crons).not.toContain(trialUpgradeCron);
+    expect(file("west").triggers.crons).not.toContain(trialUpgradeCron);
     expect(
       budget.d1_databases.map((d: { database_id: string }) => d.database_id),
     ).toEqual([
@@ -103,6 +107,7 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
     generate();
     expect(file("budget").vars.MERCHANT_COLLECTOR).toBe("budget");
     expect(file("portal").triggers.crons).not.toContain("*/5 * * * *");
+    expect(file("portal").triggers.crons).toContain(trialUpgradeCron);
     const promo = manifest.budgetPromoOrigin;
     manifest.budgetPromoOrigin = manifest.budgetOrigin;
     expect(generate).toThrow();

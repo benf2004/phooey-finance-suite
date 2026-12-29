@@ -250,8 +250,8 @@ describe("Budget product boundaries", () => {
       planned: { target: 25000, spent: 4250, remaining: 20750 },
     });
   });
-  it("keeps Budget signup on the $10 offer while ordinary guest sign-ins still reach Budget", async () => {
-    const { request, cookie } = hosting();
+  it("keeps Budget as the signup destination without consuming a returning guest's trial", async () => {
+    const { request, cookie, db } = hosting();
     const { route } = await startBudgetLogin(request, "?signup=1");
     const prompt = await request(route.href);
     const login = new URL(prompt.headers.get("Location")!, app);
@@ -260,7 +260,10 @@ describe("Budget product boundaries", () => {
     expect(await (await request(login.href)).text()).toContain("/cloud/social/google?next=%2Fcloud%2Faccount%3Fplan%3Dbudget");
     const Cookie = await cookie("guest", app);
     const resumed = await request(login.href, {headers:{Cookie}});
-    expect(resumed.headers.get("Location")).toBe("/cloud/account?plan=budget");
+    expect(resumed.headers.get("Location")).toBe("/cloud/signup/continue?open=budget");
+    const guest = await request(app + resumed.headers.get("Location"), { headers: { Cookie } });
+    expect(guest.headers.get("Location")).toBe("/cloud/account");
+    expect(db.raw.prepare("SELECT 1 FROM product_trials WHERE customer='guest'").get()).toBeUndefined();
     const ordinary = await startBudgetLogin(request, "");
     const regular = await request(ordinary.route.href, {headers:{Cookie}});
     expect(regular.headers.get("Location")).toContain(origin + "/auth/accept");
@@ -279,7 +282,7 @@ describe("Budget product boundaries", () => {
     db.raw.exec("UPDATE customers SET plan='finance' WHERE id='owner'");
     for (const token of [owner, guest]) expect((await call(token,"/households/one/data")).status).toBe(404);
   });
-  it("preselects Budget among web trial options and omits business fields on Budget signup", async () => {
+  it("offers one manual bundle trial and omits business fields on Budget signup", async () => {
     const { env, cookie, request } = hosting();
     const cookieHeader = await cookie("guest", app);
     const settings = await (
@@ -287,11 +290,8 @@ describe("Budget product boundaries", () => {
         headers: { Cookie: cookieHeader },
       })
     ).text();
-    expect(settings).toContain('name="plan" value="budget" required checked');
-    expect(settings).toContain("$10/year");
-    expect(settings).toContain("$19/year");
-    expect(settings).toContain("$15/year");
-    expect(settings.match(/required checked/g)).toHaveLength(1);
+    expect(settings).toContain('action="/cloud/trial?plan=bundle"');
+    expect(settings).not.toContain('name="plan"');
     env.MELODY = {} as Fetcher;
     const ticket = await challenge(env, "signup", {
       email: "budget@example.test",
@@ -344,13 +344,13 @@ describe("Budget product boundaries", () => {
       expect(route.href).toBe(
         app +
           "/cloud/budget?nonce=" +
-          nonce,
+          nonce + "&web=1",
       );
       const prompt = await request(route.href);
       const login = new URL(prompt.headers.get("location")!, app);
       expect(login.origin).toBe(app);
       expect(login.pathname).toBe(path);
-      expect([...login.searchParams]).toEqual([["next", "/cloud/budget"]]);
+      expect([...login.searchParams]).toEqual([["next", "/cloud/budget"], ["web", "1"]]);
       const portalNonce = prompt.headers.getSetCookie()[0].split(";")[0];
       expect(portalNonce).toBe("__Host-phooey_budget_nonce=" + nonce);
       expect(await (await request(login.href)).text()).toContain(
@@ -373,7 +373,7 @@ describe("Budget product boundaries", () => {
     },
   );
 
-  it("keeps allowlisted page names on Budget and sends only the nonce to a signed-in portal", async () => {
+  it("keeps allowlisted page names on Budget and sends only the nonce and web flag to a signed-in portal", async () => {
     const { request, cookie } = hosting();
     const headers = { Cookie: await cookie("owner", app) };
     const pages = [
@@ -407,7 +407,7 @@ describe("Budget product boundaries", () => {
         "?" + query,
         page,
       );
-      expect(route.href).toBe(app + "/cloud/budget?nonce=" + nonce);
+      expect(route.href).toBe(app + "/cloud/budget?nonce=" + nonce + "&web=1");
       const handoff = await request(route.href, { headers });
       const accepted = await request(handoff.headers.get("location")!, {
         headers: { Cookie: browser },
@@ -544,6 +544,7 @@ describe("Budget product boundaries", () => {
       headers: { Origin: origin },
       body: new URLSearchParams({ invite: "a".repeat(64) }),
     });
+    expect(new URL(start.headers.get("location")!).searchParams.has("web")).toBe(false);
     const handoff = await request(start.headers.get("location")!, {
       headers: { Cookie: portalCookie },
     });

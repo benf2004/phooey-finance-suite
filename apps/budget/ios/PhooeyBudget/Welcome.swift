@@ -183,7 +183,8 @@ struct Welcome: View {
             if landing {
                 VStack(spacing: 4) {
                     Text("New accounts get 30 days free.").font(.subheadline.weight(.semibold))
-                    Text("No card required.").font(.footnote).foregroundStyle(Color.budgetMuted)
+                    Text("Includes Budget, Finance and Invoicer. No card required.")
+                        .font(.footnote).foregroundStyle(Color.budgetMuted)
                 }.multilineTextAlignment(.center).padding(.top, 6)
             }
             if allowsSignup {

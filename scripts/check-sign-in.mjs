@@ -43,7 +43,8 @@ for (const engine of [chromium, webkit]) {
     p.on("pageerror", (e) => errors.push(e.name));
     let passwordAttempts = 0,
       sent = 0,
-      prompts = 0;
+      prompts = 0,
+      budgetEmail;
     await p.addInitScript(() => {
       Object.defineProperty(navigator, "credentials", {
         value: {
@@ -93,6 +94,7 @@ for (const engine of [chromium, webkit]) {
       }
       if (data.action === "verify")
         return r.fulfill({ json: { ticket: "ticket" } });
+      if (data.ticket && data.budgetSeparate) budgetEmail = data.budgetEmail;
       if (path.includes("reset-password"))
         return r.fulfill({ json: { success: true } });
       return r.fulfill({
@@ -241,6 +243,35 @@ for (const engine of [chromium, webkit]) {
     await enter();
     await p.waitForURL("**/cloud/callback?**", { timeout: 3000 });
     assert.equal(sent, 2);
+    await p.goto(
+      "https://example.test/identity/v1/view/authorize?step=sign_up&state=bundle-split." +
+        "x".repeat(43) + "&scope=openid",
+    );
+    await p.getByText("New accounts get Budget, Finance and Invoicer", { exact: false }).waitFor();
+    await fits();
+    await capture("bundle-signup");
+    await field("email").fill("work@example.test");
+    await enter();
+    await focused("mfaCode");
+    await p.keyboard.insertText("012345");
+    await enter();
+    await focused("displayName");
+    await field("displayName").fill("Sam");
+    await field("password").fill("Example1!");
+    await field("confirmPassword").fill("Example1!");
+    assert.equal(await field("budgetSeparate").isChecked(), false);
+    assert.equal(await field("budgetEmail").count(), 0);
+    await field("budgetSeparate").check();
+    await field("budgetEmail").fill("WORK@example.test");
+    await enter();
+    await focused("budgetEmail");
+    await p.locator("#error-budgetEmail").waitFor();
+    await fits();
+    await capture("bundle-separate-email");
+    await field("budgetEmail").fill("personal@example.test");
+    await enter();
+    await p.waitForURL("**/cloud/callback?**", { timeout: 3000 });
+    assert.equal(budgetEmail, "personal@example.test");
     await p.setViewportSize({ width: 1280, height: 780 });
     await open();
     await field("email").fill("user@example.test");

@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
+import { signupProduct } from "./signup-destination";
 import { socialAccounts, type Provider } from "./identities";
 import { rateLimit } from "../../finance/src/server/auth";
 import { assert, randomToken } from "../../finance/src/server/util";
@@ -58,12 +59,14 @@ export async function startSocial(
     900,
   );
   const nonce = randomToken();
-  const destination = signInDestination(
-    new URL(req.url).searchParams.get("next") ?? undefined,
-  );
+  const params = new URL(req.url).searchParams;
+  const destination = signInDestination(params.get("next") ?? undefined);
   const state = await challenge(env, "social:" + provider, {
     nonce,
     destination,
+    fromSignIn: params.get("signup") !== "1",
+    product: env.BUDGET_ORIGIN
+      ? signupProduct(destination, !!readCookie(req, "mobile"), params.get("web") === "1") : undefined,
   });
   const url = new URL(providers[provider].authorize);
   url.search = new URLSearchParams({
@@ -98,7 +101,7 @@ export async function finishSocial(
     400,
     "Restart sign-in in this browser.",
   );
-  const { nonce, destination } = await consume(
+  const { nonce, destination, product, fromSignIn } = await consume(
     env,
     "social:" + provider,
     state,
@@ -149,6 +152,7 @@ export async function finishSocial(
     config.issuer + "|" + p.sub,
     z.email().parse(p.email),
     destination,
+    undefined, { product, fromSignIn },
   );
   result.headers.append("Set-Cookie", cookie("social_" + provider, "", 0));
   return result;

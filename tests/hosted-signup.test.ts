@@ -15,9 +15,23 @@ function cookie(res: Response, name = "login") {
   );
 }
 
-async function signupProxy(path = "/cloud/signup", link = false) {
+async function signupProxy(path = "/cloud/signup", link = false, bundle = false) {
   const { env, db, request } = fixture();
   const sent: Request[] = [];
+  const invitations: string[] = [];
+  if (bundle) {
+    db.raw.exec(`INSERT INTO workspaces VALUES('trial','@trial',NULL);
+      INSERT INTO budget_households(id,state,binding) VALUES('trial','ready','BUDGET_DB_trial');`);
+    Object.assign(env, {
+      BUDGET_ORIGIN: "https://budget.example.test",
+      BUDGET: { fetch: async () => new Response(null, { status: 204 }) },
+      BUDGET_INVITES: "true", SEPARATE_SIGNINS: "true",
+      BUDGET_INVITE_MAIL: { fetch: async (req: Request) => {
+        invitations.push((await req.json<{to: string}>()).to);
+        return new Response("OK");
+      } },
+    });
+  }
   let status = 200;
   env.MELODY_CLIENT = "phooey-finance";
   env.MELODY = {
@@ -70,6 +84,8 @@ async function signupProxy(path = "/cloud/signup", link = false) {
     });
   return {
     sent,
+    invitations,
+    retryCookie: cookie(login, "signup_plan"),
     env,
     loginCookie: headers.Cookie,
     request,
@@ -123,6 +139,105 @@ const confirm = {
 
 const setupUrl = (destination: string) =>
   app + "/cloud/security/setup?next=" + encodeURIComponent(destination);
+
+it("keeps the Invoicer destination on email signup and skips a duplicate profile form", async () => {
+  const f = await signupProxy("/cloud/signup?next=/invoicer/", false, true);
+  const restart = await f.request(app + "/cloud/signup", { headers: { Cookie: f.retryCookie } });
+  expect(restart.headers.get("Location")).toBe("/cloud/signup?next=/invoicer/");
+  expect((await f.post({ ...confirm, budgetSeparate: false })).status).toBe(200);
+  expect(await f.sent[0].json()).not.toHaveProperty("budgetSeparate");
+  const created = await f.callback();
+  expect(created.headers.get("Location")).toBe(app + "/cloud/signup/continue");
+  const headers = { Cookie: cookie(created, "session"), Accept: "text/html" };
+  const handoff = await f.request(created.headers.get("Location")!, { headers });
+  expect(handoff.headers.get("Refresh")).toBe("0;url=/invoicer/");
+  expect(f.sql.prepare("SELECT plan FROM product_trials").all()).toEqual([{plan: "bundle"}]);
+  expect(f.invitations).toEqual([]);
+});
+
+it.each([
+  ["/cloud/start", "https://budget.example.test/auth/login"],
+  ["/cloud/start?next=/cloud/account?plan=finance", "/cloud/open"],
+  ["/cloud/start?next=/invoicer/", "/invoicer/"],
+])("starts a bundle when someone switches from sign-in to signup at %s", async (path, target) => {
+  const f = await signupProxy(path, false, true);
+  expect((await f.post({ ...confirm, budgetSeparate: false })).status).toBe(200);
+  const created = await f.callback();
+  expect(created.headers.get("Location")).toBe(app + "/cloud/signup/continue");
+  const headers = { Cookie: cookie(created, "session") };
+  const opened = await f.request(app + "/cloud/signup/continue", { headers });
+  expect(opened.headers.get("Location")).toBe(target);
+  expect(f.sql.prepare("SELECT plan,deadline-started AS seconds FROM product_trials").all())
+    .toEqual([{ plan: "bundle", seconds: 30 * 86400 }]);
+});
+
+it.each(["start", "signup"])("keeps existing access and clears signup hints when returning via %s", async entry => {
+  const f = await signupProxy("/cloud/" + entry + "?next=/invoicer/", false, true);
+  f.sql.prepare("INSERT INTO login_identities VALUES(?,?)").run("melody:" + app + "|new-user", "owner");
+  const signedIn = await f.callback();
+  if (entry === "start") {
+    expect(signedIn.headers.get("Location")).toBe(app + "/invoicer/");
+  } else {
+    expect(signedIn.headers.get("Location")).toBe(app + "/cloud/signup/continue?open=invoicer");
+    const headers = { Cookie: cookie(signedIn, "session") + "; " + f.retryCookie };
+    const response = await f.request(signedIn.headers.get("Location")!, { headers });
+    expect(response.headers.get("Location")).toBe("/invoicer/");
+    expect(cookie(response, "signup_plan")).toBe("__Host-phooey_signup_plan=");
+  }
+  expect(f.sql.prepare("SELECT * FROM signup_trials").all()).toEqual([]);
+  expect(f.sql.prepare("SELECT * FROM product_trials").all()).toEqual([]);
+});
+
+it("protects a pending separate login during security setup and erases it on closure", async () => {
+  const f = await signupProxy("/cloud/signup", false, true);
+  await f.post({ ...confirm, setupMfa: true, budgetSeparate: true, budgetEmail: "personal@example.test" });
+  const created = await f.callback();
+  const trial = await f.request(app + "/cloud/trial?plan=bundle", {
+    method: "POST", headers: { Cookie: cookie(created, "session"), Origin: app },
+  });
+  expect(trial.status).toBe(409);
+  expect(f.sql.prepare("SELECT * FROM product_trials").all()).toEqual([]);
+  expect(f.sql.prepare("SELECT budget_email FROM signup_trials").get()?.budget_email).toBe("personal@example.test");
+  f.sql.exec("INSERT INTO suite_closures(customer) SELECT customer FROM signup_trials");
+  expect(f.sql.prepare("SELECT * FROM signup_trials").all()).toEqual([]);
+});
+
+it("waits for security setup before sending a separate Budget login and keeps setup data local", async () => {
+  const f = await signupProxy("/cloud/signup?next=/cloud/account?plan=finance", false, true);
+  const create = { ...confirm, setupMfa: true, budgetSeparate: true };
+  for (const budgetEmail of [null, {}, email, "bad"])
+    expect((await f.post({ ...create, budgetEmail })).status).toBe(400);
+  expect(f.sent).toHaveLength(0);
+  expect((await f.post({ ...create, budgetEmail: "personal@example.test" })).status).toBe(200);
+  const payload = await f.sent[0].json();
+  for (const key of ["budgetEmail", "budgetSeparate", "setupMfa"])
+    expect(payload).not.toHaveProperty(key);
+  const created = await f.callback();
+  expect(created.headers.get("Location")).toBe(setupUrl("/cloud/signup/continue"));
+  const headers = { Cookie: cookie(created, "session") };
+  const security = await f.request(setupUrl("/cloud/signup/continue"), { headers });
+  expect(await security.text()).toContain('id="setup-next" href="/cloud/signup/continue"');
+  expect(f.invitations).toEqual([]);
+  const next = await f.request(app + "/cloud/signup/continue", { headers });
+  expect(next.headers.get("Location")).toContain("budget-invite/manage?sent=1");
+  await f.request(app + "/cloud/signup/continue", { headers });
+  expect(f.invitations).toEqual(["personal@example.test"]);
+  expect(f.sql.prepare("SELECT budget_email FROM signup_trials").get()?.budget_email).toBeNull();
+  expect(f.sql.prepare("SELECT * FROM product_trials").all()).toHaveLength(0);
+});
+
+it("leaves a household or native Budget login on its bound handoff without a personal trial", async () => {
+  const f = await signupProxy("/cloud/start?next=/cloud/budget", false, true);
+  const restart = (Cookie: string) => f.request(app + "/cloud/signup", { headers: { Cookie } });
+  const active = await restart(f.retryCookie + "; __Host-phooey_budget_nonce=" + "n".repeat(43));
+  expect(active.headers.get("Location")).toBe("/cloud/signup?next=/cloud/budget");
+  expect((await restart(f.retryCookie)).status).toBe(410);
+  const result = await f.callback();
+  expect(result.headers.get("Location")).toBe(app + "/cloud/budget");
+  expect(cookie(result, "signup_plan")).toBe("__Host-phooey_signup_plan=");
+  expect(f.sql.prepare("SELECT * FROM signup_trials").all()).toEqual([]);
+  expect(f.sql.prepare("SELECT * FROM product_trials").all()).toEqual([]);
+});
 
 it("keeps only the two-factor preference after a successful signup confirmation", async () => {
   const f = await signupProxy("/cloud/signup?next=/invoicer/");
@@ -561,7 +676,7 @@ it("keeps verified Google signup usable without a cookie update on the callback 
   // The browser follows the redirect with the original cookies.
   const html = await (await profile(initial)).text();
   expect(html).toContain(email);
-  expect(html).toContain("Choose your plan after creating your account");
+  expect(html).toContain("Try Budget, Finance and Invoicer free for 30 days.");
   const flow = /name="flow" value="([^"]+)"/.exec(html)![1];
   const other = await request(portal + "/cloud/start", { headers: { Cookie: initial } });
   expect(cookie(other, "signup")).toBe("");
@@ -573,6 +688,17 @@ it("keeps verified Google signup usable without a cookie update on the callback 
   expect(done.status).toBe(303);
   expect(cookie(done, "signup")).toBe("__Host-phooey_signup=");
   expect((await profile(ticket)).status).toBe(410);
-  expect((await profile(cookie(done, "session"))).headers.get("location")).toBe("/cloud/account");
+  const headers = { Cookie: cookie(done, "session") };
+  expect((await profile(headers.Cookie)).headers.get("location")).toBe("/cloud/signup/continue");
+  const resume = done.headers.get("location")!;
+  const retry = await request(resume, { headers });
+  expect(retry.status).toBe(503);
+  expect(await retry.text()).toContain("Try again");
   expect(db.raw.prepare("SELECT * FROM product_trials").all()).toHaveLength(0);
+  db.raw.exec(`INSERT INTO workspaces VALUES('new','@new',NULL);
+    INSERT INTO budget_households(id,state,binding) VALUES('new','ready','BUDGET_DB_new')`);
+  env.BUDGET = { fetch: async () => new Response(null, {status: 204}) } as unknown as Fetcher;
+  const ready = await request(resume, { headers });
+  expect(ready.headers.get("location")).toBe(env.BUDGET_ORIGIN + "/auth/login");
+  expect(db.raw.prepare("SELECT plan FROM product_trials").all()).toEqual([{plan: "bundle"}]);
 });

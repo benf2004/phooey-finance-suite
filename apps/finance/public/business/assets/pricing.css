@@ -32,6 +32,15 @@
 .plan p {
   color: var(--secondary);
 }
+.pricing-intro .button {
+  margin-top: 1rem;
+  padding-inline: 1.75rem;
+  background: var(--accent);
+  color: var(--canvas);
+}
+.pricing-intro .button:focus-visible {
+  outline-color: var(--accent);
+}
 .plans {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -39,7 +48,7 @@
 }
 .plan {
   display: grid;
-  grid-row: span 5;
+  grid-row: span 4;
   grid-template-rows: subgrid;
   gap: 0;
   padding: clamp(1rem, 2.3cqw, 1.75rem);
@@ -72,7 +81,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 1.4rem 0 1.25rem;
+  margin-top: 1.4rem;
 }
 .rate b {
   color: var(--text);
@@ -86,30 +95,6 @@
   color: var(--accent);
   font-size: 0.85rem;
   font-weight: 650;
-}
-.plan-action {
-  display: grid;
-  place-items: center;
-  min-height: 46px;
-  font-size: 0.96rem;
-  border-radius: 9px;
-  border: 1px solid var(--rule);
-  color: var(--text);
-  text-decoration: none;
-  background: var(--canvas);
-}
-.plan-action:hover {
-  background: var(--surface);
-  border-color: var(--accent);
-  text-decoration: underline;
-}
-.plan:first-child .plan-action {
-  background: var(--accent);
-  color: var(--canvas);
-  border-color: var(--accent);
-}
-.plan-action:focus-visible {
-  outline-color: var(--accent);
 }
 .plan ul {
   list-style: none;

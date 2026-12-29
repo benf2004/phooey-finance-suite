@@ -16,14 +16,13 @@ import {
 import { providerOf, socialAccounts } from "./identities";
 import { requireNativeStart } from "./budget-native";
 import { trialSummary, trialProducts } from "./admin-trials";
-import { trialDays, annualPrices } from "./pricing";
+import { trialDays } from "./pricing";
 import { escape, page } from "./html";
 import {
   budgetInvitesEnabled,
   recipientEmail,
-  sendBudgetInvite,
-  invitePath,
 } from "./budget-invites";
+import { signupContinuation } from "./signup-destination";
 import { type Customer } from "./control";
 
 // Check code requests, verification and account creation before forwarding to Melody.
@@ -48,12 +47,13 @@ export async function signupBody(req: Request, env: HostedEnv) {
   const digest = await hash(state);
   const pending = await env.CONTROL.prepare(
     `SELECT json_extract(payload,'$.verifier') AS verifier,
-            json_extract(payload,'$.destination') AS destination FROM challenges
+            json_extract(payload,'$.destination') AS destination,
+            json_extract(payload,'$.showSignupProfile') AS offerSeparate FROM challenges
      WHERE digest=? AND audience='melody' AND expires>?
        AND json_extract(payload,'$.linkCustomer') IS NULL`,
   )
     .bind(digest, now())
-    .first<{ verifier: string; destination: string }>();
+    .first<{ verifier: string; destination: string; offerSeparate: number }>();
   if (
     !pending?.verifier ||
     body.codeChallenge !== (await pkceChallenge(pending.verifier))
@@ -61,7 +61,7 @@ export async function signupBody(req: Request, env: HostedEnv) {
     return null;
   const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
   assert(email.safeParse(body.email).success, 400, "isEmail");
-  const { setupMfa, ...payload } = body;
+  const { setupMfa, budgetSeparate, budgetEmail, ...payload } = body;
   // The service uses this flag only after it verifies the code or ticket.
   // A social-only customer must add a password from authenticated settings.
   delete payload.financeExisting;
@@ -83,14 +83,19 @@ export async function signupBody(req: Request, env: HostedEnv) {
       .first();
     if (existing) payload.financeExisting = true;
   }
+  const creating = payload.action === undefined && typeof payload.ticket === "string" && !payload.financeExisting;
+  // A newer email form collects this preference on the password step.
+  // Older clients and social signups still get a verified profile form.
+  const offered = creating && pending.offerSeparate && typeof budgetSeparate === "boolean" && budgetInvitesEnabled(env);
+  const separateEmail = offered && budgetSeparate && typeof budgetEmail === "string" ? recipientEmail(budgetEmail) : null;
+  if (offered && budgetSeparate)
+    assert(separateEmail && separateEmail !== email.parse(body.email), 400, "Enter a different email for Budget.");
   return {
     body: JSON.stringify(payload),
     digest,
-    setupMfa:
-      setupMfa === true &&
-      payload.action === undefined &&
-      typeof payload.ticket === "string" &&
-      !payload.financeExisting,
+    setupMfa: creating && setupMfa === true,
+    offered,
+    separateEmail,
   };
 }
 
@@ -101,7 +106,11 @@ export async function finishSignup(req: Request, env: HostedEnv) {
   assert(post || req.method === "GET", 405, "Use GET or POST.");
   const expired = async () => {
     // Back or refresh after a successful submission can revisit this URL.
-    if (await customer(env, req)) return redirect("/cloud/account");
+    const c = await customer(env, req);
+    if (c) {
+      const pending = await env.CONTROL.prepare("SELECT 1 FROM signup_trials WHERE customer=?").bind(c.id).first();
+      return redirect(pending ? signupContinuation : "/cloud/account");
+    }
     return page(
       "Sign-up expired",
       '<p>Sign in again with the same account to finish signing up.</p><a class="button" href="/cloud/signup">Restart sign-up</a>',
@@ -122,20 +131,16 @@ export async function finishSignup(req: Request, env: HostedEnv) {
     subject,
     email,
     destination,
+    product,
     setupMfa: requestedMfa,
   } = JSON.parse(pending.payload);
-  const budget = !!env.BUDGET_ORIGIN && (destination === "/cloud/budget" || destination === "/cloud/account?plan=budget");
-  const bundle = !!env.BUDGET_ORIGIN && destination === "/cloud/account?plan=bundle";
+  const budget = product === "budget" || destination === "/cloud/budget" || destination === "/cloud/account?plan=budget";
   const pendingTrial = await env.CONTROL.prepare(
     `SELECT budget_trial_until,finance_trial_until,free_plan FROM hosted_accounts
       WHERE pending_free=1 AND email=? COLLATE NOCASE
       AND (free_plan IS NOT NULL OR budget_trial_until>unixepoch() OR finance_trial_until>unixepoch())`,
   ).bind(email).first<Pick<Customer,"budget_trial_until"|"finance_trial_until"|"free_plan">>();
-  const inviteChoice = budgetInvitesEnabled(env) && bundle && !pendingTrial;
-  const offer = budget ? `Budget · $${annualPrices.budget}/year` :
-    bundle ? `Finance, Invoicer and Budget · $${annualPrices.bundle}/year` :
-    !env.BUDGET_ORIGIN || destination === "/cloud/account?plan=finance"
-      ? `Finance with Invoicer · $${annualPrices.finance}/year` : "";
+  const inviteChoice = budgetInvitesEnabled(env) && !!product && !pendingTrial;
   let budgetSeparate = false,
     budgetEmail = "";
   let displayName = "";
@@ -161,45 +166,22 @@ export async function finishSignup(req: Request, env: HostedEnv) {
       invalidField = "budgetEmail";
       error = "Enter a different email for Budget.";
     } else if (profile.success) {
-      const { subject, email, destination } = await consume(
+      const { subject, email, destination, product, fromSignIn } = await consume(
         env,
         "signup",
         ticket,
       );
-      const response = await completeSignIn(
+      return completeSignIn(
         env,
         subject,
         email,
         destination,
         profile.data,
-        setupMfa,
+        {
+          setupMfa, product, fromSignIn,
+          separateEmail: budgetSeparate ? recipientEmail(budgetEmail) : undefined,
+        },
       );
-      if (budgetSeparate) {
-        const owner = await env.CONTROL.prepare(
-          "SELECT c.* FROM hosted_accounts c JOIN login_identities i ON i.customer=c.id WHERE i.subject=?",
-        )
-          .bind(subject)
-          .first<Customer>();
-        assert(
-          owner &&
-            response.headers
-              .getSetCookie()
-              .some((c) => /^__Host-phooey_session=[^;]+;/.test(c)),
-          409,
-          "Sign in again before setting up Budget.",
-        );
-        const sent = await sendBudgetInvite(
-          env,
-          owner,
-          recipientEmail(budgetEmail)!,
-        );
-        if (!setupMfa)
-          response.headers.set(
-            "Location",
-            invitePath + "/manage" + (sent ? "?sent=1" : "?failed=1"),
-          );
-      }
-      return response;
     } else {
       invalidField = String(profile.error.issues[0].path[0]);
       error =
@@ -212,12 +194,12 @@ export async function finishSignup(req: Request, env: HostedEnv) {
     ? "Complimentary access to " + trialProducts[pendingTrial.free_plan] + "."
     : pendingTrial
       ? trialSummary(pendingTrial).join(". ") + ". This trial ends automatically without a charge."
-      : offer
-        ? `${offer} after a ${trialDays}-day free trial. No card required.` +
-          (env.BUDGET_ORIGIN ? " You can change plans before starting your trial." : "")
-        : `Choose your plan after creating your account. Your ${trialDays}-day free trial starts only when you confirm. No card required.`;
+      : product
+        ? `Try Budget, Finance and Invoicer free for ${trialDays} days. Your trial starts automatically when you finish signup. No card required. No automatic charge.`
+        : "";
   const provider = providerOf(subject);
-  const next = encodeURIComponent(signInDestination(destination));
+  const next = encodeURIComponent(product === "budget" && destination === "/cloud/budget"
+    ? "/cloud/account?plan=budget" : signInDestination(destination));
   const invalid = (name: string) =>
     invalidField === name
       ? ' aria-invalid="true" aria-describedby="profile-error"'
@@ -225,7 +207,7 @@ export async function finishSignup(req: Request, env: HostedEnv) {
   return page(
     "Finish creating your account",
     `<p class="security-account"><span>${provider ? socialAccounts[provider].name : "Verified email"}</span> <strong>${escape(email)}</strong></p>
-    <p>${terms}</p>
+    ${terms ? `<p>${terms}</p>` : ""}
     <form method="post" action="/cloud/signup/profile" class="signup-profile">
       <input type="hidden" name="flow" value="${digest}">
       ${error ? `<p class="form-error" role="alert" id="profile-error">${escape(error)}</p>` : ""}

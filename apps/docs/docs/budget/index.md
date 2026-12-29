@@ -2,7 +2,9 @@
 
 [Open Phooey Budget](https://budget.phooey.foo/) to organize your personal or household finances.
 
-[Hosted Budget](https://getbudget.phooey.foo/pricing/) costs **$10/year**. Enter transactions manually, import CSV files or use your own separately billed [SimpleFIN subscription](../simplefin.md). New subscribers can try Budget for 30 days without a card.
+Sign up for your own budget to try all three apps free for 30 days. No card is required, and the trial ends without a charge. Joining someone else’s household leaves your personal trial available for later.
+
+[Hosted Budget](https://getbudget.phooey.foo/pricing/) costs **$10/year**. The $19/year bundle also includes [Finance](../finance/index.md) and [Invoicer](../invoicer/index.md). Enter transactions manually, import CSV files or use your own separately billed [SimpleFIN subscription](../simplefin.md).
 
 ## Your first five steps
 

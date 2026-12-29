@@ -71,8 +71,10 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     await refreshCheckout(env, c);
   if (input.action === "prepare")
     return accountJson(await preparePurchase(env, c, input.product));
+  // Existing app versions send "start" after signup. "expand" still upgrades
+  // an older trial without changing its original deadline.
   if (input.action === "start" || input.action === "expand")
-    await startTrial(env, c, input.action === "start" ? "budget" : "bundle");
+    await startTrial(env, c, "bundle");
   if (input.action === "sync") await syncApple(env, input.original, c.id);
   if (input.action === "cancel")
     await db

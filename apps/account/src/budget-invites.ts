@@ -15,6 +15,8 @@ import {
 import { escape, page } from "./html";
 import { recordLoginEmail } from "./identities";
 import { canSplitNewSuite, dedicatedBudgetEnabled } from "./suite-identities";
+import { signupContinuation } from "./signup-destination";
+import { activatePairedSignup } from "./trials";
 
 export const invitePath = "/cloud/signup/budget-invite";
 const managePath = invitePath + "/manage";
@@ -149,10 +151,13 @@ export async function inviteRoute(
   assert(post || req.method === "GET", 405, "Use GET or POST.");
   if (post) checkOrigin(req);
   if (url.pathname === managePath) {
+    const status = !post && url.searchParams.get("status") === "1";
+    if (status && !owner) return new Response(null, { status: 401 });
     if (!owner)
       return redirect("/cloud/start?next=" + encodeURIComponent(managePath));
     const invite = await pendingBudgetInvite(env, owner.id);
-    if (!invite) return redirect("/cloud/account");
+    if (status) return Response.json({ ready: !invite }, { headers: { "Cache-Control": "no-store" } });
+    if (!invite) return redirect(signupContinuation);
     if (post) {
       const form = new URLSearchParams(await readText(req, 4096));
       assert(
@@ -161,22 +166,26 @@ export async function inviteRoute(
         "Invitation changed. Reload.",
       );
       const session = await hash(readCookie(req, "session"));
-      assert(
-        await env.CONTROL.prepare(
-          "SELECT 1 FROM sessions WHERE digest=? AND customer=? AND audience=? AND expires>?",
-        )
-          .bind(session, owner.id, portal(env), now() + 86400 - 600)
-          .first(),
-        403,
-        "Sign in again before changing your invitation.",
-      );
+      const fresh = await env.CONTROL.prepare(
+        "SELECT 1 FROM sessions WHERE digest=? AND customer=? AND audience=? AND expires>?",
+      )
+        .bind(session, owner.id, portal(env), now() + 86400 - 600)
+        .first();
+      if (!fresh)
+        return page(
+          "Confirm your sign-in",
+          `<p>Sign in again to make changes to your Budget invitation. You’ll return here to finish.</p>
+           <a class="button" href="/cloud/security/reauth?next=${managePath}">Sign in again</a>`,
+          403,
+        );
       if (form.get("action") === "cancel") {
-        await env.CONTROL.prepare(
-          "DELETE FROM suite_budget_invites WHERE sponsor=? AND digest=?",
+        const cancelled = await env.CONTROL.prepare(
+          "DELETE FROM suite_budget_invites WHERE sponsor=? AND digest=? RETURNING sponsor",
         )
           .bind(owner.id, invite.digest)
-          .run();
-        return redirect("/cloud/account");
+          .first();
+        assert(cancelled, 409, "Invitation changed. Reload.");
+        return redirect(signupContinuation);
       }
       assert(
         form.get("action") === "resend" || form.get("action") === "change",
@@ -193,7 +202,13 @@ export async function inviteRoute(
     }
     return page(
       "Budget invitation",
-      `<p>${url.searchParams.has("failed") ? "Invitation could not be sent. Try again." : url.searchParams.has("sent") ? "Invitation sent." : "Waiting for Budget sign-in."}</p><p class="security-account"><strong>${escape(invite.email)}</strong></p><p>Accept the invitation before activating the plan, or cancel to use one login.</p><form method="post" class="signup-profile"><input type="hidden" name="flow" value="${escape(invite.digest)}"><button name="action" value="resend">Resend invite</button><button name="action" value="cancel">Cancel invitation</button></form><details><summary>Change email</summary><form method="post" class="signup-profile"><input type="hidden" name="flow" value="${escape(invite.digest)}"><label>Budget email<input type="email" name="email" maxlength="254" required value="${escape(invite.email)}"></label><button name="action" value="change">Send new invite</button></form></details><a href="/cloud/account">Back to account</a>`,
+      `<p>${url.searchParams.has("failed") ? "Invitation could not be sent. Try again." : invite.expires <= now() || invite.sponsor_version !== owner.security_version ? "This invitation expired. Send a new one to continue." : "Check your email to finish setting up Budget."}</p>
+       <p class="security-account"><strong>${escape(invite.email)}</strong></p>
+       <p>Verify this email to use a separate Budget login, or continue with one login for all three apps.</p>
+       <form method="post" class="signup-profile"><input type="hidden" name="flow" value="${escape(invite.digest)}"><button name="action" value="resend">Resend invite</button><button name="action" value="cancel">Use one login</button></form>
+       <details><summary>Change email</summary><form method="post" class="signup-profile"><input type="hidden" name="flow" value="${escape(invite.digest)}"><label>Budget email<input type="email" name="email" maxlength="254" required value="${escape(invite.email)}"></label><button name="action" value="change">Send new invite</button></form></details>
+       <a href="${managePath}">I’ve verified my email</a>
+       <script defer src="/business/assets/signup-invite.js"></script>`,
     );
   }
   assert(url.pathname === invitePath, 404, "Not found.");
@@ -247,7 +262,7 @@ export async function acceptBudgetInvite(
   assert(
     !setupMfa,
     409,
-    "Additional local factor setup is not available in this test flow.",
+    "Reopen your invitation and sign in with the email you just verified. Leave “Set up two-factor authentication next” unchecked to finish linking Budget.",
   );
   assert(
     await canSplitNewSuite(env, invite.sponsor),
@@ -300,6 +315,8 @@ export async function acceptBudgetInvite(
   // An email invite may be opened in a fresh browser. Start at Budget so it
   // creates its own browser-bound nonce; the portal handoff cannot begin directly.
   const response = await finishSession(env, personal, 0);
+  if (!(await activatePairedSignup(env, personal).catch(() => false)))
+    response.headers.set("Location", signupContinuation + "/budget");
   response.headers.append("Set-Cookie", cookie(tokenCookie, "", 0));
   return response;
 }

@@ -15,6 +15,10 @@ const labels = {
     first: 'Step 1 of 2 · Verify email', second: 'Step 2 of 2 · Create password',
     businessName: 'Business name (optional)', displayName: 'Your name', verified: 'Verified email', password: 'Create your password',
     setupMfa: 'Set up two-factor authentication next',
+    trial: 'New accounts get Budget, Finance and Invoicer free for 30 days. No card required. The trial ends without a charge.',
+    separate: 'Use a different login for Budget', budgetEmail: 'Budget email',
+    invite: 'We’ll send an invitation to this address to finish setup.',
+    sameEmail: 'Enter a different email address for Budget.',
     send: 'Send code', verify: 'Verify email', title: 'Check your email', sent: 'Enter the six-digit code we sent to',
     expiry: 'The code expires in 5 minutes.', code: 'Verification code',
     resent: 'We sent a new code. Use the latest email.',
@@ -28,6 +32,10 @@ const labels = {
     first: 'Étape 1 sur 2 · Vérifier l’adresse', second: 'Étape 2 sur 2 · Créer le mot de passe',
     businessName: 'Nom de l’entreprise (facultatif)', displayName: 'Votre nom', verified: 'Adresse vérifiée', password: 'Créez votre mot de passe',
     setupMfa: 'Configurer ensuite l’authentification à deux facteurs',
+    trial: 'Les nouveaux comptes incluent 30 jours d’essai gratuit de Budget, Finance et Invoicer. Aucune carte requise. L’essai se termine sans frais.',
+    separate: 'Utiliser une autre adresse pour Budget', budgetEmail: 'Adresse e-mail pour Budget',
+    invite: 'Nous enverrons une invitation à cette adresse pour terminer la configuration.',
+    sameEmail: 'Saisissez une autre adresse e-mail pour Budget.',
     send: 'Envoyer le code', verify: 'Vérifier l’adresse', title: 'Consultez vos e-mails', sent: 'Saisissez le code à six chiffres envoyé à',
     expiry: 'Le code expire dans 5 minutes.', code: 'Code de vérification',
     resent: 'Nouveau code envoyé. Utilisez le dernier e-mail.',
@@ -41,6 +49,10 @@ const labels = {
     first: '第 1 步，共 2 步 · 验证邮箱', second: '第 2 步，共 2 步 · 创建密码',
     businessName: '企业名称（选填）', displayName: '您的姓名', verified: '已验证邮箱', password: '创建密码',
     setupMfa: '下一步设置双重身份验证',
+    trial: '新用户可免费试用 Budget、Finance 和 Invoicer 30 天。无需绑定银行卡，试用结束后不会扣费。',
+    separate: '为 Budget 使用其他登录邮箱', budgetEmail: 'Budget 邮箱',
+    invite: '我们会向此邮箱发送邀请，帮助你完成设置。',
+    sameEmail: '请为 Budget 输入其他邮箱地址。',
     send: '发送验证码', verify: '验证邮箱', title: '查看您的邮箱', sent: '请输入发送到以下邮箱的六位验证码',
     expiry: '验证码将在 5 分钟后失效。', code: '验证码',
     resent: '已发送新验证码，请查看最新邮件。',
@@ -64,6 +76,10 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
   const { initialProps } = useInitialProps()
   const { termsLink, privacyPolicyLink } = initialProps
   const params = useMemo(getAuthorizeParams, [])
+  // These hints affect the form only. Account validates the signup request.
+  const offerSeparate = params.state.startsWith('bundle-split.')
+  const offerBundle = offerSeparate || params.state.startsWith('bundle.')
+  const offerMfa = !params.state.startsWith('budget-invite.')
   const copy = labels[locale]
   const { submitError, handleSubmitError } = useSubmitError({ locale, onSwitchView })
   const [step, setStep] = useState<Step>('email')
@@ -73,6 +89,8 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [setupMfa, setSetupMfa] = useState(false)
+  const [budgetSeparate, setBudgetSeparate] = useState(false)
+  const [budgetEmail, setBudgetEmail] = useState('')
   const [challenge, setChallenge] = useState('')
   const [ticket, setTicket] = useState('')
   const [code, setCode] = useState('')
@@ -85,13 +103,16 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
 
   const errors = validate(object({
     email: emailField(locale).max(254, validateError.wrongEmailFormat[locale]),
+    budgetEmail: emailField(locale).max(254, validateError.wrongEmailFormat[locale])
+      .matches(/@.+\.[a-z]{2,}$/i, validateError.wrongEmailFormat[locale])
+      .test('distinct', copy.sameEmail, value => value.toLowerCase() !== email.toLowerCase()),
     displayName: string().trim().matches(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, copy.nameLimit)
       .max(80, copy.nameLimit).required(validateError.fieldIsRequired[locale]),
     businessName: string().trim().max(160, copy.nameLimit.replace('80', '160')),
     password: passwordField(locale).test('length', resetPassword.tooLong[locale],
       value => new TextEncoder().encode(value).length <= 72),
     confirmPassword: confirmPasswordField(locale).required(validateError.fieldIsRequired[locale]),
-  }), { email, displayName, businessName, password, confirmPassword })
+  }), { email, budgetEmail, displayName, businessName, password, confirmPassword })
 
   function clearMessages() {
     handleSubmitError(null)
@@ -111,6 +132,8 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
     setCode('')
     setTouched(false)
     setSetupMfa(false)
+    setBudgetSeparate(false)
+    setBudgetEmail('')
     setStep('email')
   }
 
@@ -134,6 +157,7 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
       : action === 'verify' ? (!/^\d{6}$/.test(code) && 'mfaCode')
         : (errors.displayName && 'displayName') || (errors.businessName && 'businessName') || (errors.password && 'password')
           || (errors.confirmPassword && 'confirmPassword')
+          || (budgetSeparate && errors.budgetEmail && 'budgetEmail')
     if (invalid) {
       setTouched(true)
       if (invalid === 'mfaCode') setError(copy.invalid)
@@ -147,7 +171,12 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
     try {
       const fields = action === 'send' ? { action }
         : action === 'verify' ? { action, challenge, mfaCode: code }
-          : { ticket, password, displayName: displayName.trim(), businessName: businessName.trim() || undefined, setupMfa: setupMfa || undefined }
+          : {
+            ticket, password, displayName: displayName.trim(), businessName: businessName.trim() || undefined,
+            setupMfa: (offerMfa && setupMfa) || undefined,
+            budgetSeparate: offerSeparate ? budgetSeparate : undefined,
+            budgetEmail: offerSeparate && budgetSeparate ? budgetEmail : undefined,
+          }
       const response = await fetch(routeConfig.IdentityRoute.AuthorizeAccount, {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -210,7 +239,8 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
   return (
     <div className='finance-signup'>
       <ViewTitle title={step === 'code' ? copy.title : step === 'password' ? copy.password : signUp.title[locale]} />
-      {step === 'email' && <div inert={busy}>
+      {offerBundle && step === 'email' && <p className='finance-intro'>{copy.trial}</p>}
+      {step === 'email' && (initialProps.googleClientId || initialProps.appleClientId) && <div inert={busy}>
         <FinanceMethods signUp {...{ initialProps, locale, params, onSubmitError: handleSubmitError, onSwitchView }} />
       </div>}
       <form ref={form} key={step} autoComplete='on' noValidate
@@ -257,11 +287,28 @@ export default function SignUp({ locale, onSwitchView }: SignUpProps) {
             <PasswordField label={signUp.confirmPassword[locale]} name='confirmPassword' required autoComplete='new-password'
               value={confirmPassword} disabled={busy} error={touched ? errors.confirmPassword : undefined}
               onChange={value => { clearMessages(); setConfirmPassword(value) }} />
-            <label className='signup-mfa'>
+            {offerSeparate && <>
+              <label className='signup-option'>
+                <input type='checkbox' name='budgetSeparate' checked={budgetSeparate} disabled={busy}
+                  onChange={e => {
+                    clearMessages()
+                    setBudgetSeparate((e.currentTarget as HTMLInputElement).checked)
+                    setBudgetEmail('')
+                  }} />
+                <span>{copy.separate}</span>
+              </label>
+              {budgetSeparate && <>
+                <Field label={copy.budgetEmail} type='email' name='budgetEmail' required autoComplete='off'
+                  value={budgetEmail} disabled={busy} error={touched ? errors.budgetEmail : undefined}
+                  onChange={value => { clearMessages(); setBudgetEmail(value.trim()) }} />
+                <p className='finance-hint'>{copy.invite}</p>
+              </>}
+            </>}
+            {offerMfa && <label className='signup-option'>
               <input type='checkbox' name='setupMfa' checked={setupMfa} disabled={busy}
                 onChange={e => setSetupMfa((e.currentTarget as HTMLInputElement).checked)} />
               <span>{copy.setupMfa}</span>
-            </label>
+            </label>}
             {(termsLink || privacyPolicyLink) && <p className='signup-legal'>
               {signUp.bySignUp[locale]}{' '}
               {termsLink && <a target='_blank' href={termsLink} rel='noreferrer'>{signUp.terms[locale]}</a>}

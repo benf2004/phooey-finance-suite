@@ -101,31 +101,17 @@ export async function accountUpdate(req: Request, env: HostedEnv, c: Customer) {
 }
 
 type Links = { dashboard: string; invoicer: string };
-async function trialChooser(env: HostedEnv, c: Customer, selected: Plan | null) {
-  const plans: Plan[] = env.BUDGET_ORIGIN ? ["bundle", "budget", "finance"] : ["finance"];
-  const labels = { bundle: "Bundle", budget: "Budget", finance: "Finance + Invoicer" };
-  const descriptions = {
-    bundle: "Budget, Finance and Invoicer",
-    budget: "Personal and household budgeting",
-    finance: "Business finances and invoicing",
-  };
-  const options = await Promise.all(plans.map(async plan => ({
-    plan,
-    available: await canPlace(env, c.id, plan),
-  })));
-  return `<form class="trial-chooser" method="post" action="/cloud/trial">
-    <p id="trial-terms">Try a plan for ${trialDays} days without a card. Your trial ends automatically. Annual prices exclude tax.</p>
-    <fieldset aria-labelledby="workspace-title" aria-describedby="trial-terms">
-      ${options.map(({ plan, available }) => `<label>
-        <input type="radio" name="plan" value="${plan}" required${!available ? " disabled" : selected === plan ? " checked" : ""}>
-        <span><strong>${labels[plan]}</strong><span>$${annualPrices[plan]}/year</span></span>
-        <small>${available ? descriptions[plan] : "Temporarily unavailable"}</small>
-      </label>`).join("")}
-    </fieldset>
-    ${options.some(option => option.available)
-      ? `<button type="submit">Start my ${trialDays}-day free trial</button>`
-      : '<p role="status">New signups are temporarily paused. Please try again later.</p>'}
-  </form>`;
+// Household members and older accounts can still opt into a personal
+// trial later. Viewing account settings never spends their free days.
+async function trialOffer(env: HostedEnv, c: Customer) {
+  if (await env.CONTROL.prepare("SELECT 1 FROM signup_trials WHERE customer=?").bind(c.id).first())
+    return '<a class="button" href="/cloud/signup/continue">Finish signing up</a>';
+  const plan = env.BUDGET_ORIGIN ? "bundle" : "finance";
+  const apps = env.BUDGET_ORIGIN ? "Budget, Finance and Invoicer" : "Finance and Invoicer";
+  return `<p>Try ${apps} for ${trialDays} days without a card. Your trial ends without a charge.</p>
+    ${await canPlace(env, c.id, plan)
+      ? form("/cloud/trial?plan=" + plan, `Start my ${trialDays}-day free trial`)
+      : '<p role="status">New trials are temporarily paused. Please try again later.</p>'}`;
 }
 
 async function workspacePanel(
@@ -176,11 +162,11 @@ async function workspacePanel(
   const paused='<p role="status">New signups for this plan are temporarily paused. Please try again later.</p>';
   const budgetRequest = selected === "budget";
   return `<aside class="workspace-panel" aria-labelledby="workspace-title">
-    <h2 id="workspace-title">${trial ? "Choose your plan" : budgetRequest && !hasBudget(c) ? (switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
+    <h2 id="workspace-title">${trial ? "Free trial" : budgetRequest && !hasBudget(c) ? (switchable ? "Budget trial" : "Budget subscription") : "Workspace"}</h2>
     <div class="settings-panel">
       ${trial ? invitePending
         ? `<p><a href="${invitePath}/manage">Finish or cancel your Budget invitation</a> before starting a trial.</p>`
-        : await trialChooser(env, c, preferred)
+        : await trialOffer(env, c)
         : `<p class="plan-status">${status}</p>`}
       ${trial || c.is_admin || c.free_plan || manualOnly || apple || (local&&!paid) ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
       ${sandbox ? "<p>Test account · Use Budget on iOS for sandbox purchases.</p>" : ""}

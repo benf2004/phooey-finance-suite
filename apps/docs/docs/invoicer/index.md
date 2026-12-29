@@ -2,7 +2,9 @@
 
 [Open Phooey Invoicer](https://invoicer.phooey.foo/) to create invoices and download them as PDFs.
 
-[Invoicer](https://getinvoicer.phooey.foo/pricing/) is included with [Finance](https://getfinance.phooey.foo/pricing/) for **$15/year**. Try both free for 30 days without a card. There’s no separate Invoicer subscription.
+Sign up to open Invoicer and try all three apps free for 30 days. No card is required, and the trial ends without a charge.
+
+[Invoicer](https://getinvoicer.phooey.foo/pricing/) is included with [Finance](https://getfinance.phooey.foo/pricing/) for **$15/year**. The $19/year bundle also includes [Budget](../budget/index.md). There’s no separate Invoicer subscription.
 
 ![Example invoice list with New invoice and a draft row highlighted](../assets/invoicer-invoices.png)
 

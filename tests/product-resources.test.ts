@@ -10,6 +10,33 @@ const invoicePromo = "https://getinvoice.example.test";
 const portal = "https://account.example.test";
 const assets = "apps/finance/public";
 
+it("keeps the product on signup links forwarded by the Finance marketing host", async () => {
+  const { env, request, db } = fixture();
+  env.ACCOUNT_ORIGIN = portal;
+  env.BUDGET_ORIGIN = "https://budget.example.test";
+  try {
+    for (const [link, destination] of [
+      ["", "/cloud/account?plan=finance"],
+      ["?next=%2Finvoicer%2F&private=1", "/invoicer/"],
+      [
+        "?next=%2Fcloud%2Faccount%3Fplan%3Dbudget",
+        "/cloud/account?plan=budget",
+      ],
+    ]) {
+      const response = await request(market + "/cloud/signup" + link);
+      expect(response.headers.get("Location")).toBe(
+        portal + "/cloud/signup?next=" + encodeURIComponent(destination),
+      );
+    }
+    const unknown = await request(
+      market + "/cloud/signup?next=https://other.test",
+    );
+    expect(unknown.headers.get("Location")).toBe(portal + "/cloud/signup");
+  } finally {
+    db.raw.close();
+  }
+});
+
 it("uses the full product name throughout the feature and comparison pages", () => {
   for (const product of ["budget", "finance", "invoicer"] as const) {
     const { features, comparisons } = catalogs[product];
@@ -112,9 +139,21 @@ it.each(cases)(
       ...comparisons.map((slug) => "/compare/" + slug + "/"),
     ];
     const titles = new Set<string>();
+    const signup =
+      "/cloud/signup?next=" +
+      encodeURIComponent(
+        product === "invoicer" ? "/invoicer/" : "/cloud/account?plan=finance",
+      );
     for (const file of ["index.html", "pricing/index.html"]) {
       const template = readFileSync(assets + directory + file, "utf8");
       expect(template).toContain('<footer data-directory="' + product + '">');
+      const actions = Array.from(
+        template.matchAll(/href="([^"]*\/cloud\/signup[^"]*)"/g),
+      );
+      expect(actions).toHaveLength(file === "index.html" ? 3 : 1);
+      for (const [, href] of actions) expect(href.endsWith(signup)).toBe(true);
+      expect(template).toContain("Your trial ends without a charge.");
+      expect(template).not.toContain("https://getfinance.phooey.foo/pricing/");
     }
     expect(footer).toContain('href="' + login + '"');
     expect(footer).toContain('href="' + demo + '"');
@@ -139,9 +178,7 @@ it.each(cases)(
       const html = await response.text();
       expect(html).toContain('rel="canonical" href="' + origin + path + '"');
       expect(html).toContain(footer);
-      expect(html).toContain(
-        portal + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3Dfinance",
-      );
+      expect(html).toContain(portal + signup);
       expect(html).not.toMatch(
         /\{\{|token=private|<script|<iframe|<form|\son\w+=/i,
       );

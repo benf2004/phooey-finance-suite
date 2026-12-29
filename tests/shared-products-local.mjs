@@ -214,12 +214,13 @@ try {
     assert.ok(html.includes("https://docs.phooey.foo/" + base + "/mcp/"));
     for (const other of [manifest.budgetPromoOrigin, manifest.invoicerMarketingOrigin, manifest.portalOrigin])
       if (other !== host) assert.ok(html.includes('href="' + other + '/"'), name + " link to " + other);
-    const signup = appOrigin + "/cloud/signup?next=%2Fcloud%2Faccount%3Fplan%3D";
-    const actions = [...html.matchAll(/<a\s+class="plan-action[^"]*"\s+href="([^"]+)"/g)];
-    assert.deepEqual(actions.map((match) => match[1]), [
-      base === "budget" ? manifest.budgetOrigin + "/auth/login?signup=1" : signup + "finance",
-      signup + "bundle",
-    ], name + " signup destinations");
+    const signup = appOrigin + "/cloud/signup?next=" + encodeURIComponent(
+      name === "Invoicer" ? "/invoicer/" : "/cloud/account?plan=" + base,
+    );
+    for (const [page, count] of [[home, 3], [html, 1]]) {
+      const actions = [...page.matchAll(/href="([^"]*\/cloud\/signup[^"]*)"/g)];
+      assert.deepEqual(actions.map((match) => match[1]), Array(count).fill(signup), name + " signup destinations");
+    }
     const resources = {
       Budget: ["/features/import-transactions/", "/compare/ynab/"],
       Finance: ["/features/quarterly-estimates/", "/compare/tiller/"],
@@ -232,7 +233,7 @@ try {
       assert.equal(resource.status, 200);
       const content = await resource.text();
       assert.ok(content.includes('rel="canonical" href="' + host + path + '"'));
-      assert.ok(content.includes('href="' + actions[0][1] + '"'), name + " resource signup");
+      assert.ok(content.includes('href="' + signup + '"'), name + " resource signup");
     }
   }
   console.log("Verified Budget, Finance and Invoicer pricing pages and signup destinations in workerd.");

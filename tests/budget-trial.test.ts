@@ -127,39 +127,64 @@ function setup() {
   };
 }
 
+function addBudgetShard({ db, env, service }: ReturnType<typeof setup>) {
+  const id = token(),
+    cell = token(),
+    home = sqlite("tests/fixtures");
+  home.raw.exec(
+    [
+      ...definition({ id, product: "budget", capacity: 1 }),
+      ...template("budget").namespace(cell),
+    ].join(";"),
+  );
+  db.raw
+    .prepare("INSERT INTO storage_shards VALUES(?,'budget','ready',1)")
+    .run(id);
+  db.raw
+    .prepare("INSERT INTO shard_cells(shard,cell,product) VALUES(?,?,'budget')")
+    .run(id, cell);
+  Object.assign(service, { SHARDED: "true", ["SHARD_" + id]: home });
+  env.SHARDED = "true";
+}
+
+async function verifyHousehold(
+  request: ReturnType<typeof setup>["request"],
+  success: Response,
+  headers: { Cookie: string },
+  assigned: string,
+) {
+  const enter = await request(location(success));
+  const ticket = await request(location(enter), { headers });
+  const accept = await request(location(ticket), {
+    headers: { Cookie: cookie(enter, "budget_enter") },
+  });
+  expect(location(accept)).toBe("/#budget");
+  const data = await request(budget + "/api/session", {
+    headers: { Cookie: cookie(accept, "session") },
+  });
+  expect(await data.json()).toMatchObject({
+    households: [{ id: assigned, role: "owner" }],
+  });
+}
+
 it.each([false, true])(
-  "takes Budget signup through expired login, verified profile, Stripe return and household activation (sharded=%s)",
+  "preserves Budget through signup retry and opens the household on a card-free bundle (sharded=%s)",
   async (sharded) => {
-    const {
-      request,
-      db,
-      checkout,
-      refill,
-      end,
-      providerSession,
-      service,
-      env,
-    } = setup();
+    const f = setup();
+    const { request, db, checkout, refill, service } = f;
     if (sharded) {
-      const id = token(),
-        cell = token(),
-        home = sqlite("tests/fixtures");
-      home.raw.exec(
-        [
-          ...definition({ id, product: "budget", capacity: 1 }),
-          ...template("budget").namespace(cell),
-        ].join(";"),
+      addBudgetShard(f);
+      // A free Budget slot alone cannot serve the full trial.
+      const unavailable = await request(
+        portal + "/cloud/signup?next=" + encodeURIComponent(destination),
       );
-      db.raw
-        .prepare("INSERT INTO storage_shards VALUES(?,'budget','ready',1)")
-        .run(id);
-      db.raw
-        .prepare(
-          "INSERT INTO shard_cells(shard,cell,product) VALUES(?,?,'budget')",
-        )
-        .run(id, cell);
-      Object.assign(service, { SHARDED: "true", ["SHARD_" + id]: home });
-      env.SHARDED = "true";
+      expect(unavailable.status).toBe(503);
+      db.raw.exec(`
+        INSERT INTO storage_shards VALUES('0000000000000001','finance','ready',1),
+          ('0000000000000002','invoicer','ready',1);
+        INSERT INTO shard_cells VALUES('1000000000000001','0000000000000001','finance',NULL,'ledger','ledgerhash','key'),
+          ('1000000000000002','0000000000000002','invoicer',NULL,'bills','billhash','key');
+      `);
     }
     const entry = await request(budget + "/auth/login?signup=1");
     const prompt = await request(location(entry));
@@ -178,7 +203,11 @@ it.each([false, true])(
     const page = await request(portal + location(callback), {
       headers: { Cookie: proof },
     });
-    expect(await page.text()).toContain("Budget · $10/year");
+    const html = await page.text();
+    expect(html).toContain(
+      "Try Budget, Finance and Invoicer free for 30 days.",
+    );
+    expect(html).not.toMatch(/Choose your plan|name="plan"/);
     const done = await request(portal + location(callback), {
       ...post(proof),
       body: new URLSearchParams({
@@ -186,12 +215,73 @@ it.each([false, true])(
         flow: await hash(proof.split("=")[1]),
       }),
     });
-    expect(location(done)).toBe(portal + destination);
+    expect(location(done)).toBe(portal + "/cloud/signup/continue");
     const session = cookie(done, "session");
     const headers = { Cookie: session };
-    const offer = await request(location(done), { headers });
-    expect(await offer.text()).toContain('name="plan" value="budget" required checked');
+    const trial = () =>
+      db.raw
+        .prepare(
+          `SELECT w.id, t.plan, t.started, t.deadline, c.budget_until, c.finance_until, c.stripe_customer, c.subscription
+       FROM hosted_accounts c JOIN product_trials t ON t.customer=c.id
+       JOIN workspaces w ON w.owner=c.id WHERE c.email='new@example.test'`,
+        )
+        .get();
+    expect(trial()).toBeUndefined();
     expect(refill).not.toHaveBeenCalled();
+    if (sharded) {
+      // An outage after account creation must not consume any of the 30 days.
+      service.BUDGET_SECRET = "";
+      const failed = await request(location(done), { headers });
+      expect(failed.status).toBe(503);
+      expect(await failed.text()).toContain('href="/cloud/signup/continue"');
+      expect(
+        db.raw.prepare("SELECT * FROM product_trials").get(),
+      ).toBeUndefined();
+      service.BUDGET_SECRET = "x".repeat(48);
+    }
+    const success = await request(location(done), { headers });
+    expect(location(success), await success.text()).toBe(
+      budget + "/auth/login",
+    );
+    const current = trial()!;
+    expect(current).toMatchObject({
+      plan: "bundle",
+      deadline: Number(current.started) + 30 * 86400,
+      budget_until: current.deadline,
+      finance_until: current.deadline,
+      stripe_customer: null,
+      subscription: null,
+    });
+    if (sharded) {
+      expect(
+        db.raw
+          .prepare("SELECT count(*) n FROM shard_cells WHERE workspace=?")
+          .get(current.id)?.n,
+      ).toBe(3);
+      expect(refill).not.toHaveBeenCalled();
+    } else {
+      expect(current.id).toBe("spare001");
+      expect(refill).toHaveBeenCalledOnce();
+    }
+    await verifyHousehold(request, success, headers, String(current.id));
+    await request(location(done), { headers });
+    expect(trial()).toEqual(current);
+    expect(checkout).toHaveLength(0);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  },
+);
+
+it.each([false, true])(
+  "keeps a Budget-only checkout on hold until Stripe confirms payment (sharded=%s)",
+  async (sharded) => {
+    const f = setup();
+    const { request, env, db, checkout, refill, end, providerSession } = f;
+    if (sharded) addBudgetShard(f);
+    db.raw.exec(
+      "INSERT INTO customers(id,email,subject) VALUES ('new','new@example.test','new')",
+    );
+    const session = (await issueSession(env, "new", portal)).split(";")[0];
+    const headers = { Cookie: session };
     const link = await request(
       portal + "/cloud/checkout?plan=budget",
       post(session),
@@ -237,18 +327,7 @@ it.each([false, true])(
     expect(
       db.raw.prepare("SELECT * FROM checkout_holds").get(),
     ).toBeUndefined();
-    const enter = await request(location(success));
-    const ticket = await request(location(enter), { headers });
-    const accept = await request(location(ticket), {
-      headers: { Cookie: cookie(enter, "budget_enter") },
-    });
-    expect(location(accept)).toBe("/#budget");
-    const data = await request(budget + "/api/session", {
-      headers: { Cookie: cookie(accept, "session") },
-    });
-    expect(await data.json()).toMatchObject({
-      households: [{ id: assigned, role: "owner" }],
-    });
+    await verifyHousehold(request, success, headers, assigned);
     expect(
       location(await request(checkout[0].get("success_url")!, { headers })),
     ).toBe(budget + "/auth/login");
