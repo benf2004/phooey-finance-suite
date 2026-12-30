@@ -27,6 +27,14 @@ Use Apple, Google or email to sign up or return to an existing account. New acco
 
 Use **+** or Command-N for quick entry. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Tap the Home chart to see the posted cash balance on a particular date and the change since the opening balance. Use **Insights → Cash flow** to compare income and expenses across periods. Tap **Recent Activity** to open the register. In **Spending by category**, tap a segment to see its amount or open a row for its purchases. The household menu includes the sync queue, household switching and **Household Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
 
+## Reminders and email
+
+Open **Household Settings → Reminders** to see current reminders and recent invitation or household changes. Choose which topics appear on this device. To show them on Home, turn on **Reminders** in **Customize Home**. These are in-app reminders. Budget does not request iOS notification permission.
+
+In **Accounts → Organize → Tags**, open a tag such as *Reimbursements* and set **Remind Household** to the date you want to review it. The reminder appears once for the tag, regardless of the number of transactions using it. To clear or reschedule it for everyone, an Owner or Editor can open **Manage Tag Reminders** and change the date or turn off the switch. Scheduled items have their own **Remind Household** switch and lead time.
+
+If hosted email is available, choose which reminder counts to receive by email. **Weekly Digest** is a separate opt-in for this household. It includes amounts and category names for the previous Monday through Sunday and arrives around 8 AM Monday in the household’s time zone. Your email preferences apply across devices.
+
 ## Limits and transfers
 
 In **Budget → New Limit**, choose categories together, enter an amount for each and check the preview before saving. A subcategory can have a smaller limit inside its parent. If Housing has $80 left, Repairs can use at most $80 even if its own remaining allowance is higher. Rollover follows each limit and counts once in the household total. Open a parent to inspect the purchases included in each limit, or use **Insights → Spending → Compare Limits** for an unfiltered period.

@@ -70,7 +70,7 @@ struct HouseholdSettings: View {
                 }
             }
 
-            Section("On this device") {
+            Section("Personal settings") {
                 NavigationLink {
                     PersonalPreferences()
                 } label: {
@@ -564,22 +564,34 @@ private let reminderTopics = [
 ]
 
 @MainActor
-func deviceReminders(_ store: BudgetStore) -> [JSON] {
-    let reminders = (try? store.evaluate("reminders", [store.data, .string(store.today)]))?.array ?? []
-    return reminders.filter { preferenceValue(store, "reminder." + $0["topic"].string) != "hide" }
+func showsReminder(_ store: BudgetStore, _ topic: String) -> Bool {
+    preferenceValue(store, "reminder." + topic) != "hide"
 }
 
-private struct ReminderPreferences: View {
+@MainActor
+func deviceReminders(_ store: BudgetStore) -> [JSON] {
+    let reminders = (try? store.evaluate("reminders", [store.data, .string(store.today)]))?.array ?? []
+    return reminders.filter { showsReminder(store, $0["topic"].string) }
+}
+
+@MainActor
+func visibleActivity(_ store: BudgetStore) -> [JSON] {
+    store.reminderEvents.filter { showsReminder(store, $0["topic"].string) }
+}
+
+struct ReminderPreferences: View {
     @Environment(BudgetStore.self) private var store
     @AppStorage("budgetPreferenceRevision") private var revision = 0
     @State private var preferences: JSON = .null
     @State private var message: String?
     @State private var busy = false
+    private var available: Bool { preferences["available"].bool }
+    private var digest: Bool { preferences["weeklyDigest"].bool }
 
     private func onDevice(_ topic: String) -> Binding<Bool> {
         Binding {
             _ = revision
-            return preferenceValue(store, "reminder." + topic) != "hide"
+            return showsReminder(store, topic)
         } set: { enabled in
             UserDefaults.standard.set(enabled ? "" : "hide", forKey: preferenceKey(store, "reminder." + topic))
             revision &+= 1
@@ -593,51 +605,86 @@ private struct ReminderPreferences: View {
             var selected = preferences["topics"].array.filter { $0 != .string(topic) }
             if enabled { selected.append(.string(topic)) }
             let updated = selected
-            Task { await update(updated) }
+            Task { await update(topics: updated) }
         }
     }
 
     var body: some View {
         Form {
-            let events = preferences["events"].array.filter { onDevice($0["topic"].string).wrappedValue }
-            let items = deviceReminders(store) + events
-            if !items.isEmpty {
-                Section {
-                    ForEach(items) { item in Text(item["text"].string) }
+            let items = deviceReminders(store) + visibleActivity(store)
+            Section {
+                if items.isEmpty {
+                    Text("No reminders today").foregroundStyle(.secondary)
+                } else {
+                    ForEach(items.prefix(3)) { item in Text(item["text"].string) }
+                    if items.count > 3 {
+                        DisclosureGroup("Show \(items.count - 3) more") {
+                            ForEach(items.dropFirst(3)) { item in Text(item["text"].string) }
+                        }
+                    }
                 }
+                if store.canEdit {
+                    NavigationLink("Manage Tag Reminders") { TagLibrary() }
+                }
+            } header: {
+                Text("Current reminders")
+            } footer: {
+                Text("A date on a tag reminds the household to review it. The reminder stays here until an editor changes the date or turns it off.")
             }
-            Section("In Budget") {
+            Section {
                 ForEach(reminderTopics, id: \.0) { topic, label in
                     Toggle(label, isOn: onDevice(topic))
                 }
+            } header: {
+                Text("In Budget on this device")
+            } footer: {
+                Text("See reminders here or add Reminders in Customize Home. These switches don’t send alerts to your Lock Screen.")
             }
             Section {
                 if let message {
                     Text(message).foregroundStyle(.secondary)
                     Button("Try Again") { Task { await update() } }.disabled(!store.online || busy)
                 }
-                if preferences["available"].bool {
+                if available || !preferences["topics"].array.isEmpty {
                     ForEach(reminderTopics, id: \.0) { topic, label in
-                        Toggle(label, isOn: byMail(topic)).disabled(busy || !store.online)
+                        let setting = byMail(topic)
+                        Toggle(label, isOn: setting)
+                            .disabled(busy || !store.online || (!available && !setting.wrappedValue))
                     }
-                } else if !preferences.isNull {
-                    Text("This household can’t receive email reminders.").foregroundStyle(.secondary)
+                }
+                if !available && !preferences.isNull {
+                    Text(store.server.isHosted ? "Email delivery is unavailable." : "Email requires a hosted Budget account.")
+                        .foregroundStyle(.secondary)
                 } else if busy {
                     ProgressView()
                 }
             } header: {
-                Text("Email")
+                Text("Email reminders")
             } footer: {
-                if preferences["available"].bool {
-                    Text("Emails include reminder counts only, without financial details.")
+                if available {
+                    Text("Reminder emails show counts only. Open Budget to review the details.")
+                }
+            }
+            if !preferences["weeklyDigest"].isNull && (store.server.isHosted || digest) {
+                Section {
+                    Toggle("Weekly Digest", isOn: Binding(
+                        get: { digest },
+                        set: { enabled in Task { await update(weeklyDigest: enabled) } }
+                    ))
+                    .disabled(busy || !store.online || (!available && !digest))
+                } header: {
+                    Text("Weekly email")
+                } footer: {
+                    Text("Every Monday around 8 AM (\(store.data["settings"]["timeZone"].string)), get charts for the previous week (Monday–Sunday), including amounts and category names.")
                 }
             }
         }
         .navigationTitle("Reminders")
         .task(id: store.online) { await update() }
+        .refreshable { await update() }
     }
 
-    private func update(_ topics: [JSON]? = nil) async {
+    private func update(topics: [JSON]? = nil, weeklyDigest: Bool? = nil) async {
         guard !busy else { return }
         guard store.online else {
             message = "Reconnect to manage email reminders."
@@ -647,13 +694,11 @@ private struct ReminderPreferences: View {
         message = nil
         defer { busy = false }
         do {
-            if let topics {
-                preferences = try await store.request(
-                    "/notifications", method: "POST", body: ["topics": .array(topics)])
-            } else {
-                preferences = try await store.request("/notifications")
-            }
-        } catch { message = error.localizedDescription }
+            preferences = try await store.reminderPreferences(topics: topics, weeklyDigest: weeklyDigest)
+        } catch is CancellationError {
+        } catch {
+            message = error.localizedDescription
+        }
     }
 }
 

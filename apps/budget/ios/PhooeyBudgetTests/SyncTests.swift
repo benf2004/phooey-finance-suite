@@ -93,6 +93,47 @@ private final class MemoryVault: CredentialStorage {
 }
 
 final class SyncTests: XCTestCase {
+    @MainActor func testReminderPreferencesAndActivityAreScopedToMemberAndHousehold() async throws {
+        let service = try HouseholdService()
+        defer { service.close() }
+        service.ledger["tags"] = [["id": "claim", "name": "Reimbursement", "reminder": service.day]]
+        var requests: [JSON] = []
+        let app = BudgetStore(local: service.local, vault: service.vault, monitor: nil) { path, token, method, body in
+            if path == "/api/households/one/notifications" {
+                XCTAssertEqual(method, body == nil ? "GET" : "POST")
+                requests.append(try body.map { try JSONDecoder().decode(JSON.self, from: $0) } ?? .null)
+                return ["available": true, "topics": ["tags"], "weeklyDigest": false, "events": [
+                    ["id": "a", "topic": "invitations", "text": "Invitation activity"],
+                    ["id": "b", "topic": "household", "text": "Household changes"],
+                ]]
+            }
+            return try await service.send(path, token, method, body)
+        }
+        await app.start()
+        let settings = try await app.reminderPreferences()
+        XCTAssertEqual(settings["weeklyDigest"], false)
+        _ = try await app.reminderPreferences(weeklyDigest: true)
+        _ = try await app.reminderPreferences(topics: [])
+        _ = try await app.reminderPreferences(weeklyDigest: false)
+        XCTAssertEqual(requests, [.null, ["weeklyDigest": true], ["topics": []], ["weeklyDigest": false]])
+
+        let defaults = UserDefaults.standard
+        let keys = ["tags", "invitations", "household"].map { preferenceKey(app, "reminder." + $0) }
+        let old = keys.map { defaults.string(forKey: $0) }
+        defer { for (key, value) in zip(keys, old) { defaults.set(value, forKey: key) } }
+        for key in keys { defaults.removeObject(forKey: key) }
+        XCTAssertTrue(deviceReminders(app).contains { $0["topic"] == "tags" })
+        XCTAssertEqual(visibleActivity(app).map(\.id), ["a", "b"])
+        defaults.set("hide", forKey: keys[0])
+        defaults.set("hide", forKey: keys[1])
+        XCTAssertFalse(deviceReminders(app).contains { $0["topic"] == "tags" })
+        XCTAssertEqual(visibleActivity(app).map(\.id), ["b"])
+
+        await app.refresh("two")
+        XCTAssertEqual(app.household.id, "two")
+        XCTAssertTrue(app.reminderEvents.isEmpty)
+    }
+
     @MainActor func testHouseholdRefreshDoesNotCancelPlanCheckBeforeFirstPurchase() async throws {
         let service = try HouseholdService()
         defer { service.close() }

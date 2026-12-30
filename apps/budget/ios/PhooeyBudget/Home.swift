@@ -101,6 +101,7 @@ struct HomeScreen: View {
     @Environment(BudgetStore.self) var store
     @Environment(\.dynamicTypeSize) var typeSize
     @Environment(\.budgetPreferenceRevision) var preferences
+    @Environment(\.scenePhase) private var phase
     @Binding var tab: SectionTab
     @State private var layout = HomeLayout()
     @State private var editing = false
@@ -109,6 +110,13 @@ struct HomeScreen: View {
     @State private var wide = false
     @State private var reminders: [JSON] = []
     private var key: String { "dashboard." + store.scope }
+    private var showsReminders: Bool {
+        layout.widgets.contains { $0.id == "reminders" && $0.visible } && !store.data["accounts"].array.isEmpty
+    }
+    private var showsActivity: Bool {
+        showsReminders && store.online && phase == .active
+            && (showsReminder(store, "invitations") || showsReminder(store, "household"))
+    }
     private var recent: [JSON] {
         let period = store.result["period"]
         return store.data["transactions"].array.filter {
@@ -157,7 +165,10 @@ struct HomeScreen: View {
         .navigationBarTitleDisplayMode(.large)
         .sheet(isPresented: $addingAccount) { AccountEditor() }
         .sheet(isPresented: $addingLimit) { LimitEditor(store: store) }
-        .refreshable { await store.refresh() }
+        .refreshable {
+            await store.refresh()
+            if showsActivity { _ = try? await store.reminderPreferences() }
+        }
         .onAppear {
             if let bytes = UserDefaults.standard.data(forKey: key),
                 let decoded = try? JSONDecoder().decode(HomeLayout.self, from: bytes)
@@ -168,7 +179,12 @@ struct HomeScreen: View {
                 }
             }
         }
-        .task(id: "\(store.data["revision"].int)-\(preferences)-\(store.today)") { reminders = deviceReminders(store) }
+        .task(id: showsActivity ? store.today : nil) {
+            if showsActivity { _ = try? await store.reminderPreferences() }
+        }
+        .task(id: "\(showsReminders)-\(store.data["revision"].int)-\(preferences)-\(store.today)") {
+            reminders = showsReminders ? deviceReminders(store) : []
+        }
         .sheet(isPresented: $editing) {
             LayoutEditor(layout: layout) { value in
                 layout = value
@@ -247,6 +263,12 @@ struct HomeScreen: View {
         case "goals":
             NavigationLink {
                 PlanEnvelopes()
+            } label: {
+                heading(part.label)
+            }
+        case "reminders":
+            NavigationLink {
+                ReminderPreferences()
             } label: {
                 heading(part.label)
             }
@@ -370,8 +392,9 @@ struct HomeScreen: View {
                 LabeledContent(row["name"].string, value: store.money(row["balance"].int))
             }
         default:
-            if reminders.isEmpty { Text("No reminders today").foregroundStyle(Color("SupportingText")) }
-            ForEach(Array(reminders.prefix(part.size))) { row in Label(row["text"].string, systemImage: "bell") }
+            let items = reminders + visibleActivity(store)
+            if items.isEmpty { Text("No reminders today").foregroundStyle(Color("SupportingText")) }
+            ForEach(Array(items.prefix(part.size))) { row in Label(row["text"].string, systemImage: "bell") }
         }
     }
 }

@@ -567,7 +567,7 @@ extension BudgetStore {
     }
 }
 
-private struct TagLibrary: View {
+struct TagLibrary: View {
     @Environment(BudgetStore.self) private var store
     @State private var selected: JSON?
     @State private var search = ""
@@ -584,7 +584,8 @@ private struct TagLibrary: View {
                     VStack(alignment: .leading) {
                         Text(row["name"].string)
                         if !row["reminder"].isNull {
-                            Text(dayLabel(row["reminder"].string)).font(.caption).foregroundStyle(.secondary)
+                            Label(dayLabel(row["reminder"].string), systemImage: "bell")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 } icon: {
@@ -615,16 +616,20 @@ private struct TagEditor: View {
             }
         ) {
             TextField("Name", text: $item.ledgerString("name"))
-            Toggle(
-                "Reminder",
-                isOn: Binding(
-                    get: { !item["reminder"].isNull },
-                    set: {
-                        if $0 { item["reminder"] = .string(store.today) } else { item.remove("reminder") }
-                    }))
-            if !item["reminder"].isNull {
-                DatePicker(
-                    "Date", selection: $item.ledgerDate("reminder", fallback: store.today), displayedComponents: .date)
+            Section {
+                Toggle(
+                    "Remind Household",
+                    isOn: Binding(
+                        get: { !item["reminder"].isNull },
+                        set: {
+                            if $0 { item["reminder"] = .string(store.today) } else { item.remove("reminder") }
+                        }))
+                if !item["reminder"].isNull {
+                    DatePicker(
+                        "Date", selection: $item.ledgerDate("reminder", fallback: store.today), displayedComponents: .date)
+                }
+            } footer: {
+                Text("Set a date to review this tag, for example to follow up on reimbursements. Turn it off here to clear the reminder for everyone.")
             }
         }
         .presentationDetents([.medium, .large])

@@ -11,6 +11,7 @@ enum BudgetEntry {
     private(set) var result: JSON = .null
     private(set) var session: JSON = .null
     private(set) var household: JSON = .null
+    private(set) var reminderEvents: [JSON] = []
     private(set) var today = isoDay(.now)
     private(set) var online = true {
         didSet { if online != oldValue && !data.isNull { updateWidgets() } }
@@ -176,6 +177,7 @@ enum BudgetEntry {
         transferScanIssue = nil
         generation = UUID()
         household = .null
+        reminderEvents = []
         data = .null
         result = .null
         indexes.removeAll()
@@ -309,6 +311,19 @@ enum BudgetEntry {
     }
     func request(_ path: String, method: String = "GET", body: JSON? = nil) async throws -> JSON {
         try await send(path, method, try body?.encoded())
+    }
+    // Email settings belong to this member and household. Change only the
+    // requested channel so a digest choice on another device is preserved.
+    func reminderPreferences(topics: [JSON]? = nil, weeklyDigest: Bool? = nil) async throws -> JSON {
+        let identity = generation
+        var changes: JSON = .null
+        if let topics { changes["topics"] = .array(topics) }
+        if let weeklyDigest { changes["weeklyDigest"] = .bool(weeklyDigest) }
+        let response = try await request(
+            "/notifications", method: changes.isNull ? "GET" : "POST", body: changes.isNull ? nil : changes)
+        guard generation == identity else { throw CancellationError() }
+        reminderEvents = response["events"].array
+        return response
     }
     // Share a single refresh across simultaneous reads. A late response must
     // never put a signed-out device or a different household back in Keychain.

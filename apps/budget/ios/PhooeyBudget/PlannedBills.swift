@@ -191,10 +191,14 @@ private struct BillEditor: View {
                     PlanCadenceFields(schedule: $cadence, showDate: false)
                     OptionalDay(title: "Stop before", value: $endDate, fallback: shifted(due, by: 366))
                 }
-                Toggle("Remind me", isOn: $reminder)
-                if reminder { Stepper("\(days) days before", value: $days, in: 0...365) }
+                Toggle("Remind Household", isOn: $reminder)
+                if reminder {
+                    Stepper(days == 0 ? "On due date" : days == 1 ? "1 day before" : "\(days) days before",
+                        value: $days, in: 0...365)
+                }
                 Toggle("Post automatically", isOn: $automatic)
             } footer: {
+                if reminder { Text("Each member can choose how to get reminders in Settings → Reminders.") }
                 if automatic { Text("Budget records the entry without sending money.") }
             }
             if canPlan {
