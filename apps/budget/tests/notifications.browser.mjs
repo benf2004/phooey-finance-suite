@@ -130,7 +130,8 @@ try {
   for (const width of [1280, 320, 390]) {
     await page.setViewportSize({ width, height: 890 });
     await button("Preferences").click();
-    await button("1 reminder").click();
+    await expect(page.locator(".reminder-shortcut b")).toHaveCount(0);
+    await button("Reminders").click();
     await expect(digest).toBeChecked();
     expect(
       await page.evaluate(
@@ -143,6 +144,24 @@ try {
         fullPage: true,
       });
   }
+  await button("Preferences").click();
+  prefs.events.push({
+    topic: "household",
+    id: "new-member",
+    text: "New member",
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(button("1 new reminder")).toBeVisible();
+  await button("1 new reminder").click();
+  await expect(button("Review New member")).toBeVisible();
+  await page.goto(origin + "/#reports?household=shared");
+  await page.reload();
+  await expect(button("Reminders")).toBeVisible();
+  await button("Reminders").click();
+  await expect(button("Review New member")).toBeVisible();
+  prefs.events.pop();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(button("Review New member")).toHaveCount(0);
   await inApp.uncheck();
   await page.evaluate(() => {
     window.Notification.permission = "denied";

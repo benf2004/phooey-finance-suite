@@ -56,6 +56,8 @@ function useReminders() {
     () => localStorage.getItem(key) === "on",
   );
   const [hidden, setHidden] = useState(() => storedList<Topic>(key + "-hide"));
+  const seenKey = key + "-seen";
+  const [seen, setSeen] = useState(() => new Set(storedList(seenKey)));
   const [browserMessage, browserStatus] = useState("");
   const [panel, showPanel] = useState(false);
   const [prefs, update] = useState<Delivery | undefined>(
@@ -74,6 +76,8 @@ function useReminders() {
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
+      if (!event.key || event.key === seenKey)
+        setSeen(new Set(storedList(seenKey)));
       if (!event.key || event.key === key || event.key === key + "-hide") {
         setEnabled(localStorage.getItem(key) === "on");
         setHidden(storedList<Topic>(key + "-hide"));
@@ -81,7 +85,7 @@ function useReminders() {
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, [key]);
+  }, [key, seenKey]);
 
   useEffect(() => {
     if (demo || !active) return;
@@ -129,6 +133,27 @@ function useReminders() {
       ),
     [due, prefs, hidden],
   );
+
+  const unread = list.filter((item) => !seen.has(item.id)).length;
+  useEffect(() => {
+    if (!panel || !unread) return;
+    function markSeen() {
+      if (document.hidden) return;
+      // Keep active reminders plus a bounded history for temporarily hidden topics.
+      const visible = new Set(list.map((item) => item.id));
+      const history = storedList(seenKey).filter((id) => !visible.has(id));
+      const next = [...history.slice(-1000), ...visible];
+      setSeen(new Set(next));
+      try {
+        localStorage.setItem(seenKey, JSON.stringify(next));
+      } catch {
+        // Keep the current session up to date even when storage is full.
+      }
+    }
+    if (!document.hidden) return markSeen();
+    document.addEventListener("visibilitychange", markSeen);
+    return () => document.removeEventListener("visibilitychange", markSeen);
+  }, [panel, unread, list, seenKey]);
 
   function changeBrowser(next: boolean, message = "") {
     localStorage.setItem(key, next ? "on" : "off");
@@ -220,6 +245,7 @@ function useReminders() {
   }
   return {
     panel,
+    unread,
     showPanel,
     prefs,
     list,
@@ -246,9 +272,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 }
 
 export function ReminderShortcut({ open }: { open: () => void }) {
-  const { list, panel } = useContext(Notifications)!;
+  const { list, panel, unread } = useContext(Notifications)!;
   if (!list.length || panel) return null;
-  const title = list.length === 1 ? "1 reminder" : list.length + " reminders";
+  const title = unread
+    ? unread + (unread === 1 ? " new reminder" : " new reminders")
+    : "Reminders";
   return (
     <button
       type="button"
@@ -259,7 +287,7 @@ export function ReminderShortcut({ open }: { open: () => void }) {
     >
       <Bell aria-hidden />
       <span>Reminders</span>
-      <b>{list.length > 99 ? "99+" : list.length}</b>
+      {unread > 0 && <b>{unread > 99 ? "99+" : unread}</b>}
     </button>
   );
 }
