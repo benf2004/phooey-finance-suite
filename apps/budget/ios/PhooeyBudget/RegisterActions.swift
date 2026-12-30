@@ -89,11 +89,11 @@ struct TransactionTemplates: View {
                 ContentUnavailableView {
                     Label("No Templates", systemImage: "doc.on.doc")
                 } description: {
+                    Text("Templates fill in the details of a new transaction. You can review and change them before saving.")
                     if store.canEdit {
-                        Text(
-                            store.online
-                                ? "Save a transaction as a template in More Details."
-                                : "Templates require a connection.")
+                        Text(store.online
+                             ? "To create one, open More Details in a transaction and enter a template name."
+                             : "Connect to save a template.")
                     }
                 } actions: {
                     if store.canEdit && store.online

@@ -4,7 +4,10 @@ import SwiftUI
 struct PeriodPicker: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
+    var monthOnly = false
     @State private var picking = false
+    @State private var year = 0
+    private var browsingYear: Bool { monthOnly && picking }
     private var start: String { store.result["period"]["start"].string }
     private var end: String { store.result["period"]["end"].string }
     private var label: String {
@@ -18,43 +21,76 @@ struct PeriodPicker: View {
     var body: some View {
         HStack(spacing: 4) {
             Button {
+                year = Calendar(identifier: .gregorian).component(.year, from: dayDate(store.day))
                 picking.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Text(label).font(.headline).multilineTextAlignment(.leading)
+                    Text(browsingYear ? String(year) : label).font(.headline).multilineTextAlignment(.leading)
                     Image(systemName: picking ? "chevron.up" : "chevron.down").font(.caption.bold()).foregroundStyle(
                         .secondary)
                 }.frame(minHeight: 44).contentShape(Rectangle())
-            }.foregroundStyle(.primary).accessibilityHint("Choose a date").accessibilityIdentifier("period.choose")
+            }.foregroundStyle(.primary)
+                .accessibilityHint(monthOnly ? "Choose a month" : "Choose a date")
+                .accessibilityIdentifier("period.choose")
             Spacer(minLength: 0)
             Button {
-                picking = false
-                store.day = shifted(start, by: -1)
+                if browsingYear { year -= 1 }
+                else { choose(shifted(start, by: -1)) }
             } label: {
                 Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Previous period")
+            }.accessibilityLabel(browsingYear ? "Previous year" : "Previous period")
+                .disabled(browsingYear && year <= 5)
             Button {
-                picking = false
-                store.day = end
+                if browsingYear { year += 1 }
+                else { choose(end) }
             } label: {
                 Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Next period")
+            }.accessibilityLabel(browsingYear ? "Next year" : "Next period")
+                .disabled(browsingYear && year >= 9997)
         }.buttonStyle(.borderless)
-        if picking {
+        if browsingYear {
+            months
+            Button("This Month") { choose(store.today) }
+                .buttonStyle(.bordered).controlSize(.large)
+        } else if picking {
             DatePicker(
                 "Period containing",
                 selection: Binding(
                     get: { dayDate(store.day) },
-                    set: {
-                        store.day = isoDay($0)
-                        picking = false
-                    }), displayedComponents: .date
+                    set: { choose(isoDay($0)) }), displayedComponents: .date
             ).datePickerStyle(.graphical)
-            Button("Today") {
-                store.day = store.today
-                picking = false
-            }.buttonStyle(.bordered).controlSize(.large)
+            Button("Today") { choose(store.today) }.buttonStyle(.bordered).controlSize(.large)
         }
+    }
+
+    private var months: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: size.isAccessibilitySize ? 2 : 3)
+        return LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(1...12, id: \.self) { month in
+                let key = String(format: "%04d-%02d", year, month)
+                let date = dayDate(key + "-01")
+                let selected = store.day.hasPrefix(key)
+                Button {
+                    choose(store.today.hasPrefix(key) ? store.today : key + "-01")
+                } label: {
+                    Text(date, format: .dateTime.month(.abbreviated))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(selected ? .white : Color.accentColor)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(selected ? Color.accentColor : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(date.formatted(.dateTime.month(.wide).year()))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("period.month.\(month)")
+            }
+        }
+    }
+
+    private func choose(_ day: String) {
+        store.day = day
+        picking = false
     }
 }
 
@@ -105,7 +141,6 @@ struct HomeScreen: View {
     @State private var layout = HomeLayout()
     @State private var editing = false
     @State private var addingAccount = false
-    @State private var addingLimit = false
     @State private var wide = false
     @State private var reminders: [JSON] = []
     private var key: String { "dashboard." + store.scope }
@@ -156,7 +191,6 @@ struct HomeScreen: View {
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.large)
         .sheet(isPresented: $addingAccount) { AccountEditor() }
-        .sheet(isPresented: $addingLimit) { LimitEditor(store: store) }
         .refreshable { await store.refresh() }
         .onAppear {
             if let bytes = UserDefaults.standard.data(forKey: key),
@@ -187,9 +221,6 @@ struct HomeScreen: View {
                     addAccount
                 } else if store.data["categories"].array.isEmpty {
                     Button("Set Up Budget", systemImage: "list.bullet") { tab = .budget }.frame(minHeight: 44)
-                } else {
-                    Button("New Limit", systemImage: "plus.circle") { addingLimit = true }
-                        .buttonStyle(.bordered).controlSize(.large).disabled(!store.planWritable)
                 }
             }
         }
@@ -285,10 +316,7 @@ struct HomeScreen: View {
         switch part.id {
         case "spending": HomeSpending(count: part.size)
         case "balances":
-            LabeledContent("Cash", value: store.money(store.result["cash"].int))
-            LabeledContent(
-                "Net worth",
-                value: store.result["netWorth"].isNull ? "Unavailable" : store.money(store.result["netWorth"].int))
+            balances(store.result["homeBalances"])
         case "review":
             let rows = recent.filter { $0["review"].bool || $0["pending"].bool }
             if rows.isEmpty { Text("Nothing pending").foregroundStyle(Color("SupportingText")) }
@@ -372,6 +400,33 @@ struct HomeScreen: View {
         default:
             if reminders.isEmpty { Text("No reminders today").foregroundStyle(Color("SupportingText")) }
             ForEach(Array(reminders.prefix(part.size))) { row in Label(row["text"].string, systemImage: "bell") }
+        }
+    }
+
+    @ViewBuilder private func balances(_ snapshot: JSON) -> some View {
+        if snapshot.isNull {
+            Text("No balances yet").foregroundStyle(Color.budgetMuted)
+        } else {
+            let cash = snapshot["cash"]
+            let worth = snapshot["netWorth"]
+            let omitted = snapshot["omitted"].array.map(\.string)
+            let missing = snapshot["missingPrices"].array.map(\.string)
+            let estimated = snapshot["estimated"].bool && !worth.isNull
+            LabeledContent("Cash", value: cash.isNull ? "No history" : store.money(cash.int))
+            LabeledContent(
+                estimated ? "Estimated net worth" : "Net worth",
+                value: worth.isNull ? (missing.isEmpty ? "No history" : "Missing price") : store.money(worth.int))
+            if !missing.isEmpty {
+                Text("No price for \(missing.formatted()) on \(dayLabel(snapshot["day"].string)).")
+                    .font(.footnote).foregroundStyle(Color.budgetMuted)
+            }
+            if !omitted.isEmpty {
+                Text("Balances leave out \(omitted.formatted()) because there’s no history as of \(dayLabel(snapshot["day"].string)).")
+                    .font(.footnote).foregroundStyle(Color.budgetMuted)
+            } else if estimated {
+                Text("Estimated from posted transactions and recorded balances.")
+                    .font(.footnote).foregroundStyle(Color.budgetMuted)
+            }
         }
     }
 }

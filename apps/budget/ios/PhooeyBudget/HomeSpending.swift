@@ -1,53 +1,84 @@
 import Charts
 import SwiftUI
 
+struct SpendingDonut: View {
+    let slices: [JSON]
+    let innerRadius: CGFloat
+    @Binding var selected: JSON?
+    let tint: (JSON) -> Color
+    let value: (JSON) -> String
+
+    var body: some View {
+        Chart(slices) { item in
+            SectorMark(
+                angle: .value("Spending", item["amount"].double), innerRadius: .ratio(innerRadius), angularInset: 1
+            )
+            .foregroundStyle(tint(item)).cornerRadius(4)
+            .opacity(selected == nil || selected?.id == item.id ? 1 : 0.4)
+            .accessibilityLabel(item["name"].string)
+            .accessibilityValue(value(item))
+        }
+        .chartGesture { proxy in
+            SpatialTapGesture().onEnded { tap in
+                let size = proxy.plotSize
+                let radius = min(size.width, size.height) / 2
+                let distance = hypot(tap.location.x - size.width / 2, tap.location.y - size.height / 2)
+                guard distance >= radius * innerRadius, distance <= radius,
+                    let amount = proxy.value(atAngle: proxy.angle(at: tap.location), as: Double.self)
+                else { return }
+                // Adjacent subcategories can share a color. Resolve the tapped angle in chart order.
+                var end = 0.0
+                selected = slices.first { item in
+                    end += item["amount"].double
+                    return amount < end
+                }
+            }
+        }
+        .accessibilityActions {
+            ForEach(slices) { item in
+                Button("Show \(item["name"].string) transactions") { selected = item }
+            }
+        }
+    }
+}
+
 struct HomeSpending: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     let count: Int
-    @State private var selected: Int?
+    @State private var selected: JSON?
     @State private var expanded = false
     private var report: JSON { store.result["report"] }
     private var categories: [JSON] { report["categories"].array }
     private var slices: [JSON] { categories.filter { $0["amount"].int > 0 } }
     private var total: Int { slices.reduce(0) { $0 + $1["amount"].int } }
-    private var active: JSON? {
-        guard let selected else { return nil }
-        var end = 0
-        return slices.first { item in
-            end += item["amount"].int
-            return selected < end
-        }
-    }
 
     var body: some View {
         if categories.isEmpty {
             Label("No spending this period", systemImage: "chart.pie").foregroundStyle(Color.budgetMuted)
         } else {
             if total > 0 {
-                Chart(slices) { item in
-                    SectorMark(
-                        angle: .value("Spending", item["amount"].int), innerRadius: .ratio(0.76), angularInset: 1
-                    )
-                    .foregroundStyle(store.categoryAppearance(store.category(item.id)).tint())
-                    .cornerRadius(4)
-                    .opacity(active == nil || active?.id == item.id ? 1 : 0.38)
-                    .accessibilityLabel(item["name"].string)
-                    .accessibilityValue("\(store.money(item["amount"].int)), \(percentage(item))")
-                }.frame(height: 208)
-                    .chartAngleSelection(value: $selected)
-                    .overlay {
-                        if typeSize < .xxLarge {
-                            totalLabel.frame(maxWidth: 134, maxHeight: 96).allowsHitTesting(false)
-                        }
+                SpendingDonut(
+                    slices: slices, innerRadius: 0.76, selected: $selected,
+                    tint: { store.categoryAppearance(store.category($0.id)).tint() },
+                    value: { "\(store.money($0["amount"].int)), \(percentage($0))" }
+                )
+                .frame(height: 208)
+                .accessibilityIdentifier("home.spending.chart")
+                .overlay {
+                    if typeSize < .xxLarge {
+                        totalLabel.frame(maxWidth: 134, maxHeight: 96).allowsHitTesting(false)
                     }
-                    .onChange(of: report) { selected = nil }
-                    .padding(.vertical, 4)
+                }
+                .navigationDestination(item: $selected) { item in
+                    ReportItems(item, in: report)
+                }
+                .padding(.vertical, 4)
             }
             if typeSize >= .xxLarge || total == 0 { totalLabel.frame(maxWidth: .infinity) }
             ForEach(Array(categories.prefix(expanded ? categories.count : count))) { item in
                 NavigationLink {
-                    ReportItems(items: spendingItems(item, in: report), title: item["name"].string)
+                    ReportItems(item, in: report)
                 } label: {
                     let layout =
                         typeSize.isAccessibilitySize
@@ -84,10 +115,10 @@ struct HomeSpending: View {
 
     private var totalLabel: some View {
         VStack(spacing: 4) {
-            Text(active?["name"].string ?? "Net spending")
+            Text(selected?["name"].string ?? "Net spending")
                 .font(.subheadline).foregroundStyle(Color.budgetMuted).multilineTextAlignment(.center)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            Text(store.money(active?["amount"].int ?? report["expenses"].int))
+            Text(store.money(selected?["amount"].int ?? report["expenses"].int))
                 .font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
                 .minimumScaleFactor(0.75).lineLimit(2)
         }.accessibilityElement(children: .combine)

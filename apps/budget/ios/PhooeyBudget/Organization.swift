@@ -33,12 +33,7 @@ struct OrganizeScreen: View {
                 NavigationLink {
                     TransactionTemplates()
                 } label: {
-                    Label("Templates", systemImage: "doc.on.doc")
-                }
-                NavigationLink {
-                    EditHistory()
-                } label: {
-                    Label("Edit History", systemImage: "clock.arrow.circlepath")
+                    Label("Transaction Templates", systemImage: "doc.on.doc")
                 }
                 NavigationLink {
                     TransactionTrash()
@@ -753,6 +748,9 @@ private struct RuleEditor: View {
     @State private var minimum = ""
     @State private var maximum = ""
     @State private var day: String
+    @State private var showConditions = false
+    @State private var showActions = false
+    @State private var initialized = false
     @State private var deleting = false
     @State private var error: String?
     init(initial: JSON) {
@@ -764,19 +762,60 @@ private struct RuleEditor: View {
         let account = store.account(item["accountId"].string)
         return account.id.isEmpty ? store.currency : account["currency"].string
     }
+    private var extraConditions: Int {
+        let fields = ["merchant", "noteMatch", "accountId", "groupId", "type", "source"]
+        return (fields.map { item[$0].string } + [day, minimum, maximum]).filter { !$0.ledgerTrim.isEmpty }.count
+    }
+    private var extraActions: Int {
+        [!item["setPayee"].string.ledgerTrim.isEmpty, !item["setNote"].string.ledgerTrim.isEmpty,
+         !item["tags"].array.isEmpty, !item["exclude"].isNull].filter { $0 }.count
+    }
+    private var incomplete: Bool {
+        (item["match"].string.ledgerTrim.isEmpty && extraConditions == 0)
+            || (item["categoryId"].string.isEmpty && extraActions == 0)
+    }
     var body: some View {
-        LedgerForm(title: existing ? "Rule" : "Add Rule",
+        LedgerForm(title: existing ? "Rule" : "Add Rule", disabled: incomplete, keyboardDone: true,
                    draft: [item, .strings(minimum, maximum, day)], action: save) {
             Group {
-                conditions
-                effects
-                Toggle("Paused", isOn: $item.ledgerBool("paused"))
+                Section {
+                    LedgerField("Payee contains", $item.ledgerString("match"), hint: "e.g. Coffee")
+                    DisclosureGroup(
+                        extraConditions == 0 ? "More Conditions" : "More Conditions (\(extraConditions))",
+                        isExpanded: $showConditions
+                    ) { conditions }
+                } header: {
+                    Text("When")
+                } footer: {
+                    if showConditions { Text("A transaction must match all conditions.") }
+                }
+                Section {
+                    LedgerChooser(
+                        title: "Category", selection: $item.ledgerString("categoryId"),
+                        choices: Ledger.categories(store.data["categories"].array, date: store.today),
+                        empty: extraActions == 0 ? "Choose" : "Unchanged", allowEmpty: extraActions > 0)
+                    DisclosureGroup(
+                        extraActions == 0 ? "More Actions" : "More Actions (\(extraActions))",
+                        isExpanded: $showActions
+                    ) { effects }
+                } header: {
+                    Text("Then")
+                } footer: {
+                    Text("To update past transactions, save the rule and choose Preview Matches.")
+                }
+                if existing || showActions || item["paused"].bool {
+                    Toggle("Paused", isOn: $item.ledgerBool("paused"))
+                }
                 if existing { Button("Delete Rule", role: .destructive) { deleting = true } }
             }.disabled(!store.canEdit || !store.online)
         }
         .onAppear {
+            guard !initialized else { return }
+            initialized = true
             if !item["minAmount"].isNull { minimum = moneyText(item["minAmount"].int, unit) }
             if !item["maxAmount"].isNull { maximum = moneyText(item["maxAmount"].int, unit) }
+            showConditions = extraConditions > 0
+            showActions = extraActions > 0
         }
         .sheet(isPresented: $choosingPayee) {
             NavigationStack {
@@ -808,8 +847,7 @@ private struct RuleEditor: View {
         .ledgerError($error)
     }
     private var conditions: some View {
-        Section("Match all conditions") {
-            LedgerField("Payee contains", $item.ledgerString("match"))
+        Group {
             LedgerField("Bank name contains", $item.ledgerString("merchant"))
             LedgerField("Note contains", $item.ledgerString("noteMatch"))
             LedgerChooser(
@@ -833,10 +871,7 @@ private struct RuleEditor: View {
         }
     }
     private var effects: some View {
-        Section("Apply changes") {
-            LedgerChooser(
-                title: "Category", selection: $item.ledgerString("categoryId"),
-                choices: Ledger.categories(store.data["categories"].array, date: store.today), empty: "Unchanged")
+        Group {
             LedgerField("Set payee", $item.ledgerString("setPayee"), hint: "Unchanged")
                 .onChange(of: item["setPayee"]) { createPayee = false }
             if !store.data["payees"].array.isEmpty {

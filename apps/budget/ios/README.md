@@ -25,7 +25,17 @@ Use Apple, Google or email to sign up or return to an existing account. New acco
 | Budget | Set several limits at once, inspect purchases, move available amounts, fund envelopes, schedule bills and review projects. |
 | Insights | Compare limits, filter reports, drill into a pivot, export results and manage assets, prices, rates and debt. |
 
-Use **+** or Command-N for quick entry. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Tap the Home chart to see the posted cash balance on a particular date and the change since the opening balance. Use **Insights → Cash flow** to compare income and expenses across periods. Tap **Recent Activity** to open the register. In **Spending by category**, tap a segment to see its amount or open a row for its purchases. The household menu includes the sync queue, household switching and **Household Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
+Use **+** or Command-N for quick entry. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Use **Insights → Cash flow** to compare income and expenses across periods. The household menu includes the sync queue, household switching and **Household Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
+
+## Home and Organize
+
+Tap the heading above **Cash balance** to choose a month. The arrows step through years while the month grid is open and through budget periods when it’s closed. Tap **This Month** to return to the current period. Tap the line chart to inspect a day’s closing cash balance and the change since the opening balance. Tap **Recent Activity** to open the register. In **Spending by category** or **Insights → Spending**, tap a colored segment or its row to open the matching transactions.
+
+**Balances** uses the chart’s closing date, either today or the end of the selected period. Home shows an estimate when Budget reconstructs balances from posted transactions or when some accounts have no history yet. It lists accounts left out of the estimate. If there’s no history at all or an asset needs a price, Home explains why it can’t show a total. **Insights → Net worth** requires all included balances and asset prices.
+
+In **Accounts → Organize → Rules**, choose **Add Rule**, enter part of a payee name and pick a category. **More Conditions** and **More Actions** reveal the other options. To apply a saved rule to older transactions, choose **Preview Matches** from the rule’s menu.
+
+**Transaction Templates** are reusable transaction details. In **More Details**, enter a name in **Save as template** when saving a transaction. **Use Template** opens a new transaction dated today for you to review and save. Templates don’t post automatically.
 
 ## Limits and transfers
 
