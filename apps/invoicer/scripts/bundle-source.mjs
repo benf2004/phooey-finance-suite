@@ -24,5 +24,9 @@ const shared = [
   "packages/shared/business-avatar.css",
 ];
 const root = existsSync(shared[0]) ? "." : "../..";
-execFileSync("tar", ["-czf", out + "/source.tar.gz", ...source, "-C", root, ...shared]);
+// Exclude existing Finder files and prevent macOS tar from creating new
+// AppleDouble entries from the source files' extended attributes.
+execFileSync("tar", ["--exclude=.DS_Store", "--exclude=._*", "-czf", out + "/source.tar.gz", ...source, "-C", root, ...shared], {
+  env: { ...process.env, COPYFILE_DISABLE: "1" },
+});
 copyFileSync("LICENSE", out + "/LICENSE.txt");

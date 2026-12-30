@@ -50,8 +50,9 @@ await mkdir("dist/client", { recursive: true });
 await copyFile("LICENSE", "dist/client/LICENSE.txt");
 const result = spawnSync(
   "tar",
-  ["--exclude=deployment/suite/source", "--exclude=.wrangler", "--exclude=node_modules", "--exclude=.private", "--exclude=xcuserdata", "--exclude=.DS_Store", "--exclude=.dev.vars", "--exclude=.env", "--exclude=.env.*", "--exclude=*.local.xcconfig", "--exclude=*.mobileprovision", "--exclude=*.xcarchive", "-czf", "dist/client/source.tar.gz", ...paths],
-  { stdio: "inherit" },
+  ["--exclude=deployment/suite/source", "--exclude=.wrangler", "--exclude=node_modules", "--exclude=.private", "--exclude=xcuserdata", "--exclude=.DS_Store", "--exclude=._*", "--exclude=.dev.vars", "--exclude=.env", "--exclude=.env.*", "--exclude=*.local.xcconfig", "--exclude=*.mobileprovision", "--exclude=*.xcarchive", "-czf", "dist/client/source.tar.gz", ...paths],
+  // macOS tar otherwise creates AppleDouble entries from file attributes.
+  { stdio: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } },
 );
 if (result.status !== 0) throw new Error("Source archive creation failed");
 console.log(
