@@ -79,7 +79,10 @@ async function saveToken(
   const active = refresh
     ? " AND EXISTS(SELECT 1 FROM budget_push_tokens WHERE device=?1)"
     : "";
-  await db.batch([
+  // The first UUID identifies the consent lifetime. Refreshing a token
+  // rotates the suffix for in-flight APNs responses. Deleting the registration
+  // ends that lifetime across all shards, even before their next maintenance.
+  const [, saved] = await db.batch<{ grant_id: string }>([
     db
       .prepare(
         "DELETE FROM budget_push_tokens WHERE device<>?1 AND token=?2 AND environment=?3" +
@@ -90,7 +93,9 @@ async function saveToken(
       .prepare(
         `INSERT INTO budget_push_tokens(device,token,environment,zone,version)
       SELECT digest,?2,?3,?4,?5 FROM sessions WHERE digest=?1 AND audience=?6 AND expires>unixepoch()${active}
-      ON CONFLICT(device) DO UPDATE SET token=excluded.token,environment=excluded.environment,zone=excluded.zone,version=excluded.version`,
+      ON CONFLICT(device) DO UPDATE SET token=excluded.token,environment=excluded.environment,zone=excluded.zone,
+      version=substr(budget_push_tokens.version,1,36)||':'||excluded.version
+      RETURNING substr(version,1,36) AS grant_id`,
       )
       .bind(
         device,
@@ -101,6 +106,7 @@ async function saveToken(
         env.BUDGET_ORIGIN!,
       ),
   ]);
+  return saved.results[0]?.grant_id;
 }
 export async function refreshPush(req: Request, env: Env, actor: Actor) {
   const device = native(env, actor);
@@ -138,14 +144,23 @@ export async function pushPreferences(
         .run();
     } else {
       check(change.registration, 400, "Register this device first.");
-      await saveToken(env, device, change.registration, false);
+      const grant = await saveToken(env, device, change.registration, false);
+      check(grant, 401, "Sign in on this device again.");
+      const version = grant + ":" + crypto.randomUUID();
       await db.batch([
+        // A fresh registration must also discard any pending deliveries and
+        // old routes left on this shard by a revoked registration.
+        db
+          .prepare(
+            "DELETE FROM budget_push WHERE device=? AND substr(version,1,36)<>?",
+          )
+          .bind(device, grant),
         db
           .prepare(
             `INSERT OR IGNORE INTO budget_push(device,person,route,topics,version)
           VALUES(?,?,?,'[]',?)`,
           )
-          .bind(device, actor.id, crypto.randomUUID(), crypto.randomUUID()),
+          .bind(device, actor.id, crypto.randomUUID(), version),
         db
           .prepare(
             "DELETE FROM budget_push_events WHERE device=? AND topic NOT IN (SELECT value FROM json_each(?))",
@@ -168,27 +183,29 @@ export async function pushPreferences(
             topics,
             change.quiet?.start ?? null,
             change.quiet?.end ?? null,
-            crypto.randomUUID(),
+            version,
             device,
             actor.id,
           ),
       ]);
     }
   } else check(req.method === "GET", 405, "Unsupported request.");
-  const row = await db
+  const stored = await db
     .prepare("SELECT * FROM budget_push WHERE device=? AND person=?")
     .bind(device, actor.id)
     .first<Subscription>();
   const target = await env
     .CONTROL!.prepare(
-      "SELECT environment FROM budget_push_tokens WHERE device=? AND token IS NOT NULL",
+      "SELECT token IS NOT NULL AS active,substr(version,1,36) AS grant_id FROM budget_push_tokens WHERE device=?",
     )
     .bind(device)
-    .first();
+    .first<{ active: number; grant_id: string }>();
+  const row =
+    target && stored?.version.startsWith(target.grant_id + ":") ? stored : null;
   return Response.json({
     production: pushEnabled(env, "production"),
     development: pushEnabled(env, "development"),
-    registered: !!target,
+    registered: !!target?.active,
     topics: row ? JSON.parse(row.topics) : [],
     route: row?.route,
     quiet:
@@ -238,9 +255,15 @@ async function destination(env: Env, user: Subscription, household: string) {
       `SELECT t.token,t.environment,t.zone,t.version FROM budget_push_tokens t
     JOIN sessions s ON s.digest=t.device JOIN hosted_accounts a ON a.id=s.customer
     WHERE t.device=? AND s.customer=? AND s.audience=? AND s.expires>unixepoch()
+    AND substr(t.version,1,36)=?
     AND NOT EXISTS (SELECT 1 FROM suite_budget_logins WHERE personal=s.customer AND state!='active')`,
     )
-    .bind(user.device, user.person, env.BUDGET_ORIGIN!)
+    .bind(
+      user.device,
+      user.person,
+      env.BUDGET_ORIGIN!,
+      user.version.split(":")[0],
+    )
     .first<Omit<Destination, "token"> & { token: string | null }>();
 }
 

@@ -136,7 +136,11 @@ export async function backups(req: Request, path: string, ctx: JobContext) {
       ),
       ctx.db.prepare("DELETE FROM budget_import_batches"),
       ctx.db.prepare("DELETE FROM budget_changes"),
-      ctx.db.prepare("DELETE FROM budget_push_events"),
+      // Membership and invitation activity is independent of the ledger.
+      // Keep its delivery history and markers for reminders that remain due.
+      ctx.db.prepare(
+        "DELETE FROM budget_push_events WHERE topic IN ('transactions','budget')",
+      ),
       ctx.db.prepare("DELETE FROM budget_approvals"),
       ctx.db.prepare("UPDATE budget_generation SET generation=generation+1"),
       ...(input.mode === "replace"
