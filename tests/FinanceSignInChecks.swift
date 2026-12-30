@@ -13,6 +13,8 @@ struct FinanceSignInChecks {
     let login = "__Host-phooey_login=" + loginState
     let ceremony = "__Host-phooey_ceremony=" + token
     let profileCookie = "__Host-phooey_signup=" + token
+    let googleClient = "123-finance.apps.googleusercontent.com"
+    let googleServer = "123-web.apps.googleusercontent.com"
     var interruptedSignup = false
     var signup = false
     var delivered = 0
@@ -97,11 +99,20 @@ struct FinanceSignInChecks {
           created += 1
           return try response(identity)
         }
-      case "/cloud/security/finance/apple/options", "/cloud/security/finance/google/options":
+      case "/cloud/security/finance/google/options":
+        precondition(cookie == mobile)
+        return try response(
+          ["nonce": "provider-nonce", "clientID": googleClient, "serverClientID": googleServer],
+          set: ceremony)
+      case "/cloud/security/finance/apple/options":
         precondition(signup && cookie == mobile)
         return try response(["nonce": "provider-nonce"], set: ceremony)
       case "/cloud/security/finance/apple/finish", "/cloud/security/finance/google/finish":
         precondition(cookie == mobile + "; " + ceremony && fields["identityToken"] == "signed")
+        if !signup {
+          precondition(url.path == "/cloud/security/finance/google/finish")
+          return try response(["next": host + "/cloud/account"], set: session)
+        }
         return try response(
           ["next": "/cloud/security/finance/signup", "email": "social@example.test"], set: ceremony)
       case "/cloud/security/finance/signup":
@@ -253,10 +264,22 @@ struct FinanceSignInChecks {
     let completed = try await flow.createAccount(name: "Ana", business: "One + Two & Co.", password: "")
     precondition(completed == .approve && created == 2 && !interruptedSignup)
     _ = try await flow.approve()
+    let beforeGoogle = created
+    await rejects { try await flow.provider(.google) { _, _, _ in throw CancellationError() } }
+    let returningGoogle = try await flow.provider(.google) { method, options, second in
+      precondition(method == .google && !second && options.nonce == "provider-nonce")
+      precondition(options.clientID == googleClient && options.serverClientID == googleServer)
+      return try JSONEncoder().encode(["identityToken": "signed"])
+    }
+    precondition(returningGoogle == .approve && created == beforeGoogle)
+    _ = try await flow.approve()
     for method in [FinanceMethod.apple, .google] {
       let previous = created
       let review = try await flow.provider(method, signup: true) { selected, options, second in
         precondition(selected == method && !second && options.nonce == "provider-nonce")
+        if selected == .google {
+          precondition(options.clientID == googleClient && options.serverClientID == googleServer)
+        }
         return try JSONEncoder().encode(["identityToken": "signed"])
       }
       precondition(

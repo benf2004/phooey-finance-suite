@@ -145,3 +145,46 @@ it("keeps the dedicated account custom domain on its private edge and retains pr
   expect(budget.vars.PORTAL).toBe("https://account.phooey.foo");
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+it("pairs distinct Finance and Budget iOS clients with the same Google web audience", () => {
+  const dir = mkdtempSync(join(tmpdir(), "finance-google-"));
+  const source = join(dir, "fixture.json");
+  const ios = (app: "finance" | "budget") => {
+    const settings = readFileSync("apps/" + app + "/ios/GoogleSignIn.xcconfig", "utf8");
+    const prefix = /^\w+_GOOGLE_CLIENT_PREFIX\s*=\s*(\d+-[a-z0-9]+)\s*$/m.exec(settings)?.[1];
+    expect(prefix).toBeTruthy();
+    return prefix + ".apps.googleusercontent.com";
+  };
+  const finance = ios("finance"), budget = ios("budget");
+  const web = finance.split("-")[0] + "-web.apps.googleusercontent.com";
+  const generate = (budgetGoogleServerClient: string, financeGoogleServerClient?: string) => {
+    writeFileSync(source, JSON.stringify({
+      appOrigin: "https://finance.example.test",
+      portalOrigin: "https://site.example.test",
+      budgetOrigin: "https://budget.example.test",
+      melodyClient: "phooey-finance",
+      budgetGoogleServerClient, financeGoogleServerClient,
+      controlDatabaseId: randomUUID(),
+      slots: [{
+        id: "west", origin: "https://west.example.test", databaseId: randomUUID(),
+        invoiceDatabaseId: randomUUID(), budgetDatabaseId: randomUUID(),
+      }],
+    }));
+    execFileSync(process.execPath, ["scripts/configure-hosted.mjs", source, dir], { stdio: "pipe" });
+    return JSON.parse(readFileSync(join(dir, "portal.json"), "utf8")).vars;
+  };
+  try {
+    expect(finance).not.toBe(budget);
+    expect(generate(web)).toMatchObject({
+      FINANCE_GOOGLE_IOS_CLIENT: finance, FINANCE_GOOGLE_SERVER_CLIENT: web,
+      BUDGET_GOOGLE_IOS_CLIENT: budget, BUDGET_GOOGLE_SERVER_CLIENT: web,
+    });
+    const other = "999-other.apps.googleusercontent.com";
+    expect(generate(other)).not.toHaveProperty("FINANCE_GOOGLE_IOS_CLIENT");
+    expect(generate(other, web).FINANCE_GOOGLE_SERVER_CLIENT).toBe(web);
+    expect(() => generate(web, other)).toThrow();
+    expect(() => generate(web, finance)).toThrow();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

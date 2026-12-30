@@ -92,12 +92,20 @@ if (m.melodyClient) {
   if (!m.appOrigin) throw Error("Configure the Finance app domain for Melody.");
   const gateway = configs[0][1];
   gateway.vars.MELODY_CLIENT = m.melodyClient;
-  if (m.financeGoogleServerClient) {
+  // Existing Phooey manifests store Melody's web client under Budget. Both
+  // apps use that audience, but Google must identify each iOS app separately.
+  const server = m.financeGoogleServerClient ?? m.budgetGoogleServerClient;
+  if (server) {
     const google = await readFile(resolve(root, "apps/finance/ios/GoogleSignIn.xcconfig"), "utf8");
     const prefix = /^FINANCE_GOOGLE_CLIENT_PREFIX\s*=\s*(\d+-[a-z0-9]+)\s*$/m.exec(google)?.[1];
-    if (!prefix) throw Error("Configure the Google iOS client for foo.phooey.finance.");
-    gateway.vars.FINANCE_GOOGLE_IOS_CLIENT = prefix + ".apps.googleusercontent.com";
-    gateway.vars.FINANCE_GOOGLE_SERVER_CLIENT = m.financeGoogleServerClient;
+    const client = prefix + ".apps.googleusercontent.com";
+    const project = /^(\d+)-[a-z0-9]+\.apps\.googleusercontent\.com$/.exec(server)?.[1];
+    if (project && prefix?.startsWith(project + "-") && client !== server) {
+      gateway.vars.FINANCE_GOOGLE_IOS_CLIENT = client;
+      gateway.vars.FINANCE_GOOGLE_SERVER_CLIENT = server;
+    } else if (m.financeGoogleServerClient) {
+      throw Error("Use a Finance iOS client and a distinct web client from the same Google project.");
+    }
   }
   gateway.services = [{ binding: "MELODY", service: "phooey-finance-melody" }];
 }
@@ -144,6 +152,8 @@ if (m.budgetOrigin) {
   const google = await readFile(resolve(root, "apps/budget/ios/GoogleSignIn.xcconfig"), "utf8");
   const prefix = /^BUDGET_GOOGLE_CLIENT_PREFIX\s*=\s*(\d+-[a-z0-9]+)\s*$/m.exec(google)?.[1];
   if (prefix && m.budgetGoogleServerClient) {
+    if (gateway.vars.FINANCE_GOOGLE_IOS_CLIENT === prefix + ".apps.googleusercontent.com")
+      throw Error("Finance and Budget require distinct Google iOS clients.");
     gateway.vars.BUDGET_GOOGLE_IOS_CLIENT = prefix + ".apps.googleusercontent.com";
     gateway.vars.BUDGET_GOOGLE_SERVER_CLIENT = m.budgetGoogleServerClient;
   }

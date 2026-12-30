@@ -1,3 +1,3 @@
-// Replace with the public iOS OAuth client prefix for foo.phooey.finance.
-// Use the hosted sign-in flow until a Finance client is registered.
-FINANCE_GOOGLE_CLIENT_PREFIX = unconfigured-phooeyfinance
+// Public iOS OAuth client for foo.phooey.finance, without .apps.googleusercontent.com.
+// Account reads this same prefix to verify Google's authorized party.
+FINANCE_GOOGLE_CLIENT_PREFIX = 504523836478-2o32md06tnp6736dseegtc93ibjc9594
