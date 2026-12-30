@@ -34,6 +34,7 @@
             XCUIDevice.shared.orientation = .portrait
             let app = XCUIApplication()
             app.launchArguments = ["-plans"]
+            app.launchEnvironment["TEST_STOREFRONT"] = "USA"
             app.launch()
             XCTAssertTrue(app.buttons["Try free for 30 days"].waitForExistence(timeout: 12))
             XCTAssertTrue(app.staticTexts["Includes Budget, Finance and Invoicer. No card required. No auto-renewal."].exists)
@@ -53,7 +54,30 @@
             XCTAssertLessThan(account.frame.midX, app.frame.midX)
             XCTAssertLessThan(account.frame.maxY, app.buttons["Try free for 30 days"].frame.minY)
             XCTAssertFalse(app.buttons["Use invite link"].exists)
+            XCTAssertFalse(app.buttons["budgetWebSubscription"].exists)
             capture(app, "Account plans")
+        }
+
+        @MainActor func testBudgetWebOfferOnUSStorefront() {
+            let app = XCUIApplication()
+            app.launchArguments = ["-plans", "-webOffer"]
+            app.launchEnvironment["TEST_STOREFRONT"] = "USA"
+            app.launch()
+            let link = app.buttons["budgetWebSubscription"]
+            XCTAssertTrue(link.waitForExistence(timeout: 12))
+            XCTAssertTrue(link.label.contains("$10/year"))
+            XCTAssertGreaterThan(link.frame.minY, app.buttons["foo.phooey.budget.annual"].frame.maxY)
+            XCTAssertTrue(app.buttons["Restore Purchases"].exists)
+            capture(app, "US Budget web offer")
+        }
+
+        @MainActor func testBudgetWebOfferHiddenOnCanadianStorefront() {
+            let app = XCUIApplication()
+            app.launchArguments = ["-plans", "-webOffer"]
+            app.launchEnvironment["TEST_STOREFRONT"] = "CAN"
+            app.launch()
+            XCTAssertTrue(app.buttons["foo.phooey.budget.annual"].waitForExistence(timeout: 12))
+            XCTAssertFalse(app.buttons["budgetWebSubscription"].waitForExistence(timeout: 1))
         }
 
         @MainActor func testOwnerCanOpenPlanFromTrialReminder() {

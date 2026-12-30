@@ -1,34 +1,14 @@
-import StoreKit
 import SwiftUI
 
-// Setup opens a paid third-party signup. Token entry works in every storefront.
-func simpleFINSetupURL(storefront: String?) -> URL? {
-    guard storefront == "USA" else { return nil }
-    return URL(string: "https://bridge.simplefin.org/simplefin/create")
-}
-
+// Token entry remains available even where paid signup is unavailable.
 private struct SimpleFINSetupLink: View {
-    @Environment(\.scenePhase) private var phase
-    @State private var destination: URL?
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let destination, phase == .active {
-                Link("Create Setup Token", destination: destination)
+        StorefrontPurchase(.simpleFIN) { url in
+            if let url {
+                Link("Create Setup Token", destination: url)
             } else {
                 Text("Enter a setup token from your existing SimpleFIN account.")
                     .font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        .task(id: phase) {
-            destination = nil
-            guard phase == .active else { return }
-            let current = await Storefront.current
-            guard !Task.isCancelled else { return }
-            destination = simpleFINSetupURL(storefront: current?.countryCode)
-            for await storefront in Storefront.updates {
-                guard !Task.isCancelled else { return }
-                destination = simpleFINSetupURL(storefront: storefront.countryCode)
             }
         }
     }

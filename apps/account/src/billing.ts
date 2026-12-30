@@ -8,6 +8,7 @@ import {
 } from "../../finance/src/server/util";
 import {
   budgetSlotReady,
+  hasBudget,
   portal,
   reserve,
   type Customer,
@@ -19,7 +20,7 @@ import {
   isPlan,
   type Plan,
 } from "./pricing";
-import { isSharded, resolvePlacement, capacityError } from "./shards";
+import { canPlace, isSharded, resolvePlacement, capacityError } from "./shards";
 import { reconcileGift } from "./gifts";
 
 import { stripe } from "./stripe-call";
@@ -88,6 +89,22 @@ export function planForPrice(env: HostedEnv, id: unknown): Plan | undefined {
   )
     matches.push("bundle");
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+// The signed-in web offer uses the same price that checkout validates with Stripe.
+export async function webBudgetPriceUSD(env: HostedEnv, c: Customer) {
+  if (
+    env.STOREKIT_ENVIRONMENT !== "Production" ||
+    sandboxCustomer(env, c.id) ||
+    !env.BUDGET_ORIGIN ||
+    !env.STRIPE_SECRET ||
+    !env.STRIPE_PRICE ||
+    planForPrice(env, env.STRIPE_BUDGET_PRICE) !== "budget" ||
+    c.checkout_id ||
+    c.checkout_attempt
+  ) return;
+  if (!hasBudget(c) && !(await canPlace(env, c.id, "budget"))) return;
+  return annualPrices.budget;
 }
 
 // Check the same price rules before an admin mutation and during reconciliation.

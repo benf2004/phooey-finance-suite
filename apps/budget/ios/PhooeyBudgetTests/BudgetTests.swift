@@ -17,11 +17,37 @@ final class BudgetTests: XCTestCase {
         XCTAssertTrue(reasons.contains("CA92.1"))
     }
 
-    func testSimpleFINSetupRequiresUSAppStore() {
-        XCTAssertEqual(simpleFINSetupURL(storefront: "USA")?.absoluteString, "https://bridge.simplefin.org/simplefin/create")
-        for country in ["CAN", "FRA", "US", "", nil] {
-            XCTAssertNil(simpleFINSetupURL(storefront: country))
+    func testExternalPurchasesRequireUSAppStore() {
+        XCTAssertEqual(WebPurchaseDestination.simpleFIN.url(storefront: "USA")?.absoluteString,
+                       "https://bridge.simplefin.org/simplefin/create")
+        XCTAssertEqual(WebPurchaseDestination.budget.url(storefront: "USA")?.absoluteString,
+                       "https://account.phooey.foo/cloud/account?plan=budget#workspace-title")
+        for country in ["CAN", "FRA", "US", "usa", "", nil] {
+            XCTAssertNil(WebPurchaseDestination.simpleFIN.url(storefront: country))
+            XCTAssertNil(WebPurchaseDestination.budget.url(storefront: country))
         }
+    }
+
+    @MainActor
+    func testBudgetWebOfferRequiresEligibleAccountAndLowerAnnualPriceInUSD() {
+        var status: JSON = ["canBuy": true]
+        func price(_ apple: Decimal = 11.99, currency: String = "USD") -> Int? {
+            PhooeyAccount.webOfferPrice(status: status, applePrice: apple, currency: currency)
+        }
+        XCTAssertNil(price())
+        status["webBudgetPriceUSD"] = 10
+        XCTAssertEqual(price(), 10)
+        XCTAssertNil(price(10))
+        XCTAssertNil(price(9.99))
+        XCTAssertNil(price(currency: "CAD"))
+        status["provider"] = "Apple"
+        XCTAssertNil(price())
+        status["provider"] = ""
+        status["sponsored"] = true
+        XCTAssertNil(price())
+        status["sponsored"] = false
+        status["canBuy"] = false
+        XCTAssertNil(price())
     }
 
     func testMoneyAndHouseholdCalendar() throws {
