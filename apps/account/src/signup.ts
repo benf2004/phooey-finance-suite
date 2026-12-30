@@ -23,6 +23,7 @@ import {
   recipientEmail,
 } from "./budget-invites";
 import { signupContinuation } from "./signup-destination";
+import { openApp } from "./signup-activation";
 import { type Customer } from "./control";
 
 // Check code requests, verification and account creation before forwarding to Melody.
@@ -171,7 +172,7 @@ export async function finishSignup(req: Request, env: HostedEnv) {
         "signup",
         ticket,
       );
-      return completeSignIn(
+      const signedIn = await completeSignIn(
         env,
         subject,
         email,
@@ -182,6 +183,14 @@ export async function finishSignup(req: Request, env: HostedEnv) {
           separateEmail: budgetSeparate ? recipientEmail(budgetEmail) : undefined,
         },
       );
+      // The next redirect crosses origins. End the profile POST here and
+      // resume the original handoff without replacing Budget's invite cookies.
+      const handoff = portal(env) + "/cloud/budget";
+      if (signedIn.headers.get("Location") !== handoff) return signedIn;
+      const response = openApp(req, "Budget", handoff);
+      for (const value of signedIn.headers.getSetCookie())
+        response.headers.append("Set-Cookie", value);
+      return response;
     } else {
       invalidField = String(profile.error.issues[0].path[0]);
       error =

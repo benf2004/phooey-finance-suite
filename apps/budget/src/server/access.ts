@@ -273,14 +273,61 @@ export async function session(env: Env, actor: Actor): Promise<Session> {
   };
 }
 const role = z.enum(["editor", "viewer"]);
+
+async function reserveInvitationEmail(
+  db: D1Database,
+  owner: string,
+  recipient: string,
+) {
+  // Charge both hourly limits in one write. A full inbox must not consume
+  // another owner's allowance, even when requests arrive concurrently.
+  const time = now();
+  const result = await db
+    .prepare(
+      `WITH limits(key) AS (VALUES (?), (?))
+       INSERT INTO rate_limits(key, count, expires_at)
+       SELECT key, 1, ? FROM limits
+       WHERE NOT EXISTS (
+         SELECT 1 FROM rate_limits
+         WHERE key IN (SELECT key FROM limits) AND expires_at > ? AND count >= 5
+       )
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN expires_at <= ? THEN 1 ELSE count + 1 END,
+         expires_at = CASE WHEN expires_at <= ? THEN excluded.expires_at ELSE expires_at END`,
+    )
+    .bind(
+      "budget-household-owner:" + owner,
+      "budget-household-inbox:" + (await hash(recipient)),
+      time + 3600,
+      time,
+      time,
+      time,
+    )
+    .run();
+  check(
+    result.meta.changes === 2,
+    429,
+    "Invitation email limit reached. Try again in an hour or turn off email to create a link.",
+  );
+}
+
 export async function invite(env: Env, req: Request, h: Access, base: string) {
   const input = await body(req, 2048);
   const recipient = hosted(env)
     ? z.email().max(254).parse(input.email).toLowerCase()
     : "";
-  const raw = token();
+  check(
+    !recipient.endsWith(".con"),
+    400,
+    "Check the email address. Did you mean .com instead of .con?",
+  );
   const invitedRole = role.parse(input.role);
   const db = registry(env);
+  const mail =
+    recipient && input.send === true ? await import("./notify") : undefined;
+  // Refuse a throttled send before replacing the recipient's active link.
+  if (mail?.enabled(env)) await reserveInvitationEmail(db, h.owner, recipient);
+  const raw = token();
   const insert = db
     .prepare(
       `INSERT INTO budget_invites
@@ -307,16 +354,16 @@ export async function invite(env: Env, req: Request, h: Access, base: string) {
   check(result[1].meta.changes === 1, 409, "Household unavailable.");
   const url = base + "#invite=" + raw;
   let delivery = "link";
-  if (recipient && input.send === true) {
-    const { deliver } = await import("./notify");
-    delivery = (await deliver(
-      env,
-      recipient,
-      "invitation-" + (await hash(raw)),
-      { kind: "household", subject: "An invitation to phooey! budget", url, role: invitedRole },
-    ).catch(() => false))
-      ? "sent"
-      : "failed";
+  if (mail) {
+    const sent = await mail
+      .deliver(env, recipient, "invitation-" + (await hash(raw)), {
+        kind: "household",
+        subject: "An invitation to phooey! budget",
+        url,
+        role: invitedRole,
+      })
+      .catch(() => false);
+    delivery = sent ? "sent" : "failed";
   }
   return Response.json({ url, delivery });
 }

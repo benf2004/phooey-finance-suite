@@ -26,7 +26,7 @@ const inviteManager = invitePath + "/manage";
 // Chromium applies the profile form's same-origin policy to the entire
 // redirect chain. Finish that navigation here, then open the product in
 // a fresh navigation. The link also works with auto-refresh disabled.
-function openApp(req: Request, app: string, url: string) {
+export function openApp(req: Request, app: string, url: string) {
   if (!req.headers.get("Accept")?.includes("text/html")) return redirect(url);
   const response = page(
     `Opening ${app}…`,

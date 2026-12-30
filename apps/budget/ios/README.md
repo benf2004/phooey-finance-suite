@@ -33,7 +33,9 @@ Use **+** or Command-N for quick entry. Open **More Details** for notes, tags, p
 
 ## Home and Organize
 
-Tap the heading above **Cash balance** to choose a month. The arrows step through years while the month grid is open and through budget periods when it’s closed. Tap **This Month** to return to the current period. Tap the line chart to inspect a day’s closing cash balance and the change since the opening balance. Tap **Recent Activity** to open the register. In **Spending by category** or **Insights → Spending**, tap a colored segment or its row to open the matching transactions.
+Tap the heading above **Cash balance** to choose a budget period. If your household has always used calendar months, choose a month from the grid or tap **This Month**. If you use or have used a custom schedule, pick any date in the period or tap **Today**. The arrows step through years while the month grid is open and through budget periods otherwise.
+
+Tap the line chart to inspect a day’s closing cash balance and the change since the opening balance. Tap **Recent Activity** to open the register. In **Spending by category** or **Insights → Spending**, tap a colored segment or its row to open the matching transactions.
 
 **Balances** uses the chart’s closing date, either today or the end of the selected period. Home shows an estimate when Budget reconstructs balances from posted transactions or when some accounts have no history yet. It lists accounts left out of the estimate. If there’s no history at all or an asset needs a price, Home explains why it can’t show a total. **Insights → Net worth** requires all included balances and asset prices.
 

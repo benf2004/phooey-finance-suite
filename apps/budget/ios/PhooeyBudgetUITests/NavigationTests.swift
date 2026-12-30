@@ -1,6 +1,24 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+    @MainActor func testHomeWeeklyScheduleUsesDatePicker() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-filterFixture"] // Weekly household
+        app.openHousehold()
+        let picker = app.buttons["period.choose"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 12))
+        let current = picker.label
+        app.buttons["Previous period"].firstMatch.tap()
+        XCTAssertNotEqual(picker.label, current)
+        picker.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["period.month.1"].exists)
+        app.buttons["Today"].firstMatch.tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: current, timeout: 5))
+    }
+
     @MainActor func testHomeMonthPickerAndBudgetOnlyLimit() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -510,6 +510,57 @@ it("keeps personalized links out of cached reports and stops all households imme
   expect(mail).toHaveBeenCalledTimes(5);
 });
 
+it("skips email limits for rejected requests, manual links and unconfigured mail", async () => {
+  const { call, mail, control, env } = await setup();
+  const path = base + "/invitations";
+  const input = { email: "invitee@example.test", send: true, role: "viewer" };
+  expect((await call(path, { ...input, role: "invalid" })).status).toBe(400);
+  expect((await call(path, input, "guest")).status).toBe(403);
+  const link = await call(path, { ...input, send: false });
+  expect(await link.json()).toMatchObject({ delivery: "link" });
+  env.RESEND_API_KEY = undefined;
+  expect(await (await call(path, input)).json()).toMatchObject({
+    delivery: "failed",
+    url: expect.stringContaining("#invite="),
+  });
+  expect(mail).not.toHaveBeenCalled();
+  expect(control.raw.prepare("SELECT * FROM rate_limits").all()).toEqual([]);
+});
+
+it("limits household email attempts across recipients, including concurrent requests and provider failures", async () => {
+  const { call, mail, db } = await setup();
+  const invite = (email: string, send = true) =>
+    call(base + "/invitations", { email, role: "viewer", send });
+  const address = "invitee@example.test";
+  mail.mockRejectedValueOnce(new Error("Provider unavailable"));
+  expect(await (await invite(address)).json()).toMatchObject({
+    delivery: "failed",
+  });
+  for (let i = 0; i < 3; i++)
+    expect((await invite(`member${i}@example.test`)).status).toBe(200);
+  const last = await Promise.all([
+    invite("a@example.test"),
+    invite("b@example.test"),
+  ]);
+  expect(last.map((r) => r.status).sort()).toEqual([200, 429]);
+  expect(mail).toHaveBeenCalledTimes(5);
+  expect(db.raw.prepare("SELECT id FROM budget_events").all()).toHaveLength(5);
+
+  vi.setSystemTime(Date.parse(monday) + 3_599_000);
+  const limited = await invite(address);
+  expect(limited.status).toBe(429);
+  expect(await limited.json()).toMatchObject({
+    error: expect.stringContaining("link"),
+  });
+  expect(await (await invite(address, false)).json()).toMatchObject({
+    delivery: "link",
+  });
+  expect(mail).toHaveBeenCalledTimes(5);
+  vi.setSystemTime(Date.parse(monday) + 3_600_000);
+  expect(await (await invite(address)).json()).toMatchObject({ delivery: "sent" });
+  expect(mail).toHaveBeenCalledTimes(6);
+});
+
 it("honors an external invitee's opt-out across case variants, separately from invite expiry and acceptance", async () => {
   const { env, call, mail, payload, control } = await setup();
   const invite = async (email: string) =>

@@ -448,7 +448,7 @@ it("preserves the request body for other identity routes", async () => {
   expect(await f.sent[0].json()).toEqual({ email });
 });
 
-function setup() {
+function setup(entry = "/cloud/signup?next=/invoicer/") {
   const { db, env, request } = fixture();
   const sql = db.raw;
   const account = () =>
@@ -477,7 +477,7 @@ function setup() {
         );
       },
     } as Fetcher;
-    const login = await request(app + "/cloud/signup?next=/invoicer/");
+    const login = await request(app + entry);
     const state = new URL(login.headers.get("location")!).searchParams.get(
       "state",
     );
@@ -503,6 +503,31 @@ function setup() {
   };
   return { env, sql, request, account, start, form };
 }
+
+it("finishes an invited guest's profile before navigating back to the original Budget handoff", async () => {
+  const f = setup("/cloud/start?next=/cloud/budget");
+  f.env.BUDGET_ORIGIN = "https://budget.example.test";
+  const { submit } = await f.form(await f.start(undefined, "Google"));
+  const done = await submit({ displayName: "Guest" });
+  const handoff = app + "/cloud/budget";
+  expect(done.status).toBe(200);
+  expect(done.headers.get("Refresh")).toBe("0;url=" + handoff);
+  expect(await done.text()).toContain(`href="${handoff}"`);
+  expect(cookie(done, "signup")).toBe("__Host-phooey_signup=");
+  const resumed = await f.request(handoff, {
+    headers: {
+      Cookie:
+        cookie(done, "session") +
+        "; __Host-phooey_budget_nonce=" +
+        "n".repeat(43),
+    },
+  });
+  expect(resumed.headers.get("Location")).toMatch(
+    /^https:\/\/budget\.example\.test\/auth\/accept\?ticket=/,
+  );
+  expect(f.sql.prepare("SELECT * FROM signup_trials").all()).toEqual([]);
+  expect(f.sql.prepare("SELECT * FROM product_trials").all()).toEqual([]);
+});
 
 it("seeds both names only at verified account creation and respects later edits", async () => {
   const f = setup();

@@ -13,6 +13,8 @@ try {
     const url = new URL(route.request().url());
     if (url.href === promo) return route.fulfill({ body: "Budget home" });
     if (url.origin !== app) return route.abort();
+    if (url.pathname === "/auth/login")
+      return route.fulfill({ body: "Continue to sign in" });
     if (url.pathname === "/api/bootstrap")
       return route.fulfill({
         json: { hosted: true, loginUrl: "/auth/login", promoUrl },
@@ -40,11 +42,22 @@ try {
   await expect(page.getByRole("button", { name: "Exit sample" })).toBeVisible();
   await page.getByRole("button", { name: "Exit sample" }).click();
   await expect(page).toHaveURL(promo);
-  await page.goto(app + "/#invite=" + "a".repeat(64));
+  const invite = "a".repeat(64);
+  await page.goto(app + "/#invite=" + invite);
   await expect(
     page.getByRole("heading", { name: "Join a household" }),
   ).toBeVisible();
   await expect(page.locator("form")).toHaveAttribute("action", "/auth/login");
+  // Submit the native form so Chrome supplies the Origin.
+  const [login] = await Promise.all([
+    page.waitForRequest((req) => new URL(req.url()).pathname === "/auth/login"),
+    page.getByRole("button", { name: "Continue with phooey! account" }).click(),
+  ]);
+  expect(login.method()).toBe("POST");
+  expect(login.url()).toBe(app + "/auth/login");
+  expect(await login.headerValue("origin")).toBe(app);
+  expect((await login.headerValue("referer")) ?? "").not.toContain(invite);
+  expect(login.postData()).toBe("invite=" + invite);
   await page.goto(app + "/#connections");
   await expect(
     page.getByRole("heading", { name: "Sign in to Budget" }),
