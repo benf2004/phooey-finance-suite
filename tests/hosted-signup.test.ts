@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { challenge, customer, startIdentity } from "../apps/account/src/control";
+import { hash } from "../apps/finance/src/server/util";
 import { app, fixture, market } from "./fixtures/hosted";
 
 const email = "new@example.test";
@@ -755,6 +756,37 @@ it("keeps verified Google signup usable without a cookie update on the callback 
   const ready = await request(resume, { headers });
   expect(ready.headers.get("location")).toBe(env.BUDGET_ORIGIN + "/auth/login");
   expect(db.raw.prepare("SELECT plan FROM product_trials").all()).toEqual([{plan: "bundle"}]);
+});
+
+it("finishes a missing Finance profile after a new password login without replaying signup", async () => {
+  // Melody saved the verified email, but Account never received the first callback.
+  const f = await signupProxy("/cloud/signup", false, true);
+  const start = await f.request(app + "/cloud/mobile/start?challenge=" + "p".repeat(43) + "&state=" + "s".repeat(43));
+  const mobile = cookie(start, "mobile");
+  const login = await f.request(app + "/cloud/start?next=/cloud/account", { headers: { Cookie: mobile } });
+  const state = new URL(login.headers.get("Location")!).searchParams.get("state");
+  const verified = await f.request(app + "/cloud/callback?code=verified&state=" + state, {
+    headers: { Cookie: cookie(login), Accept: "application/json" },
+  });
+  expect(verified.headers.get("Location")).toBe("/cloud/signup/profile");
+  expect(f.sql.prepare("SELECT * FROM signup_trials").all()).toEqual([]);
+  const ticket = cookie(verified, "signup");
+  const finish = (flow: string) => f.request(profileUrl, {
+    method: "POST",
+    headers: { Cookie: ticket, Origin: app, Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ flow, ...names }),
+  });
+  expect((await finish("wrong")).status).toBe(410);
+  const flow = await hash(ticket.split("=")[1]);
+  const created = await finish(flow);
+  expect(created.headers.get("Location")).toBe(app + "/cloud/signup/continue");
+  expect((await finish(flow)).status).toBe(410);
+  const ready = await f.request(app + "/cloud/signup/continue?open=mobile", {
+    headers: { Cookie: cookie(created, "session") + "; " + mobile, Accept: "application/json" },
+  });
+  expect(await ready.json()).toEqual({ ready: true });
+  expect(f.sql.prepare("SELECT plan FROM product_trials").all()).toEqual([{ plan: "bundle" }]);
+  expect(f.sent).toHaveLength(0);
 });
 
 it("completes the native Finance email profile once and resumes setup on a fresh app request", async () => {

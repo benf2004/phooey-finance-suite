@@ -12,11 +12,14 @@ struct FinanceSignInChecks {
     let loginState = "bundle-split." + token
     let login = "__Host-phooey_login=" + loginState
     let ceremony = "__Host-phooey_ceremony=" + token
+    let profileCookie = "__Host-phooey_signup=" + token
+    var interruptedSignup = false
     var signup = false
     var delivered = 0
     var created = 0
     var existing = false
-    var retrySetup = false
+    var signupPaused = false
+    var setupStatus = 200
     var pendingSetup = false
     let pending = "__Host-phooey_pending=" + token
     let session = "__Host-phooey_session=" + token
@@ -31,8 +34,9 @@ struct FinanceSignInChecks {
       precondition(url.scheme == "https" && url.host == "account.phooey.foo")
       precondition(request.value(forHTTPHeaderField: "Origin") == host)
       let cookie = request.value(forHTTPHeaderField: "Cookie")
+      let isForm = request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded"
       let body =
-        try request.httpBody.flatMap {
+        try (isForm ? nil : request.httpBody).flatMap {
           try JSONSerialization.jsonObject(with: $0) as? [String: Any]
         } ?? [:]
       let fields = body.compactMapValues { $0 as? String }
@@ -104,11 +108,12 @@ struct FinanceSignInChecks {
         precondition(
           cookie == mobile + "; " + ceremony
             && fields == ["displayName": "Ana", "businessName": ""])
+        if signupPaused { return try response(["code": "signup_paused"], status: 503) }
         created += 1
         return try response(["next": host + "/cloud/signup/continue"], set: session)
       case "/cloud/signup/continue":
         precondition(cookie == session + "; " + mobile && param("open") == "mobile")
-        if retrySetup { return try response(status: 503) }
+        if setupStatus != 200 { return try response(status: setupStatus) }
         return try response(["ready": true])
       case "/identity/v1/authorize-password":
         precondition(
@@ -123,8 +128,22 @@ struct FinanceSignInChecks {
         return try response(identity)
       case "/cloud/callback":
         precondition(cookie == login && param("code") == "test+code")
+        if interruptedSignup {
+          if signup { throw URLError(.networkConnectionLost) }
+          return try response(to: "/cloud/signup/profile", set: profileCookie)
+        }
         if signup { return try response(to: host + "/cloud/signup/continue", set: session) }
         return try response(to: "/cloud/security/verify", set: pending)
+      case "/cloud/signup/profile":
+        precondition(isForm && cookie == profileCookie && interruptedSignup)
+        let form = String(decoding: request.httpBody!, as: UTF8.self)
+        let digest = SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+        let items = URLComponents(string: "?" + form.replacingOccurrences(of: "+", with: "%20"))!.queryItems!
+        precondition(Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value!) }) == [
+          "flow": digest, "displayName": "Ana", "businessName": "One + Two & Co.",
+        ])
+        interruptedSignup = false
+        return try response(to: host + "/cloud/signup/continue", set: session)
       case "/cloud/security/verify-code":
         precondition(cookie == pending && fields["code"] == "123456")
         return try response(["next": host + "/cloud/account"], set: session)
@@ -206,11 +225,11 @@ struct FinanceSignInChecks {
     await rejects { try await flow.createAccount(name: " ", business: "", password: "Fictional9!") }
     await rejects { try await flow.createAccount(name: "Ana", business: "", password: "short") }
     precondition(created == 0)
-    retrySetup = true
+    setupStatus = 503
     let setup = try await flow.createAccount(
       name: " Ana ", business: " Studio ", password: "Fictional9!")
     precondition(setup == .setup && created == 1)
-    retrySetup = false
+    setupStatus = 200
     let ready = try await flow.finishSetup()
     precondition(ready == .approve && created == 1)
     _ = try await flow.approve()
@@ -218,6 +237,22 @@ struct FinanceSignInChecks {
     _ = try await flow.signup(email: "a@example.test")
     let returning = try await flow.verify("012345", step: verify)
     precondition(returning == .choices && created == 1)
+    existing = false
+    interruptedSignup = true
+    _ = try await flow.signup(email: "a@example.test")
+    _ = try await flow.verify("012345", step: verify)
+    do {
+      _ = try await flow.createAccount(name: "Ana", business: "Studio", password: "Fictional9!")
+      fatalError("Expected a lost callback")
+    } catch let error as WorkspaceError {
+      precondition(error.status == 401)
+    }
+    let fresh = try await flow.password(email: "a@example.test", password: "fictional")
+    let finishProfile = try await flow.verify("012345", step: fresh)
+    precondition(finishProfile == .profile(password: false) && flow.verifiedEmail == "a@example.test")
+    let completed = try await flow.createAccount(name: "Ana", business: "One + Two & Co.", password: "")
+    precondition(completed == .approve && created == 2 && !interruptedSignup)
+    _ = try await flow.approve()
     for method in [FinanceMethod.apple, .google] {
       let previous = created
       let review = try await flow.provider(method, signup: true) { selected, options, second in
@@ -226,10 +261,37 @@ struct FinanceSignInChecks {
       }
       precondition(
         review == .profile(password: false) && flow.verifiedEmail == "social@example.test")
+      signupPaused = true
+      do {
+        _ = try await flow.createAccount(name: "Ana", business: "", password: "")
+        fatalError("Created an account while signup was paused")
+      } catch let error as WorkspaceError {
+        precondition(error.status != 401)
+      }
+      signupPaused = false
       precondition(created == previous)
       let next = try await flow.createAccount(name: "Ana", business: "", password: "")
       precondition(next == .approve && created == previous + 1)
       _ = try await flow.approve()
+    }
+    // The profile ticket has already been consumed. Only retry setup on
+    // transient failures, and return to sign-in when the handoff expires.
+    for status in [502, 504, 429] {
+      _ = try await flow.provider(.apple, signup: true, authorize: { _, _, _ in
+        try JSONEncoder().encode(["identityToken": "signed"])
+      })
+      setupStatus = status
+      let previous = created
+      let next = try await flow.createAccount(name: "Ana", business: "", password: "")
+      precondition(next == .setup && created == previous + 1)
+      setupStatus = 410
+      do {
+        _ = try await flow.finishSetup()
+        fatalError("Accepted an expired mobile request")
+      } catch let error as WorkspaceError {
+        precondition(error.status == 401)
+      }
+      precondition(created == previous + 1)
     }
     print("Finance sign-in and signup checks passed")
   }

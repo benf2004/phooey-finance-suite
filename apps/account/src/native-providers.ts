@@ -89,12 +89,17 @@ async function financeStart(env: HostedEnv, req: Request) {
   return { mobile, signup: start.signup === 1 };
 }
 
-async function requireSignupCapacity(env: HostedEnv) {
-  assert(
+async function hasSignupCapacity(env: HostedEnv) {
+  return (
     env.BUDGET_ORIGIN &&
-      (env.SHARDED !== "true" || (await headroom(env.CONTROL)).bundle),
-    503,
-    "New signups are temporarily paused.",
+    (env.SHARDED !== "true" || (await headroom(env.CONTROL)).bundle > 0)
+  );
+}
+
+function signupPaused() {
+  return Response.json(
+    { code: "signup_paused", error: "New signups are temporarily paused." },
+    { status: 503, headers: { "Cache-Control": "no-store" } },
   );
 }
 
@@ -164,7 +169,7 @@ export async function financeProvider(
       "Sign up with a verified email.",
     );
     const address = email.data.toLowerCase();
-    await requireSignupCapacity(env);
+    if (!(await hasSignupCapacity(env))) return signupPaused();
     await checkSignupIdentity(env, provider, claims.sub, address);
     const ticket = await challenge(
       env,
@@ -216,6 +221,9 @@ export async function finishFinanceSignup(env: HostedEnv, req: Request) {
   const profile = signupProfile.strict().parse(await readJSON(req, 2048));
   const { mobile, signup } = await financeStart(env, req);
   assert(signup, 403, "Restart Finance signup.");
+  // A temporary capacity pause should leave the verified ticket usable
+  // until its original expiry. Consume it before any identity writes.
+  if (!(await hasSignupCapacity(env))) return signupPaused();
   const attempt = await consume(
     env,
     "finance-ios-signup",
@@ -227,7 +235,6 @@ export async function finishFinanceSignup(env: HostedEnv, req: Request) {
     subject,
     email,
   }: { provider: Provider; subject: string; email: string } = attempt;
-  await requireSignupCapacity(env);
   await checkSignupIdentity(env, provider, subject, email);
   await providerProfile(env, provider, subject, email);
   return completeSignIn(

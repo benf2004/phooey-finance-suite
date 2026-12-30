@@ -121,8 +121,10 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   const isPost = req.method === "POST";
   assert(isPost || req.method === "GET", 405, "Use GET or POST.");
   if (isPost) checkOrigin(req);
-  if (path === "/finance/signup" && isPost)
-    return browserResult(await finishFinanceSignup(env, req));
+  if (path === "/finance/signup" && isPost) {
+    const result = await finishFinanceSignup(env, req);
+    return result.status === 303 ? browserResult(result) : result;
+  }
   const finance = /^\/finance\/(apple|google)\/(options|finish)$/.exec(path);
   if (finance && isPost) {
     const provider = finance[1] === "apple" ? "apple" : "google";

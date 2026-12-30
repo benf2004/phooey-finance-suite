@@ -132,9 +132,13 @@ export async function startTrial(env: HostedEnv, c: Customer, plan: unknown) {
 
 // The only automatic starts are for a verified owner with a pending signup.
 // A retry must never close a checkout or expand a different existing offer.
+export function canStartSignupTrial(owner: Customer) {
+  return eligibleForTrial(owner) && !owner.checkout_id && !owner.checkout_attempt;
+}
+
 export async function activateSignup(env: HostedEnv, owner: Customer) {
   if (owner.trial_plan === "bundle" && (owner.trial_until ?? 0) > now()) return true;
-  if (!eligibleForTrial(owner) || owner.checkout_id || owner.checkout_attempt) return false;
+  if (!canStartSignupTrial(owner)) return false;
   await startTrial(env, owner, "bundle");
   return true;
 }

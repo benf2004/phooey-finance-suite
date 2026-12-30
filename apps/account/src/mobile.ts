@@ -15,6 +15,7 @@ import {
 } from "./control";
 import { rateLimit } from "../../finance/src/server/auth";
 import { escape, form, page } from "./html";
+import { canStartSignupTrial } from "./trials";
 
 const proof = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 async function digest(value: string) {
@@ -96,10 +97,17 @@ export async function authorizeMobile(
   // An app restart can lose the in-memory session after account creation
   // and before activation. Only the verified owner's pending mobile signup
   // may resume, and approval still requires active access on a later request.
-  if (!hasFinance(c) && req.headers.get("Accept") === "application/json" &&
-      await env.CONTROL.prepare(
-        "SELECT 1 FROM signup_trials WHERE customer=? AND product='mobile' AND budget_email IS NULL",
-      ).bind(c.id).first())
+  // Sending an invitation clears budget_email, but setup still needs the
+  // browser until the invitation is accepted or cancelled.
+  if (
+    !hasFinance(c) &&
+    req.headers.get("Accept") === "application/json" &&
+    canStartSignupTrial(c) &&
+    (await env.CONTROL.prepare(
+      `SELECT 1 FROM signup_trials WHERE customer=?1 AND product='mobile' AND budget_email IS NULL
+       AND NOT EXISTS (SELECT 1 FROM suite_budget_invites WHERE sponsor=?1)`,
+    ).bind(c.id).first())
+  )
     return Response.json({ code: "setup_pending" }, {
       status: 409, headers: { "Cache-Control": "no-store" },
     });

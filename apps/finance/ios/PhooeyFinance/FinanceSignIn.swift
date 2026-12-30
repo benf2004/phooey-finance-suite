@@ -162,6 +162,7 @@ final class FinanceSignIn {
   private var signupChallenge = ""
   private var signupTicket = ""
   private var providerTicket = ""
+  private var profileCookie = ""
   private(set) var verifiedEmail = ""
 
   init(fetch: @escaping Fetch = { try await signInTransport.data(for: $0) }) {
@@ -201,7 +202,9 @@ final class FinanceSignIn {
     }
   }
 
-  private func request(_ path: String, cookie: String? = nil, body: Data? = nil) async throws
+  private func request(
+    _ path: String, cookie: String? = nil, body: Data? = nil, contentType: String = "application/json"
+  ) async throws
     -> Reply
   {
     try Task.checkCancellation()
@@ -213,15 +216,15 @@ final class FinanceSignIn {
     if let body {
       request.httpMethod = "POST"
       request.httpBody = body
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.setValue(contentType, forHTTPHeaderField: "Content-Type")
     }
     let (data, response) = try await fetch(request)
     try Task.checkCancellation()
     guard let http = response as? HTTPURLResponse, http.url == url else { throw interrupted }
     if http.statusCode == 429 {
-      throw WorkspaceError("Too many attempts. Try again in a few minutes.")
+      throw WorkspaceError("Too many attempts. Try again in a few minutes.", status: 429)
     }
-    if http.statusCode == 410 { throw interrupted }
+    if http.statusCode == 410 { throw WorkspaceError.sessionExpired }
     return Reply(data: data, http: http)
   }
 
@@ -230,6 +233,7 @@ final class FinanceSignIn {
     signupChallenge = ""
     signupTicket = ""
     providerTicket = ""
+    profileCookie = ""
     verifiedEmail = ""
     accountSession = ""
     verification = ""
@@ -329,14 +333,39 @@ final class FinanceSignIn {
     else { throw WorkspaceError("Use one line for your business name, up to 160 characters.") }
     guard !verifiedEmail.isEmpty else { throw interrupted }
     let profile = ["displayName": display, "businessName": company]
+    if !profileCookie.isEmpty {
+      // A fresh password sign-in can find a verified identity whose original
+      // signup callback never reached Account. Confirm only the missing profile.
+      let ticket = profileCookie.dropFirst("__Host-phooey_signup=".count)
+      let flow = SHA256.hash(data: Data(ticket.utf8)).map { String(format: "%02x", $0) }.joined()
+      var form = URLComponents()
+      form.queryItems = [
+        .init(name: "flow", value: flow), .init(name: "displayName", value: display),
+        .init(name: "businessName", value: company),
+      ]
+      guard let body = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+      else { throw interrupted }
+      let reply = try await request(
+        "/cloud/signup/profile", cookie: profileCookie, body: Data(body.utf8),
+        contentType: "application/x-www-form-urlencoded")
+      guard reply.status == 303 else { throw WorkspaceError.sessionExpired }
+      profileCookie = ""
+      return try await complete(reply, next: reply.location)
+    }
     if !providerTicket.isEmpty {
       let reply = try await request(
         "/cloud/security/finance/signup", cookie: mobile + "; " + providerTicket,
         body: JSONEncoder().encode(profile))
       if reply.status == 409 { return .choices }
+      if reply.status == 503,
+        (try? reply.decode([String: String].self))?["code"] == "signup_paused"
+      {
+        throw WorkspaceError("New signups are paused. Try again shortly.")
+      }
       guard reply.status == 200 else {
         throw WorkspaceError(
-          "Couldn’t finish signup. Start again or sign in if you already created an account.")
+          "Couldn’t finish signup. Start again or sign in if you already created an account.",
+          status: 401)
       }
       providerTicket = ""
       return try await complete(reply, next: reply.decode(Next.self).next)
@@ -354,7 +383,15 @@ final class FinanceSignIn {
       fields, error: "Check the password requirements or request a new code.")
     signupTicket = ""
     if result.signIn == true { return .choices }
-    return try await callback(result)
+    // The password was saved and the verification ticket is spent. A lost
+    // callback requires a new login, never a second account creation attempt.
+    do {
+      return try await callback(result)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      throw WorkspaceError("Sign in with your new password to finish setup.", status: 401)
+    }
   }
 
   func password(email: String, password: String) async throws -> Step {
@@ -386,6 +423,11 @@ final class FinanceSignIn {
     let reply = try await request(
       "/cloud/callback?" + query.replacingOccurrences(of: "+", with: "%2B"), cookie: loginCookie)
     guard reply.status == 303 else { throw interrupted }
+    if reply.location == "/cloud/signup/profile", !address.isEmpty {
+      profileCookie = try reply.cookie("signup")
+      verifiedEmail = address
+      return .profile(password: false)
+    }
     return try await complete(reply, next: reply.location)
   }
 
@@ -530,7 +572,13 @@ final class FinanceSignIn {
     accountSession = try reply.cookie("session")
     pending = ""
     if setup {
-      do { return try await finishSetup() } catch is URLError { return .setup }
+      do {
+        return try await finishSetup()
+      } catch is URLError {
+        return .setup
+      } catch let error as WorkspaceError where error.status == 429 {
+        return .setup
+      }
     }
     return .approve
   }
@@ -542,7 +590,7 @@ final class FinanceSignIn {
     guard !accountSession.isEmpty, !mobile.isEmpty else { throw interrupted }
     let reply = try await request(
       "/cloud/signup/continue?open=mobile", cookie: accountSession + "; " + mobile)
-    if reply.status == 503 { return .setup }
+    if (500...599).contains(reply.status) { return .setup }
     guard reply.status == 200, (try? reply.decode(Confirmation.self).ready) == true else {
       throw WorkspaceError("Sign in again to check your Finance workspace.", status: 401)
     }

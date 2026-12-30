@@ -653,6 +653,62 @@ it("waits for Finance second factor and rechecks workspace access at approval", 
 const financeSignup = "finance/signup";
 const financeProfile = { displayName: "Renée", businessName: "Studio & Co." };
 
+it("keeps a verified Finance profile usable during a temporary capacity pause", async () => {
+  const f = await financeLogin(true);
+  const offer = await (await f.provider("apple", newIdentity))();
+  const cookies = f.mobile + "; " + cookie(offer);
+  const submit = () => f.post(financeSignup, cookies, financeProfile);
+  f.env.SHARDED = "true"; // No free cells in the fixture.
+  const paused = await submit();
+  expect(paused.status).toBe(503);
+  expect(await paused.json()).toMatchObject({ code: "signup_paused" });
+  expect(f.melody).not.toHaveBeenCalled();
+  f.env.SHARDED = "false";
+  expect((await submit()).status).toBe(200);
+  expect((await submit()).status).toBe(400);
+  expect(f.melody).toHaveBeenCalledTimes(1);
+});
+
+it.each(["invitation", "checkout", "expired trial"])(
+  "does not offer a native setup retry blocked by an existing %s",
+  async (blocker) => {
+    const f = await financeLogin(true);
+    const offer = await (await f.provider("apple", newIdentity))();
+    const created = await f.post(
+      financeSignup,
+      f.mobile + "; " + cookie(offer),
+      financeProfile,
+    );
+    const headers = {
+      Origin: portal,
+      Accept: "application/json",
+      Cookie: cookie(created) + "; " + f.mobile,
+    };
+    const approve = () =>
+      f.request(portal + "/cloud/mobile/authorize", {
+        method: "POST",
+        headers,
+      });
+    expect((await approve()).status).toBe(409);
+    if (blocker === "invitation") {
+      f.sql.exec(`UPDATE signup_trials SET budget_email='personal@example.test';
+        INSERT INTO suite_budget_invites(sponsor,email,digest,expires,sponsor_version)
+        SELECT customer,budget_email,'invite',unixepoch()+600,0 FROM signup_trials`);
+    } else if (blocker === "checkout") {
+      f.sql.exec(
+        "UPDATE customers SET checkout_id='pending' WHERE id IN (SELECT customer FROM signup_trials)",
+      );
+    } else {
+      f.sql.exec(`INSERT INTO product_trials(customer,plan,started,deadline)
+        SELECT customer,'bundle',unixepoch()-2592001,unixepoch()-1 FROM signup_trials`);
+    }
+    expect((await approve()).status).toBe(403);
+    expect(f.sql.prepare("SELECT product FROM signup_trials").all()).toEqual([
+      { product: "mobile" },
+    ]);
+  },
+);
+
 it.each(["apple", "google"] as const)(
   "confirms a verified Finance %s profile and activates one suite trial before workspace approval",
   async (provider) => {
