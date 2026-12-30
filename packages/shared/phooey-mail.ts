@@ -1,5 +1,5 @@
 // The pinned identity build copies this file. Keep it dependency-free.
-export const phooeySender = { name: "phooey!", email: "hello@notify2.phooey.foo" } as const;
+export const phooeySender = { name: "phooey!", email: "hello@notify.phooey.foo" } as const;
 
 export function senderBinding(name: string, email: string) {
   if (!email || email.length > 254 || !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(email))

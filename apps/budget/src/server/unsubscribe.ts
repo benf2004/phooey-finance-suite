@@ -1,4 +1,4 @@
-import { budgetMailBrand } from "../../../../packages/shared/budget-mail";
+import artwork from "../../../../packages/shared/phooey-wordmark.json";
 import { check } from "./helpers";
 
 function page(state: "confirm" | "done" | "invalid" | "retry") {
@@ -28,12 +28,16 @@ function page(state: "confirm" | "done" | "invalid" | "retry") {
     <style>
       body{margin:0;background:#f8fafd;color:#152238;font:16px/1.5 system-ui,sans-serif}
       main{max-width:28rem;margin:10vh auto;padding:24px}
+      .brand{display:flex;align-items:center;gap:4px;font-size:22px;font-weight:500;letter-spacing:-.04em}
+      .brand svg{display:block;width:97px;height:auto}
       h1{font-size:clamp(26px,6vw,32px);letter-spacing:-.03em;line-height:1.18;margin:36px 0 14px;text-wrap:balance}
       p{margin:12px 0}p+p{color:#57667b}
       button{margin-top:16px;min-height:48px;font:inherit;font-weight:600;color:white;background:#2056d9;border:0;border-radius:4px;padding:12px 18px;cursor:pointer}
       button:hover{filter:brightness(.85)}button:focus-visible{outline:3px solid #2056d9;outline-offset:4px}
     </style></head>
-    <body><main>${budgetMailBrand}<h1>${title}</h1><p>${message}</p>
+    <body><main>
+    <div class="brand">${artwork.svg} budget</div>
+    <h1>${title}</h1><p>${message}</p>
     ${state === "invalid" ? "" : "<p>Sign-in verification and security alerts will still arrive.</p>"}
     ${confirm ? `<form method="post"><button name="List-Unsubscribe" value="One-Click">Unsubscribe</button></form>` : ""}
     </main></body></html>`,

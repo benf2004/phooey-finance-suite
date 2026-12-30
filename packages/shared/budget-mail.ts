@@ -1,3 +1,5 @@
+import artwork from "./phooey-wordmark.json" with { type: "json" };
+
 // Account and Budget use the same suppression list. Each address gets an
 // opaque, durable unsubscribe capability, independent of sessions and invites.
 async function recipientKey(email: string) {
@@ -79,8 +81,16 @@ const escape = (value: string) =>
 const table =
   'role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"';
 const muted = "font-size:14px;line-height:21px;color:#57667b";
-export const budgetMailBrand =
-  '<span style="font-size:20px;line-height:26px;letter-spacing:-.6px;font-weight:bold;color:#4b2948;white-space:nowrap">phooey! <span style="color:#2056d9;font-weight:600">budget</span></span>';
+export const wordmark = {
+  filename: "phooey.png",
+  type: "image/png",
+  disposition: "inline" as const,
+  contentId: "phooey-logo",
+  content: artwork.png,
+};
+
+// Reference the same MIME part in every Budget template, including the digest.
+export const budgetMailBrand = `<img src="cid:${wordmark.contentId}" alt="phooey!" width="97" height="33" style="vertical-align:middle;display:inline-block;font-size:18px;line-height:30px;color:#4b2948;font-weight:bold"><span style="font-size:22px;color:#152238;font-weight:480;letter-spacing:-.85px;vertical-align:middle;margin-left:4px">budget</span>`;
 
 type MailContent = {
   kind: "signin" | "verify" | "security" | "household" | "reminders" | "digest";
@@ -260,9 +270,7 @@ export function formatBudgetMail(
   <table ${table} bgcolor="#f8fafd"><tr><td align="center" style="padding:22px 8px">
   <table ${table} bgcolor="#ffffff" style="max-width:600px;table-layout:fixed;border:1px solid #dce2eb;border-radius:8px;color:#152238;font:14px/20px 'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums">
     <tr><td class="pad" style="padding:18px 32px">
-      <table ${table}><tr><td>${budgetMailBrand}</td>
-        <td align="right" style="${muted};padding-left:10px;overflow-wrap:anywhere;word-break:break-word">${escape(message.household)}</td>
-      </tr></table>
+      ${budgetMailBrand}
     </td></tr>
     ${message.html}
     <tr><td class="pad" style="border-top:1px solid #dce2eb;padding:20px 32px 24px;${muted};overflow-wrap:anywhere">
@@ -277,7 +285,7 @@ export function formatBudgetMail(
   return {
     text,
     html,
-    ...(digest ? { attachments: digest.attachments } : {}),
+    attachments: digest ? digest.attachments : [wordmark],
     ...(required
       ? {}
       : {

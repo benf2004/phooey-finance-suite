@@ -10,6 +10,15 @@ const logo = await sharp(assets + "phooey.svg", { density: 216 })
   .resize(291)
   .png()
   .toBuffer();
+const generatedBy = "node apps/budget/scripts/digest-assets.mjs";
+await writeFile(
+  "packages/shared/phooey-wordmark.json",
+  JSON.stringify({
+    generatedBy,
+    svg: (await readFile(assets + "phooey.svg", "utf8")).trim(),
+    png: logo.toString("base64"),
+  }, null, 2) + "\n",
+);
 const font = await readFile(assets + "dm-sans-latin.woff2", "base64");
 const browser = await chromium.launch({ channel: "chrome" });
 try {
@@ -41,8 +50,7 @@ try {
     "apps/budget/src/server/digest-assets.json",
     JSON.stringify(
       {
-        generatedBy: "node apps/budget/scripts/digest-assets.mjs",
-        logo: logo.toString("base64"),
+        generatedBy,
         ...glyphs,
         alpha: deflateSync(Buffer.from(glyphs.alpha), { level: 9 }).toString(
           "base64",

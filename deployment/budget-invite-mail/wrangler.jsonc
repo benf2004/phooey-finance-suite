@@ -6,11 +6,11 @@
   "preview_urls": false,
   "routes": [],
   "send_email": [
-    { "name": "BUDGET_EMAIL", "allowed_sender_addresses": ["hello@notify2.phooey.foo"] }
+    { "name": "BUDGET_EMAIL", "allowed_sender_addresses": ["hello@notify.phooey.foo"] }
   ],
   "vars": {
     "BUDGET_ORIGIN": "https://budget.phooey.foo",
-    "BUDGET_SENDER_ADDRESS": "hello@notify2.phooey.foo"
+    "BUDGET_SENDER_ADDRESS": "hello@notify.phooey.foo"
   },
   "observability": {"enabled": false}
 }

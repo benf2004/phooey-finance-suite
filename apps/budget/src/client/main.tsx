@@ -1,3 +1,5 @@
+import { InlineWordmark } from "../../../../packages/shared/InlineWordmark";
+import logo from "./assets/phooey.svg";
 import { canTransact } from "../../../../packages/shared/account-kinds";
 import {
   Activity,
@@ -371,6 +373,7 @@ function Frame({
       {hasHub && (
         <ProductHub
           product="budget"
+          logo={logo}
           key={requestedPage}
           accountUrl={accountUrl}
           financeUrl={bundled ? "/" : session.financeUrl + "/cloud/open"}
@@ -382,7 +385,9 @@ function Frame({
       {!hasHub && accountUrl && (
         <a aria-label={accountLabel} href={accountUrl}>
           <CircleUserRound aria-hidden />
-          <span>{accountLabel}</span>
+          <span>
+            {session.budgetOnly ? accountLabel : <><InlineWordmark src={logo} /> account</>}
+          </span>
         </a>
       )}
       <button

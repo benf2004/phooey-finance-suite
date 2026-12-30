@@ -127,7 +127,8 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
   assert.match(messages[0].text, /1 new reminder/);
   assert.match(messages[1].html, /Daily spending/);
   const digest = messages[1];
-  assert.equal(messages[0].attachments, undefined);
+  assert.deepEqual(messages[0].attachments, [digest.attachments[0]]);
+  assert.match(messages[0].html, /src="cid:phooey-logo"/);
   assert.deepEqual(
     digest.attachments.map((a) => a.contentId),
     ["phooey-logo", "budget-categories"],

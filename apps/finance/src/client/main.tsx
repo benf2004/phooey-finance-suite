@@ -703,6 +703,7 @@ function App() {
                 session.accountUrl) && (
                 <ProductHub
                   product="finance"
+                  logo="/business/assets/phooey.svg"
                   key={active}
                   accountUrl={session.accountUrl}
                   budgetUrl={session.budgetUrl}

@@ -1,3 +1,4 @@
+import { InlineWordmark } from "../../../../packages/shared/InlineWordmark";
 import { AccountBrand } from "../../../../packages/shared/AccountBrand";
 import { useState, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
@@ -228,7 +229,9 @@ export function Access({
               <p>Sign in with the email address the owner invited.</p>
             </>
           )}
-          <button className="primary">Continue with phooey! account</button>
+          <button className="primary" aria-label="Continue with phooey! account">
+            <span>Continue with <InlineWordmark src={logo} /> account</span>
+          </button>
         </form>
       ) : (
         <form

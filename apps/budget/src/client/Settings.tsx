@@ -1,3 +1,5 @@
+import { InlineWordmark } from "../../../../packages/shared/InlineWordmark";
+import logo from "./assets/phooey.svg";
 import { Select } from "../../../../packages/shared/Select";
 import { WalkthroughSettings } from "../../../../packages/shared/Walkthrough";
 import { CalendarDialog, PeriodAccounts } from "./PeriodAccounts";
@@ -742,7 +744,10 @@ export function Settings({
               {session.hosted || demo ? (
                 <p>
                   <a className="settings-link" href={portal}>
-                    {session.budgetOnly ? "Budget sign-in settings" : "phooey! account settings"} <ExternalLink aria-hidden="true" />
+                    {session.budgetOnly ? "Budget sign-in settings" : (
+                      <span><InlineWordmark src={logo} /> account settings</span>
+                    )}
+                    <ExternalLink aria-hidden="true" />
                   </a>
                 </p>
               ) : (
