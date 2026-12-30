@@ -87,7 +87,13 @@ type MailContent = {
   url?: string;
   role?: "editor" | "viewer";
   count?: number;
-  digest?: { html: string; text: string; household: string };
+  digest?: {
+    html: string;
+    text: string;
+    settings: string;
+    household: string;
+    attachments: { filename: string; content: string; content_id: string }[];
+  };
 };
 
 function content(message: MailContent) {
@@ -172,6 +178,46 @@ function content(message: MailContent) {
   };
 }
 
+function digestDocument(
+  digest: NonNullable<MailContent["digest"]>,
+  preview: string,
+  reason: string,
+  link: string,
+  label: string,
+  address: string,
+) {
+  const action =
+    "display:inline-block;padding:10px 0;color:#2056d9;text-decoration:underline;line-height:24px";
+  return `<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    @media(min-width:501px){.other{font-size:24px!important}}
+    @media(max-width:569px){.pad{padding-left:20px!important;padding-right:20px!important}.donut,.legend{width:100%!important}.donut{text-align:center!important}.donut img{width:162px!important;height:auto!important}.donut{padding-bottom:5px}}
+    @media(max-width:500px){.total{font-size:44px!important}.other{font-size:21px!important}}
+    @media(max-width:360px){.other{font-size:18px!important}.total{font-size:38px!important}}
+  </style>
+</head><body style="margin:0;padding:0;background:#fff">
+  <div style="display:none;max-height:0;overflow:hidden">${escape(preview)}</div>
+  <table ${table} bgcolor="#ffffff"><tr><td align="center">
+    <!--[if mso]><table role="presentation" width="570" align="center"><tr><td><![endif]-->
+    <table ${table} style="max-width:570px;table-layout:fixed;color:#152238;font-family:'DM Sans',Arial,sans-serif;font-size:16px;line-height:143%;font-variant-numeric:tabular-nums;text-align:left">
+      ${digest.html}
+      <tr><td class="pad" style="padding:23px 32px 24px">
+        <div style="border-top:1px solid #dce2eb;padding-top:14px;font-size:13px;line-height:20px;color:#57667b;overflow-wrap:anywhere">
+          ${escape(reason)}<br>
+          <a style="${action}" href="${escape(digest.settings)}">Email preferences</a> &nbsp;·&nbsp;
+          <a style="${action}" href="${escape(link)}" aria-label="${label}">Unsubscribe</a>
+          <p style="margin:0 0 9px">Unsubscribe stops all optional Budget emails across households.</p>
+          <p style="margin:0">${escape(address)}</p>
+        </div>
+      </td></tr>
+    </table>
+    <!--[if mso]></td></tr></table><![endif]-->
+  </td></tr></table>
+</body></html>`;
+}
+
 // Wrap the reusable report *after* resolving the recipient. Never cache a
 // personalized footer with the household's report.
 export function formatBudgetMail(
@@ -191,12 +237,21 @@ export function formatBudgetMail(
     label + "\n" + link + "\n" + scope,
     address,
   ].join("\n\n");
-  const html = `<!doctype html>
+  const digest = kind === "digest" ? options.digest : undefined;
+  const html = digest
+    ? digestDocument(
+        digest,
+        message.preview,
+        message.reason,
+        link,
+        label,
+        address,
+      )
+    : `<!doctype html>
 <html lang="en"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     @media(max-width:500px){.pad{padding-left:14px!important;padding-right:14px!important}}
-    @media(min-width:501px){.metrics{display:table;width:100%;table-layout:fixed}.metric{display:table-cell}.metric:nth-child(2){text-align:center}.metric:last-child{text-align:right}.metric strong{display:block;float:none!important}.daily{padding-left:32px!important;padding-right:32px!important}}
   </style>
 </head><body style="margin:0;padding:0;background:#f8fafd">
   <div style="display:none;max-height:0;overflow:hidden">${escape(message.preview)}</div>
@@ -220,6 +275,7 @@ export function formatBudgetMail(
   return {
     text,
     html,
+    ...(digest ? { attachments: digest.attachments } : {}),
     ...(required
       ? {}
       : {

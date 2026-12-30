@@ -4,11 +4,13 @@ Open **Settings → Notifications** on the web or **Household Settings → Remin
 
 ## Get a weekly digest
 
-Turn on **Weekly digest** to receive a summary of the previous Monday through Sunday. Budget checks for delivery on Monday starting at 8 AM in the household’s time zone. You can turn it off in the same place or follow **Manage email preferences** in the email.
+Turn on **Weekly digest** to receive a summary of the previous Monday through Sunday. Budget checks for delivery on Monday starting at 8 AM in the household’s time zone. You can turn it off in the same place or follow **Email preferences** in the email.
 
 The digest includes your household name, income, spending, net cash flow and category names. Charts show daily spending and the categories that contributed most. When there’s previous spending to compare, you can see how much it changed. Weeks with no spending get a shorter summary.
 
-Budget uses posted activity in the household’s planning currency. Transfers, pending entries and excluded activity stay out of the totals. Refunds reduce spending. Choose **View this week in Reports** to see the same week in Budget. Transactions posted or corrected after the email was sent can change the report.
+If you have spending limits, the email also shows what’s left in the budget period active on Monday. It shows up to five limits with the least money left, starting with overspending. Subcategory limits share their parent’s budget. Rollover and money moved between limits affect the amounts available. Choose **View budget** to see the full plan.
+
+Budget uses posted activity in the household’s planning currency. Transfers, pending entries and excluded activity stay out of the totals. Refunds reduce spending. The donut shows categories with positive spending. Categories with net refunds appear separately below it. Choose **View report** to see the same week in Budget. Transactions posted or corrected after the email was sent can change the report.
 
 ## What is a tag reminder?
 

@@ -8,7 +8,7 @@ import { budgetPage } from "../routes";
 // Keep them out of the hosted sign-in redirect's page-name allowlist.
 function emailLink(hash: string) {
   const match =
-    /^#(notifications|reports)\?household=([a-zA-Z0-9_-]{1,64})(?:&week=(\d{4}-\d\d-\d\d))?$/.exec(
+    /^#(notifications|reports|plan)\?household=([a-zA-Z0-9_-]{1,64})(?:&week=(\d{4}-\d\d-\d\d))?$/.exec(
       hash,
     );
   if (!match) return;

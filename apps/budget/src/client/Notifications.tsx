@@ -303,8 +303,8 @@ export function NotificationCenter() {
             <strong>Weekly digest</strong>
             <span id="digest-description">
               Email me a summary of {data.settings.name} each Monday around 8 AM
-              ({data.settings.timeZone}). Includes financial amounts and
-              category charts for the previous Monday through Sunday.
+              ({data.settings.timeZone}). Includes amounts and charts for the
+              previous Monday through Sunday, plus current spending limits.
             </span>
           </span>
           <input

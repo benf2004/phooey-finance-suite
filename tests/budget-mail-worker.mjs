@@ -27,9 +27,19 @@ const bundle = await build({
         if (new URL(req.url).pathname==="/prefs") return preferences(req,env,ctx,"owner@example.test");
         if (req.method==="POST") return preferences(req,env,ctx,"owner@example.test");
         const data=initial("2026-12-21");
+        data.settings.name="Juniper household";
         data.tags=[{id:"t",name:"Private tag",reminder:"2026-12-21"}];
         data.accounts=[{id:"a",name:"Private account",currency:"USD",kind:"cash"}];
-        data.transactions=[{id:"tx",type:"expense",amount:-1250,payee:"Private payee",accountId:"a",date:"2026-12-25"}];
+        data.categories=["Groceries","Home","Restaurants","Entertainment","Transportation"].map((name,i)=>({name,id:"c"+i}));
+        data.targets=[85000,15000,7500,10000].map((amount,i)=>({categoryId:"c"+i,from:"2026-12-01",amount,rollover:false}));
+        const post=(day,amount,index=0)=>data.transactions.push({
+          id:"t"+data.transactions.length,accountId:"a",date:"2026-12-"+day,
+          type:amount<0?"expense":"income",amount,payee:"Private payee",
+          categoryId:amount<0?"c"+index:undefined
+        });
+        post(17,-57815);
+        post(23,180225);
+        [-8490,-3260,-13835,-1975,-9250,-4895,-6310].forEach((n,i)=>post(21+i,n,[0,4,1,2,0,3,2][i]));
         await dispatch(env,ctx,data,new Date("2026-12-28T08:10:00Z"));
         return new Response("ok");
       }
@@ -50,7 +60,8 @@ const mf = new Miniflare(
       BUDGET_ORIGIN: "https://budget.example.test",
       RESEND_SENDER_ADDRESS: "sender@example.test",
       RESEND_API_KEY: "synthetic",
-      BUDGET_MAIL_ADDRESS: "Example Operator, 1 Test Road, Fiction, UT 00000",
+      BUDGET_MAIL_ADDRESS:
+        "AI Prompt Genius LLC, 788 N 700 E Apt 2, Provo, UT 84606, United States",
     },
     outboundService: async (req) => {
       assert.equal(req.url, "https://api.resend.com/emails");
@@ -100,7 +111,46 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
   assert.equal(messages.length, 2);
   assert.match(messages[0].text, /1 new reminder/);
   assert.match(messages[1].html, /Daily spending/);
-  assert.match(messages[1].text, /\$12\.50/);
+  const digest = messages[1];
+  assert.equal(messages[0].attachments, undefined);
+  assert.deepEqual(
+    digest.attachments.map((a) => a.content_id),
+    ["phooey-logo", "budget-categories"],
+  );
+  for (const image of digest.attachments) {
+    assert.match(image.content, /^iVBORw0KGgo/);
+    assert.ok(
+      !image.path && digest.html.includes('src="cid:' + image.content_id + '"'),
+    );
+  }
+  assert.doesNotMatch(
+    digest.html,
+    /<svg|conic-gradient|@font-face|src="(?!cid:)/i,
+  );
+  for (const amount of [
+    "$480.15",
+    "$1,802.25",
+    "+$1,322.10",
+    "$177.40",
+    "$138.35",
+    "$82.85",
+    "$48.95",
+    "$32.60",
+  ]) {
+    assert.ok(digest.html.includes(amount) && digest.text.includes(amount));
+  }
+  assert.match(digest.text, /Wed  \$138\.35/);
+  assert.match(digest.html, /\$98 less than last week/);
+  assert.match(digest.html, /#reports\?household=one&amp;week=2026-12-21/);
+  for (const part of [digest.html, digest.text]) {
+    assert.ok(part.includes("Current spending limits"));
+    assert.ok(part.includes("$7.85 over"));
+    assert.ok(part.includes("#plan?household=one"));
+  }
+  if (process.argv[2] === "--preview") {
+    const { preview } = await import("./budget-mail-preview.mjs");
+    await preview(digest, process.argv[3]);
+  }
   assert(!JSON.stringify(messages).includes("Private"));
   const url = messages[1].headers["List-Unsubscribe"].slice(1, -1);
   assert.equal((await mf.dispatchFetch(url)).status, 200);

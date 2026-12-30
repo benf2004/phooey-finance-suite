@@ -204,7 +204,7 @@ Use the [reminders and weekly emails guide](../apps/docs/docs/budget/reminders.m
 - Configure `RESEND_API_KEY` and `RESEND_SENDER_ADDRESS` on the **hosted Budget Worker**. Use a dedicated send-only key and a verified sender. The launcher accepts these fields alongside the unchanged `BUDGET_SECRET` in the private `budget-secret.json` for an authorized release. The account sign-in and invitation services have separate credentials. A working password reset does not establish that Budget mail is configured.
 - Keep the existing Budget origin, CONTROL binding, scheduled trigger and queue consumer. Household maintenance runs about once per hour. Email requires hosted, verified identities. Standalone installs still support in-app and browser alerts.
 - Each member can opt in independently for each household. Budget resolves their current verified address and rechecks access and preferences before delivery. The digest uses the last completed Monday–Sunday in the household calendar, starting on the first Monday check at or after 08:00. It retries later that Monday. The household notification and delivery tables stay unchanged. The shared CONTROL database stores recipient preferences for unsubscribe links.
-- Reminder email contains only a count and a link. The opt-in digest sends household name, category names, dates and amounts through the provider. It omits individual payees and account names. The charts use inline HTML with a plain-text alternative. Household invitations are only emailed when the owner requests delivery. They retain a single-use link if the sender fails.
+- Reminder email contains only a count and a link. The opt-in digest sends household name, category names, dates and amounts through the provider. It omits individual payees and account names. The weekday bars and category legend are HTML. The wordmark and category donut are private inline PNGs in the Resend request. No chart data is hosted or fetched. Plain text includes exact amounts. The current spending limits use Monday’s active plan, including rollover. The five lowest remaining balances appear first, including subcategories without counting their amounts twice. Household invitations are only emailed when the owner requests delivery. They retain a single-use link if the sender fails.
 - If the email option is disabled, check the provider key, verified sender and operator’s postal address. If enabled but mail is missing, check the maintenance queue and the Worker logs for `budget.email.rejected` with its HTTP status, `budget.reminders.failed` and `budget.digest.failed`. Check the provider’s delivery or bounce status separately. Never log messages, addresses, access links or credentials.
 
 ### Unsubscribe and release checks
@@ -224,5 +224,7 @@ npm test -- tests/budget-notifications.test.ts tests/budget-dispatch.test.ts tes
 node --test tests/self-host-setup.mjs
 npm --prefix apps/budget test -- tests/weekly-digest.test.ts tests/reminders.test.ts
 node tests/budget-mail-worker.mjs
+# Optional Chrome previews of the intercepted synthetic message
+node tests/budget-mail-worker.mjs --preview /tmp/budget-mail-preview
 node apps/budget/tests/notifications.browser.mjs
 ```

@@ -679,7 +679,7 @@ struct ReminderPreferences: View {
                 } header: {
                     Text("Weekly email")
                 } footer: {
-                    Text("Every Monday around 8 AM (\(store.data["settings"]["timeZone"].string)), get charts for the previous week (Monday–Sunday), including amounts and category names.")
+                    Text("Every Monday around 8 AM (\(store.data["settings"]["timeZone"].string)), get amounts and category charts for the previous week (Monday–Sunday), plus current spending limits.")
                 }
             }
         }

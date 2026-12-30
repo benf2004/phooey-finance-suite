@@ -171,6 +171,45 @@ it("sends a separate count and one chart digest per local Monday via hosted main
       "INSERT INTO budget_records(collection,record_id,body,ledger,record_version) SELECT 'tags','private',?,active_ledger,1 FROM budget_generation",
     )
     .run(JSON.stringify(data.tags![0]));
+  const add = db.raw.prepare(
+    "INSERT INTO budget_records(collection,record_id,body,ledger,record_version) SELECT ?,?,?,active_ledger,1 FROM budget_generation",
+  );
+  add.run(
+    "accounts",
+    "cash",
+    JSON.stringify({
+      id: "cash",
+      kind: "checking",
+      currency: "USD",
+      balance: 0,
+      name: "Hidden checking",
+      date: "2026-12-01",
+    }),
+  );
+  add.run("categories", "food", JSON.stringify({ id: "food", name: "Food" }));
+  add.run(
+    "targets",
+    "food",
+    JSON.stringify({
+      categoryId: "food",
+      amount: 5000,
+      rollover: false,
+      from: "2026-12-01",
+    }),
+  );
+  add.run(
+    "transactions",
+    "meal",
+    JSON.stringify({
+      id: "meal",
+      type: "expense",
+      categoryId: "food",
+      date: "2026-12-24",
+      accountId: "cash",
+      amount: -1250,
+      payee: "Hidden merchant",
+    }),
+  );
   await prefs({ topics: ["tags"], weeklyDigest: true });
   await prefs({ topics: ["tags"] }, "guest");
   const tick = async (date: string) => {
@@ -210,6 +249,18 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   );
   expect(payload(2).text).toContain("/#reports?household=one&week=2026-12-21");
   expect(payload(2).text).toContain("/#notifications?household=one");
+  expect(payload(0).attachments).toBeUndefined();
+  expect(
+    payload(2).attachments.map(
+      (image: { content_id: string }) => image.content_id,
+    ),
+  ).toEqual(["phooey-logo", "budget-categories"]);
+  for (const body of [payload(2).html, payload(2).text]) {
+    expect(body).toContain("$37.50 left");
+    expect(body).toContain("/#plan?household=one");
+    expect(body).not.toContain("Hidden");
+  }
+  optout(payload(2));
   await tick("2027-01-04T17:00:00Z");
   expect(mail).toHaveBeenCalledTimes(4);
   expect(key(3)).not.toBe(key(2));

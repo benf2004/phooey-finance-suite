@@ -355,6 +355,7 @@ export async function dispatch(
       try {
         await sendPending(env, ctx, user, ["weekly:" + today], () => {
           digest ??= weeklyDigest(data, today, {
+            plan: env.BUDGET_ORIGIN + "/#plan" + household,
             budget:
               env.BUDGET_ORIGIN +
               "/#reports" +

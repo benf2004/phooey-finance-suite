@@ -201,6 +201,13 @@ try {
     page.getByRole("combobox", { name: "Date range" }),
   ).toContainText(/Dec 28, 2026.*Jan 3, 2027/);
   expect(redirects).toEqual(["notifications", "reports"]);
+  signedIn = false;
+  await page.goto(origin + "/#plan?household=shared");
+  await page.reload();
+  await button("Continue with phooey! account").click();
+  await expect(page.locator(".pp-root")).toBeVisible();
+  expect(page.url()).toBe(origin + "/#plan?household=shared");
+  expect(redirects.at(-1)).toBe("plan");
   await page.goto(origin + "/#notifications?household=expired");
   await expect(page.getByText("This household is unavailable")).toBeVisible();
   expect(errors).toEqual([]);
