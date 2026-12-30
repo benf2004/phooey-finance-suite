@@ -3,6 +3,7 @@ import { type JobContext, stage } from "./jobs-common";
 import { clearFinances } from "../reset";
 export const financialTables = [
   "budget_deliveries",
+  "budget_push_events",
   "budget_events",
   "budget_jobs",
   "budget_job_guards",
@@ -125,7 +126,7 @@ export async function reset(req: Request, ctx: JobContext) {
     "Only the owner can clear data.",
   );
   clearFinances(data);
-  await ctx.save(data, extra);
+  await ctx.save(data, extra, "reset");
   try {
     await cleanup(ctx);
     return Response.json({ ok: true, cleanupPending: false });

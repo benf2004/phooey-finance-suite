@@ -13,6 +13,7 @@ export type Maintenance = {
 };
 export type Message =
   | Maintenance
+  | { kind: "push"; householdId: string }
   | { kind: "merchants"; householdId: string }
   | { householdId: string; jobId: string };
 export interface Env extends ShardBindings, MerchantBindings, BudgetSender {
@@ -25,6 +26,11 @@ export interface Env extends ShardBindings, MerchantBindings, BudgetSender {
   ASSETS: Fetcher;
   BUDGET_SECRET: string;
   ADMIN_KEY?: string;
+  BUDGET_APNS_TEAM_ID?: string;
+  BUDGET_APNS_KEY_ID?: string;
+  BUDGET_APNS_PRIVATE_KEY?: string;
+  BUDGET_APNS_SANDBOX_KEY_ID?: string;
+  BUDGET_APNS_SANDBOX_PRIVATE_KEY?: string;
   BUDGET_MAIL_ADDRESS?: string;
   BUDGET_ORIGIN?: string;
   BUDGET_PROMO_ORIGIN?: string;
@@ -33,7 +39,7 @@ export interface Env extends ShardBindings, MerchantBindings, BudgetSender {
   FINANCE_ORIGIN?: string;
   [binding: `BUDGET_DB_${string}`]: D1Database | undefined;
 }
-export type Actor = { id: string; name: string; email?: string };
+export type Actor = { device?: string; id: string; name: string; email?: string };
 export type Access = {
   id: string;
   binding: string;
@@ -153,7 +159,8 @@ export async function identity(req: Request, env: Env): Promise<Actor | null> {
     if (!raw) return null;
     return env
       .CONTROL!.prepare(
-        `SELECT c.id,coalesce(c.display_name,c.email) name,c.email
+        `SELECT c.id,coalesce(c.display_name,c.email) name,c.email,
+           CASE WHEN s.digest LIKE 'budget-ios:%' THEN s.digest END device
          FROM sessions s JOIN hosted_accounts c ON c.id=s.customer
          WHERE s.digest IN (?1, (SELECT device FROM budget_mobile_access WHERE digest=?1 AND expires>?3))
            AND s.audience=?2 AND s.expires>?3`,
