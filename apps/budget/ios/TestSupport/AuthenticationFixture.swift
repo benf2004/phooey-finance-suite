@@ -308,6 +308,21 @@
                     if ledger == nil {
                         ledger = ProcessInfo.processInfo.arguments.contains("-emptyLedger")
                             ? try LedgerEngine().call("initial", []) : try TestHousehold.load(includeTransfers: true)
+                        if ProcessInfo.processInfo.arguments.contains("-filterFixture"), var data = ledger {
+                            let today = JSON.string(householdDay(data))
+                            data["settings"]["schedule"] = ["unit": "week", "interval": 1, "anchor": today]
+                            data["accounts"] = .array(data["accounts"].array + [
+                                ["id": "travel", "name": "Travel wallet", "kind": "cash", "balance": 50000,
+                                 "currency": "EUR", "date": today]
+                            ])
+                            data["transactions"] = .array(data["transactions"].array + [
+                                ["id": "bakery", "date": today, "accountId": "travel", "type": "expense",
+                                 "payee": "River Bakery", "categoryId": "cat1", "amount": -850, "review": true],
+                                ["id": "pending", "date": today, "accountId": "checking", "type": "expense",
+                                 "payee": "Corner Coffee", "amount": -400, "pending": true]
+                            ])
+                            ledger = data
+                        }
                         if ProcessInfo.processInfo.arguments.contains("-scheduledEntry"), var data = ledger {
                             var bill = data["bills"][0]
                             bill.remove("repeat")

@@ -234,6 +234,8 @@ function summary(data, day, today) {
     ),
     suggestions: repeatSuggestions(data),
     currentPeriod: periodAt(data, today),
+    thisMonth: reportDates(today, "month"),
+    lastMonth: reportDates(today, "lastMonth"),
   };
 }
 function preview(data, action, day, today) {

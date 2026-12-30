@@ -48,6 +48,27 @@ final class HomeFlowTests: XCTestCase {
         XCTAssertTrue(filter.validDates)
     }
 
+    func testRegisterMonthsAndWeeklyBudgetAreIndependent() throws {
+        let engine = LedgerEngine()
+        let day: JSON = "2024-03-01"
+        var data = try engine.call("initial", [day])
+        data["settings"]["schedule"] = ["anchor": "2024-02-27", "unit": "week", "interval": 1]
+        let result = try engine.call("summary", [data, day, day])
+        var filter = RegisterFilter.period(result["period"])
+        XCTAssertEqual(filter.start, "2024-02-27")
+        XCTAssertEqual(filter.end, "2024-03-04")
+        XCTAssertFalse(filter.matchesDates(result["thisMonth"]))
+        filter.status = "Pending"
+        filter.setDates(result["lastMonth"])
+        XCTAssertTrue(filter.accepts(["date": "2024-02-29", "pending": true, "amount": -5]))
+        XCTAssertFalse(filter.accepts(["date": day, "pending": true, "amount": -5]))
+        filter.setDates(result["thisMonth"])
+        XCTAssertTrue(filter.matchesDates(["start": day, "end": "2024-03-31"]))
+        filter.setDates(.null)
+        XCTAssertTrue(filter.hasFilters)
+        XCTAssertFalse(filter.accepts(["date": day, "amount": -5]))
+    }
+
     func testRegisterIncludesLastDayOfNonMonthlyPeriod() {
         let filter = RegisterFilter.period(["start": "2024-02-23", "end": "2024-03-01"])
         XCTAssertEqual(filter.end, "2024-02-29")

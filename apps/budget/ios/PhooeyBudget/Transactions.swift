@@ -415,7 +415,17 @@ struct TransactionDetail: View {
 
 struct RegisterFilter: Equatable {
     var account = "", category = "", status = "", currency = "", type = "", start = "", end = ""
-    var sort = "Newest"
+    var hasFilters: Bool { self != RegisterFilter() }
+
+    mutating func setDates(_ dates: JSON) {
+        start = dates["start"].string
+        end = dates["end"].string
+    }
+
+    func matchesDates(_ dates: JSON) -> Bool {
+        start == dates["start"].string && end == dates["end"].string
+    }
+
     static func period(_ period: JSON) -> RegisterFilter {
         RegisterFilter(start: period["start"].string, end: shifted(period["end"].string, by: -1))
     }
@@ -520,7 +530,7 @@ private struct RegisterDayHeader: View {
 }
 
 private enum RegisterTool: Hashable {
-    case spreadsheet, templates, review, history, trash, files, transfers
+    case templates, review, history, trash, files, transfers
 }
 
 struct TransactionRegister: View {
@@ -531,7 +541,7 @@ struct TransactionRegister: View {
     @State private var readingInset: CGFloat?
     @State private var tool: RegisterTool?
     @State private var filtering = false
-    @State private var proposed = RegisterFilter()
+    @State private var sort = "Newest"
     @State private var adding = false
     @State private var selecting = false
     @State private var selected = Set<String>()
@@ -568,9 +578,6 @@ struct TransactionRegister: View {
                 if !filter.status.isEmpty { removeFilter(filter.status, $filter.status) }
                 if !filter.type.isEmpty { removeFilter(filter.type.capitalized, $filter.type) }
                 if !filter.currency.isEmpty { removeFilter(filter.currency, $filter.currency) }
-                if filter.sort != "Newest" {
-                    Button("Sort by \(filter.sort)", systemImage: "xmark.circle.fill") { filter.sort = "Newest" }
-                }
             }.buttonStyle(.bordered).controlSize(.large).font(.subheadline)
         }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
     }
@@ -584,8 +591,7 @@ struct TransactionRegister: View {
         let text = search.ledgerTrim
         return store.data["transactions"].array.filter { row in
             guard filter.accepts(row) else { return false }
-            if !filter.currency.isEmpty && store.account(row["accountId"].string)["currency"].string != filter.currency
-            {
+            if !filter.currency.isEmpty && currency(for: row) != filter.currency {
                 return false
             }
             if text.isEmpty { return true }
@@ -600,7 +606,7 @@ struct TransactionRegister: View {
     }
     private var rows: [JSON] {
         let filtered = matches(filter)
-        switch filter.sort {
+        switch sort {
         case "Oldest": return filtered.sorted { $0["date"].string < $1["date"].string }
         case "Payee":
             return filtered.sorted {
@@ -649,7 +655,7 @@ struct TransactionRegister: View {
         .listRowBackground(Color.budgetCard)
     }
 
-    private var filtered: Bool { filter != RegisterFilter() || !search.isEmpty }
+    private var filtered: Bool { filter.hasFilters || !search.isEmpty }
 
     private func countLabel(_ count: Int) -> some View {
         let matches = count == 1 ? "1 transaction" : "\(count) transactions"
@@ -672,7 +678,7 @@ struct TransactionRegister: View {
                         .controlSize(.large).buttonStyle(.bordered)
                         .accessibilityIdentifier("register.clear")
                 }
-                if filter != RegisterFilter() {
+                if filter.hasFilters {
                     Button("Clear Filters") { filter = RegisterFilter() }
                         .controlSize(.large).buttonStyle(.bordered)
                 }
@@ -688,33 +694,26 @@ struct TransactionRegister: View {
         let list = rows
         let linked = refunded
         List {
-            if filtering {
-                RegisterFilters(filter: $proposed, count: matches(proposed).count) { apply in
-                    if apply { filter = proposed }
-                    filtering = false
-                }
+            if filter.hasFilters { activeFilters }
+            if list.isEmpty {
+                noTransactions
             } else {
-                if filter != RegisterFilter() { activeFilters }
-                if list.isEmpty {
-                    noTransactions
-                } else {
-                    if selecting || filtered { countLabel(list.count) }
-                    if filter.sort == "Newest" || filter.sort == "Oldest" {
-                        let days = RegisterDay.sections(rows: list, currency: currency(for:)) {
-                            filter.amount($0) ?? 0
-                        }
-                        ForEach(days) { day in
-                            Section {
-                                registerRows(day.rows, linked: linked, showDate: false)
-                            } header: {
-                                RegisterDayHeader(day: day, selecting: selecting)
-                            }
-                        }
-                    } else {
-                        Section { registerRows(list, linked: linked, showDate: true) }
+                if selecting || filtered { countLabel(list.count) }
+                if sort == "Newest" || sort == "Oldest" {
+                    let days = RegisterDay.sections(rows: list, currency: currency(for:)) {
+                        filter.amount($0) ?? 0
                     }
-                    if !selecting && !filtered { countLabel(list.count) }
+                    ForEach(days) { day in
+                        Section {
+                            registerRows(day.rows, linked: linked, showDate: false)
+                        } header: {
+                            RegisterDayHeader(day: day, selecting: selecting)
+                        }
+                    }
+                } else {
+                    Section { registerRows(list, linked: linked, showDate: true) }
                 }
+                if !selecting && !filtered { countLabel(list.count) }
             }
         }
         .listStyle(.insetGrouped)
@@ -737,7 +736,6 @@ struct TransactionRegister: View {
         .navigationDestination(item: $tool) { item in
             switch item {
             case .transfers: TransferMatchesScreen()
-            case .spreadsheet: LedgerSpreadsheet(rows: list, accountID: filter.account)
             case .templates: TransactionTemplates()
             case .review: MatchReview()
             case .history: EditHistory()
@@ -748,6 +746,9 @@ struct TransactionRegister: View {
         .onChange(of: search) { selected.removeAll() }
         .onChange(of: filter) { selected.removeAll() }
         .onChange(of: store.data["revision"]) { selected.removeAll() }
+        .sheet(isPresented: $filtering) {
+            RegisterFilters(filter: filter, count: { matches($0).count }) { filter = $0 }
+        }
         .sheet(isPresented: $adding) { TransactionEditor(accountID: filter.account) }
         .sheet(item: $categorize) { QuickCategory(row: $0) }
         .sheet(isPresented: $batch) {
@@ -795,34 +796,45 @@ struct TransactionRegister: View {
                 }
             } else {
                 Button {
-                    if !filtering { proposed = filter }
-                    filtering.toggle()
+                    filtering = true
                 } label: {
                     Label(
                         "Filter",
-                        systemImage: filter == RegisterFilter()
+                        systemImage: !filter.hasFilters
                             ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
                 .accessibilityIdentifier("transactions.filter")
-                .accessibilityValue(filtering ? "Expanded" : "Collapsed")
+                .accessibilityValue(filter.hasFilters ? "Active" : "All transactions")
+                Menu {
+                    Picker("Sort by", selection: $sort) {
+                        ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0) }
+                    }
+                } label: {
+                    Label("Sort by", systemImage: "arrow.up.arrow.down")
+                }
+                .accessibilityValue(sort)
+                .accessibilityIdentifier("transactions.sort")
                 Menu {
                     if store.online && store.canEdit {
                         Button("Select", systemImage: "checkmark.circle") { selecting = true }
                     }
                     Button("Transfer Matches", systemImage: "arrow.left.arrow.right") { tool = .transfers }
                         .accessibilityIdentifier("transactions.transferMatches")
-                    Button("Spreadsheet", systemImage: "tablecells") { tool = .spreadsheet }
                     Button("Import & Export", systemImage: "square.and.arrow.up") { tool = .files }
                     Button("Templates", systemImage: "doc.on.doc") { tool = .templates }
                     Button("Pending & Duplicates", systemImage: "rectangle.on.rectangle") { tool = .review }
                     Button("Edit History", systemImage: "arrow.uturn.backward") { tool = .history }
                     Button("Trash", systemImage: "trash") { tool = .trash }
+                    Divider()
+                    Link(destination: URL(string: store.server.base + "/#transactions")!) {
+                        Label("Spreadsheet on the Web", systemImage: "arrow.up.right.square")
+                    }
                 } label: {
                     Label("Transaction Tools", systemImage: "ellipsis.circle")
-                }.disabled(filtering)
+                }
             }
         }
-        if !selecting && !filtering && store.canEdit {
+        if !selecting && store.canEdit {
             if #available(iOS 26, *) {
                 ToolbarItem(placement: .primaryAction) {
                     addAction.buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(Color.budgetAction)
@@ -845,60 +857,194 @@ struct TransactionRegister: View {
 
 private struct RegisterFilters: View {
     @Environment(BudgetStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var size
-    @Binding var filter: RegisterFilter
-    let count: Int
-    let finish: (Bool) -> Void
+    @State var filter: RegisterFilter
+    let count: (RegisterFilter) -> Int
+    let apply: (RegisterFilter) -> Void
+    @State private var custom = false
+    @State private var detent = PresentationDetent.height(500)
 
-    var body: some View {
-        let layout = size >= .xxLarge
-            ? AnyLayout(VStackLayout(alignment: .leading))
-            : AnyLayout(HStackLayout())
-        Section {
-            layout {
-                Button("Cancel") { finish(false) }.frame(minHeight: 44)
-                Spacer()
-                Button("Reset Filters") { filter = RegisterFilter() }
-                    .frame(minHeight: 44).disabled(filter == RegisterFilter())
-                Spacer()
-                Button("Apply") { finish(true) }
-                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(!filter.validDates)
-            }.buttonStyle(.borderless)
-        } header: {
-            Text(filter.validDates ? "Matches · \(count)" : "Filters")
+    private var presets: [(String, JSON)] {
+        var values: [(String, JSON)] = [
+            ("All Dates", .null), ("This Month", store.result["thisMonth"]), ("Last Month", store.result["lastMonth"])
+        ]
+        let period = store.result["period"]
+        let bounds = RegisterFilter.period(period)
+        if !values.contains(where: { bounds.matchesDates($0.1) }) {
+            values.append(("Budget Period", ["start": .string(bounds.start), "end": .string(bounds.end)]))
         }
+        return values
+    }
+    private var dateTitle: String {
+        if custom { return "Custom" }
+        return presets.first { filter.matchesDates($0.1) }?.0 ?? "Custom"
+    }
+    private var dates: some View {
+        Section {
+            Menu {
+                ForEach(presets, id: \.0) { name, range in
+                    Button {
+                        custom = false
+                        filter.setDates(range)
+                    } label: {
+                        if name == dateTitle { Label(name, systemImage: "checkmark") }
+                        else { Text(name) }
+                    }
+                }
+                Button("Custom…") {
+                    custom = true
+                    detent = .large
+                }
+            } label: {
+                LabeledContent {
+                    HStack {
+                        Text(dateTitle)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    }
+                } label: {
+                    LedgerFieldLabel(title: "Date", symbol: "calendar")
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("transactions.dates")
+            .accessibilityValue(dateTitle)
+            if dateTitle == "Custom" {
+                OptionalDay(title: "From", value: $filter.start, fallback: store.today)
+                OptionalDay(title: "Through", value: $filter.end, fallback: store.today)
+            } else if dateTitle == "Budget Period" {
+                Text(filter.dateLabel).font(.subheadline).foregroundStyle(Color.budgetMuted)
+            }
+        } footer: {
+            if !filter.validDates { Text("Choose an end date on or after the start date.") }
+        }
+    }
+
+    private var currencies: [String] {
+        Set(store.data["accounts"].array.map {
+            $0["currency"].string.isEmpty ? store.currency : $0["currency"].string
+        }).sorted()
+    }
+
+    private var choices: some View {
         Section {
             LedgerChooser(
                 title: "Account", selection: $filter.account,
-                choices: store.data["accounts"].array.map(\.ledgerOption), empty: "All")
+                choices: store.data["accounts"].array.map(\.ledgerOption), empty: "All", symbol: "wallet.bifold")
             LedgerChooser(
                 title: "Category", selection: $filter.category,
                 choices: [LedgerOption("uncategorized", "Uncategorized")]
-                    + Ledger.categories(store.data["categories"].array, date: store.day), empty: "All")
-            Picker("Type", selection: $filter.type) {
+                    + Ledger.categories(store.data["categories"].array, date: store.day), empty: "All", symbol: "tag")
+            Picker(selection: $filter.type) {
                 Text("All").tag("")
                 ForEach(["expense", "income", "refund", "transfer"], id: \.self) {
                     Text($0.capitalized).tag($0)
                 }
+            } label: {
+                LedgerFieldLabel(title: "Type", symbol: "arrow.left.arrow.right").frame(minHeight: 44)
             }
-            Picker("Status", selection: $filter.status) {
-                Text("All").tag("")
-                ForEach(["Pending", "Posted", "Needs review", "Excluded"], id: \.self) { Text($0).tag($0) }
-            }
-            let codes = Set(store.data["accounts"].array.map { $0["currency"].string }).sorted()
+            let codes = currencies
             if codes.count > 1 || !filter.currency.isEmpty {
-                LedgerChooser(title: "Currency", selection: $filter.currency,
-                              choices: codes.map { LedgerOption($0, $0) }, empty: "All")
+                Picker(selection: $filter.currency) {
+                    Text("All").tag("")
+                    ForEach(codes, id: \.self) { Text($0) }
+                } label: {
+                    LedgerFieldLabel(title: "Currency", symbol: "banknote").frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("transactions.currency")
             }
         }
-        Section {
-            OptionalDay(title: "From", value: $filter.start, fallback: store.today)
-            OptionalDay(title: "Through", value: $filter.end, fallback: store.today)
-        } footer: {
-            if !filter.validDates { Text("Choose an end date on or after the start date.") }
+    }
+
+    private func quickFilter(_ name: String, symbol: String) -> some View {
+        let active = filter.status == name
+        return Button {
+            filter.status = active ? "" : name
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: active ? "checkmark" : symbol)
+                Text(name).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(active ? Color.white : Color.budgetInk)
+            .background(active ? Color.budgetAction : Color.budgetCard, in: Capsule())
+            .contentShape(Capsule())
         }
-        Picker("Sort by", selection: $filter.sort) {
-            ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0).tag($0) }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var statuses: some View {
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+        return layout {
+            quickFilter("Pending", symbol: "clock")
+            quickFilter("Needs review", symbol: "flag")
+            Menu {
+                Picker("Status", selection: $filter.status) {
+                    Text("All").tag("")
+                    ForEach(["Pending", "Needs review", "Posted", "Excluded"], id: \.self) { Text($0) }
+                }
+            } label: {
+                if ["Posted", "Excluded"].contains(filter.status) {
+                    Text(filter.status).frame(minHeight: 44)
+                } else {
+                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                }
+            }.accessibilityLabel("All statuses").accessibilityValue(filter.status)
+        }
+        .font(.subheadline.weight(.medium))
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                dates
+                    .listRowBackground(Color.budgetCard)
+                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+                choices
+                    .listRowBackground(Color.budgetCard)
+                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+                statuses
+            }
+            .contentMargins(.top, 12, for: .scrollContent)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
+                    Button("Reset Filters") {
+                        filter = RegisterFilter()
+                        custom = false
+                    }.disabled(!filter.hasFilters && !custom)
+                    Spacer()
+                    if filter.validDates {
+                        let matches = count(filter)
+                        Text(matches == 1 ? "1 match" : "\(matches) matches").foregroundStyle(Color.budgetMuted)
+                    }
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 24)
+                .background(Color.budgetCanvas)
+            }
+            .listSectionSpacing(12)
+            .scrollContentBackground(.hidden)
+            .background(Color.budgetCanvas)
+            .navigationTitle("Filters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        apply(filter)
+                        dismiss()
+                    }.disabled(!filter.validDates)
+                }
+            }
+        }
+        .presentationDetents(size >= .xxLarge ? [.large] : [.height(500), .large], selection: $detent)
+        .onAppear {
+            if dateTitle == "Custom" { custom = true }
+            if custom || size >= .xxLarge || dateTitle == "Budget Period" || currencies.count > 1 {
+                detent = .large
+            }
         }
     }
 }

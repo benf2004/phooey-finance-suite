@@ -56,8 +56,16 @@ struct InsightsScreen: View {
     @State private var failure: String?
     private var result: JSON { filtered.isNull ? store.result : filtered }
     private var report: JSON { result["report"] }
+    private var budgetDates: JSON {
+        let report = store.result["report"]
+        return ["start": report["start"], "end": report["end"]]
+    }
+
+    private var selectedRange: JSON { selection == "budgetPeriod" ? budgetDates : selection }
+
     private var dateMenu: some View {
-        let title = presets.first { $0.0 == selection.string }?.1 ?? "Custom"
+        let title = selection == "budgetPeriod" ? "Budget Period"
+            : presets.first { $0.0 == selection.string }?.1 ?? "Custom"
         let dates = dayDate(report["start"].string)..<dayDate(report["end"].string)
         let subtitle = dates.formatted(.interval.year().month(.abbreviated).day())
         return Menu {
@@ -67,6 +75,14 @@ struct InsightsScreen: View {
                 } label: {
                     if selection.string == key { Label(label, systemImage: "checkmark") }
                     else { Text(label) }
+                }
+            }
+            if selection == "budgetPeriod" || (budgetDates != store.result["thisMonth"] && budgetDates != store.result["lastMonth"]) {
+                Button {
+                    selection = "budgetPeriod"
+                } label: {
+                    if selection == "budgetPeriod" { Label("Budget Period", systemImage: "checkmark") }
+                    else { Text("Budget Period") }
                 }
             }
             Button {
@@ -115,15 +131,12 @@ struct InsightsScreen: View {
                         Button {
                             editing = true
                         } label: {
-                            HStack {
-                                Image(
-                                    systemName: filters.object.isEmpty
-                                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
-                                ).font(.title3)
-                                Text("Filter").font(.subheadline.weight(.medium))
-                            }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                        }.buttonStyle(.borderless).accessibilityLabel("Filter").accessibilityIdentifier(
-                            "insights.filter")
+                            Label("Accounts", systemImage: "wallet.bifold")
+                                .font(.subheadline.weight(.medium))
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("insights.filter")
                     }.listRowSeparator(.hidden)
                     if typeSize >= .xxLarge {
                         picker.pickerStyle(.menu)
@@ -131,12 +144,11 @@ struct InsightsScreen: View {
                         picker.pickerStyle(.segmented)
                     }
                     if !filters.object.isEmpty {
-                        ForEach(["currency", "accountId", "categoryId", "type", "payee"], id: \.self) { key in
-                            if !filters[key].string.isEmpty {
-                                filterRow(key)
-                            }
+                        Button { filters = [:] } label: {
+                            Label(scopeLabel, systemImage: "xmark.circle.fill").frame(minHeight: 44)
                         }
-                        Button("Clear Filters (\(filters.object.count))", systemImage: "xmark.circle") { filters = [:] }
+                        .accessibilityHint("Clear account and currency")
+                        .accessibilityIdentifier("insights.clear")
                     }
                     if let failure {
                         Label(failure, systemImage: "exclamationmark.triangle")
@@ -168,12 +180,8 @@ struct InsightsScreen: View {
                     } label: {
                         Label("Assets & Debt", systemImage: "building.columns.fill")
                     }
-                    if failure == nil {
-                        NavigationLink {
-                            SpendingPivot(result: result, filters: $filters)
-                        } label: {
-                            Label("Spending Pivot", systemImage: "tablecells")
-                        }
+                    Link(destination: URL(string: store.server.base + "/#reports")!) {
+                        Label("Advanced Reports on the Web", systemImage: "arrow.up.right.square")
                     }
                 }
             }
@@ -193,12 +201,14 @@ struct InsightsScreen: View {
         .navigationTitle("Insights")
         .refreshable { await store.refresh() }
         .task(
-            id: JSON.array([selection, filters, .int(horizon), .string(store.today), store.data["revision"]])
+            id: JSON.array([selectedRange, filters, .int(horizon), .string(store.today), store.data["revision"]])
         ) { load() }
         .navigationDestination(isPresented: $editingDates) {
             CustomReportDates(report: report) { selection = $0 }
         }
-        .navigationDestination(isPresented: $editing) { ReportFilters(filters: filters) { filters = $0 } }
+        .sheet(isPresented: $editing) {
+            ReportAccounts(filters: filters) { filters = $0 }
+        }
         .navigationDestination(item: $selected) { item in
             ReportItems(item, in: report, payee: payee)
         }
@@ -209,24 +219,10 @@ struct InsightsScreen: View {
             if case .failure(let error) = result { store.error = error.localizedDescription }
         }
     }
-    private func filterRow(_ key: String) -> some View {
-        let value = filters[key].string
-        let label: String
-        switch key {
-        case "accountId": label = store.account(value)["name"].string
-        case "categoryId": label = store.planCategoryLabel(value)
-        case "currency": label = value
-        case "payee": label = "Payee contains “\(value)”"
-        default: label = value.capitalized
-        }
-        let inactive = ["Net worth", "Forecast"].contains(view) && !["currency", "accountId"].contains(key)
-        return Button {
-            filters.remove(key)
-            if key == "currency" { filters.remove("accountId") }
-        } label: {
-            Label(inactive ? "\(label) · Posted activity only" : label, systemImage: "xmark.circle")
-                .frame(minHeight: 44)
-        }.accessibilityHint("Remove filter")
+    private var scopeLabel: String {
+        let id = filters["accountId"].string
+        let account = id.isEmpty ? "" : store.account(id).planText("name", or: "Unavailable account")
+        return [account, filters["currency"].string].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func load() {
@@ -234,7 +230,7 @@ struct InsightsScreen: View {
         var params = filters
         params["horizon"] = .int(horizon)
         do {
-            filtered = try store.evaluate("calculateReport", [store.data, .string(store.today), selection, params])
+            filtered = try store.evaluate("calculateReport", [store.data, .string(store.today), selectedRange, params])
         } catch {
             failure = error.localizedDescription
         }
@@ -277,58 +273,87 @@ private struct CustomReportDates: View {
     }
 }
 
-private struct ReportFilters: View {
-    @Environment(BudgetStore.self) var store
-    @Environment(\.dismiss) var dismiss
-    @State var filters: JSON
-    var apply: (JSON) -> Void
-    private var code: String { filters["currency"].string.isEmpty ? store.currency : filters["currency"].string }
-    private func field(_ key: String) -> Binding<String> {
-        Binding(
-            get: { filters[key].string },
-            set: { value in
-                if value.isEmpty { filters.remove(key) } else { filters[key] = .string(value) }
-                if key == "currency" { filters.remove("accountId") }
-            })
+private struct ReportAccounts: View {
+    @Environment(BudgetStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var size
+    let filters: JSON
+    let apply: (JSON) -> Void
+    @State private var search = ""
+
+    private var accounts: [JSON] { store.data["accounts"].array.filter { !$0["excluded"].bool } }
+    private var currencies: [String] {
+        let assets = store.data["assets"].array
+        let codes = Set((accounts + assets).map { $0["currency"].string })
+        return [store.currency] + codes.subtracting(["", store.currency]).sorted()
     }
-    var body: some View {
-        Form {
-            Section {
-                let accounts = store.data["accounts"].array
-                let currencies = Set(accounts.map { $0["currency"].string }).subtracting([store.currency])
-                if !currencies.isEmpty || code != store.currency {
-                    LedgerChooser(title: "Currency", selection: field("currency"),
-                                  choices: currencies.sorted().map { LedgerOption($0, $0) }, empty: store.currency)
-                }
-                LedgerChooser(title: "Account", selection: field("accountId"),
-                              choices: accounts.filter { $0["currency"].string == code }.map(\.ledgerOption),
-                              empty: "All Accounts")
-                LedgerChooser(title: "Category", selection: field("categoryId"),
-                              choices: [LedgerOption("uncategorized", "Uncategorized")]
-                                + store.data["categories"].array.map { LedgerOption($0.id, store.planCategoryLabel($0.id)) },
-                              empty: "All Categories")
-                Picker("Type", selection: field("type")) {
-                    Text("All Types").tag("")
-                    ForEach(["income", "expense", "transfer"], id: \.self) { Text($0.capitalized) }
-                }
-                TextField("Payee contains", text: field("payee"))
-            } footer: {
-                Text(
-                    "Filters apply to posted activity. Net worth and forecasts use account and currency filters."
-                )
+
+    private func option(_ name: String, id: String, currency: String) -> some View {
+        let current = filters["currency"].string.isEmpty ? store.currency : filters["currency"].string
+        let selected = current == currency && filters["accountId"].string == id
+        return Button {
+            var next: JSON = [:]
+            if currency != store.currency { next["currency"] = .string(currency) }
+            if !id.isEmpty { next["accountId"] = .string(id) }
+            apply(next)
+            dismiss()
+        } label: {
+            HStack {
+                Label(name, systemImage: id.isEmpty ? "wallet.bifold" : "creditcard")
+                    .foregroundStyle(Color.budgetInk)
+                Spacer()
+                if selected { Image(systemName: "checkmark").fontWeight(.semibold) }
             }
-            Button("Reset Filters") { filters = [:] }
-        }.navigationTitle("Report Filters").navigationBarTitleDisplayMode(.inline)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("insights.account." + currency + "." + id)
+    }
+
+    private var accountList: some View {
+        List {
+            let codes = currencies
+            if !search.isEmpty && !accounts.contains(where: { $0["name"].string.localizedCaseInsensitiveContains(search) }) {
+                ContentUnavailableView.search(text: search)
+            }
+            ForEach(codes, id: \.self) { code in
+                let rows = accounts.filter {
+                    $0["currency"].string == code &&
+                        (search.isEmpty || $0["name"].string.localizedCaseInsensitiveContains(search))
+                }
+                if search.isEmpty || !rows.isEmpty {
+                    Section {
+                        if search.isEmpty { option("All Accounts", id: "", currency: code) }
+                        ForEach(rows) { row in option(row["name"].string, id: row.id, currency: code) }
+                    } header: {
+                        if codes.count > 1 { Text(code) }
+                    }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(Color.budgetCard)
+                }
+            }
+        }
+        .contentMargins(.top, 12, for: .scrollContent)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if accounts.count > 6 {
+                    accountList.searchable(text: $search, prompt: "Find an account")
+                } else {
+                    accountList
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.budgetCanvas)
+            .navigationTitle("Accounts")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        apply(filters)
-                        dismiss()
-                    }
-                }
             }
-        .navigationBarBackButtonHidden()
+        }
+        .presentationDetents(size.isAccessibilitySize || currencies.count > 1 ? [.large] : [.medium, .large])
     }
 }
 

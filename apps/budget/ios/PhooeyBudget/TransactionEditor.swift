@@ -169,13 +169,13 @@ struct TransactionEditor: View {
                 if addPayee && canAddPayee {
                     BudgetPayeeHistory(query: previewQuery, preview: $preview)
                 }
-                if store.online && !matchingExisting && chosenLeg == nil && (payments.isEmpty || kind != "expense") { scheduled }
+                if canSchedule && (newTransfer || hasSchedule) { Section { scheduled } }
                 if !newTransfer && !matchingExisting {
                     if !transfer { allocationFields }
-                    optionalFields
+                    if expanded || showNote || showTags { optionalFields }
                     details
-                    templates
-                    if kind == "expense" && entry == nil && (store.online || !payments.isEmpty) { fundingFields }
+                    if expanded { templates }
+                    if kind == "expense" && entry == nil && ((expanded && store.online) || !payments.isEmpty) { fundingFields }
                 }
             }
         }
@@ -329,20 +329,6 @@ struct TransactionEditor: View {
             if !newTransfer && !matchingExisting {
                 payeeFields.id("payeeRow")
                 if editingPayee { suggestions }
-                if canAddPayee {
-                    Toggle(isOn: $addPayee) {
-                        Text(rememberAlias == nil ? "Save as New Payee" : "Remember This Payee")
-                        Text(rememberAlias == nil ? "Use this name for future transactions." : "Save the bank name as an alias.")
-                    }.frame(minHeight: 44)
-                    if addPayee, let alias = rememberAlias {
-                        Picker("Match", selection: $aliasMode) {
-                            Text("Contains").tag(String?.some("contains"))
-                            Text("Starts with").tag(String?.some("starts"))
-                            Text("Exact match").tag(String?.some("exact"))
-                        }
-                        PayeeExample(original: alias.label, name: draft["payee"].string)
-                    }
-                }
             }
             LedgerChooser(
                 title: transfer ? (linkSource["amount"].int > 0 ? "To" : "From") : "Account", selection: $draft.ledgerString("accountId"),
@@ -365,11 +351,6 @@ struct TransactionEditor: View {
             .disabled(locked || matchingExisting)
             if draft["date"].string != store.today && !locked && !matchingExisting && chosenLeg == nil {
                 Button("Today") { draft["date"] = .string(store.today) }.frame(minHeight: 44)
-            }
-            if !newTransfer && !matchingExisting {
-                Toggle(isOn: $draft.ledgerBool("pending")) {
-                    LedgerFieldLabel(title: "Pending", symbol: "clock")
-                }.disabled(locked && entry?.canPostDetached(in: account) != true).frame(minHeight: 44)
             }
         } footer: {
             if locked && !matchingExisting {
@@ -728,7 +709,25 @@ struct TransactionEditor: View {
 
     private var details: some View {
         Section {
-            DisclosureGroup("More Details", isExpanded: $expanded) {
+            DisclosureGroup(isExpanded: $expanded) {
+                Toggle(isOn: $draft.ledgerBool("pending")) {
+                    LedgerFieldLabel(title: "Pending", symbol: "clock")
+                }.disabled(locked && entry?.canPostDetached(in: account) != true).frame(minHeight: 44)
+                if canAddPayee {
+                    Toggle(isOn: $addPayee) {
+                        Text(rememberAlias == nil ? "Save as New Payee" : "Remember This Payee")
+                        Text(rememberAlias == nil ? "Use this name for future transactions." : "Save the bank name as an alias.")
+                    }.frame(minHeight: 44)
+                    if addPayee, let alias = rememberAlias {
+                        Picker("Match", selection: $aliasMode) {
+                            Text("Contains").tag(String?.some("contains"))
+                            Text("Starts with").tag(String?.some("starts"))
+                            Text("Exact match").tag(String?.some("exact"))
+                        }
+                        PayeeExample(original: alias.label, name: draft["payee"].string)
+                    }
+                }
+                if canSchedule && !hasSchedule { scheduled }
                 Toggle("Exclude from the Budget", isOn: $draft.ledgerBool("excluded"))
                 LedgerField("Payment", $draft.ledgerString("method"), hint: "Optional", symbol: "creditcard")
                     .accessibilityLabel("Payment method")
@@ -749,24 +748,39 @@ struct TransactionEditor: View {
                 if store.online && !transfer && refund.isEmpty && (payments.isEmpty || kind != "expense") {
                     LedgerField("Save as template", $template, hint: "Template name")
                 }
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("More Details")
+                    if !expanded && !activeDetails.isEmpty {
+                        Text(activeDetails).font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    }
+                }
             }
         }
     }
 
-    private var scheduled: some View {
-        Group {
-            if !matches.isEmpty || !draft["occurrence"].string.isEmpty || matchError != nil {
-                Section {
-                    if let matchError { Text(matchError).foregroundStyle(.secondary) }
-                    LedgerChooser(
-                        title: "Scheduled payment", selection: $draft.ledgerString("occurrence"),
-                        choices: matches.map {
-                            LedgerOption(
-                                $0["occurrence"].string, $0["bill"]["name"].string, dayLabel($0["date"].string))
-                        },
-                        empty: "Unlinked")
-                }
-            }
+    private var activeDetails: String {
+        [draft["pending"].bool ? "Pending" : "", draft["excluded"].bool ? "Excluded" : "",
+         addPayee && canAddPayee ? "Remember payee" : "", draft["originalCurrency"].string]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var canSchedule: Bool {
+        store.online && !matchingExisting && chosenLeg == nil && (payments.isEmpty || kind != "expense")
+    }
+
+    private var hasSchedule: Bool { !draft["occurrence"].string.isEmpty || matchError != nil }
+
+    @ViewBuilder private var scheduled: some View {
+        if !matches.isEmpty || hasSchedule {
+            if let matchError { Text(matchError).foregroundStyle(.secondary) }
+            LedgerChooser(
+                title: "Scheduled payment", selection: $draft.ledgerString("occurrence"),
+                choices: matches.map {
+                    LedgerOption(
+                        $0["occurrence"].string, $0["bill"]["name"].string, dayLabel($0["date"].string))
+                },
+                empty: "Unlinked")
         }
     }
 
@@ -829,7 +843,7 @@ struct TransactionEditor: View {
         draft = value
         amount = value["amount"].isNull ? "" : moneyText(abs(value["amount"].int), currency)
         let showFields = preferenceValue(store, "fields") == "show"
-        expanded = showFields || value["excluded"].bool || !value["originalCurrency"].string.isEmpty
+        expanded = showFields || value["pending"].bool || value["excluded"].bool || !value["originalCurrency"].string.isEmpty
         showNote = showFields || !value["note"].string.isEmpty
         showTags = showFields || !value["tags"].array.isEmpty
         received = ""

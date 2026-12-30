@@ -21,11 +21,15 @@ Use Apple, Google or email to sign up or return to an existing account. New acco
 | Destination | What to try |
 | --- | --- |
 | Home | Check spending and balances, inspect recent activity and customize sections and your watchlist. |
-| Accounts | Search the register, review transfers and duplicates, split transactions, use templates, paste rows, organize categories and import statements. |
+| Accounts | Search the register, review transfers and duplicates, split transactions, use templates, organize categories and import statements. |
 | Budget | Set several limits at once, inspect purchases, move available amounts, fund envelopes, schedule bills and review projects. |
-| Insights | Compare limits, filter reports, drill into a pivot, export results and manage assets, prices, rates and debt. |
+| Insights | Compare limits, choose accounts, tap spending slices, export results and manage assets, prices, rates and debt. |
 
-Use **+** or Command-N for quick entry. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Use **Insights → Cash flow** to compare income and expenses across periods. The household menu includes the sync queue, household switching and **Household Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
+Open **Home → Recent Activity** for the selected budget period or **Accounts → Transactions** for the full register. The filter sheet previews matches. Reset takes effect when you tap Apply. Search and sort stay independent. Use **Budget Period** when the selected plan has different dates from This Month or Last Month. Custom supports open-ended dates.
+
+In Insights, choose an account or a currency group under **Accounts**. Tap a spending slice or row for its transactions. For compound filters and pivots, open **Advanced Reports on the Web**. For spreadsheet entry, open **Transactions → Transaction Tools → Spreadsheet on the Web** and choose Spreadsheet. Both links use your configured Budget server.
+
+Use **+** or Command-N for quick entry. Open **More Details** for notes, tags, pending status, templates and scheduled payments. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Use **Insights → Cash flow** to compare income and expenses across periods. The household menu includes the sync queue, household switching and **Household Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
 
 ## Home and Organize
 
@@ -47,7 +51,7 @@ If hosted email is available, choose which reminder counts to receive by email. 
 
 ## Limits and transfers
 
-In **Budget → New Limit**, choose categories together, enter an amount for each and check the preview before saving. A subcategory can have a smaller limit inside its parent. If Housing has $80 left, Repairs can use at most $80 even if its own remaining allowance is higher. Rollover follows each limit and counts once in the household total. Open a parent to inspect the purchases included in each limit, or use **Insights → Spending → Compare Limits** for an unfiltered period.
+In **Budget → New Limit**, open **More Options** for rollover, rules and account adjustments. Choose categories together, enter an amount for each and check the preview before saving. A subcategory can have a smaller limit inside its parent. If Housing has $80 left, Repairs can use at most $80 even if its own remaining allowance is higher. Rollover follows each limit and counts once in the household total. Open a parent to inspect the purchases included in each limit, or use **Insights → Spending → Compare Limits** for an unfiltered period.
 
 In **Accounts → Transfer Matches**, switch between suggestions, automatic matches and manual transfers. A posted payment and deposit in different accounts match automatically when the currency and amount agree, their dates are within three days and each has exactly one possible partner. Categorized and reviewed entries qualify. Budget preserves account balances and excludes both sides from income and spending. Payments with several candidates stay separate for review. **Link Transactions** also finds older entries and transfers between currencies.
 

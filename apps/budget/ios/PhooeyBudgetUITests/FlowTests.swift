@@ -153,6 +153,8 @@ extension FlowTests {
         let app = open()
         tap(app.buttons["home.recent"])
         tap(app.buttons["transactions.filter"])
+        tap(app.buttons["transactions.dates"])
+        tap(app.buttons["Custom…"])
         let start = app.buttons["Clear From"].firstMatch
         let end = app.buttons["Clear Through"].firstMatch
         XCTAssertTrue(end.waitForExistence(timeout: 6))
@@ -168,6 +170,7 @@ extension FlowTests {
 
     func testNoteAndTagsAreIndependent() {
         let app = open("record")
+        tap(app.buttons["More Details"])
         let tags = app.buttons["transaction.tagsToggle"].firstMatch
         let note = app.buttons["transaction.noteToggle"].firstMatch
         XCTAssertTrue(tags.waitForExistence(timeout: 6))
@@ -391,5 +394,112 @@ extension FlowTests {
         tap(app.buttons["All limits"])
         tap(save)
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    }
+}
+
+extension FlowTests {
+    private func openFilterFixture() -> XCUIApplication {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-filterFixture"]
+        app.openHousehold()
+        return app
+    }
+
+    func testBudgetPeriodAndCurrency() {
+        let app = openFilterFixture()
+        tap(app.buttons["home.recent"])
+        tap(app.buttons["transactions.filter"])
+        let date = app.buttons["transactions.dates"].firstMatch
+        XCTAssertTrue(date.waitForExistence(timeout: 6))
+        XCTAssertEqual(date.value as? String, "Budget Period")
+        capture("CustomPeriod")
+        tap(date)
+        tap(app.buttons["Last Month"])
+        XCTAssertEqual(date.value as? String, "Last Month")
+        tap(date)
+        tap(app.buttons["This Month"])
+        XCTAssertEqual(date.value as? String, "This Month")
+        tap(date)
+        tap(app.buttons["Budget Period"])
+        tap(app.buttons["transactions.currency"])
+        tap(app.buttons["EUR"])
+        tap(app.buttons["Apply"])
+        let bakery = app.buttons["transactions.row.bakery"].firstMatch
+        XCTAssertTrue(bakery.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["transactions.row.recent0"].exists)
+        capture("MultiCurrency")
+        tap(app.buttons["transactions.filter"])
+        tap(app.buttons["Reset Filters"])
+        tap(app.buttons["Needs review"])
+        tap(app.buttons["Apply"])
+        XCTAssertTrue(bakery.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["transactions.row.pending"].exists)
+        tap(app.buttons["transactions.filter"])
+        tap(app.buttons["Pending"])
+        tap(app.buttons["Apply"])
+        XCTAssertTrue(app.buttons["transactions.row.pending"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(bakery.exists)
+        capture("QuickFilter")
+        tap(app.buttons["transactions.sort"])
+        XCTAssertTrue(app.buttons["Amount"].firstMatch.waitForExistence(timeout: 5))
+        capture("Sort")
+        tap(app.buttons["Amount"])
+        tap(app.buttons["Remove Pending filter"])
+        XCTAssertTrue(app.buttons["Remove Pending filter"].firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["transactions.sort"].firstMatch.value as? String, "Amount")
+    }
+
+    func testReportAccountCurrency() {
+        let app = openFilterFixture()
+        tap(app.buttons["Insights"])
+        tap(app.buttons["insights.range"])
+        tap(app.buttons["Budget Period"])
+        tap(app.buttons["insights.filter"])
+        let travel = app.buttons["insights.account.EUR.travel"].firstMatch
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6))
+        if !travel.isHittable {
+            app.buttons["insights.account.USD.card"].firstMatch.swipeUp()
+        }
+        capture("AccountCurrency")
+        tap(travel)
+        let clear = app.buttons["insights.clear"].firstMatch
+        XCTAssertTrue(clear.waitForExistence(timeout: 6))
+        XCTAssertTrue(clear.label.contains("EUR"))
+        XCTAssertTrue(clear.label.contains("Travel wallet"))
+        tap(clear)
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+    }
+
+    func testNativeScreens() {
+        let app = open()
+        tap(app.buttons["home.recent"])
+        let filter = app.buttons["transactions.filter"]
+        XCTAssertTrue(filter.firstMatch.waitForExistence(timeout: 6))
+        capture("Register")
+        tap(filter)
+        XCTAssertTrue(app.buttons["Reset Filters"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["transactions.currency"].exists)
+        XCTAssertTrue(app.buttons["Needs review"].firstMatch.isHittable)
+        capture("Filters")
+        tap(app.buttons["Cancel"])
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons["Insights"])
+        XCTAssertTrue(app.buttons["insights.range"].firstMatch.waitForExistence(timeout: 6))
+        capture("Insights")
+        tap(app.buttons["insights.filter"])
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6))
+        capture("ReportFilters")
+        tap(app.buttons["Cancel"])
+        tap(app.buttons["Budget"])
+        tap(app.buttons["budget.newLimit"])
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6))
+        capture("Limit")
+        tap(app.buttons["Cancel"])
+        tap(app.buttons["Home"])
+        tap(app.buttons["Add Transaction"])
+        XCTAssertTrue(app.textFields["transaction.amount"].firstMatch.waitForExistence(timeout: 6))
+        capture("Entry")
     }
 }

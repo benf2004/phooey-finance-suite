@@ -5,7 +5,7 @@ struct LimitEditor: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
     @State private var draft: LimitDraft
-    @State private var showAdjustments: Bool
+    @State private var showOptions: Bool
     @State private var recurring: String
     @State private var cadence: PlanCadence
     @State private var rollover: Bool
@@ -56,8 +56,7 @@ struct LimitEditor: View {
         _accounts = State(initialValue: Set(rule["accounts"].array.map(\.string)))
         _cover = State(initialValue: rule["coverFrom"].string)
         _priority = State(initialValue: rule["priority"].int)
-        _showAdjustments = State(initialValue: !rule["accounts"].isNull || !rule["snooze"].isNull
-            || !rule["coverFrom"].string.isEmpty)
+        _showOptions = State(initialValue: row != nil)
     }
 
     private var eligible: [JSON] {
@@ -256,27 +255,23 @@ struct LimitEditor: View {
                 Text("Custom").tag("custom")
             }.onChange(of: recurring) { if recurring != "period" { strategy = "fixed" } }
             if recurring == "custom" { PlanCadenceFields(schedule: $cadence) }
-            if recurring == "period" {
-                Picker("Limit rule", selection: $strategy) {
-                    Text("Fixed amount").tag("fixed")
-                    Text("Refill to limit").tag("refill")
-                    Text("Target by date").tag("balance")
-                }.onChange(of: strategy) { if strategy != "fixed" { rollover = true } }
-                if strategy == "balance" { datePicker("Deadline", $by) }
-            }
-            if recurring != "once" {
-                Toggle("Roll over unused limit", isOn: $rollover).disabled(strategy != "fixed")
-                if rollover { Toggle("Carry overspending", isOn: $deficit) }
-            }
         } header: {
-            Text(draft.reusing ? "Schedule for New Limits" : "Schedule")
-        } footer: {
-            if strategy != "fixed" && !draft.selection["within"].object.isEmpty {
-                Text("Targets apply to parent categories. Sublimits apply per period.")
-            }
+            if draft.reusing { Text("Schedule for New Limits") }
         }
         Section {
-            DisclosureGroup(recurring == "once" ? "Accounts" : "Accounts & Adjustments", isExpanded: $showAdjustments) {
+            DisclosureGroup("More Options", isExpanded: $showOptions) {
+                if recurring == "period" {
+                    Picker("Limit rule", selection: $strategy) {
+                        Text("Fixed amount").tag("fixed")
+                        Text("Refill to limit").tag("refill")
+                        Text("Target by date").tag("balance")
+                    }.onChange(of: strategy) { if strategy != "fixed" { rollover = true } }
+                    if strategy == "balance" { datePicker("Deadline", $by) }
+                }
+                if recurring != "once" {
+                    Toggle("Roll over unused limit", isOn: $rollover).disabled(strategy != "fixed")
+                    if rollover { Toggle("Carry overspending", isOn: $deficit) }
+                }
                 Toggle("Use specific accounts", isOn: $specific)
                     .onChange(of: specific) {
                         if specific && accounts.isEmpty { accounts = Set(eligible.map(\.id)) }
@@ -298,6 +293,18 @@ struct LimitEditor: View {
                         }
                     }
                     if !cover.isEmpty { Stepper("Priority \(priority)", value: $priority, in: 0...max(999, priority)) }
+                }
+            }
+        } footer: {
+            if strategy != "fixed" && !draft.selection["within"].object.isEmpty {
+                Text("Targets apply to parent categories. Sublimits apply per period.")
+            }
+            if !showOptions {
+                if specific { Text("Selected accounts only") }
+                if recurring != "once" {
+                    if rollover { Text(deficit ? "Rollover includes overspending" : "Unused money rolls over") }
+                    if snooze { Text("Paused until \(dayLabel(until))") }
+                    if !cover.isEmpty { Text("Overspending covered by another limit") }
                 }
             }
         }
