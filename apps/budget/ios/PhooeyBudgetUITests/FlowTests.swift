@@ -269,12 +269,33 @@ extension FlowTests {
         let organize = app.buttons["Organize"]
         reveal(organize, in: app)
         tap(organize)
+        XCTAssertTrue(app.buttons["Transaction Templates"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Edit History"].exists)
         tap(app.buttons["Rules"])
         tap(app.buttons["Add Rule"])
         XCTAssertTrue(app.navigationBars["Add Rule"].waitForExistence(timeout: 5))
+        let match = app.textFields["Payee contains"].firstMatch
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(match.isHittable)
+        XCTAssertTrue(app.buttons["Category"].firstMatch.isHittable)
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(app.textFields["Bank name contains"].exists)
+        XCTAssertFalse(app.textFields["Set payee"].exists)
         capture("RuleSetup")
+        tap(app.buttons["More Conditions"])
+        XCTAssertTrue(app.textFields["Bank name contains"].waitForExistence(timeout: 4))
         tap(app.buttons["Cancel"])
         XCTAssertTrue(app.navigationBars["Rules"].waitForExistence(timeout: 5))
+        tap(app.buttons["Add Rule"])
+        tap(match)
+        match.typeText("Local Orchard")
+        XCTAssertFalse(save.isEnabled)
+        tap(app.buttons["Category"])
+        tap(app.buttons["Groceries"])
+        tap(save)
+        XCTAssertTrue(app.navigationBars["Rules"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Local Orchard' AND label CONTAINS 'Groceries'"))
+            .firstMatch.waitForExistence(timeout: 5))
     }
 
     func testTransferPayeeActivity() {

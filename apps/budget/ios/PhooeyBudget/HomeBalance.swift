@@ -13,7 +13,7 @@ struct HomeBalance: View {
     var body: some View {
         let series = store.result["cashHistory"].array
         VStack(alignment: .leading, spacing: 7) {
-            PeriodPicker().padding(.top, -6)
+            PeriodPicker(monthOnly: true).padding(.top, -6)
             if let last = series.last, let first = series.first {
                 let picked = selection.map { min(max(Int($0.rounded()), 0), series.count - 1) }
                 let current = picked.map { series[$0] } ?? last
@@ -54,9 +54,6 @@ struct HomeBalance: View {
                 let future = store.planStart > store.today
                 Label(future ? "No balance yet" : "No cash balance this period", systemImage: "banknote")
                     .font(.headline).foregroundStyle(Color.budgetMuted)
-                if future {
-                    Button("Today") { store.day = store.today }.frame(minHeight: 44)
-                }
             }
             if !store.planRows.isEmpty {
                 Divider()

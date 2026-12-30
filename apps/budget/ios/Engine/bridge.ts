@@ -169,8 +169,31 @@ function cashHistory(data, period, today) {
   return points;
 }
 
+// The period can be entered from either end. Match the cash chart's closing
+// date and use the same historical estimates as Assets & Debt, scoped to
+// Home's currency. Keep the stricter report and forecast totals intact.
+function homeBalances(data, report, today, history) {
+  if (report.start > today) return null;
+  const day = reportDay(today, report);
+  const inCurrency = (row) => row.currency === data.settings.currency;
+  const snapshot = datedWealth({
+    ...data,
+    accounts: data.accounts.filter(inCurrency),
+    assets: data.assets?.filter(inCurrency),
+  }, day);
+  return {
+    day,
+    cash: history.at(-1)?.balance ?? null,
+    netWorth: snapshot.rows.length ? snapshot.total : null,
+    estimated: snapshot.estimated,
+    omitted: snapshot.omitted.map((a) => a.name),
+    missingPrices: snapshot.rows.filter((r) => r.value === null).map((r) => r.name),
+  };
+}
+
 function summary(data, day, today) {
   const result = calculate(data, day);
+  const history = cashHistory(data, result.period, today);
   const start = result.period.start;
   const plan = spendingPlan(data, result);
   const conflicts = budgetConflicts(data);
@@ -184,7 +207,8 @@ function summary(data, day, today) {
   }
   return {
     ...result,
-    cashHistory: cashHistory(data, result.period, today),
+    cashHistory: history,
+    homeBalances: homeBalances(data, result.report, today, history),
     plan,
     conflicts,
     collisions: conflicts.length ? collisions(data) : [],

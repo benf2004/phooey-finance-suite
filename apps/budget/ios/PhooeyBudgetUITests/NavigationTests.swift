@@ -1,6 +1,34 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+    @MainActor func testHomeMonthPickerAndBudgetOnlyLimit() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.openHousehold()
+        let picker = app.buttons["period.choose"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 12))
+        let original = picker.label
+        picker.tap()
+        let january = app.buttons["period.month.1"].firstMatch
+        XCTAssertTrue(january.waitForExistence(timeout: 4))
+        XCTAssertEqual(app.datePickers.count, 0)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'period.month.'")).count, 12)
+        capture(app, "Months")
+        // This is before the test household's first limit, even in January.
+        app.buttons["Previous year"].firstMatch.tap()
+        january.tap()
+        XCTAssertTrue(january.waitForNonExistence(timeout: 4))
+        XCTAssertNotEqual(picker.label, original)
+        XCTAssertFalse(app.buttons["New Limit"].exists)
+        XCTAssertFalse(app.buttons["home.plan"].exists)
+        picker.tap()
+        app.buttons["This Month"].firstMatch.tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: original, timeout: 4))
+        app.buttons["Budget"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["budget.newLimit"].firstMatch.waitForExistence(timeout: 6))
+    }
+
     @MainActor func testAuthenticatedAndQuickEntry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -51,10 +79,41 @@ final class NavigationTests: XCTestCase {
         }
         XCTAssertTrue(category.isHittable)
         capture(app, "Spending")
-        category.tap()
+        let chart = app.descendants(matching: .any)["home.spending.chart"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 4))
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let report = app.descendants(matching: .any)["report.items"].firstMatch
+        XCTAssertFalse(report.exists)
+        tapSlice(chart, fraction: 0.05)
         XCTAssertTrue(report.waitForExistence(timeout: 6))
+        let title = app.navigationBars.firstMatch.identifier
+        app.navigationBars.buttons.firstMatch.tap()
+        // The test household's second slice, Groceries, runs from 53% to 67%.
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        tapSlice(chart, fraction: 0.60)
+        XCTAssertTrue(app.navigationBars["Groceries"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(category.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        category.tap()
+        XCTAssertTrue(report.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.navigationBars.firstMatch.identifier, title)
         XCTAssertTrue(report.buttons.firstMatch.waitForExistence(timeout: 4))
+    }
+
+    @MainActor func testInsightsPayeeSliceOpensTransactions() {
+        let app = authenticated("insights")
+        app.buttons["Payees"].firstMatch.tap()
+        let chart = app.descendants(matching: .any)["insights.spending.chart"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        tapSlice(chart, fraction: 0.05)
+        XCTAssertTrue(app.navigationBars["Oak Street Rentals"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func tapSlice(_ chart: XCUIElement, fraction: CGFloat) {
+        let angle = 2 * CGFloat.pi * fraction
+        let radius = min(chart.frame.width, chart.frame.height) * 0.44
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: radius * sin(angle), dy: -radius * cos(angle))).tap()
     }
 
     @MainActor func testAuthenticatedDestinations() {

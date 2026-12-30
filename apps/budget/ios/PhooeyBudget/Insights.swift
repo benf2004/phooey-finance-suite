@@ -41,7 +41,7 @@ struct InsightsScreen: View {
     @State private var editing = false
     @State private var view = "Spending"
     @State private var payee = false
-    @State private var selected: Int?
+    @State private var selected: JSON?
     @State private var wide = false
     private var split: Bool { wide && view == "Spending" && failure == nil }
     private func spending(_ content: SpendingReport.Content) -> SpendingReport {
@@ -199,6 +199,9 @@ struct InsightsScreen: View {
             CustomReportDates(report: report) { selection = $0 }
         }
         .navigationDestination(isPresented: $editing) { ReportFilters(filters: filters) { filters = $0 } }
+        .navigationDestination(item: $selected) { item in
+            ReportItems(item, in: report, payee: payee)
+        }
         .fileExporter(
             isPresented: $showExport, document: export, contentType: .commaSeparatedText,
             defaultFilename: "Budget \(view)"
@@ -334,31 +337,22 @@ private struct SpendingReport: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let compare: Bool
     @Binding var payee: Bool
-    @Binding var selected: Int?
+    @Binding var selected: JSON?
     let result: JSON
     enum Content { case chart, rows, combined }
     let content: Content
     private var report: JSON { result["report"] }
     private var rows: [JSON] { report[payee ? "payees" : "categories"].array }
     private var slices: [JSON] { rows.filter { $0["amount"].int > 0 } }
-    private var current: JSON? {
-        guard let selected else { return nil }
-        var end = 0
-        for slice in slices {
-            end += slice["amount"].int
-            if selected < end { return slice }
-        }
-        return nil
-    }
     private func tint(_ item: JSON) -> Color {
         if payee { return Ledger.color(CategoryIcons.familyColor(item["name"].string) ?? "") ?? .accentColor }
         return store.categoryAppearance(store.category(item.id), on: report["start"].string).tint()
     }
     private var summary: some View {
         VStack(spacing: 4) {
-            Text(current?["name"].string ?? "Net spending").font(.subheadline).foregroundStyle(Color("SupportingText"))
+            Text(selected?["name"].string ?? "Net spending").font(.subheadline).foregroundStyle(Color("SupportingText"))
                 .multilineTextAlignment(.center)
-            Text(store.money(current?["amount"].int ?? report["expenses"].int, result["currency"].string))
+            Text(store.money(selected?["amount"].int ?? report["expenses"].int, result["currency"].string))
                 .font(.system(.title3, design: .rounded, weight: .bold))
                 .monospacedDigit().minimumScaleFactor(0.8).lineLimit(2)
         }.accessibilityElement(children: .combine)
@@ -367,27 +361,21 @@ private struct SpendingReport: View {
         Picker("Group by", selection: $payee) {
             Text("Categories").tag(false)
             Text("Payees").tag(true)
-        }.onChange(of: payee) { selected = nil }
+        }
     }
     @ViewBuilder private var chart: some View {
         if !slices.isEmpty {
-            Chart(slices) { part in
-                SectorMark(
-                    angle: .value("Spending", part["amount"].int), innerRadius: .ratio(0.73), angularInset: 1
-                )
-                .cornerRadius(4).foregroundStyle(tint(part))
-                .opacity(current == nil || current?.id == part.id ? 1 : 0.4)
-                .accessibilityLabel(part["name"].string)
-                .accessibilityValue(store.money(part["amount"].int, result["currency"].string))
-            }.chartAngleSelection(value: $selected).frame(
-                height: typeSize.isAccessibilitySize ? 160 : (content == .chart ? 280 : 220)
+            SpendingDonut(
+                slices: slices, innerRadius: 0.73, selected: $selected, tint: tint,
+                value: { store.money($0["amount"].int, result["currency"].string) }
             )
+            .frame(height: typeSize.isAccessibilitySize ? 160 : (content == .chart ? 280 : 220))
+            .accessibilityIdentifier("insights.spending.chart")
             .overlay {
                 if typeSize < .xxLarge {
                     summary.frame(maxWidth: content == .chart ? 166 : 130, maxHeight: 104).allowsHitTesting(false)
                 }
             }.padding(.vertical, 8).listRowSeparator(.hidden)
-            .onChange(of: result) { selected = nil }
             if typeSize >= .xxLarge { summary.frame(maxWidth: .infinity) }
         } else if rows.isEmpty {
             ContentUnavailableView("No posted expenses", systemImage: "chart.pie",
@@ -412,7 +400,7 @@ private struct SpendingReport: View {
             }
             ForEach(rows) { item in
                 NavigationLink {
-                    ReportItems(items: spendingItems(item, in: report, payee: payee), title: item["name"].string)
+                    ReportItems(item, in: report, payee: payee)
                 } label: {
                     let layout = typeSize >= .xxLarge
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -504,6 +492,12 @@ struct ReportItems: View {
     }
 }
 
+extension ReportItems {
+    init(_ slice: JSON, in report: JSON, payee: Bool = false) {
+        self.init(items: spendingItems(slice, in: report, payee: payee), title: slice["name"].string)
+    }
+}
+
 private struct FlowReport: View {
     @Environment(BudgetStore.self) var store
     let result: JSON
@@ -575,6 +569,9 @@ private struct WorthReport: View {
             }
             if cashOnly {
                 Text("Cash includes accounts with a known or estimated balance on that date.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if trend.contains(where: { $0["netWorth"].isNull }) {
+                Text("This report needs all included balances and asset prices. Home can show an estimate when an account has no history.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             NavigationLink("Review Assets & Debt") { WealthScreen() }
