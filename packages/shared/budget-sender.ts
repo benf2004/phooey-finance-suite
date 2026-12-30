@@ -1,3 +1,4 @@
+import { sendTransactional } from "./phooey-mail";
 import { z } from "zod";
 import type { formatBudgetMail } from "./budget-mail";
 
@@ -11,7 +12,7 @@ export function configuredSender(env: BudgetSender) {
   return typeof env.BUDGET_EMAIL?.send === "function" &&
     email &&
     z.email().max(254).safeParse(email).success
-    ? { name: "Phooey Budget", email }
+    ? email
     : undefined;
 }
 
@@ -26,24 +27,5 @@ export async function sendBudgetMail(
   const from = configuredSender(env);
   if (!from || !env.BUDGET_EMAIL || !z.email().max(254).safeParse(to).success)
     return false;
-  try {
-    const result = await env.BUDGET_EMAIL.send({
-      from,
-      to: [to],
-      subject,
-      ...mail,
-    });
-    if (typeof result?.messageId === "string" && result.messageId.trim())
-      return true;
-    console.error("budget.email.rejected", "missing-message-id");
-  } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    console.error(
-      "budget.email.rejected",
-      typeof code === "string" && /^E_[A-Z_]{1,64}$/.test(code)
-        ? code
-        : "binding-error",
-    );
-  }
-  return false;
+  return sendTransactional(env.BUDGET_EMAIL, from, to, {subject, ...mail}, "budget.email.rejected");
 }

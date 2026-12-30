@@ -1,5 +1,6 @@
 // Private scheduled runner. No customer request or HTTP listener. The runner
 // needs a protected checkout pinned to the approved release and its built assets.
+import { phooeySender } from "../packages/shared/phooey-mail.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -37,7 +38,6 @@ type Approval = {
   account: string;
   control: string;
   revision: string;
-  from: string;
   to: string;
   products: Record<
     Product,
@@ -69,7 +69,7 @@ export async function tick(path: string, target = 500) {
     process.env.CLOUDFLARE_ACCOUNT_ID === job.account &&
       process.env.CLOUDFLARE_API_TOKEN,
   );
-  assert(process.env.RESEND_API_KEY && job.from && job.to);
+  assert(job.to);
   const git = (...args: string[]) =>
     execFileSync("git", args, { encoding: "utf8" }).trim();
   const pinned = () =>
@@ -128,20 +128,9 @@ export async function tick(path: string, target = 500) {
       return batch[batch.length - 1].results;
     };
   const control = pacedDatabase(database(job.control));
-  const alert = alertSender(control, job, async (payload, key) => {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        Authorization: "Bearer " + process.env.RESEND_API_KEY,
-        "Content-Type": "application/json",
-        "Idempotency-Key": key,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw Error("Capacity email failed");
-  });
+  const alert = alertSender(control, job, (payload) =>
+    api("/email/sending/send", payload),
+  );
   let failed = false;
   const notify = async (p: Product, kind: string, state: string) => {
     try {
@@ -388,8 +377,14 @@ if (import.meta.main) {
 // Replaying the same message with the same ID is safe if acknowledgement failed.
 export function alertSender(
   control: Query,
-  job: { from: string; to: string },
-  send: (payload: unknown, key: string) => Promise<void>,
+  job: { to: string },
+  send: (payload: unknown) => Promise<{
+    message_id: string;
+    delivered: string[];
+    queued: string[];
+    suppressed_recipients: string[];
+    permanent_bounces: string[];
+  }>,
 ) {
   return async (p: Product, kind: string, level: string) => {
     await control(
@@ -403,20 +398,23 @@ export function alertSender(
     );
     for (const item of pending) {
       const title = item.level === "ok" ? "recovered" : String(item.level);
-      await send(
-        {
-          from: job.from,
-          to: [job.to],
-          subject: "Phooey " + p + " " + kind + " " + title,
-          text:
-            "Check the private deployment inventory and available capacity for " +
-            p +
-            ". Current state is " +
-            title +
-            ".",
-        },
-        String(item.id),
-      );
+      const result = await send({
+        from: { address: phooeySender.email, name: phooeySender.name },
+        to: [job.to],
+        subject: "Phooey " + p + " " + kind + " " + title,
+        text:
+          "Check the private deployment inventory and available capacity for " +
+          p +
+          ". Current state is " +
+          title +
+          ".",
+      });
+      if (
+        !result.message_id?.trim() ||
+        result.suppressed_recipients.length ||
+        result.permanent_bounces.length ||
+        ![...result.delivered, ...result.queued].includes(job.to)
+      ) throw Error("Capacity email was not accepted");
       await control("DELETE FROM shard_notifications WHERE id=?", [
         String(item.id),
       ]);

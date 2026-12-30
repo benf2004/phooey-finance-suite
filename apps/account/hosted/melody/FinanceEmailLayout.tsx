@@ -25,7 +25,7 @@ const Layout = ({ children, locale }: {
             style="max-width:520px;border:1px solid #ded5dc;border-radius:4px;table-layout:fixed;">
             <tr>
               <td align="left" style="padding:22px 6%;border-bottom:1px solid #ded5dc;">
-                <img src="cid:${wordmark.content_id}" width="190" height="36" alt="phooey! finance"
+                <img src="cid:${wordmark.contentId}" width="190" height="36" alt="phooey! finance"
                   style="display:block;max-width:100%;height:auto;border:0;font:bold 20px/36px Arial,sans-serif;color:#4b2948;">
               </td>
             </tr>

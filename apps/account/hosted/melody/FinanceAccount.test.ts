@@ -14,14 +14,14 @@ const identity = { authId, email }
 const create = { action: 'create', ...identity, password }
 let db: Database
 const post = (body: object, url = endpoint) =>
-  app.request(url, { method: 'POST', body: JSON.stringify(body) }, mock(db))
+  app.request(url, { method: 'POST', body: JSON.stringify(body) }, { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' })
+
+const mail = vi.fn(async (_message: EmailMessageBuilder) => ({ messageId: 'test' }))
 
 beforeEach(async () => {
+  mail.mockReset()
   db = await migrate()
   db.exec(readFileSync(new URL('./client.sql', import.meta.url), 'utf8'))
-  vi.stubEnv('EMAIL_PROVIDER_NAME', 'resend')
-  vi.stubEnv('RESEND_SENDER_ADDRESS', 'hi@example.test')
-  vi.stubEnv('RESEND_API_KEY', 'test-only')
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 200 })))
 })
 
@@ -108,7 +108,7 @@ describe('Finance account service', () => {
 
   it('notifies the owner after a social method changes without emailing credentials', async () => {
     expect((await post({ action: 'notify', email, provider: 'google', change: 'linked' })).ok).toBe(true)
-    const message = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))
+    const message = mail.mock.calls[0][0]
     expect(message.to).toEqual([email])
     expect(message.subject).toContain('Google sign-in was linked')
     expect(message.html).not.toContain(password)
@@ -127,8 +127,8 @@ describe('Finance account service', () => {
     for (const url of ['https://finance.phooey.foo/account', '/identity/v1/account', endpoint + '?test']) {
       expect((await post({ action: 'send', email, purpose: 'password' }, url)).status).toBe(404)
     }
-    expect((await app.request(endpoint, {}, mock(db))).ok).toBe(false)
-    expect(fetch).not.toHaveBeenCalled()
+    expect((await app.request(endpoint, {}, { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' })).ok).toBe(false)
+    expect(mail).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -140,10 +140,11 @@ describe('Finance account service', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     const { code } = await response.json() as { code: string }
     expect(code).toMatch(/^\d{6}$/)
-    const message = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))
+    const message = mail.mock.calls[0][0]
     expect(message.to).toEqual([email])
     expect(message.subject).toContain(title)
     expect(message.html).toContain('phooey! finance')
+    expect(message.text).toContain(code)
     expect(message.html).toContain(`>${code}<`)
     expect(message.html).toContain('expires in 10 minutes')
   })
@@ -151,8 +152,8 @@ describe('Finance account service', () => {
   it('never returns a code for malformed requests or failed deliveries', async () => {
     expect((await post({ action: 'send', email: 'invalid', purpose: 'new' })).ok).toBe(false)
     expect((await post({ action: 'send', email, purpose: 'other' })).ok).toBe(false)
-    expect(fetch).not.toHaveBeenCalled()
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }))
+    expect(mail).not.toHaveBeenCalled()
+    mail.mockRejectedValueOnce(new Error('Unavailable'))
     const result = await post({ action: 'send', email, purpose: 'new' })
     expect(result.status).toBe(503)
     expect(await result.json()).toEqual({ error: 'unavailable' })

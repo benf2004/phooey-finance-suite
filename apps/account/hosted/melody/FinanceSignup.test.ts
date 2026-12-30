@@ -25,7 +25,10 @@ let db: Database
 let originalEnv: NodeJS.ProcessEnv
 let base: Awaited<ReturnType<typeof postAuthorizeBody>>
 
+const mail = vi.fn(async (_message: EmailMessageBuilder) => ({ messageId: 'test' }))
+
 beforeEach(async () => {
+  mail.mockReset()
   db = await migrate()
   db.exec(schema)
   base = await postAuthorizeBody(await getApp(db))
@@ -43,9 +46,6 @@ beforeEach(async () => {
     EMAIL_MFA_IS_REQUIRED: false, OTP_MFA_IS_REQUIRED: false, SMS_MFA_IS_REQUIRED: false,
     SERVER_SESSION_EXPIRES_IN: 0,
   })
-  vi.stubEnv('EMAIL_PROVIDER_NAME', 'resend')
-  vi.stubEnv('RESEND_SENDER_ADDRESS', 'hi@example.test')
-  vi.stubEnv('RESEND_API_KEY', 'test-only')
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 200 })))
 })
 
@@ -59,7 +59,7 @@ afterEach(async () => {
 })
 
 const post = (path: string, body: object) =>
-  app.request(path, { method: 'POST', body: JSON.stringify(body) }, mock(db))
+  app.request(path, { method: 'POST', body: JSON.stringify(body) }, { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' })
 const signup = (body: object) => post(IdentityRoute.AuthorizeAccount, { ...base, email, ...body })
 const send = (body: object = {}) => signup({ action: 'send', ...body })
 const user = () => db.prepare('SELECT emailVerified FROM "user" WHERE email=?').get(email)
@@ -71,7 +71,7 @@ const exchange = (code: string) => app.request(OauthRoute.Token, {
     grant_type: 'authorization_code', code, code_verifier: 'abc',
     client_id: base.clientId, redirect_uri: base.redirectUri,
   }).toString(),
-}, mock(db))
+}, { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' })
 
 async function begin(action = 'send') {
   const result = await send({ action, email: '  New@Example.test ' })
@@ -79,11 +79,9 @@ async function begin(action = 'send') {
   expect(result.headers.get('Cache-Control')).toBe('no-store')
   const data = await result.json() as { challenge: string }
   expect(data).toEqual({ challenge: expect.any(String) })
-  const [url, request] = vi.mocked(fetch).mock.calls.at(-1)!
-  expect(url).toBe('https://api.resend.com/emails')
-  const message = JSON.parse(String(request?.body))
-  const mfaCode = message.html.match(/>(\d{6})</)?.[1]
-  expect(mfaCode).toMatch(/^\d{6}$/)
+  const message = mail.mock.calls.at(-1)![0]
+  const mfaCode = message.html!.match(/>(\d{6})</)?.[1]
+  if (!mfaCode) throw new Error('Missing six-digit verification code')
   return { message, form: { ...profile, password, challenge: data.challenge, mfaCode } }
 }
 
@@ -120,7 +118,7 @@ describe('Hosted Apple web callback', () => {
         code, state: JSON.stringify({ ...base, state, scopes: ['openid', 'profile'] }),
         id_token: 'untrusted-browser-token',
       }),
-    }, mock(db))
+    }, { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' })
   }
 
   it('exchanges the code with the Account return URL and preserves PKCE and link state', async () => {
@@ -151,7 +149,7 @@ describe('Hosted Apple web callback', () => {
     const { access_token } = await token.json() as { access_token: string }
     const info = await app.request(OauthRoute.Userinfo, {
       headers: { Authorization: 'Bearer ' + access_token },
-    }, mock(db))
+    }, { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' })
     expect(await info.json()).toMatchObject({
       socialAccountType: 'Apple', socialAccountId: 'apple-user', email, emailVerified: true,
     })
@@ -186,9 +184,9 @@ describe('Finance email signup', () => {
   it('sends one branded email without creating a user, storing credentials or issuing an OAuth code', async () => {
     db.exec(schema) // Redeployments must preserve the attribute definitions.
     const { message, form } = await begin()
-    expect(fetch).toHaveBeenCalledOnce()
+    expect(mail).toHaveBeenCalledOnce()
     expect(message).toMatchObject({
-      from: 'phooey! finance <hi@example.test>',
+      from: { name: 'phooey!', email: 'hi@example.test' },
       to: [email],
       subject: 'Your phooey! finance verification code',
     })
@@ -196,11 +194,12 @@ describe('Finance email signup', () => {
     expect(message.html).toContain('Welcome!')
     expect(message.html).toContain(email)
     expect(message.html).toContain('expires in 5 minutes')
+    expect(message.text).toContain(form.mfaCode)
     expect(message.attachments).toHaveLength(1)
-    const [wordmark] = message.attachments
-    expect(wordmark.content_type).toBe('image/png')
+    const [wordmark] = message.attachments!
+    expect(wordmark.type).toBe('image/png')
     expect(wordmark.content).toMatch(/^iVBORw0KGgo/)
-    expect(message.html).toContain(`<img src="cid:${wordmark.content_id}"`)
+    expect(message.html).toContain(`<img src="cid:${wordmark.contentId}"`)
     expect(message.html).toContain('alt="phooey! finance"')
     expect(message.html).not.toMatch(/melody|powered by|\bMFA\b/i)
 
@@ -217,14 +216,14 @@ describe('Finance email signup', () => {
   it('routes Budget password users without sending signup mail or authorizing a session', async () => {
     const { form } = await begin('continue')
     expect((await signup(await verifiedForm(form))).ok).toBe(true)
-    vi.mocked(fetch).mockClear()
+    mail.mockClear()
     for (let i = 0; i < 9; i++) {
       const result = await signup({ action: 'continue' })
       expect(result.headers.get('Cache-Control')).toBe('no-store')
       expect(await result.json()).toEqual({ signIn: true })
     }
     expect((await signup({ action: 'continue' })).status).toBe(429)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(mail).not.toHaveBeenCalled()
     expect(db.prepare('SELECT count(*) AS n FROM finance_signup WHERE proof IS NULL').get()).toEqual({ n: 9 })
   })
 
@@ -245,7 +244,7 @@ describe('Finance email signup', () => {
     const tokens = await token.json() as { access_token: string }
     const info = await app.request(OauthRoute.Userinfo, {
       headers: { Authorization: 'Bearer ' + tokens.access_token },
-    }, mock(db))
+    }, { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' })
     expect(info.status).toBe(200)
     expect(await info.json()).toMatchObject({ email, emailVerified: true, attributes: profile })
     const again = await post(IdentityRoute.AuthorizePassword, { ...base, email, password })
@@ -253,7 +252,7 @@ describe('Finance email signup', () => {
     expect((await again.json() as { nextPage?: string }).nextPage).toBeUndefined()
     const existing = await begin()
     expect(await (await verify(existing.form)).json()).toEqual({ signIn: true })
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(mail).toHaveBeenCalledTimes(2)
   })
 
   it.each([undefined, null, '', '   '])('registers with only a personal name when business name is %j', async businessName => {
@@ -324,9 +323,9 @@ describe('Finance email signup', () => {
   it('rejects invalid addresses and redirects, and preserves an earlier code after a failed resend', async () => {
     expect((await send({ email: 'invalid' })).ok).toBe(false)
     expect((await send({ redirectUri: 'https://invalid.example/' })).ok).toBe(false)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(mail).not.toHaveBeenCalled()
     const { form } = await begin()
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }))
+    mail.mockRejectedValueOnce(new Error('Unavailable'))
     const failed = await send()
     expect(failed.status).toBe(503)
     expect(await failed.json()).toEqual({ error: 'unavailable' })
@@ -344,7 +343,7 @@ describe('Finance email signup', () => {
     expect(await (await send()).text()).toBe(RequestError.EmailMfaLocked)
     for (let i = 0; i < 30; i++) expect((await send({ email: i + '@example.test' })).ok).toBe(true)
     expect(await (await send({ email: 'other@example.test' })).text()).toBe(RequestError.EmailMfaLocked)
-    expect(fetch).toHaveBeenCalledTimes(40)
+    expect(mail).toHaveBeenCalledTimes(40)
     db.exec('UPDATE finance_signup SET sent=unixepoch()-1800')
     expect((await send()).ok).toBe(true)
     expect(db.prepare('SELECT count(*) AS n FROM finance_signup').get()).toEqual({ n: 1 })
