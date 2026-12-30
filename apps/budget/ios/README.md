@@ -21,8 +21,8 @@ Use Apple, Google or email to sign up or return to an existing account. New acco
 | Destination | What to try |
 | --- | --- |
 | Home | Check spending and balances, inspect recent activity and customize sections and your watchlist. |
-| Accounts | Check balances, connect banks, review transfers and duplicates, organize categories and import statements. |
 | Transactions | Search all activity, split purchases, use templates and export filtered results. |
+| Accounts | Check balances, connect banks, review transfers and duplicates, organize categories and import statements. |
 | Budget | Set several limits at once, inspect purchases, move available amounts, fund envelopes, schedule bills and review projects. |
 | Insights | Compare limits, choose accounts, tap spending slices, export results and manage assets, prices, rates and debt. |
 

@@ -118,7 +118,7 @@ private struct BudgetRoot: View {
 }
 
 enum SectionTab: String, Hashable {
-    case home, accounts, budget, transactions, insights
+    case home, transactions, accounts, budget, insights
 }
 private enum AppSheet: String, Identifiable {
     case record, profile, queue, account, widgets, plan, reminders
@@ -163,14 +163,14 @@ private struct MainTabs: View {
                         }
                 }.id(widgetVisits[.home])
             }
+            Tab("Transactions", systemImage: "receipt.fill", value: SectionTab.transactions) {
+                stack(register: true) { TransactionRegister() }
+            }
             Tab("Accounts", systemImage: "wallet.bifold.fill", value: SectionTab.accounts) {
                 stack { AccountsScreen() }.id(widgetVisits[.accounts])
             }
             Tab("Budget", systemImage: "list.bullet.rectangle.fill", value: SectionTab.budget) {
                 stack { BudgetScreen() }.id(widgetVisits[.budget])
-            }
-            Tab("Transactions", systemImage: "receipt.fill", value: SectionTab.transactions) {
-                stack(register: true) { TransactionRegister() }
             }
             if showsReportTab {
                 Tab("Insights", systemImage: "chart.bar.fill", value: SectionTab.insights) {
