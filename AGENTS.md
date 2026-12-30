@@ -47,6 +47,8 @@ Follow each app's README. Keep the Budget native calculation engine on the share
 
 ## Release boundaries
 
+For an authorized hosted Budget web release, use the shared configuration and guarded stage and activation commands in docs/hosted-launch.md. Never deploy the legacy .private/launch/budget.json directly. Verify the live signed-in household after activation.
+
 Production deployment is a separate explicit action. Keep public URLs, Worker/service/DB names, binding IDs, OAuth issuer and registered callbacks unchanged when editing paths. Hosted config generation is local against a private manifest; see docs/hosted-launch.md. The help site has its own app-relative Wrangler config; the homepage retains its existing publication destination. Do not add secrets, provisioning profiles, real ledger fixtures, .private, .dev.vars, .env, node_modules, xcuserdata or generated archives to Git or the public source offer.
 
 Keep old checkouts/archives for reference only. Do not edit more than one copy of the same source; never reset or delete dirty work without saving and reviewing unique changes.

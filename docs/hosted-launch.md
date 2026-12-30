@@ -1,5 +1,21 @@
 # Hosted beta operations
 
+## Existing hosted Budget web releases
+
+Use Node 24 and `scripts/release-budget.mjs` for configuration-preserving web releases. Direct Wrangler uploads and deployments bypass the guard. Production requires explicit authorization.
+
+1. Build the reviewed release with its public source URL pinned to the full commit. Retain the previous hashed assets. Generate a fresh base using the verified release manifest including merchant settings, then run the [shared storage overlay](sharded-storage.md) against the verified inventory. Use the resulting shared Budget config. The base config and the original launch directory contain legacy household bindings.
+2. Record the current 100% Budget version as `LIVE`. Set `CONFIG` to the shared Budget JSON path and `SHA` to the full release commit. From the repository root run the commands below, reviewing the staged version before activation.
+
+```sh
+node --test tests/release-budget.test.mjs
+node scripts/release-budget.mjs stage "$CONFIG" "$LIVE" "$SHA"
+# Set STAGED to the verified candidate UUID printed above.
+node scripts/release-budget.mjs activate "$CONFIG" "$LIVE" "$SHA" "$STAGED"
+```
+
+The guard checks the database assignments before upload and compares all staged binding metadata, handlers and runtime settings against the active version before switching traffic. Stop on drift. Intentional configuration changes require a separate reviewed release. Verify the live entry assets and an authenticated household read after activation. A signed-out 401 alone cannot verify storage access. If the release fails, restore the recorded Worker version and repeat the checks.
+
 For the existing Phooey Cloudflare account, start with the [three-step production launch](cloudflare-quickstart.md).
 
 ## Shared product rollout

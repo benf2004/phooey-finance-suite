@@ -191,7 +191,7 @@ if (m.budgetOrigin) {
     ...(sender && {send_email:senderBinding("BUDGET_EMAIL",sender)}),
     // Checkout and gift redemption require a 204 from the private readiness
     // handler. The SPA fallback would return index.html with status 200.
-    assets:{...base.assets,run_worker_first:['/ready/*','/api/*','/mcp','/oauth/*','/.well-known/*'],directory:resolve(root,'apps/budget/dist-hosted')},
+    assets:{...base.assets,html_handling:'auto-trailing-slash',run_worker_first:['/ready/*','/api/*','/mcp','/oauth/*','/.well-known/*'],directory:resolve(root,'apps/budget/dist-hosted')},
     vars: {
       BUDGET_ORIGIN: host,
       ...(sender && { BUDGET_SENDER_ADDRESS: sender }),
