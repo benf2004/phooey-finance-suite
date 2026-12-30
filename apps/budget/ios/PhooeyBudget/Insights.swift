@@ -79,7 +79,35 @@ struct InsightsScreen: View {
         return ["start": report["start"], "end": report["end"]]
     }
 
-    private var selectedRange: JSON { selection == "budgetPeriod" ? budgetDates : selection }
+    @State private var forecastStart: String?
+    private var selectedRange: JSON {
+        if view == "Forecast", let forecastStart {
+            return ["start": .string(forecastStart), "end": .string(forecastStart)]
+        }
+        return selection == "budgetPeriod" ? budgetDates : selection
+    }
+
+    private var forecastMenu: some View {
+        let days = result["forecast"]["days"].array
+        let first = days.first?["date"].string ?? store.today
+        let last = days.last?["date"].string ?? first
+        let dates = (dayDate(first)..<dayDate(last)).formatted(.interval.year().month(.abbreviated).day())
+        return Menu {
+            Picker("Forecast length", selection: $options.horizon) {
+                ForEach([7, 14, 30, 60, 90, 180, 365], id: \.self) { Text("\($0) days").tag($0) }
+            }
+            Divider()
+            Button("Start Today", systemImage: "calendar") { forecastStart = store.today }
+            Button("Choose Start Date…", systemImage: "calendar.badge.clock") { editingDates = true }
+        } label: {
+            rangeLabel(title: "\(horizon) days", subtitle: dates)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Forecast length")
+        .accessibilityValue("\(horizon) days")
+        .accessibilityHint(dates)
+        .accessibilityIdentifier("insights.horizon")
+    }
 
     private var dateMenu: some View {
         let title = selection == "budgetPeriod" ? "Budget Period"
@@ -110,26 +138,30 @@ struct InsightsScreen: View {
                 else { Text("Custom…") }
             }
         } label: {
-            HStack(spacing: 10) {
-                if !typeSize.isAccessibilitySize { Image(systemName: "calendar") }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.medium))
-                    if failure == nil {
-                        Text(subtitle).font(.subheadline).foregroundStyle(Color.budgetMuted)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            rangeLabel(title: title, subtitle: subtitle)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Date Range")
         .accessibilityValue(failure == nil ? "\(title), \(subtitle)" : title)
         .accessibilityIdentifier("insights.range")
     }
+    private func rangeLabel(title: String, subtitle: String) -> some View {
+        HStack(spacing: 10) {
+            if !typeSize.isAccessibilitySize { Image(systemName: "calendar") }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.medium))
+                if failure == nil {
+                    Text(subtitle).font(.subheadline).foregroundStyle(Color.budgetMuted)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
     private var reports: [String] { ["Spending", "Cash flow", "Net worth", "Forecast"] }
     private var picker: some View {
         Picker("Report", selection: $options.view) {
@@ -145,7 +177,7 @@ struct InsightsScreen: View {
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                         : AnyLayout(HStackLayout(spacing: 6))
                     periodLayout {
-                        dateMenu
+                        if view == "Forecast" { forecastMenu } else { dateMenu }
                         Button {
                             editing = true
                         } label: {
@@ -181,7 +213,7 @@ struct InsightsScreen: View {
                     case "Cash flow": FlowReport(result: result)
                     case "Net worth":
                         WorthReport(result: result, selection: $options.selection)
-                    default: ForecastReport(result: result, horizon: $options.horizon)
+                    default: ForecastReport(result: result)
                     }
                 }
             }
@@ -224,8 +256,16 @@ struct InsightsScreen: View {
         .task(
             id: JSON.array([selectedRange, filters, .int(horizon), .string(store.today), store.data["revision"]])
         ) { load() }
+        .onChange(of: selection) { forecastStart = nil }
         .navigationDestination(isPresented: $editingDates) {
-            CustomReportDates(report: report) { selection = $0 }
+            if view == "Forecast" {
+                let start = result["forecast"]["days"][0]["date"]
+                CustomReportDates(report: ["start": start, "end": start], singleDay: true) {
+                    forecastStart = $0["start"].string
+                }
+            } else {
+                CustomReportDates(report: report) { selection = $0 }
+            }
         }
         .sheet(isPresented: $editing) {
             ReportAccounts(filters: filters) { filters = $0 }
@@ -263,8 +303,10 @@ private struct CustomReportDates: View {
     @State private var start: Date
     @State private var end: Date
     let apply: (JSON) -> Void
+    let singleDay: Bool
 
-    init(report: JSON, apply: @escaping (JSON) -> Void) {
+    init(report: JSON, singleDay: Bool = false, apply: @escaping (JSON) -> Void) {
+        self.singleDay = singleDay
         _start = State(initialValue: dayDate(report["start"].string))
         _end = State(initialValue: dayDate(report["end"].string))
         self.apply = apply
@@ -274,20 +316,20 @@ private struct CustomReportDates: View {
         Form {
             Section {
                 DatePicker("From", selection: $start, displayedComponents: .date)
-                DatePicker("Through", selection: $end, displayedComponents: .date)
+                if !singleDay { DatePicker("Through", selection: $end, displayedComponents: .date) }
             } footer: {
-                if end < start { Text("Choose an end date on or after the start date.") }
+                if !singleDay && end < start { Text("Choose an end date on or after the start date.") }
             }
         }
-        .navigationTitle("Custom Date Range")
+        .navigationTitle(singleDay ? "Forecast Start" : "Custom Date Range")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Apply") {
-                    apply(["start": .string(isoDay(start)), "end": .string(isoDay(end))])
+                    apply(["start": .string(isoDay(start)), "end": .string(isoDay(singleDay ? start : end))])
                     dismiss()
-                }.disabled(end < start)
+                }.disabled(!singleDay && end < start)
             }
         }
         .navigationBarBackButtonHidden()
@@ -698,9 +740,9 @@ private struct BalanceTrend: View {
                 .chartXAxis(.hidden).chartYAxis(.hidden)
                 .frame(height: 112)
                 HStack {
-                    Text(dayLabel(first.id))
+                    Text(dayDate(first.id).formatted(.dateTime.month(.abbreviated).day()))
                     Spacer()
-                    Text(dayLabel(last.id))
+                    Text(dayDate(last.id).formatted(.dateTime.month(.abbreviated).day()))
                 }.font(.caption).foregroundStyle(Color.budgetMuted)
             }
         }
@@ -769,7 +811,7 @@ private struct WorthReport: View {
     }
 }
 
-struct ForecastProjection {
+enum ForecastProjection {
     static func available(_ forecast: JSON) -> [String] {
         forecast["dailyAverage"].isNull ? ["scheduled", "budget"] : ["scheduled", "budget", "historical"]
     }
@@ -779,7 +821,6 @@ private struct ForecastReport: View {
     @Environment(BudgetStore.self) var store
     @Environment(\.dynamicTypeSize) private var typeSize
     let result: JSON
-    @Binding var horizon: Int
     @State private var scenario = "scheduled"
     private var forecast: JSON { result["forecast"] }
     private var code: String { result["currency"].string }
@@ -794,12 +835,14 @@ private struct ForecastReport: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                 : AnyLayout(HStackLayout(spacing: 8))
             layout {
+                Text("Projected cash").font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetMuted)
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Menu {
                     Picker("Projection", selection: $scenario) {
                         ForEach(available, id: \.self) { Text($0.capitalized) }
                     }
                     if !available.contains("historical") {
-                        Text("Historical needs three prior budget periods.")
+                        Text("Historical requires cash balances for three prior periods.")
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -809,33 +852,21 @@ private struct ForecastReport: View {
                 }
                 .accessibilityLabel("Projection").accessibilityValue(projection.capitalized)
                 .accessibilityIdentifier("insights.projection")
-                if !typeSize.isAccessibilitySize { Spacer() }
-                Menu {
-                    Picker("Forecast length", selection: $horizon) {
-                        ForEach([7, 14, 30, 60, 90, 180, 365], id: \.self) { Text("\($0) days").tag($0) }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("\(horizon) days")
-                        Image(systemName: "chevron.down").font(.caption.bold())
-                    }.frame(minHeight: 44)
-                }
-                .accessibilityLabel("Forecast length").accessibilityValue("\(horizon) days")
-                .accessibilityIdentifier("insights.horizon")
-            }.buttonStyle(.borderless).font(.subheadline.weight(.semibold))
+            }.buttonStyle(.borderless).font(.subheadline.weight(.semibold)).listRowSeparator(.hidden)
             .onChange(of: available) {
                 if !available.contains(scenario) { scenario = "scheduled" }
             }
 
-            if let first = days.first, let last = days.last {
+            if let last = days.last {
                 let points = days.map { BalancePoint(id: $0["date"].string, amount: $0[projection].int) }
                 VStack(alignment: .leading, spacing: 8) {
-                    ReportAmount(title: "Projected cash on \(dayLabel(last["date"].string))",
-                                 value: store.money(last[projection].int, code))
-                    Text("Starting at \(store.money(result["cash"].int, code)) on \(dayLabel(first["date"].string))")
+                    Text(store.money(last[projection].int, code))
+                        .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
+                        .foregroundStyle(Color.budgetInk).lineLimit(2).minimumScaleFactor(0.75)
+                    Text("Starting cash \(store.money(result["cash"].int, code))")
                         .font(.subheadline).foregroundStyle(Color.budgetMuted)
                     BalanceTrend(points: points, code: code, forecast: true)
-                }.padding(.vertical, 6)
+                }.padding(.bottom, 6)
                 NavigationLink {
                     List {
                         ForEach(days, id: \.self) { day in

@@ -408,6 +408,9 @@ extension FlowTests {
         tap(app.buttons["insights.horizon"])
         tap(app.buttons["14 days"])
         XCTAssertEqual(app.buttons["insights.horizon"].firstMatch.value as? String, "14 days")
+        tap(app.buttons["insights.horizon"])
+        tap(app.buttons["Choose Start Date…"])
+        tap(app.buttons["Apply"])
         tap(app.buttons["insights.daily"])
         XCTAssertTrue(app.navigationBars["Daily Balances"].waitForExistence(timeout: 6))
     }
