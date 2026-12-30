@@ -235,7 +235,7 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   await tick("2026-12-28T15:00:00Z");
   expect(mail).toHaveBeenCalledTimes(2);
   expect(payload(0).from).toEqual({
-    name: "Phooey Budget",
+    name: "phooey!",
     email: "budget@example.test",
   });
   expect(payload(0).to).not.toEqual(payload(1).to);
@@ -412,7 +412,7 @@ function optout(message: {
     "List-Unsubscribe=One-Click",
   );
   expect(message.from).toEqual({
-    name: "Phooey Budget",
+    name: "phooey!",
     email: "budget@example.test",
   });
   for (const part of [message.text, message.html]) {

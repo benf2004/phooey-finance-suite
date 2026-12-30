@@ -12,7 +12,7 @@ describe("private transactional Budget mail",()=>{
   const send=vi.fn(async (_message: EmailMessageBuilder | EmailMessage)=>({messageId:"test"}));
   const result=await deliver(request(invite),{...env,BUDGET_EMAIL:{send}});
   expect(result.status).toBe(200);expect(await result.json()).toEqual({ok:true});
-  const data=send.mock.calls[0][0] as EmailMessageBuilder;expect(data.to).toEqual(["fiction@example.test"]);expect(data.text).toContain(invite.url);expect(data.html).toContain(invite.url);expect(data.from).toEqual({name:"Phooey Budget",email:"noreply@example.test"});
+  const data=send.mock.calls[0][0] as EmailMessageBuilder;expect(data.to).toEqual(["fiction@example.test"]);expect(data.text).toContain(invite.url);expect(data.html).toContain(invite.url);expect(data.from).toEqual({name:"phooey!",email:"noreply@example.test"});
   for (const part of [data.text, data.html]) {
     expect(part).toContain(unsubscribe);
     expect(part).toContain("AI Prompt Genius LLC");

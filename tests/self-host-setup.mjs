@@ -23,7 +23,6 @@ const site = settings.parse({
   places: 2,
   sender: "account@family.example",
   budgetSenderAddress: "budget@notify.family.example",
-  resendKey: "synthetic-only",
   budgetMailAddress: "Example Family, 123 Example Road, Test City, NY 10001, USA",
   source: "https://github.com/example/repo/tree/" + "a".repeat(40),
 });
@@ -41,6 +40,10 @@ test("both Budget senders use the operator's address and the same unsubscribe or
 });
 test("Budget mail uses sender-restricted Cloudflare bindings, separate from identity", () => {
   const defaults = configurations(site,state);
+  const shared = configurations({...site, budgetSenderAddress:undefined,budgetHouseholdEmail:true},state);
+  assert.deepEqual(shared.mail.send_email[0].allowed_sender_addresses,[site.sender]);
+  assert.deepEqual(shared.budget.send_email, shared.mail.send_email);
+  assert.throws(()=>settings.parse({...site, resendKey:"obsolete"}));
   assert.equal(defaults.budget.send_email, undefined);
   assert.throws(()=>settings.parse({...site, budgetResendKey:"obsolete"}));
   const configs= configurations(settings.parse({...site,budgetHouseholdEmail:true}),state);
@@ -96,7 +99,7 @@ test("only the gateway is public and the PKCE client is registered only on the o
     assert.equal(cfg.preview_urls, false);
     if (role !== "portal") assert(!cfg.routes);
     assert(!JSON.stringify(cfg).includes("phooey.foo"));
-    assert(!JSON.stringify(cfg).includes(site.resendKey));
+    assert(!JSON.stringify(cfg).includes("RESEND_API_KEY"));
   }
   assert.equal(configs.portal.routes.length, 7);
   assert.equal(
