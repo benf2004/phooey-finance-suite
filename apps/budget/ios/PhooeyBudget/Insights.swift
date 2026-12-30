@@ -20,6 +20,16 @@ struct ExportedReport: FileDocument {
     var view = "Spending"
     var payee = false
     var horizon = 30
+    // A nil start follows the household clock, including across midnight.
+    var forecastStart: String?
+
+    func range(today: String, budgetDates: JSON) -> JSON {
+        if view == "Forecast" {
+            let day = JSON.string(forecastStart ?? today)
+            return ["start": day, "end": day]
+        }
+        return selection == "budgetPeriod" ? budgetDates : selection
+    }
 
     init(monthToDate day: String? = nil) {
         if let day {
@@ -79,13 +89,8 @@ struct InsightsScreen: View {
         return ["start": report["start"], "end": report["end"]]
     }
 
-    @State private var forecastStart: String?
-    private var selectedRange: JSON {
-        if view == "Forecast", let forecastStart {
-            return ["start": .string(forecastStart), "end": .string(forecastStart)]
-        }
-        return selection == "budgetPeriod" ? budgetDates : selection
-    }
+    private var selectedRange: JSON { options.range(today: store.today, budgetDates: budgetDates) }
+    private var cash: ReportCash { ReportCash(result: result, account: store.account) }
 
     private var forecastMenu: some View {
         let days = result["forecast"]["days"].array
@@ -97,7 +102,7 @@ struct InsightsScreen: View {
                 ForEach([7, 14, 30, 60, 90, 180, 365], id: \.self) { Text("\($0) days").tag($0) }
             }
             Divider()
-            Button("Start Today", systemImage: "calendar") { forecastStart = store.today }
+            Button("Start Today", systemImage: "calendar") { options.forecastStart = nil }
             Button("Choose Start Date…", systemImage: "calendar.badge.clock") { editingDates = true }
         } label: {
             rangeLabel(title: "\(horizon) days", subtitle: dates)
@@ -204,6 +209,7 @@ struct InsightsScreen: View {
                         Label(failure, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(Color.budgetNegative)
                         Button("Try Again", systemImage: "arrow.clockwise") { load() }
+                        if view == "Net worth" { assetsLink }
                     }
                 }
                 if failure == nil {
@@ -212,8 +218,17 @@ struct InsightsScreen: View {
                         spending(split ? .chart : .combined)
                     case "Cash flow": FlowReport(result: result)
                     case "Net worth":
-                        WorthReport(result: result, selection: $options.selection)
-                    default: ForecastReport(result: result)
+                        WorthReport(result: result, cashStatus: cash, selection: $options.selection)
+                    default:
+                        if let message = cash.forecastIssue {
+                            Section {
+                                Text(message).foregroundStyle(Color.budgetMuted)
+                                    .accessibilityIdentifier("insights.missingCash")
+                                Button("Choose Account") { editing = true }
+                            }
+                        } else {
+                            ForecastReport(result: result, estimated: cash == .estimated)
+                        }
                     }
                 }
             }
@@ -234,7 +249,7 @@ struct InsightsScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    if failure == nil {
+                    if failure == nil && (view != "Forecast" || cash.forecastIssue == nil) {
                         Button("Export \(view) CSV", systemImage: "square.and.arrow.up") {
                             do {
                                 let rows = try store.evaluate("reportCSV", [.string(view), store.data, result])
@@ -256,12 +271,11 @@ struct InsightsScreen: View {
         .task(
             id: JSON.array([selectedRange, filters, .int(horizon), .string(store.today), store.data["revision"]])
         ) { load() }
-        .onChange(of: selection) { forecastStart = nil }
         .navigationDestination(isPresented: $editingDates) {
             if view == "Forecast" {
-                let start = result["forecast"]["days"][0]["date"]
+                let start = selectedRange["start"]
                 CustomReportDates(report: ["start": start, "end": start], singleDay: true) {
-                    forecastStart = $0["start"].string
+                    options.forecastStart = $0["start"].string
                 }
             } else {
                 CustomReportDates(report: report) { selection = $0 }
@@ -739,12 +753,58 @@ private struct BalanceTrend: View {
                 .chartYScale(domain: base...(Double(high) + padding))
                 .chartXAxis(.hidden).chartYAxis(.hidden)
                 .frame(height: 112)
+                let sameYear = first.id.prefix(4) == last.id.prefix(4)
                 HStack {
-                    Text(dayDate(first.id).formatted(.dateTime.month(.abbreviated).day()))
+                    Text(sameYear ? dayDate(first.id).formatted(.dateTime.month(.abbreviated).day()) : dayLabel(first.id))
                     Spacer()
-                    Text(dayDate(last.id).formatted(.dateTime.month(.abbreviated).day()))
+                    Text(sameYear ? dayDate(last.id).formatted(.dateTime.month(.abbreviated).day()) : dayLabel(last.id))
                 }.font(.caption).foregroundStyle(Color.budgetMuted)
             }
+        }
+    }
+}
+
+private var assetsLink: some View {
+    NavigationLink {
+        WealthScreen()
+    } label: {
+        Label("Assets & Debt", systemImage: "building.columns.fill")
+    }
+}
+
+// The engine returns balances scoped to the selected currency and account.
+// Its cash total includes known balances only, so a zero total alone is ambiguous.
+enum ReportCash {
+    case noAccounts, incomplete, estimated, known
+
+    init(result: JSON, account: (String) -> JSON) {
+        var status = ReportCash.noAccounts
+        for row in result["balances"].array {
+            let source = account(row["accountId"].string)
+            guard source.cashAccount, !source["archived"].bool else { continue }
+            if row["balance"].isNull {
+                self = .incomplete
+                return
+            }
+            if !row["reconstructedFrom"].isNull { status = .estimated }
+            else if status == .noAccounts { status = .known }
+        }
+        self = status
+    }
+
+    var forecastIssue: String? {
+        switch self {
+        case .noAccounts: "Choose a cash account to see a forecast."
+        case .incomplete: "Some cash balances are missing on the start date. Choose a later date or another account."
+        case .estimated, .known: nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .incomplete: "Partial cash balance"
+        case .estimated: "Estimated cash balance"
+        case .known, .noAccounts: "Cash balance"
         }
     }
 }
@@ -752,6 +812,7 @@ private struct BalanceTrend: View {
 private struct WorthReport: View {
     @Environment(BudgetStore.self) var store
     let result: JSON
+    let cashStatus: ReportCash
     @Binding var selection: JSON
     private var code: String { result["currency"].string }
 
@@ -778,7 +839,7 @@ private struct WorthReport: View {
                 }.padding(.vertical, 6)
                 let cash = BalancePoint.recent(snapshots, metric: "cash")
                 if let last = cash.last {
-                    let label = LabeledContent("Cash balance", value: store.money(last.amount, code)).monospacedDigit()
+                    let label = LabeledContent(cashStatus.title, value: store.money(last.amount, code)).monospacedDigit()
                     if cash.contains(where: { $0.amount != last.amount }) {
                         DisclosureGroup {
                             BalanceTrend(points: cash, code: code)
@@ -802,11 +863,7 @@ private struct WorthReport: View {
                         .accessibilityIdentifier("insights.sixMonths")
                 }
             }
-            NavigationLink {
-                WealthScreen()
-            } label: {
-                Label("Assets & Debt", systemImage: "building.columns.fill")
-            }
+            assetsLink
         }
     }
 }
@@ -821,6 +878,7 @@ private struct ForecastReport: View {
     @Environment(BudgetStore.self) var store
     @Environment(\.dynamicTypeSize) private var typeSize
     let result: JSON
+    let estimated: Bool
     @State private var scenario = "scheduled"
     private var forecast: JSON { result["forecast"] }
     private var code: String { result["currency"].string }
@@ -863,7 +921,8 @@ private struct ForecastReport: View {
                     Text(store.money(last[projection].int, code))
                         .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
                         .foregroundStyle(Color.budgetInk).lineLimit(2).minimumScaleFactor(0.75)
-                    Text("Starting cash \(store.money(result["cash"].int, code))")
+                    let label = estimated ? "Estimated starting cash" : "Starting cash"
+                    Text("\(label) \(store.money(result["cash"].int, code))")
                         .font(.subheadline).foregroundStyle(Color.budgetMuted)
                     BalanceTrend(points: points, code: code, forecast: true)
                 }.padding(.bottom, 6)

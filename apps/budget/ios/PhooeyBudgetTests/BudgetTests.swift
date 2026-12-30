@@ -124,6 +124,50 @@ final class BudgetTests: XCTestCase {
         XCTAssertTrue(BalancePoint.recent(rows, metric: "netWorth").isEmpty)
     }
 
+    func testForecastStartIsIndependentOfReportDates() throws {
+        let options = ReportSelection()
+        options.selection = "lastMonth"
+        options.view = "Forecast"
+        func range(_ day: String) -> JSON { options.range(today: day, budgetDates: [:]) }
+        XCTAssertEqual(range("2026-12-12")["start"], date)
+        options.forecastStart = "2026-12-03"
+        options.view = "Cash flow"
+        XCTAssertEqual(range("2026-12-12"), "lastMonth")
+        options.selection = "last6"
+        options.view = "Forecast"
+        XCTAssertEqual(range("2026-12-13"), ["start": "2026-12-03", "end": "2026-12-03"])
+        options.forecastStart = nil
+        XCTAssertEqual(range("2026-12-13")["start"], "2026-12-13")
+        XCTAssertEqual(range("2026-12-14")["start"], "2026-12-14")
+    }
+
+    func testReportCashRequiresCompleteStartingBalances() throws {
+        let engine = LedgerEngine()
+        var data = try engine.call("initial", [date])
+        let accounts: [JSON] = [
+            ["id": "bank", "kind": "checking", "name": "Bank", "currency": "USD",
+             "date": "2026-12-01", "balance": 0],
+            ["id": "new", "kind": "savings", "name": "Savings", "currency": "USD",
+             "date": "2026-12-15", "balance": 1000],
+            ["id": "card", "kind": "credit", "name": "Card", "currency": "USD",
+             "date": "2026-12-01", "balance": -2000],
+        ]
+        data["accounts"] = .array(accounts)
+        func status(_ filters: JSON) throws -> ReportCash {
+            let result = try engine.call("calculateReport", [data, date, "month", filters])
+            return ReportCash(result: result) { id in accounts.first { $0.id == id } ?? .null }
+        }
+        XCTAssertEqual(try status([:]), .incomplete)
+        XCTAssertEqual(try status(["accountId": "new"]), .incomplete)
+        XCTAssertEqual(try status(["accountId": "bank"]), .known)
+        XCTAssertEqual(try status(["accountId": "card"]), .noAccounts)
+        data["transactions"] = [
+            ["id": "deposit", "accountId": "new", "date": "2026-12-10",
+             "amount": 500, "type": "income", "payee": "Deposit"]
+        ]
+        XCTAssertEqual(try status([:]), .estimated)
+    }
+
     func testReportCalendarAndCustomDates() throws {
         let engine = LedgerEngine()
         let data = try engine.call("initial", [date])

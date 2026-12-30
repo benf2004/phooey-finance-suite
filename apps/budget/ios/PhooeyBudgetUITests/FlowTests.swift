@@ -514,6 +514,23 @@ extension FlowTests {
         XCTAssertLessThan(pending.frame.minY, bakery.frame.minY)
     }
 
+    func testForecastNeedsCashAndKeepsTheReportPeriod() {
+        let app = open("insights")
+        tap(app.buttons["insights.range"])
+        tap(app.buttons["Last Month"])
+        tap(app.buttons["Forecast"])
+        tap(app.buttons["insights.filter"])
+        tap(app.buttons["insights.account.USD.card"])
+        XCTAssertTrue(app.staticTexts["insights.missingCash"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["insights.daily"].exists)
+        tap(app.buttons["insights.clear"])
+        XCTAssertTrue(app.buttons["insights.daily"].firstMatch.waitForExistence(timeout: 6))
+        tap(app.buttons["Cash flow"])
+        let range = app.buttons["insights.range"].firstMatch
+        XCTAssertTrue(range.waitForExistence(timeout: 6))
+        XCTAssertTrue((range.value as? String)?.contains("Last Month") == true)
+    }
+
     func testForecastWithLimitedAccountHistory() {
         let app = openFilterFixture()
         tap(app.buttons["home.insights"])
@@ -531,7 +548,7 @@ extension FlowTests {
         XCTAssertEqual(projection.value as? String, "Scheduled")
         capture("LimitedHistory")
         tap(projection)
-        XCTAssertTrue(app.buttons["Budget"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Scheduled"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Historical"].exists)
     }
 
