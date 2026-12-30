@@ -424,11 +424,21 @@ function TagForm({ item, observed }: { item?: Tag; observed?: string }) {
           Reminder date
           <input
             type="date"
+            aria-describedby="tag-reminder-help"
             value={reminder}
             onChange={(e) => remind(e.target.value)}
           />
         </label>
       </div>
+      <small id="tag-reminder-help">
+        Set a date to review this tag, for example to check for a reimbursement.
+        The reminder stays in the household’s list until you clear or change the date.
+      </small>
+      {reminder && (
+        <button type="button" className="quiet" onClick={() => remind("")}>
+          Clear reminder date
+        </button>
+      )}
     </Dialog>
   );
 }

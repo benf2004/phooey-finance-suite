@@ -381,11 +381,11 @@ export async function accept(env: Env, req: Request, actor: Actor | null) {
     403,
     "Invitation invalid, expired, or already used.",
   );
+  const householdId = (insert.results[0] as { household: string }).household;
+  const { invitationActivity } = await import("./notification-events");
+  await invitationActivity(env, householdId, "joined");
   return Response.json(
-    {
-      key,
-      householdId: (insert.results[0] as { household: string }).household,
-    },
+    { key, householdId },
     { headers: hosted(env) ? {} : await issue(req, env, id) },
   );
 }

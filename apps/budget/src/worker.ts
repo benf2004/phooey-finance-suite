@@ -18,7 +18,8 @@ import { detachBankAccounts } from "./server/detach-bank";
 import { transferScanReady } from "./server/jobs-common";
 import { logoKey } from "../../../packages/shared/logo-key";
 import { walkthrough } from "../../../packages/shared/walkthrough-server";
-import { preferences, dispatch, note } from "./server/notify";
+import { preferences, dispatch } from "./server/notify";
+import { invitationActivity, note } from "./server/notification-events";
 import { updateRates } from "./server/rates";
 import { mcp } from "./server/mcp";
 import { oauth, connections } from "./server/grants";
@@ -224,10 +225,11 @@ async function route(
       .parse((await body(req)).token);
     if (hosted(env))
       check(actor?.email, 401, "Sign in with the invited email.");
-    await registry(env)
-      .prepare("DELETE FROM budget_invites WHERE digest=? AND recipient=?")
+    const household = await registry(env)
+      .prepare("DELETE FROM budget_invites WHERE digest=? AND recipient=? RETURNING household")
       .bind(await hash(raw), actor?.email?.toLowerCase() ?? "")
-      .run();
+      .first<string>("household");
+    if (household) await invitationActivity(env, household, "declined");
     return Response.json({ ok: true });
   }
   check(actor, 401, "Please sign in.");
@@ -335,7 +337,7 @@ async function route(
       retire === id,
     );
     await forgetMember(ctx.db, actor.id);
-    await note(ctx.db, "household");
+    await note(ctx.db, "left");
     return response;
   }
   if (!read) check(h.role !== "viewer", 403, "Viewers have read-only access.");
@@ -433,11 +435,14 @@ async function route(
   if (read && rest === "/export") return Response.json(await ctx.load());
   if (read && rest === "/members") return members(env, h);
   if (read && rest === "/invitations") return invitations(env, h);
-  if (method === "DELETE" && /^\/invitations\/[a-f0-9]{64}$/.test(rest))
-    return cancelInvite(env, h, rest.slice("/invitations/".length));
+  if (method === "DELETE" && /^\/invitations\/[a-f0-9]{64}$/.test(rest)) {
+    const result = await cancelInvite(env, h, rest.slice("/invitations/".length));
+    await note(ctx.db, "revoked");
+    return result;
+  }
   if (method === "POST" && rest === "/invitations") {
     const result = await invite(env, req, h, url.origin + prefix + "/");
-    await note(ctx.db, "invitations");
+    await note(ctx.db, "invited");
     return result;
   }
   if (
@@ -447,7 +452,7 @@ async function route(
     const person = decodeURIComponent(rest.slice(9));
     const response = await changeRole(env, req, h, person);
     if (method === "DELETE") await forgetMember(ctx.db, person);
-    await note(ctx.db, "household");
+    await note(ctx.db, method === "DELETE" ? "removed" : "role");
     return response;
   }
   if (method === "DELETE" && !rest) {

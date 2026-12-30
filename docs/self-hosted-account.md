@@ -24,6 +24,8 @@ node scripts/self-host.mjs init
 
 Open `.private/self-host/site.json` in a text editor. Set `accountId` to the same Cloudflare ID. Set `zone` to your domain without `https://` or a trailing slash. Set `sender` and `resendKey` to your Resend address and key. Keep the entire `.private` folder out of Git and screen sharing.
 
+For household invitation emails, reminder counts and weekly digests, add an optional `budgetResendKey` to the same file. Use a send-only key authorized for the verified `sender` domain. Only the Budget Worker gets this key. Leaving it out keeps Budget email off. Account sign-in mail still uses `resendKey`.
+
 ## 3. Create storage
 
 Use **new, empty resources**. Stop on any name conflict. These commands create resources in the selected account.

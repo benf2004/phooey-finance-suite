@@ -191,10 +191,27 @@ Check UI responsiveness and keyboard access on phone and desktop. Before public 
 - [Files and recovery](budget-files.md) covers safe imports, the optional local Money converter and portable backups.
 - [Account lifecycle](suite-lifecycle.md) covers session revocation, gift redemption and permanent suite closure.
 
-Set optional Budget Worker secrets `RESEND_API_KEY` and `RESEND_SENDER_ADDRESS` for hosted email. Use a verified sender. Invitations are emailed only when the owner selects email delivery. Recipients can still use a single-use private link. Scheduled email reminders are opt-in, use the verified suite address and contain a reminder count without amounts or merchant names. Browser alerts work while Budget is open and follow personal in-app choices. Standalone installations keep in-app and browser reminders.
-
 Budget migrations 0003–0006 preserve existing connection identities and introduce an indexed, versioned ledger. Back up every household and the separate control database before upgrading. The first authorized load copies at most 50 pages of 500 old records, with a cursor committed after each page. Retry an interrupted upgrade to resume. A large replacement stages a separate generation and verifies counts and signed totals before publishing it. Only the active generation is readable. Never change the household identity marker as part of an upgrade.
 
 Settings → Danger zone separates three actions. Clearing data keeps the household, roles and reusable classifications while removing financial history, plans, bank connections and recovery points. Deleting a household retires only its assignment. Closing the suite takes place in the shared portal and affects owned records across all three products. Keep exports in a private location before any destructive action.
 
 Dashboard layout, presentation, account defaults and spreadsheet preferences are scoped to the current user and household in this browser. Household plans and saved report pivots are shared. A named bank or brokerage balance replaced by a linked holding is counted once. The consolidated value in Accounts & assets uses dated rates and shows gaps when a price is missing. Historical estimates use posted transactions and omit accounts without balance history for that date. Currency-specific reports retain the original ledger currency. ECB observations are estimates. A manual rate or quote remains in force until removed. Price alerts use the instrument currency and a quote no older than seven days.
+
+## Budget email delivery
+
+Use the [reminders and weekly emails guide](../apps/docs/docs/budget/reminders.md) for member controls, timing and chart coverage.
+
+- Configure `RESEND_API_KEY` and `RESEND_SENDER_ADDRESS` on the **hosted Budget Worker**. Use a dedicated send-only key and a verified sender. The launcher accepts these fields alongside the unchanged `BUDGET_SECRET` in the private `budget-secret.json` for an authorized release. The account sign-in and invitation services have separate credentials. A working password reset does not establish that Budget mail is configured.
+- Keep the existing Budget origin, CONTROL binding, scheduled trigger and queue consumer. Household maintenance runs about once per hour. Email requires hosted, verified identities. Standalone installs still support in-app and browser alerts.
+- Each member can opt in independently for each household. Budget resolves their current verified address and rechecks access and preferences before delivery. The digest uses the last completed Monday–Sunday in the household calendar, starting on the first Monday check at or after 08:00. It retries later that Monday. It uses the existing notification and delivery tables without a schema change.
+- Reminder email contains only a count and a link. The opt-in digest sends household name, category names, dates and amounts through the provider. It omits individual payees and account names. The charts use inline HTML with a plain-text alternative. Household invitations are only emailed when the owner requests delivery. They retain a single-use link if the sender fails.
+- If the email option is disabled, check that both Budget secrets are present. If enabled but mail is missing, check the maintenance queue and the Worker logs for `budget.email.rejected` with its HTTP status, `budget.reminders.failed` and `budget.digest.failed`. Check the provider’s delivery or bounce status separately. Never log messages, addresses, access links or credentials.
+
+From the repository root, run the synthetic checks below. The Worker test intercepts outbound requests locally, so it needs no real inbox or key.
+
+```sh
+npm test -- tests/budget-notifications.test.ts tests/budget-dispatch.test.ts
+npm --prefix apps/budget test -- tests/weekly-digest.test.ts tests/reminders.test.ts
+node tests/budget-mail-worker.mjs
+node apps/budget/tests/notifications.browser.mjs
+```

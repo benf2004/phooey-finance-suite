@@ -56,6 +56,7 @@ export const settings = z
     places: z.number().int().min(1).max(250),
     sender: z.email(),
     resendKey: z.string().trim().min(1),
+    budgetResendKey: z.string().trim().min(1).optional(),
     source: z
       .string()
       .regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/tree\/[a-f0-9]{40}$/),
@@ -407,6 +408,18 @@ function checkedInputs() {
   return hash.digest("hex");
 }
 
+// Keep Budget mail optional and separate from the account sign-in sender.
+// Only the private Worker secrets file receives the operator-supplied key.
+export function budgetSecrets(site, state) {
+  return {
+    ...state.keys.budget,
+    ...(site.budgetResendKey && {
+      RESEND_API_KEY: site.budgetResendKey,
+      RESEND_SENDER_ADDRESS: site.sender,
+    }),
+  };
+}
+
 function build(site, state) {
   save(file("checked"), "pending");
   const configs = configurations(site, state);
@@ -455,7 +468,7 @@ function build(site, state) {
   });
   configs.identity.account_id = site.accountId;
   const mail = { RESEND_API_KEY: site.resendKey };
-  const keys = { ...state.keys, mail, identity: { ...mail } };
+  const keys = { ...state.keys, budget: budgetSecrets(site, state), mail, identity: { ...mail } };
   if (site.appleSecret)
     keys.identity.APPLE_AUTH_CLIENT_SECRET = site.appleSecret;
   if (site.stripe)

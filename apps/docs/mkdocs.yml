@@ -22,6 +22,7 @@ nav:
       - Connect a bank: budget/bank-sync.md
       - Link transactions: budget/link-transactions.md
       - Import a CSV: budget/import-csv.md
+      - Reminders and weekly emails: budget/reminders.md
       - Use MCP: budget/mcp.md
   - Finance:
       - Getting started: finance/index.md

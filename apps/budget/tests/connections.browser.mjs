@@ -103,6 +103,13 @@ try {
         households: [{ name: data.settings.name, id: "home", role: "owner" }],
       },
       data,
+      walkthrough: { status: "completed", step: null, revision: 1 },
+      notifications: {
+        available: false,
+        topics: [],
+        weeklyDigest: false,
+        events: [],
+      },
       connections: status,
       connection: {
         connected: true,

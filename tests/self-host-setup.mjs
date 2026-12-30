@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   settings,
   newInstallation,
+  budgetSecrets,
   configurations,
   clientSql,
   bootstrap,
@@ -26,6 +27,17 @@ const site = settings.parse({
   source: "https://github.com/example/repo/tree/" + "a".repeat(40),
 });
 const state = newInstallation(site);
+test("Budget mail requires an explicit key and keeps it out of generated public settings", () => {
+  assert.deepEqual(budgetSecrets(site, state), { BUDGET_SECRET: state.keys.budget.BUDGET_SECRET });
+  const configured = settings.parse({ ...site, budgetResendKey: "budget-mail-synthetic" });
+  assert.deepEqual(budgetSecrets(configured, state), {
+    BUDGET_SECRET: state.keys.budget.BUDGET_SECRET,
+    RESEND_API_KEY: configured.budgetResendKey,
+    RESEND_SENDER_ADDRESS: configured.sender,
+  });
+  assert(!JSON.stringify(configurations(configured, state)).includes(configured.budgetResendKey));
+  assert(!JSON.stringify(state).includes(configured.budgetResendKey));
+});
 test("the button builds the three-app Worker with all binding names and migrations", () => {
   const config = JSON.parse(readFileSync("deployment/suite/wrangler.jsonc"));
   const expected = JSON.parse(readFileSync("wrangler.suite.jsonc"));

@@ -1,0 +1,41 @@
+# Reminders and weekly emails
+
+Open **Settings → Notifications** on the web or **Household Settings → Reminders** on iPhone or iPad. If you belong to several households, choose the household first. Each member chooses their own alerts.
+
+## Get a weekly digest
+
+Turn on **Weekly digest** to receive a summary of the previous Monday through Sunday. Budget checks for delivery on Monday starting at 8 AM in the household’s time zone. You can turn it off in the same place or follow **Manage email preferences** in the email.
+
+The digest includes your household name, income, spending, net cash flow and category names. Charts show daily spending and the categories that contributed most. When there’s previous spending to compare, you can see how much it changed. Weeks with no spending get a shorter summary.
+
+Budget uses posted activity in the household’s planning currency. Transfers, pending entries and excluded activity stay out of the totals. Refunds reduce spending. Choose **Open Budget** to see the same week in Reports. Transactions posted or corrected after the email was sent can change the report.
+
+## What is a tag reminder?
+
+A tag reminder is a date for everyone in the household to review a tag. For example, tag several purchases **Reimbursements** and choose the date you expect to get paid back. On that date, Budget shows one reminder for the whole tag. Adding another purchase won’t trigger another reminder.
+
+1. On the web, open **Organize → Tags**. On iPhone or iPad, open **Manage Tag Reminders** in Reminders.
+2. Choose or create a tag, set a reminder date and save.
+3. When you finish reviewing it, clear the date and save. To follow up later, choose a new date.
+
+An Owner or Editor can change the date for everyone. Turn off **Tag reminders** in your own settings to hide them just for you. A due tag stays in the list until someone changes or clears its date.
+
+## Other reminders
+
+| Topic | What triggers it |
+| --- | --- |
+| Upcoming payments | Open a scheduled item and choose **Remind household**. Pick the due date or the number of days in advance. A skipped or matched payment leaves the list. Automatic posting records an entry and you still need to make the payment. |
+| Price targets | Enter an alert threshold on an asset or watchlist item. A price recorded within the last seven days must reach or exceed the threshold. |
+| Invitation activity | Someone creates, cancels or declines a household invitation. |
+| Household changes | Someone joins, leaves, is removed or changes role. |
+
+Budget shows up to 30 recent invitation and household changes from the last seven days.
+
+## Choose how to hear about it
+
+- **In app** controls what appears on the current device or browser. On iPhone and iPad, you can also add **Reminders** in **Customize Home**. These choices do not turn on lock screen alerts.
+- **Browser alerts** follow the in-app choices while Budget is open. Allow notifications for Budget in the browser, then select **Enable browser alerts**. Select the alert to review the reminders.
+- **Email reminders** send a count of new reminders to your verified sign-in address. Open Budget for the details. Budget checks about once an hour and groups new reminders. A due tag or payment can stay visible after the email arrives.
+- **Weekly digest** has its own switch because it includes financial amounts and categories. Only enable it if you’re comfortable receiving those details in your inbox.
+
+Email choices apply across devices for your account in that household. Email requires a hosted account with delivery configured. The sample household and standalone installations use in-app and browser reminders. If delivery is temporarily unavailable, you can still switch off existing subscriptions.

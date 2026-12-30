@@ -35,7 +35,10 @@ export function sqlite(directory: string) {
           const row = stmt.get(...values);
           return (column ? row?.[column] : row) ?? null;
         },
-        all: async () => ({ results: stmt.all(...values) }),
+        all: async () => ({
+          results: stmt.all(...values),
+          meta: { changes: raw.prepare("SELECT changes() AS n").get()?.n },
+        }),
         run: async () => ({ meta: stmt.run(...values) }),
       });
       return { ...bound(), bind: bound };

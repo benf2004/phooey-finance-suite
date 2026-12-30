@@ -16,6 +16,8 @@ Sign up for your own budget to try all three apps free for 30 days. No card is r
 
 For a shared household, only invite people who are meant to see its financial data. Owners control bank connections; editing and viewing depend on each member's permissions.
 
+For a weekly summary or a reminder to check a bill, [set up reminders and weekly emails](reminders.md).
+
 ## Choose an account type
 
 **General**, **Cash**, **Checking account** and **Saving account** all count toward cash on hand. For a **Credit card** or **Overdraft**, enter what you owe as a negative balance. A credit limit helps you track available credit and leaves net worth unchanged.

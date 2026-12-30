@@ -63,7 +63,8 @@ const Scheduled = lazy(async () => ({
 const BillForm = lazy(async () => ({
   default: (await import("./Scheduled")).BillForm,
 }));
-import { applyPreferences, NotificationCenter } from "./Personal";
+import { applyPreferences } from "./Personal";
+import { NotificationProvider, openReminders, ReminderShortcut } from "./Notifications";
 const Payees = lazy(async () => ({
   default: (await import("./Payees")).Payees,
 }));
@@ -101,6 +102,7 @@ const demoUser: Session = {
 type FrameProps = {
   demo: boolean;
   page: Page;
+  week?: string;
   session: Session;
   household: Home;
   requestWalkthrough: typeof api.walkthrough;
@@ -123,6 +125,7 @@ function isDirectory(
 function Frame({
   demo,
   page: requestedPage,
+  week,
   session,
   household,
   requestWalkthrough,
@@ -197,7 +200,12 @@ function Frame({
   const [editor, open] = useState<ReactNode>(null);
   const [selected, selectDay] = useState("");
   const [dashboardTools, setDashboardTools] = useState<HTMLDivElement | null>(null);
-  const [reportRange, setReportRange] = useState<ReportRange>("month");
+  const [reportRange, setReportRange] = useState<ReportRange>(() =>
+    week ? { start: week, end: addDays(week, 6) } : "month",
+  );
+  useEffect(() => {
+    if (week) setReportRange({ start: week, end: addDays(week, 6) });
+  }, [week]);
   const [filter, setFilter] = useState<RegisterQuery>();
   const [jump, setJump] = useState<string | null>(null);
   const close = () => open(null);
@@ -332,9 +340,15 @@ function Frame({
   const accountLabel = session.budgetOnly ? "Budget sign-in" : "phooey! account";
   const settingsActive = page === "settings" || page === "household";
   const themeLabel = darkMode ? "Switch to light mode" : "Switch to dark mode";
+  const showReminders = () => {
+    setMenu(false);
+    close();
+    openReminders(demo, household.id);
+  };
   const user = (
     <div className="user">
       {demo && <small>Changes reset on exit</small>}
+      <ReminderShortcut open={showReminders} />
       <button
         data-page="settings"
         aria-label="Settings"
@@ -387,7 +401,6 @@ function Frame({
       needsAccount={addAccount}
       request={requestWalkthrough}
     >
-      <NotificationCenter />
       <div className={collapsed ? "shell collapsed" : "shell"} data-view={page}>
         <aside className={menu ? "expanded" : ""}>
           <div className="sidebar-top">
@@ -413,6 +426,7 @@ function Frame({
               {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
             </button>
           </div>
+          <ReminderShortcut open={showReminders} />
           <button
             ref={mobileMenuButton}
             className="mobile-menu"
@@ -711,7 +725,7 @@ function Frame({
         close,
       }}
     >
-      {workspace}
+      <NotificationProvider>{workspace}</NotificationProvider>
     </Context.Provider>
   );
 }
@@ -728,6 +742,9 @@ function App() {
     useIdentity(demo);
   const requestWalkthrough = useMemo(createWalkthroughRequest, [session?.userId]);
   const [activeId, switchTo] = useState("");
+  useEffect(() => {
+    if (route.household) switchTo(route.household);
+  }, [route.household]);
   const [failure, setFailure] = useState("");
   const expire = useCallback(() => {
     switchTo("");
@@ -776,7 +793,7 @@ function App() {
         signedIn={(user) => {
           signedIn(user);
           change(
-            ["#notifications", "#data", "#periods"].includes(
+            route.household || ["#notifications", "#data", "#periods"].includes(
               location.hash,
             )
               ? location.hash
@@ -798,14 +815,27 @@ function App() {
       <Landing config={config} error={error} retry={() => void verify()} />
     );
   else {
-    const home =
-      user.households.find((h) => h.id === activeId) ?? user.households[0];
-    content = home ? (
+    const home = user.households.find(
+      (h) => h.id === (route.household ?? activeId),
+    ) ?? (route.household ? undefined : user.households[0]);
+    content = !home && route.household ? (
+      <Gate title="This household is unavailable">
+        <p>Check that you signed in with the account that received the email.</p>
+        <button className="primary" onClick={() => change("#budget", true)}>
+          Open Budget
+        </button>
+        <button onClick={() => void signOut()}>Sign out</button>
+      </Gate>
+    ) : home ? (
       <Frame
         key={JSON.stringify([demo, user.userId, home.id, home.role])}
         page={page}
+        week={route.week}
         change={change}
-        switchTo={switchTo}
+        switchTo={(id) => {
+          switchTo(id);
+          if (route.household) change("#household", true);
+        }}
         session={user}
         demo={demo}
         household={home}
