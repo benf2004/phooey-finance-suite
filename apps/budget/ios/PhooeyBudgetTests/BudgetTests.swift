@@ -108,6 +108,22 @@ final class BudgetTests: XCTestCase {
         XCTAssertEqual(householdDay(["settings": ["timeZone": "America/New_York"]], now: when), "2026-11-30")
     }
 
+    func testReportSnapshotsUseObservationDayAndRespectMissingHistory() throws {
+        let engine = LedgerEngine()
+        let data = try engine.call("initial", [date])
+        let result = try engine.call("calculateReport", [data, date, "last6", [:]])
+        let snapshots = BalancePoint.snapshots(result)
+        XCTAssertEqual(snapshots.map(\.day), ["2026-07-31", "2026-08-31", "2026-09-30",
+                                              "2026-10-31", "2026-11-30", "2026-12-12"])
+        XCTAssertEqual(ForecastProjection.available(result["forecast"]), ["scheduled", "budget"])
+        XCTAssertTrue(ForecastProjection.available(["dailyAverage": 0]).contains("historical"))
+        let rows: [(day: String, row: JSON)] = [
+            ("2026-10-31", ["cash": 120]), ("2026-11-30", ["cash": .null]), ("2026-12-12", ["cash": 0]),
+        ]
+        XCTAssertEqual(BalancePoint.recent(rows, metric: "cash").map(\.amount), [0])
+        XCTAssertTrue(BalancePoint.recent(rows, metric: "netWorth").isEmpty)
+    }
+
     func testReportCalendarAndCustomDates() throws {
         let engine = LedgerEngine()
         let data = try engine.call("initial", [date])

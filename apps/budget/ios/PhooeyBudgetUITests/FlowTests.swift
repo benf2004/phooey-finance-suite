@@ -383,6 +383,35 @@ extension FlowTests {
         XCTAssertTrue(app.buttons["transactions.row.recent0"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testInsightsSummaries() {
+        let app = open("insights")
+        tap(app.buttons["Cash flow"])
+        let income = app.buttons["insights.income"]
+        XCTAssertTrue(income.firstMatch.waitForExistence(timeout: 5))
+        capture("CashFlow")
+        tap(income)
+        XCTAssertTrue(app.navigationBars["Income"].waitForExistence(timeout: 6))
+        goBack(in: app)
+        tap(app.buttons["insights.expense"])
+        XCTAssertTrue(app.navigationBars["Expenses"].waitForExistence(timeout: 6))
+        goBack(in: app)
+        tap(app.buttons["Net worth"])
+        let history = app.buttons["insights.sixMonths"]
+        XCTAssertTrue(history.firstMatch.waitForExistence(timeout: 5))
+        capture("NetWorth")
+        tap(history)
+        XCTAssertTrue(history.firstMatch.waitForNonExistence(timeout: 5))
+        capture("NetWorthTrend")
+        tap(app.buttons["Forecast"])
+        XCTAssertTrue(app.buttons["insights.daily"].firstMatch.waitForExistence(timeout: 5))
+        capture("Forecast")
+        tap(app.buttons["insights.horizon"])
+        tap(app.buttons["14 days"])
+        XCTAssertEqual(app.buttons["insights.horizon"].firstMatch.value as? String, "14 days")
+        tap(app.buttons["insights.daily"])
+        XCTAssertTrue(app.navigationBars["Daily Balances"].waitForExistence(timeout: 6))
+    }
+
     func testSpendingFromHome() {
         let app = open()
         XCTAssertTrue(app.buttons["Household"].firstMatch.waitForExistence(timeout: 10))
@@ -480,6 +509,27 @@ extension FlowTests {
         XCTAssertTrue(bakery.waitForExistence(timeout: 5))
         XCTAssertTrue(pending.exists)
         XCTAssertLessThan(pending.frame.minY, bakery.frame.minY)
+    }
+
+    func testForecastWithLimitedAccountHistory() {
+        let app = openFilterFixture()
+        tap(app.buttons["home.insights"])
+        tap(app.buttons["Forecast"])
+        let projection = app.buttons["insights.projection"].firstMatch
+        tap(projection)
+        tap(app.buttons["Historical"])
+        XCTAssertEqual(projection.value as? String, "Historical")
+        tap(app.buttons["insights.filter"])
+        let travel = app.buttons["insights.account.EUR.travel"].firstMatch
+        XCTAssertTrue(travel.waitForExistence(timeout: 6))
+        if !travel.isHittable { app.buttons["insights.account.USD.card"].firstMatch.swipeUp() }
+        tap(travel)
+        XCTAssertTrue(app.buttons["insights.clear"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(projection.value as? String, "Scheduled")
+        capture("LimitedHistory")
+        tap(projection)
+        XCTAssertTrue(app.buttons["Budget"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Historical"].exists)
     }
 
     func testReportAccountCurrency() {

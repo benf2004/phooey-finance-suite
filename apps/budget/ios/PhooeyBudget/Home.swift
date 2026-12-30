@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct PeriodPicker: View {
@@ -459,91 +458,6 @@ struct HomeScreen: View {
         .font(.subheadline).foregroundStyle(Color("SupportingText")).fixedSize(horizontal: false, vertical: true)
 }
 
-struct CashSummary: View {
-    @Environment(BudgetStore.self) var store
-    let result: JSON
-    @State private var selectedStart: String?
-    var body: some View {
-        let selected = result["trend"].array.first { $0["start"].string == selectedStart }
-        let report = selected ?? result["report"]
-        VStack(alignment: .leading, spacing: 15) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { numbers(report, horizontal: true) }
-                VStack(alignment: .leading, spacing: 10) { numbers(report) }
-            }
-            if !result["trend"].array.allSatisfy({ $0["income"].int == 0 && $0["expenses"].int == 0 }) {
-                Chart {
-                    ForEach(result["trend"].array, id: \.self) { point in
-                        ForEach(["income", "expenses"], id: \.self) { key in
-                            BarMark(
-                                x: .value("Period", String(point["start"].string)),
-                                y: .value("Amount", units(point[key].int, result["currency"].string))
-                            )
-                            .position(by: .value("Series", key))
-                            .foregroundStyle(key == "income" ? Color.accentColor : Color.orange)
-                            .cornerRadius(4)
-                            .opacity(selectedStart == nil || point["start"].string == selectedStart ? 1 : 0.32)
-                            .accessibilityLabel("\(dayLabel(point["start"].string)), \(key)")
-                            .accessibilityValue(store.money(point[key].int, result["currency"].string))
-                        }
-                    }
-                }
-                .chartXSelection(value: $selectedStart)
-                .chartGesture { proxy in
-                    SpatialTapGesture().onEnded { point in
-                        proxy.selectXValue(at: point.location.x)
-                    }
-                }
-                .accessibilityIdentifier("cash.chart")
-                .chartYAxis(.hidden)
-                .chartXAxis {
-                    AxisMarks { value in
-                        AxisValueLabel {
-                            if let key = value.as(String.self) {
-                                Text(
-                                    dayDate(key).formatted(
-                                        store.data["settings"]["schedule"]["unit"].string == "month"
-                                            ? .dateTime.month(.abbreviated) : .dateTime.month(.narrow).day()))
-                            }
-                        }
-                    }
-                }.frame(height: 128)
-                if let selected {
-                    Button {
-                        selectedStart = nil
-                    } label: {
-                        HStack {
-                            Text(
-                                "\(dayLabel(selected["start"].string)) – \(dayLabel(shifted(selected["end"].string, by: -1)))"
-                            )
-                            .font(.subheadline.weight(.medium))
-                            Spacer()
-                            Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.borderless).accessibilityHint("Clear chart selection").accessibilityIdentifier(
-                        "cash.clearSelection")
-                }
-            }
-        }.budgetSurface().onChange(of: result) { selectedStart = nil }
-    }
-    @ViewBuilder private func numbers(_ report: JSON, horizontal: Bool = false) -> some View {
-        ForEach(["income", "expenses", "net"], id: \.self) { key in
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    if key != "net" {
-                        Image(systemName: key == "income" ? "arrow.down.left" : "arrow.up.right").foregroundStyle(
-                            key == "income" ? Color.accentColor : Color.orange)
-                    }
-                    Text(key.capitalized).foregroundStyle(Color("SupportingText"))
-                }.font(.caption.weight(.medium))
-                Text(store.money(report[key].int, result["currency"].string)).font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-            }.fixedSize(horizontal: horizontal, vertical: true)
-                .accessibilityElement(children: .combine)
-            if horizontal && key != "net" { Spacer(minLength: 0) }
-        }
-    }
-}
 private struct LayoutEditor: View {
     @Environment(BudgetStore.self) var store
     @Environment(\.dismiss) var dismiss

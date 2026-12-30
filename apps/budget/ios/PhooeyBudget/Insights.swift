@@ -46,7 +46,7 @@ struct InsightsScreen: View {
     @State private var editingDates = false
     private let presets = [
         ("month", "This Month"), ("lastMonth", "Last Month"),
-        ("quarter", "This Quarter"), ("year", "This Year"),
+        ("quarter", "This Quarter"), ("last6", "Last 6 Months"), ("year", "This Year"),
     ]
 
     init(report: JSON) {
@@ -179,27 +179,9 @@ struct InsightsScreen: View {
                     case "Spending":
                         spending(split ? .chart : .combined)
                     case "Cash flow": FlowReport(result: result)
-                    case "Net worth": WorthReport(result: result)
+                    case "Net worth":
+                        WorthReport(result: result, selection: $options.selection)
                     default: ForecastReport(result: result, horizon: $options.horizon)
-                    }
-                    Section {
-                        Button("Export \(view) CSV", systemImage: "square.and.arrow.up") {
-                            do {
-                                let rows = try store.evaluate("reportCSV", [.string(view), store.data, result])
-                                export = try ExportedReport(store.evaluate("encodeCSV", [rows]).string)
-                                showExport = true
-                            } catch { store.error = error.localizedDescription }
-                        }
-                    }
-                }
-                Section {
-                    NavigationLink {
-                        WealthScreen()
-                    } label: {
-                        Label("Assets & Debt", systemImage: "building.columns.fill")
-                    }
-                    Link(destination: store.webPage("reports")) {
-                        Label("Advanced Reports on the Web", systemImage: "arrow.up.right.square")
                     }
                 }
             }
@@ -217,6 +199,27 @@ struct InsightsScreen: View {
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
         .navigationTitle("Insights")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if failure == nil {
+                        Button("Export \(view) CSV", systemImage: "square.and.arrow.up") {
+                            do {
+                                let rows = try store.evaluate("reportCSV", [.string(view), store.data, result])
+                                export = try ExportedReport(store.evaluate("encodeCSV", [rows]).string)
+                                showExport = true
+                            } catch { store.error = error.localizedDescription }
+                        }
+                    }
+                    Link(destination: store.webPage("reports")) {
+                        Label("Advanced Reports on the Web", systemImage: "arrow.up.right.square")
+                    }
+                } label: {
+                    Label("Report options", systemImage: "ellipsis")
+                }
+                .accessibilityIdentifier("insights.tools")
+            }
+        }
         .refreshable { await store.refresh() }
         .task(
             id: JSON.array([selectedRange, filters, .int(horizon), .string(store.today), store.data["revision"]])
@@ -541,38 +544,164 @@ extension ReportItems {
     }
 }
 
+private struct ReportAmount: View {
+    let title: String
+    let value: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetMuted)
+            Text(value).font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .monospacedDigit().foregroundStyle(Color.budgetInk).lineLimit(2).minimumScaleFactor(0.75)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct FlowReport: View {
     @Environment(BudgetStore.self) var store
     let result: JSON
+    private var report: JSON { result["report"] }
+    private var code: String { result["currency"].string }
+
+    private func net(_ row: JSON) -> String {
+        let amount = row["net"].int
+        return (amount > 0 ? "+" : "") + store.money(amount, code)
+    }
+
     var body: some View {
         Section {
-            CashSummary(result: result).listRowInsets(EdgeInsets())
-            if !result["report"]["savingsRate"].isNull {
-                LabeledContent(
-                    "Savings rate",
-                    value: (result["report"]["savingsRate"].double / 100).formatted(
-                        .percent.precision(.fractionLength(1))))
-            }
-            ForEach(["income", "expense"], id: \.self) { type in
-                NavigationLink {
-                    ReportItems(
-                        items: result["report"]["transactions"].array.filter { $0["type"].string == type },
-                        title: type.capitalized)
-                } label: {
-                    Text(type == "income" ? "Income" : "Expenses")
+            VStack(alignment: .leading, spacing: 6) {
+                ReportAmount(title: "Net cash flow", value: net(report))
+                if !report["savingsRate"].isNull {
+                    let rate = (report["savingsRate"].double / 100).formatted(.percent.precision(.fractionLength(1)))
+                    Text("Savings rate \(rate)").font(.subheadline)
+                        .foregroundStyle(report["net"].int < 0 ? Color.budgetNegative : Color.budgetPositive)
+                }
+            }.padding(.vertical, 6)
+            comparison(report, items: report["transactions"].array)
+        }
+        if result["trend"].array.count > 1 {
+            Section("By period") {
+                ForEach(result["trend"].array.reversed(), id: \.self) { row in
+                    DisclosureGroup {
+                        comparison(row, items: report["transactions"].array.filter {
+                            row["start"].string <= $0["date"].string && $0["date"].string < row["end"].string
+                        })
+                    } label: {
+                        let start = dayDate(row["start"].string)
+                        let last = dayDate(shifted(row["end"].string, by: -1))
+                        LabeledContent(start == last ? dayLabel(row["start"].string)
+                            : (start..<last).formatted(.interval.year().month(.abbreviated).day()), value: net(row))
+                            .monospacedDigit()
+                    }
                 }
             }
         }
-        Section("Cash flow by period") {
-            ForEach(result["trend"].array.reversed(), id: \.self) { row in
-                DisclosureGroup {
-                    ForEach(["income", "expenses", "net"], id: \.self) { key in
-                        LabeledContent(key.capitalized, value: store.money(row[key].int, result["currency"].string))
-                    }
-                } label: {
-                    LabeledContent(
-                        dayLabel(row["start"].string), value: store.money(row["net"].int, result["currency"].string))
+    }
+
+    private func comparison(_ row: JSON, items: [JSON]) -> some View {
+        let scale = max(abs(row["income"].int), abs(row["expenses"].int), 1)
+        return ForEach(["income", "expense"], id: \.self) { type in
+            let income = type == "income"
+            let amount = row[income ? "income" : "expenses"].int
+            let title = income ? "Income" : (amount < 0 ? "Net refunds" : "Expenses")
+            let entries = items.filter { $0["type"].string == type }
+            let label = VStack(alignment: .leading, spacing: 9) {
+                LabeledContent {
+                    Text(store.money(income ? amount : abs(amount), code))
+                        .font(.system(.body, design: .rounded, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(Color.budgetInk)
+                } label: { Text(title) }
+                GeometryReader { proxy in
+                    Capsule().fill(Color.budgetMuted.opacity(0.1))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(income ? Color.budgetPositive : Color.accentColor)
+                                .frame(width: proxy.size.width * CGFloat(abs(amount)) / CGFloat(scale))
+                        }
                 }
+                .frame(height: 9).accessibilityHidden(true)
+            }.padding(.vertical, 8)
+            if entries.isEmpty {
+                label
+            } else {
+                NavigationLink {
+                    ReportItems(items: entries, title: title)
+                } label: { label }
+                .accessibilityIdentifier("insights.\(type)")
+            }
+        }
+    }
+}
+
+struct BalancePoint: Identifiable {
+    let id: String
+    let amount: Int
+
+    // The first forecast day is the engine's observation date. Trend ends are exclusive.
+    static func snapshots(_ result: JSON) -> [(day: String, row: JSON)] {
+        let asOf = result["forecast"]["days"][0]["date"].string
+        return result["trend"].array.compactMap { row in
+            guard row["start"].string <= asOf else { return nil }
+            return (min(asOf, shifted(row["end"].string, by: -1)), row)
+        }
+    }
+
+    // Never draw a continuous line across missing balances.
+    static func recent(_ snapshots: [(day: String, row: JSON)], metric: String) -> [BalancePoint] {
+        snapshots.reversed().prefix { !$0.row[metric].isNull }.reversed().map {
+            BalancePoint(id: $0.day, amount: $0.row[metric].int)
+        }
+    }
+}
+
+private struct BalanceTrend: View {
+    @Environment(BudgetStore.self) var store
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    let points: [BalancePoint]
+    let code: String
+    var forecast = false
+
+    var body: some View {
+        let amounts = points.map(\.amount)
+        if let first = points.first, let last = points.last,
+           let low = amounts.min(), let high = amounts.max(), low < high {
+            let padding = max(1, Double(high - low) * 0.12)
+            let base = Double(low) - padding
+            let style: InterpolationMethod = forecast ? .stepEnd : .linear
+            VStack(spacing: 4) {
+                Chart {
+                    if low < 0 && high > 0 {
+                        RuleMark(y: .value("Zero", 0.0)).foregroundStyle(Color.budgetMuted.opacity(0.5))
+                            .lineStyle(StrokeStyle(dash: [4, 4]))
+                    }
+                    ForEach(points) { point in
+                        let x = dayDate(point.id)
+                        let y = Double(point.amount)
+                        if !opaque {
+                            AreaMark(x: .value("Date", x), yStart: .value("Base", base), yEnd: .value("Balance", y))
+                                .interpolationMethod(style)
+                                .foregroundStyle(LinearGradient(colors: [.accentColor.opacity(0.2), .clear],
+                                                               startPoint: .top, endPoint: .bottom))
+                                .accessibilityHidden(true)
+                        }
+                        LineMark(x: .value("Date", x), y: .value("Balance", y))
+                            .interpolationMethod(style)
+                            .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityLabel(dayLabel(point.id))
+                            .accessibilityValue(store.money(point.amount, code))
+                    }
+                    PointMark(x: .value("Date", dayDate(last.id)), y: .value("Balance", Double(last.amount)))
+                        .symbolSize(65).foregroundStyle(Color.accentColor).accessibilityHidden(true)
+                }
+                .chartYScale(domain: base...(Double(high) + padding))
+                .chartXAxis(.hidden).chartYAxis(.hidden)
+                .frame(height: 112)
+                HStack {
+                    Text(dayLabel(first.id))
+                    Spacer()
+                    Text(dayLabel(last.id))
+                }.font(.caption).foregroundStyle(Color.budgetMuted)
             }
         }
     }
@@ -581,86 +710,145 @@ private struct FlowReport: View {
 private struct WorthReport: View {
     @Environment(BudgetStore.self) var store
     let result: JSON
-    @State private var showCash = false
+    @Binding var selection: JSON
+    private var code: String { result["currency"].string }
 
     var body: some View {
-        let trend = result["trend"].array
-        let hasCash = trend.contains { !$0["cash"].isNull }
-        let cashOnly = hasCash && showCash
-        let metric = cashOnly ? "cash" : "netWorth"
-        let name = cashOnly ? "Cash balance" : "Net worth"
-        Section("\(name) by period") {
-            if hasCash {
-                Picker("Chart balance", selection: $showCash) {
-                    Text("Net worth").tag(false)
-                    Text("Cash balance").tag(true)
-                }.pickerStyle(.segmented)
+        let snapshots = BalancePoint.snapshots(result)
+        Section {
+            if let latest = snapshots.last {
+                let worth = BalancePoint.recent(snapshots, metric: "netWorth")
+                VStack(alignment: .leading, spacing: 8) {
+                    if let last = worth.last {
+                        ReportAmount(title: "Net worth on \(dayLabel(latest.day))", value: store.money(last.amount, code))
+                        if let first = worth.first, worth.count > 1 {
+                            let delta = last.amount - first.amount
+                            let change = (delta > 0 ? "+" : "") + store.money(delta, code)
+                            Text("\(change) since \(dayLabel(first.id))").font(.subheadline.weight(.medium))
+                                .foregroundStyle(delta == 0 ? Color.budgetMuted : delta > 0 ? .budgetPositive : .budgetNegative)
+                            BalanceTrend(points: worth, code: code)
+                        }
+                    } else {
+                        Text("Net worth on \(dayLabel(latest.day))").font(.headline)
+                        Text("Some balances or asset prices are missing. Home may show an estimate.")
+                            .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    }
+                }.padding(.vertical, 6)
+                let cash = BalancePoint.recent(snapshots, metric: "cash")
+                if let last = cash.last {
+                    let label = LabeledContent("Cash balance", value: store.money(last.amount, code)).monospacedDigit()
+                    if cash.contains(where: { $0.amount != last.amount }) {
+                        DisclosureGroup {
+                            BalanceTrend(points: cash, code: code)
+                        } label: { label }
+                    } else { label }
+                }
+                if snapshots.count > 1 {
+                    DisclosureGroup("Period balances") {
+                        ForEach(snapshots.reversed(), id: \.day) { snapshot in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(dayLabel(snapshot.day)).font(.subheadline.weight(.medium))
+                                LabeledContent("Net worth", value: store.wealthMoney(snapshot.row["netWorth"], code))
+                                LabeledContent("Cash", value: store.wealthMoney(snapshot.row["cash"], code))
+                            }.monospacedDigit().padding(.vertical, 4)
+                        }
+                        Text("Cash includes known or estimated balances. A dash means no balance was available.")
+                            .font(.footnote).foregroundStyle(Color.budgetMuted)
+                    }
+                } else if selection != "last6" {
+                    Button("Last 6 Months", systemImage: "chart.xyaxis.line") { selection = "last6" }
+                        .accessibilityIdentifier("insights.sixMonths")
+                }
             }
-            Chart(trend.filter { !$0[metric].isNull }, id: \.self) { row in
-                LineMark(
-                    x: .value("Date", dayDate(row["start"].string)),
-                    y: .value(name, units(row[metric].int, result["currency"].string))
-                )
-                .symbol(.circle).foregroundStyle(Color.accentColor)
-                .accessibilityValue(store.money(row[metric].int, result["currency"].string))
-            }.chartYScale(domain: .automatic(includesZero: false)).frame(height: 170)
-            ForEach(trend.reversed(), id: \.self) { row in
-                LabeledContent(
-                    dayLabel(row["start"].string),
-                    value: row[metric].isNull
-                        ? "Unavailable" : store.money(row[metric].int, result["currency"].string))
+            NavigationLink {
+                WealthScreen()
+            } label: {
+                Label("Assets & Debt", systemImage: "building.columns.fill")
             }
-            if cashOnly {
-                Text("Cash includes accounts with a known or estimated balance on that date.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else if trend.contains(where: { $0["netWorth"].isNull }) {
-                Text("This report needs all included balances and asset prices. Home can show an estimate when an account has no history.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            NavigationLink("Review Assets & Debt") { WealthScreen() }
         }
+    }
+}
+
+struct ForecastProjection {
+    static func available(_ forecast: JSON) -> [String] {
+        forecast["dailyAverage"].isNull ? ["scheduled", "budget"] : ["scheduled", "budget", "historical"]
     }
 }
 
 private struct ForecastReport: View {
     @Environment(BudgetStore.self) var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     let result: JSON
     @Binding var horizon: Int
     @State private var scenario = "scheduled"
-    private var days: [JSON] { result["forecast"]["days"].array }
+    private var forecast: JSON { result["forecast"] }
     private var code: String { result["currency"].string }
+
     var body: some View {
-        Section("Forecast") {
-            Picker("Horizon", selection: $horizon) {
-                ForEach([7, 14, 30, 60, 90, 180, 365], id: \.self) { Text("\($0) days").tag($0) }
-            }
-            Picker("Projection", selection: $scenario) {
-                ForEach(["scheduled", "budget", "historical"], id: \.self) { Text($0.capitalized) }
-            }
-            if let first = days.first { LabeledContent("Starting date", value: dayLabel(first["date"].string)) }
-            LabeledContent("Starting cash", value: store.money(result["cash"].int, code))
-            if days.contains(where: { !$0[scenario].isNull }) {
-                Chart(days.filter { !$0[scenario].isNull }, id: \.self) { row in
-                    LineMark(
-                        x: .value("Day", dayDate(row["date"].string)), y: .value("Cash", units(row[scenario].int, code))
-                    )
-                    .interpolationMethod(.stepEnd).foregroundStyle(Color.accentColor)
-                    .accessibilityValue(store.money(row[scenario].int, code))
-                    RuleMark(y: .value("Zero", 0)).foregroundStyle(.secondary.opacity(0.2))
-                }.chartYScale(domain: .automatic(includesZero: false)).frame(height: 172)
-            } else {
-                Text("Not enough history for this projection.").foregroundStyle(Color("SupportingText"))
-            }
-            DisclosureGroup("Daily Balances") {
-                ForEach(days, id: \.self) { day in
-                    LabeledContent(
-                        dayLabel(day["date"].string),
-                        value: day[scenario].isNull ? "Unavailable" : store.money(day[scenario].int, code))
+        let available = ForecastProjection.available(forecast)
+        let projection = available.contains(scenario) ? scenario : "scheduled"
+        let days = forecast["days"].array
+        let events = forecast["events"].array
+        Section {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                Menu {
+                    Picker("Projection", selection: $scenario) {
+                        ForEach(available, id: \.self) { Text($0.capitalized) }
+                    }
+                    if !available.contains("historical") {
+                        Text("Historical needs three prior budget periods.")
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(projection.capitalized)
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                    }.frame(minHeight: 44)
                 }
+                .accessibilityLabel("Projection").accessibilityValue(projection.capitalized)
+                .accessibilityIdentifier("insights.projection")
+                if !typeSize.isAccessibilitySize { Spacer() }
+                Menu {
+                    Picker("Forecast length", selection: $horizon) {
+                        ForEach([7, 14, 30, 60, 90, 180, 365], id: \.self) { Text("\($0) days").tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("\(horizon) days")
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                    }.frame(minHeight: 44)
+                }
+                .accessibilityLabel("Forecast length").accessibilityValue("\(horizon) days")
+                .accessibilityIdentifier("insights.horizon")
+            }.buttonStyle(.borderless).font(.subheadline.weight(.semibold))
+            .onChange(of: available) {
+                if !available.contains(scenario) { scenario = "scheduled" }
+            }
+
+            if let first = days.first, let last = days.last {
+                let points = days.map { BalancePoint(id: $0["date"].string, amount: $0[projection].int) }
+                VStack(alignment: .leading, spacing: 8) {
+                    ReportAmount(title: "Projected cash on \(dayLabel(last["date"].string))",
+                                 value: store.money(last[projection].int, code))
+                    Text("Starting at \(store.money(result["cash"].int, code)) on \(dayLabel(first["date"].string))")
+                        .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    BalanceTrend(points: points, code: code, forecast: true)
+                }.padding(.vertical, 6)
+                NavigationLink {
+                    List {
+                        ForEach(days, id: \.self) { day in
+                            LabeledContent(dayLabel(day["date"].string), value: store.wealthMoney(day[projection], code))
+                                .monospacedDigit()
+                        }
+                    }.navigationTitle("Daily Balances")
+                } label: { Text("Daily Balances") }
+                .accessibilityIdentifier("insights.daily")
             }
         }
-        Section("Scheduled payments") {
-            ForEach(result["forecast"]["events"].array, id: \.self) { row in
+        Section {
+            ForEach(events, id: \.self) { row in
                 LabeledContent {
                     Text(store.money(row["amount"].int, code))
                 } label: {
@@ -669,6 +857,8 @@ private struct ForecastReport: View {
                 }
             }
             NavigationLink("Manage Schedule") { PlannedBills() }
+        } header: {
+            if !events.isEmpty { Text("Scheduled payments") }
         }
     }
 }
