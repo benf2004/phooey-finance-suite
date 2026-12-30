@@ -10,7 +10,7 @@ import {
   passwordLogin,
 } from "./account-credentials";
 import { termDate, trialSummary } from "./admin-trials";
-import { canAddBudget, canSwitchTrial, eligibleForTrial } from "./billing";
+import { canAddBudget, canSwitchTrial, eligibleForTrial, webBudgetPriceUSD } from "./billing";
 import { accountTabs } from "./billing-page";
 import {
   hasAccess,
@@ -104,15 +104,25 @@ export async function accountUpdate(req: Request, env: HostedEnv, c: Customer) {
 type Links = { dashboard: string; invoicer: string };
 // Household members and older accounts can still opt into a personal
 // trial later. Viewing account settings never spends their free days.
-async function trialOffer(env: HostedEnv, c: Customer) {
-  if (await env.CONTROL.prepare("SELECT 1 FROM signup_trials WHERE customer=?").bind(c.id).first())
+async function trialOffer(env: HostedEnv, c: Customer, requestedBudget: boolean) {
+  const state = await env.CONTROL.prepare(
+    `SELECT EXISTS(SELECT 1 FROM signup_trials WHERE customer=?1) AS unfinished,
+       EXISTS(SELECT 1 FROM apple_customers WHERE customer=?1 AND pending_until>unixepoch())
+         OR EXISTS(SELECT 1 FROM suite_budget_invites WHERE sponsor=?1) AS pending`,
+  ).bind(c.id).first<{ unfinished: number; pending: number }>();
+  if (state?.unfinished)
     return '<a class="button" href="/cloud/signup/continue">Finish signing up</a>';
+  const price = requestedBudget && state?.pending === 0 ? await webBudgetPriceUSD(env, c) : undefined;
   const plan = env.BUDGET_ORIGIN ? "bundle" : "finance";
   const apps = env.BUDGET_ORIGIN ? "Budget, Finance and Invoicer" : "Finance and Invoicer";
   return `<p>Try ${apps} for ${trialDays} days without a card. Your trial ends without a charge.</p>
     ${await canPlace(env, c.id, plan)
       ? form("/cloud/trial?plan=" + plan, `Start my ${trialDays}-day free trial`)
-      : '<p role="status">New trials are temporarily paused. Please try again later.</p>'}`;
+      : '<p role="status">New trials are temporarily paused. Please try again later.</p>'}
+    ${price
+      ? `<p>Or subscribe to Budget without a trial. Billing starts today and renews yearly until canceled.</p>
+         ${form("/cloud/checkout?plan=budget", `Subscribe to Budget · $${price}/year`)}`
+      : ""}`;
 }
 
 async function workspacePanel(
@@ -121,6 +131,7 @@ async function workspacePanel(
   preferred: Plan | null,
   env: HostedEnv,
   invitePending: boolean,
+  requestedBudget: boolean,
 ) {
   const selected = preferred ?? "finance";
   const budgetOrigin = env.BUDGET_ORIGIN;
@@ -167,7 +178,7 @@ async function workspacePanel(
     <div class="settings-panel">
       ${trial ? invitePending
         ? `<p><a href="${invitePath}/manage">Finish or cancel your Budget invitation</a> before starting a trial.</p>`
-        : await trialOffer(env, c)
+        : await trialOffer(env, c, requestedBudget)
         : `<p class="plan-status">${status}</p>`}
       ${trial || c.is_admin || c.free_plan || manualOnly || apple || (local&&!paid) ? "" : `<strong>${names[plan]}${gift ? " · Gift" : " · $" + price + "/year"}</strong>`}
       ${sandbox ? "<p>Test account · Use Budget on iOS for sandbox purchases.</p>" : ""}
@@ -407,7 +418,7 @@ export async function accountPage(
           </div>
         </section>
       </div>
-      ${await workspacePanel(c, links, selected, env, !!budgetInvite)}
+      ${await workspacePanel(c, links, selected, env, !!budgetInvite, requested === "budget")}
     </div>
     <dialog id="editor" aria-labelledby="edit-title" aria-describedby="edit-help"
       data-name="${escape(name)}" data-email="${escape(login?.email || c.email)}"

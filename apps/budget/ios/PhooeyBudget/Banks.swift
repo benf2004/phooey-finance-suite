@@ -1,5 +1,19 @@
 import SwiftUI
 
+// Token entry remains available even where paid signup is unavailable.
+private struct SimpleFINSetupLink: View {
+    var body: some View {
+        StorefrontPurchase(.simpleFIN) { url in
+            if let url {
+                Link("Create Setup Token", destination: url)
+            } else {
+                Text("Enter a setup token from your existing SimpleFIN account.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 struct BankConnections: View {
     @Environment(BudgetStore.self) private var store
     @State private var revision = 0
@@ -161,7 +175,7 @@ private struct SimpleFINConnection: View {
             } else if !store.isOwner {
                 Text("Ask the owner to connect SimpleFIN.").foregroundStyle(.secondary)
             } else {
-                Link("Create Setup Token", destination: URL(string: "https://bridge.simplefin.org/simplefin/create")!)
+                SimpleFINSetupLink()
                 if !store.server.isHosted {
                     Text("Budget sends your SimpleFIN credentials to \(store.server.base).")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -183,10 +197,7 @@ private struct SimpleFINConnection: View {
             Label("SimpleFIN", systemImage: "building.columns")
         } footer: {
             if !current.isNull && !current["connected"].bool && store.isOwner {
-                Text("SimpleFIN bills you separately ($1.50/month). Choose accounts after connecting.")
-                if store.server.isHosted {
-                    Text("Managed bank sync (unavailable) · $5/year for up to 2 bank logins across your subscription. Each extra login adds $5/year. Multiple accounts under one login count once.")
-                }
+                Text("SimpleFIN bills separately. Choose which accounts to sync after connecting.")
             }
         }
         .disabled(busy || !store.online)

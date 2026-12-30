@@ -2,11 +2,11 @@ import { subscriptionPilot } from "./subscription-rollout";
 import { z } from "zod";
 import { assert, hash, now, readJSON } from "../../finance/src/server/util";
 import { checkOrigin, rateLimit } from "../../finance/src/server/auth";
-import { customer, readCookie, type HostedEnv, type Customer } from "./control";
+import { customer, hasAccess, readCookie, type HostedEnv, type Customer } from "./control";
 import { freshSession, socialLogins } from "./identities";
 import { budgetLoginFor } from "./suite-identities";
 import { accountJson, passwordLogin } from "./account-credentials";
-import { reconcile, refreshCheckout } from "./billing";
+import { reconcile, refreshCheckout, webBudgetPriceUSD } from "./billing";
 import { stripe } from "./stripe-call";
 import { configured, preparePurchase, syncApple } from "./storekit";
 import { eligibleForTrial, startTrial } from "./trials";
@@ -19,17 +19,22 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
   const load = () =>
     db
       .prepare(
-        `SELECT h.* FROM budget_mobile_access a JOIN sessions s ON s.digest=a.device
+        `SELECT h.*,
+   EXISTS(SELECT 1 FROM apple_customers WHERE customer=h.id AND pending_until>unixepoch())
+   OR EXISTS(SELECT 1 FROM signup_trials WHERE customer=h.id)
+   OR EXISTS(SELECT 1 FROM suite_budget_invites WHERE sponsor=h.id) AS web_pending
+ FROM budget_mobile_access a JOIN sessions s ON s.digest=a.device
  JOIN hosted_accounts h ON h.id=s.customer WHERE a.digest=? AND a.expires>? AND s.expires>? AND s.audience=?`,
       )
       .bind(digest, now(), now(), env.BUDGET_ORIGIN!)
-      .first<Customer>();
+      .first<Customer & { web_pending: number }>();
   const c = await load();
   assert(c, 401, "Sign in again to manage your plan.");
   // A device can read its own membership even outside the billing pilot.
   const storeKitEnabled = subscriptionPilot(env, c.id);
   await rateLimit(db, "storekit:" + c.id, 90, 300);
-  if (await budgetLoginFor(env, c.id, "personal")) {
+  const personal = await budgetLoginFor(env, c.id, "personal");
+  if (personal) {
     const request = z
       .object({ action: z.literal("status") })
       .safeParse(await readJSON(req, 1024));
@@ -42,6 +47,7 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
       sponsored: true,
       billingEnabled: false,
       canManageProfile: storeKitEnabled,
+      canClose: personal.state === "active",
     });
   }
   const input = z
@@ -94,6 +100,20 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     current.complimentary
   );
   const eligible = eligibleForTrial(current);
+  const canBuy =
+    storeKitEnabled &&
+    configured(env) &&
+    !paid &&
+    !included &&
+    !current.checkout_id &&
+    !current.checkout_attempt;
+  // Admin grants have no checkout on the account page. The ordinary
+  // self-service trial does allow paying before its deadline.
+  const webOffer =
+    canBuy &&
+    current.web_pending === 0 &&
+    current.paid_until <= now() &&
+    (trial || !hasAccess(current));
   return accountJson({
     // Older builds use billingEnabled to render the entire offer, including
     // the free trial. Only storeKitEnabled authorizes StoreKit operations.
@@ -117,45 +137,49 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     trialPlan: trial ? current.trial_plan : null,
     eligible,
     canExpand: trial && !paid && current.trial_plan !== "bundle",
-    canBuy:
-      storeKitEnabled &&
-      configured(env) &&
-      !paid &&
-      !included &&
-      !current.checkout_id &&
-      !current.checkout_attempt,
+    canBuy,
+    webBudgetPriceUSD: webOffer ? await webBudgetPriceUSD(env, current) : undefined,
     legacyTrial: current.trial_ends_at > now(),
   });
 }
 
-// Sensitive operations require a freshly authenticated Account session. A
-// household cookie or registered device by itself never grants this authority.
+// AccountSecurity sends one freshly authenticated portal cookie. Never fall
+// back to the sponsor's session if a separate Budget sign-in is no longer valid.
+export async function nativeAccount(req: Request, env: HostedEnv) {
+  const personal = !!readCookie(req, "budget_portal");
+  const cookie = personal ? "budget_portal" : "session";
+  const account = await customer(env, req, cookie);
+  assert(account, 401, "Confirm your identity again.");
+  if (personal) {
+    const login = await budgetLoginFor(env, account.id, "personal");
+    assert(
+      login?.state === "active" &&
+        login.portal_audience === new URL(req.url).origin + "#budget_portal",
+      401,
+      "Confirm your Budget identity again.",
+    );
+  }
+  return { account, personal, cookie };
+}
+
 export async function nativeProfile(req: Request, env: HostedEnv) {
   checkOrigin(req);
-  const personal = await customer(env, req, "budget_portal");
-  const c = personal ?? (await customer(env, req));
-  const session = await hash(
-    readCookie(req, personal ? "budget_portal" : "session"),
-  );
-  assert(
-    c && (await freshSession(env, session)),
-    401,
-    "Confirm your identity again.",
-  );
+  const { account: c, personal, cookie } = await nativeAccount(req, env);
+  const session = await hash(readCookie(req, cookie));
+  assert(await freshSession(env, session), 401, "Confirm your identity again.");
   await rateLimit(env.CONTROL, "native-profile:" + c.id, 60, 300);
   const { action } = z
     .object({ action: z.enum(["profile", "cancel-stripe"]) })
     .parse(await readJSON(req, 1024));
   const pilot = subscriptionPilot(env, c.id);
-  assert(
-    pilot || (!personal && action === "profile"),
-    403,
-    "This action isn’t available for this account.",
-  );
   if (action === "cancel-stripe") {
     assert(
-      !personal &&
-        c.subscription &&
+      pilot && !personal,
+      403,
+      "This action isn’t available for this account.",
+    );
+    assert(
+      c.subscription &&
         c.stripe_customer &&
         c.paid_until > now() &&
         !c.cancel_at,
@@ -191,6 +215,16 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
     assert(end, 409, "Check your updated plan.");
     return accountJson({ end });
   }
+  // A Budget-only identity can always review its own deletion. Keep account
+  // editing, security settings and billing outside this narrow response.
+  if (personal && !pilot) {
+    return accountJson({
+      id: c.id,
+      personal: true,
+      canClose: true,
+      closureOnly: true,
+    });
+  }
   const keys = await env.CONTROL.prepare(
     "SELECT id,label,role FROM login_keys WHERE customer=?",
   )
@@ -215,8 +249,8 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
     email: login?.email ?? c.email,
     backupEmail: c.backup_email,
     backupPhone: c.backup_phone,
-    personal: !!personal,
-    canClose: pilot,
+    personal,
+    canClose: !c.is_admin,
     emailChange: personal
       ? await env.CONTROL.prepare(
           "SELECT new_email,digest FROM suite_budget_email_changes WHERE personal=?",
