@@ -136,6 +136,7 @@ export async function backups(req: Request, path: string, ctx: JobContext) {
       ),
       ctx.db.prepare("DELETE FROM budget_import_batches"),
       ctx.db.prepare("DELETE FROM budget_changes"),
+      ctx.db.prepare("DELETE FROM budget_push_events"),
       ctx.db.prepare("DELETE FROM budget_approvals"),
       ctx.db.prepare("UPDATE budget_generation SET generation=generation+1"),
       ...(input.mode === "replace"

@@ -19,6 +19,7 @@ import { transferScanReady } from "./server/jobs-common";
 import { logoKey } from "../../../packages/shared/logo-key";
 import { walkthrough } from "../../../packages/shared/walkthrough-server";
 import { unsubscribe } from "./server/unsubscribe";
+import { dispatchPush, ledgerPush, pushPreferences, refreshPush } from "./server/push";
 import { preferences, dispatch } from "./server/notify";
 import { invitationActivity, note } from "./server/notification-events";
 import { updateRates } from "./server/rates";
@@ -75,6 +76,7 @@ async function context(
   env: Env,
   h: Access,
   actor: string,
+  device?: string,
 ): Promise<JobContext & ReturnType<typeof storage>> {
   const db = await getDatabase(env, h);
   await verify(db, h.id);
@@ -99,12 +101,12 @@ async function context(
           403,
           "Your access changed.",
         );
-    }),
+    }, ledgerPush(env, h.id, device)),
   };
 }
 async function forgetMember(db: D1Database, person: string) {
   await db.batch(
-    ["budget_notifications", "budget_deliveries", "budget_approvals"].map((t) =>
+    ["budget_push", "budget_notifications", "budget_deliveries", "budget_approvals"].map((t) =>
       db.prepare("DELETE FROM " + t + " WHERE person=?").bind(person),
     ),
   );
@@ -149,6 +151,7 @@ async function removeHousehold(env: Env, h: Access, retry = false) {
     "budget_settings",
     "budget_records",
     "budget_records_v4",
+    "budget_push",
     "budget_notifications",
     "budget_deliveries",
     "budget_events",
@@ -235,6 +238,7 @@ async function route(
     return Response.json({ ok: true });
   }
   check(actor, 401, "Please sign in.");
+  if (path === "/push-token") return refreshPush(req, env, actor);
   if (method === "POST" && path === "/walkthrough") {
     check((await accessList(env, actor.id)).length, 403, "Open a household first.");
     return walkthrough(registry(env), actor.id, "budget", await body(req, 1024));
@@ -253,7 +257,8 @@ async function route(
   const [, id, rest = ""] = parts;
   const [h] = await accessList(env, actor.id, id);
   check(h, 404, "Household unavailable.");
-  const ctx = await context(env, h, actor.id);
+  const ctx = await context(env, h, actor.id, actor.device);
+  if (rest === "/notifications/push") return pushPreferences(req, env, actor, ctx);
   if (method === "POST" && rest === "/merchant-icons") {
     const { names } = z
       .object({ names: z.array(z.string().max(200)).max(80) })
@@ -565,6 +570,9 @@ async function maintainHousehold(env: Env, id: string) {
     await dispatch(env, ctx, current).catch(() =>
       console.error("budget.notifications.failed"),
     );
+    await dispatchPush(env, ctx, current).catch(() =>
+      console.error("budget.push.maintenance.failed"),
+    );
     await scheduleSync(ctx, { bankSync: !h.owner.startsWith("custody:") });
     await fundScheduled(ctx, current);
     await updateRates(ctx, current, true).catch(() =>
@@ -710,6 +718,12 @@ export async function queue(batch: MessageBatch<Message>, env: Env) {
   for (const message of batch.messages) {
     try {
       if ("kind" in message.body) {
+        if (message.body.kind === "push") {
+          const h = await ownerAccess(env, message.body.householdId);
+          if (h) await dispatchPush(env, await context(env, h, h.owner));
+          message.ack();
+          continue;
+        }
         if (message.body.kind === "merchants") {
           const h = await ownerAccess(env, message.body.householdId);
           if (h) await scanBudget(env, await getDatabase(env, h), h.id);

@@ -14,6 +14,7 @@ import { valuation } from "../wealth";
 import type { Action, Category, Data, Transaction } from "../model";
 import { accessList, registry, getDatabase, type Env } from "./access";
 import { check, hash, HttpError } from "./helpers";
+import { ledgerPush } from "./push";
 import { storage } from "./storage";
 import { key, payeeSchema, ruleSchema } from "./ledger";
 import {
@@ -235,7 +236,7 @@ export async function mcp(req: Request, env: Env, prefix: string) {
     db = await getDatabase(env, h),
     store = storage(db, h.id, grant.person, async () => {
       check((await authorize()).role === h.role, 403, "Role changed.");
-    });
+    }, ledgerPush(env, h.id));
   const server = new McpServer({ name: "phooey-budget", version: "1.0.0" });
   function tool<S extends z.ZodRawShape>(
     name: string,

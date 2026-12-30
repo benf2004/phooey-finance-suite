@@ -104,6 +104,7 @@ export function storage(
   household: string,
   actor: string,
   reauthorize?: () => Promise<unknown>,
+  push?: { source: string; enqueue: () => Promise<void> },
 ) {
   async function ready() {
     await verify(db, household);
@@ -408,7 +409,45 @@ export function storage(
         403,
         "Your access changed. Reload Budget.",
       );
-      await db.batch([...batch, ...extra]);
+      const commit = [...batch, ...extra];
+      const pushIndex = commit.length;
+      // One alert per topic and revision, including imports, bank sync and
+      // scheduled postings. Ignore edits to existing transactions and restores.
+      if (push && action !== "restore" && action !== "reset") {
+        const topics: string[] = [];
+        if (
+          changed.some(
+            (r) =>
+              r.collection === "transactions" &&
+              !before.has("transactions:" + r.record_id),
+          )
+        )
+          topics.push("transactions");
+        const plan = new Set(["budgets", "targets", "overrides", "plans"]);
+        if (
+          changed.some((r) => plan.has(r.collection)) ||
+          deleted.some(([collection]) => plan.has(collection)) ||
+          (snap.settings &&
+            JSON.stringify(JSON.parse(snap.settings).schedule) !==
+              JSON.stringify(data.settings.schedule))
+        )
+          topics.push("budget");
+        if (topics.length)
+          commit.push(
+            db
+              .prepare(
+                `INSERT OR IGNORE INTO budget_push_events(device,event,topic)
+           SELECT p.device,'revision:'||?||':'||t.value,t.value FROM budget_push p,json_each(?) t
+           WHERE p.device<>? AND t.value IN (SELECT value FROM json_each(p.topics))`,
+              )
+              .bind(revision, JSON.stringify(topics), push.source),
+          );
+      }
+      const results = await db.batch(commit);
+      if (push && results[pushIndex]?.meta.changes)
+        await push
+          .enqueue()
+          .catch(() => console.error("budget.push.queue.failed"));
     } catch (e) {
       if (staged)
         await db
