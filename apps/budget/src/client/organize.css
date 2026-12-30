@@ -251,28 +251,6 @@
   background: none;
   opacity: 0.35;
 }
-.org-controls [role="switch"] i {
-  background: var(--muted);
-  display: block;
-  border-radius: 22px;
-  width: 34px;
-  height: 20px;
-  padding: 3px;
-}
-.org-controls [role="switch"] i::after {
-  content: "";
-  display: block;
-  background: white;
-  width: 14px;
-  height: 14px;
-  border-radius: 100%;
-}
-.org-controls [aria-checked="true"] i {
-  background: var(--blue);
-}
-.org-controls [aria-checked="true"] i::after {
-  margin-left: auto;
-}
 @container (max-width:730px) {
   .org-rule {
     gap: 3px;

@@ -297,25 +297,25 @@ export function NotificationCenter() {
             here will be sent for this household.
           </p>
         )}
-        <label className="digest-choice">
+        <button
+          type="button"
+          className="digest-choice"
+          role="switch"
+          aria-checked={weekly}
+          aria-label="Weekly digest by email"
+          aria-describedby="digest-description"
+          disabled={disabled(weekly)}
+          onClick={() => void email({ weeklyDigest: !weekly })}
+        >
           <ChartColumn aria-hidden />
-          <span>
-            <strong>Weekly digest</strong>
-            <span id="digest-description">
-              Email me a summary of {data.settings.name} each Monday around 8 AM
-              ({data.settings.timeZone}). Includes amounts and charts for the
-              previous Monday through Sunday, plus current spending limits.
-            </span>
+          <strong>Weekly digest</strong>
+          <i aria-hidden />
+          <span id="digest-description">
+            Get a recap of last week’s income and spending, with charts and your
+            current spending limits. Emailed every Monday around 8 AM
+            ({data.settings.timeZone}).
           </span>
-          <input
-            type="checkbox"
-            aria-label="Weekly digest by email"
-            aria-describedby="digest-description"
-            checked={weekly}
-            disabled={disabled(weekly)}
-            onChange={(e) => void email({ weeklyDigest: e.target.checked })}
-          />
-        </label>
+        </button>
         {error ? (
           <p className="error" role="alert">
             {error} <button onClick={retry}>Reload settings</button>

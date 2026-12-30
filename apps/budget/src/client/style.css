@@ -299,6 +299,40 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
   cursor: pointer;
 }
+[role="switch"] > i {
+  background: var(--muted);
+  display: block;
+  border-radius: 22px;
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+}
+[role="switch"] > i::after {
+  content: "";
+  display: block;
+  background: white;
+  width: 14px;
+  height: 14px;
+  border-radius: 100%;
+}
+[role="switch"][aria-checked="true"] > i {
+  background: var(--blue);
+}
+[role="switch"][aria-checked="true"] > i::after {
+  margin-left: auto;
+}
+@media (forced-colors: active) {
+  [role="switch"] > i {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  [role="switch"][aria-checked="true"] > i {
+    background: Highlight;
+  }
+  [role="switch"] > i::after {
+    background: Canvas;
+  }
+}
 label,
 legend {
   font-weight: 550;
