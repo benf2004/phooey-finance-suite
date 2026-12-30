@@ -75,6 +75,9 @@ export const invoiceInputSchema = z.object({
   status: z.enum(['draft', 'issued']).default('draft'),
 });
 export type InvoiceInput = z.input<typeof invoiceInputSchema>;
+export const createInvoiceInputSchema = invoiceInputSchema.extend({
+  numbering: z.literal('monthly').optional().describe('Only for immediate issuance with an explicit date and no invoice number. Starts at YYYY-MM-01 per business.'),
+});
 export const settingsSchema = z.object({
   business: partySchema.default(emptyParty),
   currency: currencySchema.default('USD'),

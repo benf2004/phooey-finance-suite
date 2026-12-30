@@ -85,6 +85,8 @@ function register(name, url, config) {
   configs.push([name, config]);
 }
 register("portal", m.portalOrigin, structuredClone(base));
+// Retry billing documents independently of the optional merchant collector.
+configs[0][1].triggers.crons.push("4-59/5 * * * *");
 configs[0][1].vars.SUITE_GIFT_CHECKOUT = m.giftCheckout === true ? "true" : "false";
 if (m.melodyClient) {
   if (!m.appOrigin) throw Error("Configure the Finance app domain for Melody.");

@@ -11,6 +11,7 @@ import {
 } from "./account-credentials";
 import { termDate, trialSummary } from "./admin-trials";
 import { canAddBudget, canSwitchTrial, eligibleForTrial } from "./billing";
+import { accountTabs } from "./billing-page";
 import {
   hasAccess,
   hasBudget,
@@ -359,6 +360,7 @@ export async function accountPage(
   return page(
     "Account settings",
     `
+    ${accountTabs("profile")}
     ${readCookie(req, "mobile") && links && hasFinance(c) ? form("/cloud/mobile/authorize", "Open workspace on iPhone") : ""}
     <p id="account-notice" role="status" aria-live="polite"></p>
     <div class="account-grid${!hasAccess(c) || selected === "budget" ? " needs-plan" : ""}">

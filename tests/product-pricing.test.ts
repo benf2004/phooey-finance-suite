@@ -180,6 +180,8 @@ describe("hosted plans", () => {
       expect((await start("plan=" + plan)).status).toBe(303);
       expect(ready).toHaveBeenCalledTimes(budget ? 1 : 0);
       expect(forms).toHaveLength(1);
+      expect(forms[0].get("billing_address_collection")).toBe("required");
+      expect(forms[0].get("customer_update[address]")).toBe("auto");
       expect(forms[0].get("line_items[0][price]")).toBe(price);
       expect(forms[0].get("line_items[0][quantity]")).toBe("1");
       expect(forms[0].has("line_items[1][price]")).toBe(false);

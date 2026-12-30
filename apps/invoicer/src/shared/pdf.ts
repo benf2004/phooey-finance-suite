@@ -20,6 +20,7 @@ export interface PdfResources {
   font: (name: string) => Promise<Uint8Array>;
   logo?: Uint8Array;
   state?: InvoiceState;
+  receipt?: boolean;
   demo?: boolean;
 }
 export async function renderPdf(
@@ -56,6 +57,21 @@ export async function renderPdf(
     }
   }
   const supported = new Set(regular.getCharacterSet());
+  // Stripe can return billing addresses in scripts outside the embedded
+  // fonts. Preserve the entire address rather than printing missing glyphs.
+  const address = doc.billTo.address;
+  if ([...address].some(char => !/[\r\n\t]/.test(char) && !supported.has(char.codePointAt(0)!))) {
+    await pdf.attach(new TextEncoder().encode(address), "billing-address.txt", {
+      mimeType: "text/plain",
+      description: "Full billing address (UTF-8)",
+      creationDate: timestamp,
+      modificationDate: timestamp,
+    });
+    doc = {
+      ...doc,
+      billTo: { ...doc.billTo, address: "See attached billing-address.txt" },
+    };
+  }
   function safe(value: string) {
     const s = value.replace(/\t/g, "    ").replace(/\r/g, "");
     for (const char of s)
@@ -329,15 +345,13 @@ export async function renderPdf(
     [labels.poNumber, doc.poNumber],
   ].filter(([, value]) => value);
   const contentTop = Math.min(height - 87, titleBottom - 12);
+  const highlightedAmount = resources.receipt
+    ? [labels.amountPaid, format(totals.amountPaid)]
+    : [labels.balanceDue, format(totals.balanceDue)];
   let metaRow = 31;
-  for (const [label, value] of [
-    ...metadata,
-    [labels.balanceDue, format(totals.balanceDue)],
-  ]) {
-    const emphasis =
-      metaRow > 0 &&
-      label === labels.balanceDue &&
-      value === format(totals.balanceDue);
+  for (const row of [...metadata, highlightedAmount]) {
+    const [label, value] = row;
+    const emphasis = row === highlightedAmount;
     const font = emphasis ? bold : regular;
     const left = wrapped(label + ":", inner * 0.25, emphasis ? 11 : 9, font);
     const rightRows = wrapped(value, inner * 0.2 - 8, emphasis ? 11 : 9, font);

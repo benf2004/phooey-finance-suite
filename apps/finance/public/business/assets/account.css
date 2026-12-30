@@ -331,6 +331,116 @@
   line-height: 1;
   padding-inline: 8px;
 }
+.account-tabs,
+.payment-pages,
+.payment-documents,
+.payment-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 14px;
+}
+.account-tabs {
+  margin: -12px 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-page :is(.account-tabs, .payment-pages, .payment-documents) a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  background: transparent;
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0;
+  border-radius: 0;
+}
+.settings-page .account-tabs a {
+  padding-inline: 4px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.settings-page .account-tabs a:is([aria-current], :hover) {
+  color: var(--brand);
+  border-bottom-color: currentColor;
+  text-decoration: none;
+}
+.payment-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+}
+.payment-heading {
+  justify-content: space-between;
+}
+.payment-history :is(h2, p, ul, li) {
+  max-width: none;
+  margin: 0;
+}
+.payment-history p.settings-panel {
+  padding: 18px;
+}
+.payment-history ul {
+  list-style: none;
+  padding: 0;
+}
+.payment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(108px, 20%) 248px;
+  gap: 8px 32px;
+}
+.payment-row + .payment-row {
+  border-top: 1px solid var(--line);
+}
+.payment-row time + span::before {
+  content: " · ";
+}
+.payment-amount {
+  text-align: right;
+}
+.payment-documents {
+  justify-content: flex-end;
+}
+.payment-documents:empty {
+  display: none;
+}
+.payment-pages {
+  justify-content: center;
+  color: var(--muted);
+}
+.payment-history a:not(.button):hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+@media (max-width: 800px) {
+  .payment-history .payment-row {
+    grid-template-columns: minmax(0, 1fr) minmax(94px, 30%);
+    align-items: start;
+    gap: 4px 12px;
+  }
+  .payment-documents {
+    grid-column: 1 / -1;
+    gap: 0 16px;
+    justify-content: flex-start;
+  }
+  .payment-documents span {
+    margin-right: auto;
+  }
+  .payment-row time + span {
+    display: block;
+    text-wrap: balance;
+  }
+  .payment-row time + span::before {
+    content: none;
+  }
+  .apple-billing {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
 #social-accounts {
   scroll-margin-top: 20px;
 }

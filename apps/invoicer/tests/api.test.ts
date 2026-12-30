@@ -41,6 +41,91 @@ function fixture(seed = false) {
   return {db,env,request};
 }
 const input = {business:{name:'Studio'},billTo:{name:'Client'},items:[{description:'Design',quantity:'1',rate:'120'}]};
+describe('monthly invoices and receipts', () => {
+  const monthly = { ...input, date: '2026-12-29', status: 'issued', amountPaid: '120.00', numbering: 'monthly' };
+  it('allocates by business and invoice month, including manual numbers, without consuming regular numbers', async () => {
+    const { request, env } = fixture();
+    const business = (await request('/api/v1/businesses', 'POST', { name: 'Another business' })).value;
+    const key = (await request('/api/v1/keys', 'POST', { name: 'Payments', scope: 'write' })).value.key;
+    const issue = (body = monthly) => app.request('/api/v1/invoices', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': 'payment-123' },
+      body: JSON.stringify(body),
+    }, env);
+    const first = await issue();
+    expect(first.status).toBe(201);
+    const invoice = await first.json() as { id: string };
+    expect(invoice).toMatchObject({ number: '2026-12-01', status: 'paid', document: {invoiceNumber: '2026-12-01'} });
+    const replay = await issue();
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual(invoice);
+    expect((await issue({ ...monthly, date: '2027-01-01' })).status).toBe(409);
+    const create = async (data: object, businessId?: string) =>
+      (await request('/api/v1/invoices', 'POST', data, undefined, businessId)).value.number;
+    expect(await create({ ...monthly, invoiceNumber: '' })).toBe('2026-12-02');
+    expect(await create({ ...monthly, date: '2027-01-01' })).toBe('2027-01-01');
+    expect(await create(monthly, business.id)).toBe('2026-12-01');
+    const manual = { ...input, status: 'issued', invoiceNumber: '2026-12-99' };
+    expect(await create(manual)).toBe('2026-12-99');
+    await create({ ...manual, invoiceNumber: '2026-12-999-other' });
+    expect(await create(monthly)).toBe('2026-12-100');
+    expect(await create({ ...input, status: 'issued' })).toBe('INV-0001');
+  });
+  it('rejects conflicting or unsupported numbering requests', async () => {
+    const { request } = fixture();
+    for (const fields of [{date: undefined}, {invoiceNumber: 'A'}, {status: 'draft'}, {numbering: 'unknown'}]) {
+      expect((await request('/api/v1/invoices', 'POST', { ...monthly, ...fields })).status).toBe(422);
+    }
+    expect((await request('/api/v1/render', 'POST', monthly)).status).toBe(422);
+    expect((await request('/api/v1/invoices')).value.total).toBe(0);
+  });
+  it('renders matching paid PDFs from one saved snapshot, scoped to the correct business', async () => {
+    const { request, env } = fixture();
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const invoice = (await request('/api/v1/invoices', 'POST', {
+      ...monthly,
+      branding: {labels: {title: 'INVOICE', item: 'Service'}},
+      customFields: [
+        {label: 'Payment method', value: 'Apple Pay · Visa •••• 4242'},
+        {label: 'Stripe transaction', value: 'ch_example'},
+      ],
+    })).value;
+    const path = '/api/v1/invoices/' + invoice.id;
+    const key = (await request('/api/v1/keys', 'POST', { name: 'PDFs', scope: 'read' })).value.key;
+    for (const [route, title] of [['receipt', 'RECEIPT'], ['pdf', 'INVOICE']]) {
+      const response = await app.request(path + '/' + route, { headers: { Authorization: 'Bearer ' + key } }, env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Disposition')).toContain(title.toLowerCase() + '-2026-12-01.pdf');
+      expect(response.headers.get('Content-Type')).toBe('application/pdf');
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      const task = getDocument({ data: await response.arrayBuffer(), useSystemFonts: true });
+      try {
+        const pdf = await task.promise;
+        const page = await pdf.getPage(1);
+        const content = await page.getTextContent();
+        const text = content.items.map(item => 'str' in item ? item.str : '').join(' ');
+        const summary = text.slice(0, text.indexOf('Payment method:'));
+        expect(summary).toContain(route === 'receipt' ? 'Amount Paid:' : 'Balance Due:');
+        for (const value of [title, '# 2026-12-01', 'PAID', 'Studio', 'Client', 'Service', 'Payment method: Apple Pay · Visa •••• 4242', 'Stripe transaction: ch_example']) {
+          expect(text).toContain(value);
+        }
+      } finally { await task.destroy(); }
+    }
+    expect((await request('/api/v1/invoices')).value.total).toBe(1);
+    expect((await request(path)).value).toEqual(invoice);
+    const other = (await request('/api/v1/businesses', 'POST', {name: 'Other'})).value;
+    expect((await request(path + '/receipt', 'GET', undefined, undefined, other.id)).status).toBe(404);
+    expect((await app.request(path + '/receipt', {}, env)).status).toBe(401);
+    await request(path + '/void', 'POST', { revision: invoice.revision });
+    expect((await request(path + '/receipt')).status).toBe(409);
+  });
+  it('requires a positive payment in full before issuing a receipt', async () => {
+    const { request } = fixture();
+    for (const data of [input, { ...monthly, amountPaid: '60' }, { ...monthly, amountPaid: '0', items: [{description:'Trial', quantity:'1', rate:'0'}] }]) {
+      const invoice = (await request('/api/v1/invoices', 'POST', data)).value;
+      expect((await request('/api/v1/invoices/' + invoice.id + '/receipt')).status).toBe(409);
+    }
+  });
+});
 describe('business isolation and integration keys',()=>{
   it('keeps walkthrough progress across browser sessions and rejects bearer keys and forged writes', async () => {
     const {env, request} = fixture();

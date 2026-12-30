@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PDFDocument } from 'pdf-lib';
-import { AppError, brandingSchema, calculate, defaultSettings, documentSchema, fromMinor, invoiceInputSchema, partySchema, settingsSchema, type Branding, type Invoice, type SettingsRecord, type Totals } from '../shared/model';
+import { AppError, brandingSchema, calculate, createInvoiceInputSchema, defaultSettings, documentSchema, fromMinor, partySchema, settingsSchema, type Branding, type Invoice, type SettingsRecord, type Totals } from '../shared/model';
 import { canonical, sha } from './http';
 
 export interface InvoiceRow { id: string; state: 'draft' | 'issued' | 'void'; number: string | null; document: string; totals: string; amount_paid: number; revision: number; archived_at: string | null; created_at: string; updated_at: string; shared: number }
@@ -36,9 +36,12 @@ export async function validateBranding(db: D1Database, branding: Branding, busin
     await validateImage(bytes);
   }
 }
-type DocumentSource = 'input' | 'snapshot';
-export async function resolveDocument(db: D1Database, value: unknown, businessId = 'default', source: DocumentSource = 'input') {
-  const input = invoiceInputSchema.parse(value);
+type DocumentSource = 'create' | 'snapshot';
+export async function resolveDocument(db: D1Database, value: unknown, businessId = 'default', source: DocumentSource | 'render' = 'render') {
+  const input = createInvoiceInputSchema.parse(value);
+  if (input.numbering === 'monthly' && (source !== 'create' || input.status !== 'issued' || !input.date || input.invoiceNumber)) {
+    throw new AppError(422, 'invalid_numbering', 'Monthly numbering requires a new issued invoice with an explicit date and no invoice number');
+  }
   const { settings } = await getSettings(db, businessId);
   let preset: Branding | undefined;
   const presetId = input.presetId ?? settings.defaultPresetId;
@@ -65,9 +68,9 @@ export async function resolveDocument(db: D1Database, value: unknown, businessId
   const document = documentSchema.parse({ ...input, date: input.date || new Date().toISOString().slice(0, 10), currency: input.currency || settings.currency, locale: input.locale || settings.locale, business: { ...settings.business, ...input.business }, billTo: { ...customer, ...input.billTo }, branding });
   let totals: Totals;
   try { totals = calculate(document); } catch (e) { throw new AppError(422, 'invalid_amount', (e as Error).message); }
-  return { document, totals, status: input.status };
+  return { document, totals, status: input.status, numbering: input.numbering };
 }
-export async function createInvoice(db: D1Database, value: unknown, key?: string, businessId = 'default', source: DocumentSource = 'input') {
+export async function createInvoice(db: D1Database, value: unknown, key?: string, businessId = 'default', source: DocumentSource = 'create') {
   if (key !== undefined && (key.length < 1 || key.length > 200 || !/^[\x21-\x7e]+$/.test(key))) throw new AppError(400, 'invalid_idempotency_key', 'Idempotency-Key must contain 1–200 printable ASCII characters');
   const hash = await sha(canonical(value));
   async function replay() {
@@ -78,11 +81,23 @@ export async function createInvoice(db: D1Database, value: unknown, key?: string
     return { invoice: await getInvoice(db, row.invoice_id, businessId), replayed: true };
   }
   const prior = await replay(); if (prior) return prior;
-  const { document, totals, status } = await resolveDocument(db, value, businessId, source);
+  const { document, totals, status, numbering } = await resolveDocument(db, value, businessId, source);
   if (status === 'issued' && (!document.business.name || !document.billTo.name)) throw new AppError(422, 'missing_party', 'Business and customer names are required to issue an invoice');
   const id = crypto.randomUUID();
   const statements = [db.prepare('INSERT INTO invoices (id, business_id, document, totals, amount_paid) VALUES (?, ?, ?, ?, ?)').bind(id, businessId, JSON.stringify(document), JSON.stringify(totals), totals.amountPaid)];
-  if (status === 'issued') statements.push(db.prepare("UPDATE invoices SET state = 'issued' WHERE id = ?").bind(id));
+  if (numbering === 'monthly') {
+    // Allocate inside the issuance batch. The issue trigger treats the resulting
+    // number as explicit, leaving the business's regular counter untouched.
+    const prefix = document.date.slice(0, 7) + '-';
+    statements.push(db.prepare(`
+      UPDATE invoices SET state = 'issued',
+        document = json_set(document, '$.invoiceNumber', ? || printf('%02d', (
+          SELECT COALESCE(MAX(CAST(substr(number, 9) AS INTEGER)), 0) + 1 FROM invoices
+          WHERE business_id = ? AND number GLOB ? AND substr(number, 9) NOT GLOB '*[^0-9]*'
+        )))
+      WHERE id = ? AND business_id = ?
+    `).bind(prefix, businessId, prefix + '[0-9][0-9]*', id, businessId));
+  } else if (status === 'issued') statements.push(db.prepare("UPDATE invoices SET state = 'issued' WHERE id = ?").bind(id));
   if (key) statements.push(db.prepare('INSERT INTO idempotency (key, business_id, request_hash, invoice_id, created_at) VALUES (?, ?, ?, ?, ?)').bind(key, businessId, hash, id, Date.now()));
   try { await db.batch(statements); }
   catch (e) { const retry = await replay(); if (retry) return retry; if (String(e).includes('UNIQUE')) throw new AppError(409, 'number_conflict', 'Invoice number already exists; choose another number or update the numbering counter'); throw e; }

@@ -16,7 +16,7 @@ The instructions below deploy Invoicer independently. See the [repository quick 
 - Draft → issued → paid/void, manual cumulative payments, duplication, archiving and restoration. Issued details are immutable snapshots.
 - Bearer-authenticated REST API with OpenAPI 3.1, creation idempotency, revision checks and an entirely stateless PDF endpoint.
 
-Payment processing, email delivery, reminders, receipt documents, freeform layout design and multiple user accounts are outside this version. Manual payment recording, multiple businesses and MCP are included. Finance provides bookkeeping and accounting reports in the combined deployment.
+The REST API can generate a matching receipt for a fully paid invoice. Payment processing, email delivery, reminders, freeform layout design and multiple user accounts are outside this version. Manual payment recording, multiple businesses and MCP are included. Finance provides bookkeeping and accounting reports in the combined deployment.
 
 ## Local development
 
@@ -230,6 +230,7 @@ print(invoice["id"], invoice["revision"])
 | `GET/POST /invoices` | List/create invoices. |
 | `GET/PUT /invoices/{id}` | Read/replace an active draft. |
 | `GET /invoices/{id}/pdf` | Download the current PDF. |
+| `GET /invoices/{id}/receipt` | Download a matching receipt PDF for a fully paid, positive-value invoice. |
 | `POST /invoices/{id}/issue` | Freeze and number a draft. |
 | `POST /invoices/{id}/duplicate` | Create an unpaid, unnumbered draft from a snapshot. |
 | `POST /invoices/{id}/payment` | Set cumulative `amountPaid`, not an incremental payment. |
@@ -245,6 +246,30 @@ All paths in the table are relative to `/api/v1`. Updates and lifecycle actions 
 Lists accept `page` and `limit` (up to 100). Invoices also accept `q`, `status=all|draft|issued|paid|void|overdue`, and `archived=true`. Errors have `{ "error": { "code", "message", "details"? } }`; stale revisions and reused invoice numbers return 409.
 
 Creation idempotency keys are kept in D1. Identical retries return the same invoice (200 and `Idempotency-Replayed: true`); changed input with the same key returns 409. Choose a new key for each intended invoice.
+
+### Monthly numbers and receipts
+
+To issue an invoice for an existing payment, send a request like this to `POST /api/v1/invoices` with a unique `Idempotency-Key` for the payment.
+
+```json
+{
+  "status": "issued",
+  "numbering": "monthly",
+  "date": "2026-12-29",
+  "billTo": { "name": "Example customer" },
+  "currency": "USD",
+  "items": [{ "description": "Subscription", "quantity": "1", "rate": "12.00" }],
+  "amountPaid": "12.00",
+  "customFields": [
+    { "label": "Payment method", "value": "Visa ending in 4242" },
+    { "label": "Stripe transaction", "value": "ch_example" }
+  ]
+}
+```
+
+Monthly numbering requires an explicit invoice date, immediate issuance and a blank or omitted `invoiceNumber`. Each business starts at `YYYY-MM-01` and advances past existing numbers in that month, including archived and void invoices. The ordinary numbering counter stays unchanged.
+
+Use the returned `id` for both PDF endpoints. A receipt uses the invoice's saved branding, number and custom fields without creating another invoice or recording a second payment. Use only masked payment details. Drafts, void invoices and invoices without a positive payment covering the full total return HTTP 409 for receipt requests.
 
 ### Defaults, branding and snapshots
 

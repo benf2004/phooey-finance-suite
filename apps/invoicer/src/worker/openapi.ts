@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { brandingSchema, documentSchema, invoiceInputSchema, partySchema, settingsSchema } from '../shared/model';
+import { brandingSchema, createInvoiceInputSchema, documentSchema, invoiceInputSchema, partySchema, settingsSchema } from '../shared/model';
 const schema = (s: z.ZodType) => z.toJSONSchema(s, { target: 'draft-2020-12', io: 'input' });
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const json = (s: object) => ({ 'application/json': { schema: s } });
@@ -20,10 +20,11 @@ const paths: Record<string, object> = {
   '/render': { post: operation('Render without persistence or automatic numbering', ref('InvoiceInput'), pdf) },
   '/invoices': {
     get: { ...operation('List invoices', undefined, list('Invoice')), parameters: [...paging, { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 } }, { name: 'status', in: 'query', schema: { type: 'string', enum: ['all', 'draft', 'issued', 'paid', 'void', 'overdue'] } }, { name: 'archived', in: 'query', schema: { type: 'boolean', default: false } }] },
-    post: { ...operation('Create draft or issue immediately', ref('InvoiceInput'), itemResponse, '201'), parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 }, description: 'Retries with identical input replay the existing invoice (200). Different input returns 409. Keys are retained until manually removed.' }] },
+    post: { ...operation('Create draft or issue immediately', ref('CreateInvoiceInput'), itemResponse, '201'), parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 }, description: 'Retries with identical input replay the existing invoice (200). Different input returns 409. Keys are retained until manually removed.' }] },
   },
   '/invoices/{id}': { parameters: [id], get: operation('Read an invoice'), put: operation('Replace a draft with revision check', { allOf: [ref('InvoiceInput'), ref('Revision')] }) },
   '/invoices/{id}/pdf': { parameters: [id], get: operation('Download invoice PDF', undefined, pdf) },
+  '/invoices/{id}/receipt': { parameters: [id], get: operation('Download a receipt PDF for a fully paid, positive-value invoice', undefined, pdf) },
   '/invoices/{id}/payment': { parameters: [id], post: operation('Set the cumulative amount paid', { allOf: [ref('Revision'), { type: 'object', required: ['amountPaid'], properties: { amountPaid: { type: 'string', pattern: '^\\d{1,12}(\\.\\d{1,6})?$' } } }] }) },
   '/settings': { get: operation('Read business defaults and numbering', undefined, { description: 'Settings and revision', content: json(ref('SettingsRecord')) }), put: operation('Replace settings; counter never moves backward', ref('SettingsRecord'), { description: 'Updated settings and revision', content: json(ref('SettingsRecord')) }) },
   '/customers': { get: { ...operation('List active customers', undefined, list('Customer')), parameters: paging }, post: operation('Create a customer', { type: 'object', required: ['party'], properties: { party: ref('Party') } }, { description: 'Created customer', content: json(ref('Customer')) }, '201') },
@@ -39,7 +40,7 @@ export const openapi = {
   components: {
     securitySchemes: { apiKey: { type: 'http', scheme: 'bearer', description: 'A business API key created in API & MCP. The self-hosted ADMIN_KEY also supports owner operations. Dashboard cookies are an alternative with same-origin CSRF protection.' } },
     schemas: {
-      InvoiceInput: schema(invoiceInputSchema), InvoiceDocument: schema(documentSchema), Branding: schema(brandingSchema), Party: schema(partySchema), Revision: revision,
+      CreateInvoiceInput: schema(createInvoiceInputSchema), InvoiceInput: schema(invoiceInputSchema), InvoiceDocument: schema(documentSchema), Branding: schema(brandingSchema), Party: schema(partySchema), Revision: revision,
       SettingsRecord: { type: 'object', required: ['settings', 'revision'], properties: { settings: schema(settingsSchema), revision: { type: 'integer', minimum: 1 } } },
       Error: { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: {} } } } },
       Totals: { type: 'object', description: 'Amounts in currency minor units', required: ['lines', 'subtotal', 'discount', 'tax', 'shipping', 'total', 'amountPaid', 'balanceDue'], properties: Object.fromEntries(['lines', 'subtotal', 'discount', 'tax', 'shipping', 'total', 'amountPaid', 'balanceDue'].map(k => [k, k === 'lines' ? { type: 'array', items: { type: 'integer' } } : { type: 'integer' }])) },

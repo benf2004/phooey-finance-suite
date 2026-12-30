@@ -69,6 +69,8 @@ import { existingSignup, isExistingSignup, signupContinuation, signupProduct } f
 import { continueSignup, retryPersonalSignup } from "./signup-activation";
 import { addBudget, checkout, billingPortal, webhook, refreshCheckout, refreshHeldCheckouts, switchTrial } from "./billing";
 import { accountPage, accountUpdate, saveHostedName } from "./account";
+import { billingHistory, billingPath } from "./billing-history";
+import { billingCron, runBillingPayments } from "./billing-payments";
 import { finishSignup, signupBody } from "./signup";
 import { readAccountPreferences } from "../../finance/src/server/preferences";
 import { operationalAlert } from "./operations";
@@ -375,7 +377,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     return closurePage(req,env,account,ctx,true,!!personal);
   }
   if (isPortal && p === "/cloud/webhook" && req.method === "POST")
-    return webhook(env, req);
+    return webhook(env, req, source => ctx.waitUntil(runBillingPayments(env, source)));
   if (p === "/sheets" || p.startsWith("/addon/") || p.startsWith("/cloud/sheets/") || p === "/cloud/google/callback")
     return jsonError("This endpoint is no longer available.", 410);
   if (isPortal && p === "/cloud/social/apple/callback" && req.method === "POST")
@@ -486,7 +488,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
       }
       if (read && p === "/cloud/signup" && !url.search && env.BUDGET_ORIGIN)
         return redirect(productSignup("finance", portal(env)));
-      if (read && (p === "/cloud/signup" || p === "/cloud/account" || p === "/cloud/security" || p === "/admin"))
+      if (read && (p === "/cloud/signup" || p === "/cloud/account" || p === billingPath || p === "/cloud/security" || p === "/admin"))
         return redirect(portal(env) + p + url.search);
       // Existing isolated workspaces (including the reviewer) still begin at
       // the former Finance portal. Preserve their browser-bound handoff, not
@@ -614,6 +616,10 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
     if (p.startsWith("/assets/")) return env.ASSETS.fetch(req);
     if (!p.startsWith("/cloud/"))
       return new Response("Not found", { status: 404 });
+    if (isApp && (p === billingPath || p.startsWith(billingPath + "/"))) {
+      if (!c) return redirect("/cloud/start?next=" + encodeURIComponent(billingPath));
+      return billingHistory(req, env, c);
+    }
     if (p.startsWith("/cloud/account/")) {
       if (!c) return jsonError("Your session expired. Refresh to sign in again.", 401);
       return accountUpdate(req, env, c);
@@ -885,6 +891,7 @@ export default {
   async scheduled(event: ScheduledController, env: HostedEnv) {
     if(env.PHOOEY_MAINTENANCE==="true")return;
     if (!env.WORKSPACE_ID) {
+      if (event.cron === billingCron) return runBillingPayments(env);
       if (event.cron === trialUpgradeCron) {
         await runTrialUpgrades(env);
         return;

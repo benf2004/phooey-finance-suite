@@ -89,6 +89,7 @@ async function buy(env: HostedEnv, c: Customer): Promise<Response> {
     {
       mode: "payment",
       "payment_method_types[0]": "card",
+      billing_address_collection: "required",
       "automatic_tax[enabled]":
         env.STRIPE_AUTOMATIC_TAX === "true" ? "true" : "false",
       "metadata[suite_gift]": gift.id,

@@ -412,9 +412,8 @@ export async function checkout(
       "payment_method_types[0]": "card",
       "automatic_tax[enabled]":
         env.STRIPE_AUTOMATIC_TAX === "true" ? "true" : "false",
-      ...(env.STRIPE_AUTOMATIC_TAX === "true"
-        ? { "customer_update[address]": "auto" }
-        : {}),
+      billing_address_collection: "required",
+      "customer_update[address]": "auto",
       customer: c.stripe_customer!,
       "metadata[price]": priceId,
       "metadata[plan]": plan,
@@ -545,13 +544,52 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
   } else {
     assert(await update.first(), 503, "Concurrent billing update. Retry.");
   }
-  if (active)
+  if (active) {
+    await queuePaidInvoice(env, invoice, customer.stripe_customer);
     await env.CONTROL.prepare(
       "INSERT OR IGNORE INTO milestones(customer,event,day) VALUES(?,'paid',date('now'))",
     )
       .bind(customer.id)
       .run();
+  }
 }
+
+// Capture the exact invoice from invoice.paid, including a late renewal
+// that is no longer the subscription's latest invoice. Current subscription
+// reconciliation also queues its latest charge to recover missed notices.
+async function queuePaidInvoice(
+  env: HostedEnv,
+  invoice: {
+    id?: string;
+    customer?: string;
+    status?: string;
+    amount_paid?: number;
+    paid_out_of_band?: boolean;
+  },
+  customer: string | null | undefined = invoice.customer,
+) {
+  if (
+    !customer ||
+    !invoice?.id ||
+    !/^in_[a-zA-Z0-9_]+$/.test(invoice.id) ||
+    invoice.status !== "paid" ||
+    !invoice.amount_paid ||
+    invoice.amount_paid <= 0 ||
+    invoice.paid_out_of_band ||
+    invoice.customer !== customer
+  )
+    return;
+  await env.CONTROL.prepare(
+    `INSERT INTO billing_payments(customer,source)
+     SELECT id,? FROM customers WHERE stripe_customer=?
+       AND NOT EXISTS(SELECT 1 FROM suite_closures WHERE customer=customers.id)
+     ON CONFLICT(source) DO NOTHING`,
+  )
+    .bind(invoice.id, customer)
+    .run();
+  return invoice.id;
+}
+
 async function releaseExpiredCheckout(
   env: HostedEnv,
   session: string,
@@ -570,7 +608,11 @@ async function releaseExpiredCheckout(
   ]);
 }
 
-export async function webhook(env: HostedEnv, request: Request) {
+export async function webhook(
+  env: HostedEnv,
+  request: Request,
+  processPayment: (source: string) => void,
+) {
   assert(
     env.STRIPE_WEBHOOK_SECRET,
     503,
@@ -618,6 +660,8 @@ export async function webhook(env: HostedEnv, request: Request) {
     event.data.object.metadata?.suite_gift
   ) {
     await reconcileGift(env, event.data.object.id);
+    if (event.type !== "checkout.session.expired")
+      processPayment(event.data.object.id);
   }
   if (
     event.type === "checkout.session.expired" &&
@@ -634,10 +678,41 @@ export async function webhook(env: HostedEnv, request: Request) {
       "checkout.session.completed",
       "invoice.paid",
       "invoice.payment_failed",
-    ].includes(event.type) &&
-    event.data.object.subscription
-  )
-    await reconcile(env, event.data.object.subscription);
+    ].includes(event.type)
+  ) {
+    const object = event.data.object;
+    const subscription =
+      object.subscription ?? object.parent?.subscription_details?.subscription;
+    if (typeof subscription === "string" && subscription) {
+      await reconcile(env, subscription);
+      if (event.type === "invoice.paid") {
+        const source = await queuePaidInvoice(env, object);
+        if (source) processPayment(source);
+      }
+    }
+  }
+  if (event.type === "charge.refunded") {
+    const { id, amount_refunded, customer, payment_intent } = event.data.object;
+    if (
+      typeof id === "string" &&
+      Number.isSafeInteger(amount_refunded) &&
+      amount_refunded > 0
+    ) {
+      await env.CONTROL.batch([
+        env.CONTROL.prepare(
+          "UPDATE billing_payments SET refunded=MAX(refunded,?),request=NULL WHERE reference=? AND amount>=?",
+        ).bind(amount_refunded, id, amount_refunded),
+        // If Stripe refunded a charge while its lookup was in flight, fence
+        // that lookup and fetch the current charge before issuing anything.
+        env.CONTROL.prepare(
+          `UPDATE billing_payments SET attempts=attempts+1,retry_after=0
+           WHERE paid_at IS NULL AND attempts>0 AND (
+             customer=(SELECT id FROM customers WHERE stripe_customer=?) OR
+             source=(SELECT checkout FROM suite_gifts WHERE payment=?))`,
+        ).bind(customer ?? null, payment_intent ?? null),
+      ]);
+    }
+  }
   return Response.json({ received: true });
 }
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { sqlite } from "./fixtures/hosted";
+import { billingCron } from "../apps/account/src/billing-payments";
 import { trialUpgradeCron } from "../apps/account/src/trial-upgrades";
 
 it("generates one private Budget service, verifies distinct DBs, and leaves existing registries intact", () => {
@@ -63,6 +64,8 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
     });
     expect(budget.workers_dev).toBe(false);
     expect(budget.routes).toBeUndefined();
+    expect(portal.triggers.crons).toContain(billingCron);
+    expect(file("west").triggers.crons).not.toContain(billingCron);
     expect(portal.triggers.crons).toContain(trialUpgradeCron);
     expect(budget.triggers.crons).not.toContain(trialUpgradeCron);
     expect(file("west").triggers.crons).not.toContain(trialUpgradeCron);

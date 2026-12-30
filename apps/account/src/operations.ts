@@ -10,6 +10,7 @@ export async function operationalAlert(
     | "workspace_capacity"
     | "budget_capacity"
     | "budget_storage_failed"
+    | "billing_documents_failed"
     | "billing_webhook_failed",
 ) {
   const slot = env.WORKSPACE_ID ?? "portal";

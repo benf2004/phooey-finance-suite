@@ -193,6 +193,8 @@ describe("Hosted suite account", () => {
       if (url.endsWith("/checkout/sessions")) {
         const fields = new URLSearchParams(init.body as URLSearchParams);
         expect(fields.get("mode")).toBe("payment");
+        expect(fields.get("billing_address_collection")).toBe("required");
+        expect(fields.has("customer_update[address]")).toBe(false);
         session.metadata.suite_gift = fields.get("metadata[suite_gift]")!;
         return Response.json({
           id: "cs_gift",

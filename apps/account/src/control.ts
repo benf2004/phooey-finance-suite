@@ -38,6 +38,7 @@ export type HostedEnv = AppEnv & {
   INVOICER_ORIGIN?: string;
   INVOICER_MARKETING_ORIGIN?: string;
   INVOICER_KEY?: string;
+  BILLING_INVOICER_KEY?: string;
   GOOGLE_LOGIN_CLIENT?: string;
   GOOGLE_LOGIN_SECRET?: string;
   APPLE_LOGIN_CLIENT?: string;
@@ -156,6 +157,7 @@ export const setupReturnDestination = (value?: string) =>
   value === "/cloud/signup/budget-invite/manage" ||
   value === budgetEmailPath ||
   value === "/cloud/account" ||
+  value === "/cloud/account/billing" ||
   value === "/cloud/account?plan=finance" ||
   value === "/cloud/account?plan=budget" ||
   value === "/cloud/account?plan=bundle" ||

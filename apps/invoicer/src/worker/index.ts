@@ -143,6 +143,8 @@ app.get('/api/v1/docs', c => c.html(`<!doctype html>
     <h2>Save an invoice</h2>
     <p>Send the same data to <code>POST /api/v1/invoices</code> to save a draft. Add <code>"status":"issued"</code> to issue immediately. Issuing requires a business name and a customer name. Defaults come from business settings and the default preset.</p>
     <p>Set a unique <code>INVOICER_IDEMPOTENCY_KEY</code> for each invoice. If you retry, keep the key and payload the same. The example sends the key in the <code>Idempotency-Key</code> header.</p>
+    <p>For monthly numbers such as <code>2026-12-01</code>, issue immediately with <code>"numbering":"monthly"</code> and a <code>date</code>. Leave <code>invoiceNumber</code> blank. Each business starts a new sequence every month.</p>
+    <p>Download the invoice at <code>GET /api/v1/invoices/{id}/pdf</code>. After full payment, <code>GET /api/v1/invoices/{id}/receipt</code> produces a PDF with the same number and branding. Include a masked payment method and transaction reference in <code>customFields</code> when creating the invoice to show them on both documents.</p>
     ${apiExamplesHtml('save')}
     <h2>Update an invoice</h2>
     <p>Include the record’s <code>revision</code> in updates and invoice actions. A stale revision returns 409. Edit invoice details while the invoice is a draft. Issued invoices allow payments, voiding, archiving and restoration.</p>
@@ -238,6 +240,13 @@ app.get('/api/v1/invoices', async c => {
 app.get('/api/v1/invoices/:id', async c => c.json(await getInvoice(c.env.DB, c.req.param('id'), c.get('businessId'))));
 app.put('/api/v1/invoices/:id', async c => c.json(await updateDraft(c.env.DB, c.req.param('id'), await jsonBody(c.req.raw), c.get('businessId'))));
 app.get('/api/v1/invoices/:id/pdf', async c => { const invoice = await getInvoice(c.env.DB, c.req.param('id'), c.get('businessId')); return pdfResponse(c.env, invoice.document, invoice.status); });
+app.get('/api/v1/invoices/:id/receipt', async c => {
+  const invoice = await getInvoice(c.env.DB, c.req.param('id'), c.get('businessId'));
+  if (invoice.status !== 'paid' || !invoice.totals.amountPaid) {
+    throw new AppError(409, 'payment_required', 'Receipts require a payment that covers the full invoice');
+  }
+  return pdfResponse(c.env, invoice.document, invoice.status, 'receipt');
+});
 app.post('/api/v1/invoices/:id/:action', async c => {
   const id = c.req.param('id'); const action = c.req.param('action'); const body = await jsonBody(c.req.raw); const { revision } = revisionSchema.parse(body);
   const current = await getInvoice(c.env.DB, id, c.get('businessId'));
@@ -315,13 +324,18 @@ function pagination(query: Record<string, string>) {
   const { page, limit } = z.object({ page: z.coerce.number().int().min(1).max(1000000).default(1), limit: z.coerce.number().int().min(1).max(100).default(25) }).parse(query);
   return { page, limit, offset: (page - 1) * limit };
 }
-async function pdfResponse(env: Env, document: InvoiceDocument, state?: 'draft' | 'issued' | 'paid' | 'void', inline = false) {
+async function pdfResponse(env: Env, document: InvoiceDocument, state?: 'draft' | 'issued' | 'paid' | 'void', kind: 'invoice' | 'receipt' = 'invoice') {
+  if (kind === 'receipt') {
+    const { branding } = document;
+    const title = branding.labels.title === 'Invoice' ? 'Receipt' : 'RECEIPT';
+    document = { ...document, branding: { ...branding, labels: { ...branding.labels, title } } };
+  }
   let logo: Uint8Array | undefined;
   if (document.branding.logoAssetId) { const asset = await env.DB.prepare('SELECT bytes FROM assets WHERE id = ?').bind(document.branding.logoAssetId).first<{ bytes: ArrayBuffer }>(); if (asset) logo = new Uint8Array(asset.bytes); }
   const started = performance.now();
   let bytes: Uint8Array;
   try {
-    bytes = await renderPdf(document, { state, logo, font: async name => {
+    bytes = await renderPdf(document, { state, receipt: kind === 'receipt', logo, font: async name => {
       const response = await env.ASSETS.fetch(new Request(`https://assets.local/fonts/${name}`));
       if (!response.ok || response.headers.get('content-type')?.includes('text/html')) throw new AppError(503, 'missing_fonts', 'PDF fonts are missing; rebuild the static assets');
       return new Uint8Array(await response.arrayBuffer());
@@ -329,6 +343,6 @@ async function pdfResponse(env: Env, document: InvoiceDocument, state?: 'draft' 
   } catch (e) { if (e instanceof AppError) throw e; throw new AppError(422, 'pdf_render', (e as Error).message); }
   // workerd's performance clock excludes blocked I/O; production invocations expose CPU time in Workers observability.
   const measured = performance.now() - started;
-  return new Response(Uint8Array.from(bytes).buffer, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="invoice-${document.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80) || 'preview'}.pdf"`, 'Cache-Control': 'no-store', 'Server-Timing': `pdf;dur=${measured.toFixed(1)}`, 'X-PDF-Render-Ms': measured.toFixed(1) } });
+  return new Response(Uint8Array.from(bytes).buffer, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${kind}-${document.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80) || 'preview'}.pdf"`, 'Cache-Control': 'no-store', 'Server-Timing': `pdf;dur=${measured.toFixed(1)}`, 'X-PDF-Render-Ms': measured.toFixed(1) } });
 }
 export default app;

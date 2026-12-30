@@ -143,7 +143,29 @@ For deprecated single-user Finance deployments, set ADMIN_KEY to a random secret
 
 The iPhone target is apps/finance/ios/PhooeyFinance.xcodeproj. Its system-browser sign-in uses a one-use code bound to the app's verifier and the subscriber's workspace. Choose an Apple development team and provision the bundle identifier before archiving. The app has no App Store listing until it is signed, submitted and released.
 
-Point the Stripe webhook at `https://finance.phooey.foo/cloud/webhook` for checkout.session.completed, checkout.session.expired, customer.subscription.created/updated/deleted, invoice.paid, and invoice.payment_failed. Use a separate signing secret per environment. Handlers verify the signed body and read the current subscription at Stripe. Repeated and out-of-order deliveries can be retried safely. Monitor failed webhook deliveries in Stripe.
+Point the Stripe webhook at `https://finance.phooey.foo/cloud/webhook` for checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, customer.subscription.created/updated/deleted, invoice.paid, invoice.payment_failed and charge.refunded. Use a separate signing secret per environment. Handlers verify the signed body and read the current subscription at Stripe. Repeated and out-of-order deliveries can be retried safely. Monitor failed webhook deliveries in Stripe.
+
+## Account billing documents
+
+Account → Billing lists verified Stripe payments for the signed-in payer, including gift purchases by that account. For [App Store subscriptions](https://support.apple.com/en-us/118212), Apple provides purchase history and receipts. A wallet payment such as Apple Pay processed by Stripe still receives Phooey documents.
+
+During an authorized hosted release, use the existing resource manifest and targets.
+
+1. Apply CONTROL migrations through `0037_billing_payments.sql`. Regenerate the portal config to include the billing retry schedule. Use the existing Stripe webhook URL with the events above. The portal needs Stripe read access to invoices with expanded charges, subscriptions and Checkout sessions with expanded payment intents.
+2. Deploy the updated Invoicer service for the selling business **before** enabling the portal integration. Earlier versions ignore monthly numbering. Verify the business name, contact details and default branding in Invoicer. Create a dedicated **Read and write** key for that business in **API & MCP**.
+3. Deploy the updated gateway. Store the business key as `BILLING_INVOICER_KEY` only on the portal Worker. Keep the per-workspace `INVOICER_KEY` unchanged. Use [Cloudflare's secret prompt](https://developers.cloudflare.com/workers/configuration/secrets/) with the verified portal config. The following command deploys a new Worker version immediately.
+
+```sh
+npx wrangler secret put BILLING_INVOICER_KEY --config .private/launch/portal.json
+```
+
+The portal routes the key through the existing hosted Invoicer API. Keep it out of client settings, source files, chat, manifests and logs. Rotate it within the same business so the original documents and idempotency records stay accessible.
+
+New Checkout sessions request the full billing address and subscriptions save it on the Stripe customer for renewals. The document uses the finalized invoice or Checkout billing address, falling back to the charge's billing details when more complete. When Stripe has only a partial address, the available fields are used. The invoice snapshots the phooey! wordmark and the seller's business details. If the bundled PDF font lacks a character in the billing address, the PDF includes the complete address as a UTF-8 text attachment.
+
+A positive payment creates one paid invoice using the UTC payment date. The receipt renders from the same record. The monthly sequence starts at `YYYY-MM-01` and advances past previous numbers for that business. Free trials and zero-dollar invoices produce no documents. The [charge.refunded event](https://docs.stripe.com/api/events/types#event_types-charge.refunded) updates the displayed refund amount and hides the paid downloads. Handle any necessary adjustments in the seller's books separately.
+
+The portal checks pending records every five minutes and backs off to hourly retries after repeated failures. Confirmed payments remain visible while the key is missing. Investigate `billing_documents_failed` alerts by checking Stripe, business settings, key scope and service availability. Retry using the original payment record. Its saved request stays unchanged until issuance and is then cleared. Closing an account removes the customer's history links while the seller retains its issued invoices.
 
 ## Trial signup and recovery
 
