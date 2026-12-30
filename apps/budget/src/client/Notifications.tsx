@@ -312,8 +312,8 @@ export function NotificationCenter() {
           <i aria-hidden />
           <span id="digest-description">
             Get a recap of last week’s income and spending, with charts and your
-            current spending limits. Emailed every Monday around 8 AM
-            ({data.settings.timeZone}).
+            current spending limits. Emailed every Monday around 8 AM (
+            {data.settings.timeZone}).
           </span>
         </button>
         {error ? (
