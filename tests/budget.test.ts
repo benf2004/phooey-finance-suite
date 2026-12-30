@@ -1,5 +1,5 @@
 import { budgetDevice } from "./fixtures/budget-device";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sqlite, fixture, app } from "./fixtures/hosted";
 import {
   challenge,
@@ -456,16 +456,21 @@ describe("Budget product boundaries", () => {
         })
       ).status,
     ).toBe(403);
-    expect(
-      (
-        await request(origin + "/auth/login", {
-          method: "POST",
-          headers: { Origin: app },
-          body: "invite=" + "a".repeat(64),
-        })
-      ).status,
-    ).toBe(403);
   });
+
+  it("rejects missing, opaque and cross-origin invitation submissions", async () => {
+    const { request } = hosting();
+    for (const source of [undefined, "null", app]) {
+      const rejected = await request(origin + "/auth/login", {
+        method: "POST",
+        headers: source ? { Origin: source } : {},
+        body: new URLSearchParams({ invite: "a".repeat(64) }),
+      });
+      expect(rejected.status).toBe(403);
+      expect(rejected.headers.has("Set-Cookie")).toBe(false);
+    }
+  });
+
   it("probes an isolated binding, rejects missing secrets and prevents races for the last complete slot", async () => {
     const { env, budget, db } = hosting();
     budget.FILES = {} as R2Bucket;
@@ -498,6 +503,149 @@ describe("Budget product boundaries", () => {
     );
     expect((await reserve(env, winner)).id).toBe("last");
   });
+  it("catches a .con typo before creating a recipient-bound household invitation", async () => {
+    const { call, cookie } = hosting();
+    const owner = await cookie("owner");
+    await call(owner, "/session");
+    const path = "/households/one/invitations";
+    const response = await call(owner, path, {
+      email: "guest+b2@example.CON",
+      role: "viewer",
+      send: true,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining(".com"),
+    });
+    expect(await (await call(owner, path)).json()).toEqual([]);
+  });
+
+  it("emails the exact household link and keeps it usable if the provider redirects", async () => {
+    const { call, cookie, budget } = hosting();
+    const owner = await cookie("owner");
+    await call(owner, "/session");
+    budget.RESEND_API_KEY = "test-key";
+    budget.RESEND_SENDER_ADDRESS = "noreply@example.test";
+    const mail = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ id: "test" }))
+      .mockResolvedValue(Response.redirect("https://elsewhere.example.test"));
+    try {
+      const invite = async (email: string) =>
+        (
+          await call(owner, "/households/one/invitations", {
+            email,
+            role: "viewer",
+            send: true,
+          })
+        ).json<{ url: string; delivery: string }>();
+      const sent = await invite("Guest+B2@example.test");
+      expect(sent.delivery).toBe("sent");
+      expect(sent.url).toMatch(
+        /^https:\/\/budget\.example\.test\/#invite=[a-f0-9]{64}$/,
+      );
+      const [endpoint, options] = mail.mock.calls[0];
+      expect(endpoint).toBe("https://api.resend.com/emails");
+      expect(options).toMatchObject({ method: "POST", redirect: "manual" });
+      expect(JSON.parse(String(options?.body))).toMatchObject({
+        to: ["guest+b2@example.test"],
+        text: expect.stringContaining(sent.url),
+      });
+      const fallback = await invite("guest@example.test");
+      expect(fallback.delivery).toBe("failed");
+      expect(mail).toHaveBeenCalledTimes(2);
+      const token = fallback.url.split("#invite=")[1];
+      const guest = await cookie("guest");
+      expect((await call(guest, "/accept", { token })).status).toBe(200);
+      expect((await call(guest, "/accept", { token })).status).toBe(403);
+    } finally {
+      mail.mockRestore();
+    }
+  });
+
+  it("limits concurrent email attempts, preserves manual sharing and resets after an hour", async () => {
+    const { call, cookie, budget } = hosting();
+    const owner = await cookie("owner");
+    await call(owner, "/session");
+    const invite = (email: string, send = true, role = "viewer") =>
+      call(owner, "/households/one/invitations", { email, role, send });
+    const address = "invitee@example.test";
+    const mail = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new Error("Provider unavailable"))
+      .mockImplementation(async () => Response.json({ id: "accepted" }));
+    const time = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(time);
+    try {
+      // Missing mail configuration, manual links and invalid roles are free.
+      expect(await (await invite(address)).json()).toMatchObject({ delivery: "failed" });
+      budget.RESEND_API_KEY = "test-key";
+      budget.RESEND_SENDER_ADDRESS = "noreply@example.test";
+      expect((await invite(address, true, "invalid")).status).toBe(400);
+      expect(await (await invite(address, false)).json()).toMatchObject({ delivery: "link" });
+      expect(mail).not.toHaveBeenCalled();
+
+      expect(await (await invite(address)).json()).toMatchObject({ delivery: "failed" });
+      for (let i = 0; i < 3; i++)
+        expect((await invite(`member${i}@example.test`)).status).toBe(200);
+      const last = await Promise.all([invite("a@example.test"), invite("b@example.test")]);
+      expect(last.map((r) => r.status).sort()).toEqual([200, 429]);
+      clock.mockReturnValue(time + 3_599_000);
+      const limited = await invite(address);
+      expect(limited.status).toBe(429);
+      expect(await limited.json()).toMatchObject({ error: expect.stringContaining("link") });
+      expect(await (await invite(address, false)).json()).toMatchObject({ delivery: "link" });
+      expect(mail).toHaveBeenCalledTimes(5);
+      clock.mockReturnValue(time + 3_600_000);
+      expect(await (await invite(address)).json()).toMatchObject({ delivery: "sent" });
+      expect(mail).toHaveBeenCalledTimes(6);
+    } finally {
+      clock.mockRestore();
+      mail.mockRestore();
+    }
+  });
+
+  it("limits the same invitation inbox across owners without invalidating a live link", async () => {
+    const { call, cookie, budget, db } = hosting();
+    const owner = await cookie("owner");
+    const second = await cookie("second");
+    await call(owner, "/session");
+    await call(second, "/session");
+    budget.RESEND_API_KEY = "test-key";
+    budget.RESEND_SENDER_ADDRESS = "noreply@example.test";
+    const mail = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => Response.json({ id: "accepted" }));
+    try {
+      const sender = (actor: string, household: string) => (email: string) =>
+        call(actor, `/households/${household}/invitations`, {
+          email,
+          role: "viewer",
+          send: true,
+        });
+      const send = sender(owner, "one");
+      const sendFromSecond = sender(second, "two");
+      const email = "guest@example.test";
+      const first = await (await send(email)).json<{ url: string }>();
+      for (let i = 0; i < 4; i++)
+        expect((await sendFromSecond(email)).status).toBe(200);
+      const blocked = await send(email.toUpperCase());
+      expect(blocked.status).toBe(429);
+      expect(mail).toHaveBeenCalledTimes(5);
+      const keys = db.raw.prepare("SELECT key FROM rate_limits").all();
+      expect(JSON.stringify(keys)).not.toContain(email);
+      const token = first.url.split("#invite=")[1];
+      const guest = await cookie("guest");
+      expect((await call(guest, "/accept", { token })).status).toBe(200);
+      // A full inbox must not consume the owner's allowance for other recipients.
+      for (let i = 0; i < 4; i++)
+        expect((await send(`other${i}@example.test`)).status).toBe(200);
+      expect(mail).toHaveBeenCalledTimes(9);
+    } finally {
+      mail.mockRestore();
+    }
+  });
+
   it("replaces and revokes invitation links and returns the destination household to another owner", async () => {
     const { call, cookie, budget } = hosting();
     const a = await cookie("owner"),

@@ -25,6 +25,8 @@ Use Apple, Google or email to sign up or return to an existing account. New acco
 | Budget | Set several limits at once, inspect purchases, move available amounts, fund envelopes, schedule bills and review projects. |
 | Insights | Compare limits, filter reports, drill into a pivot, export results and manage assets, prices, rates and debt. |
 
+Tap the heading above **Cash balance** to choose a budget period. If your household has always used calendar months, choose a month from the grid or tap **This Month**. If you use or have used a custom schedule, pick any date in the period or tap **Today**. The arrows step through years while the month grid is open and through budget periods otherwise.
+
 Use **+** or Command-N for quick entry. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Tap the Home chart to see the posted cash balance on a particular date and the change since the opening balance. Use **Insights → Cash flow** to compare income and expenses across periods. Tap **Recent Activity** to open the register. In **Spending by category**, tap a segment to see its amount or open a row for its purchases. The household menu includes the sync queue, household switching and **Household Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
 
 ## Limits and transfers

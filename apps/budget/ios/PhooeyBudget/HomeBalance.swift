@@ -10,10 +10,18 @@ struct HomeBalance: View {
     @State private var selection: Double?
     var openPlan: () -> Void
 
+    static func usesMonthGrid(_ settings: JSON) -> Bool {
+        // The picker can jump across schedule changes, including into older periods.
+        ([settings["schedule"]] + settings["history"].array).allSatisfy { schedule in
+            schedule["unit"].string == "month" && schedule["interval"].int == 1
+                && schedule["anchor"].string.hasSuffix("-01")
+        }
+    }
+
     var body: some View {
         let series = store.result["cashHistory"].array
         VStack(alignment: .leading, spacing: 7) {
-            PeriodPicker().padding(.top, -6)
+            PeriodPicker(monthOnly: Self.usesMonthGrid(store.data["settings"])).padding(.top, -6)
             if let last = series.last, let first = series.first {
                 let picked = selection.map { min(max(Int($0.rounded()), 0), series.count - 1) }
                 let current = picked.map { series[$0] } ?? last

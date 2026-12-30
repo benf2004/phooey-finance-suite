@@ -1,6 +1,47 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+    @MainActor func testHomeWeeklyScheduleUsesDatePicker() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-weeklyBudget"] // Weekly household
+        app.openHousehold()
+        let picker = app.buttons["period.choose"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 12))
+        let current = picker.label
+        app.buttons["Previous period"].firstMatch.tap()
+        XCTAssertNotEqual(picker.label, current)
+        picker.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["period.month.1"].exists)
+        app.buttons["Today"].firstMatch.tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: current, timeout: 5))
+    }
+
+    @MainActor func testHomeMonthPicker() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.openHousehold()
+        let picker = app.buttons["period.choose"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 12))
+        let original = picker.label
+        picker.tap()
+        let january = app.buttons["period.month.1"].firstMatch
+        XCTAssertTrue(january.waitForExistence(timeout: 4))
+        XCTAssertEqual(app.datePickers.count, 0)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'period.month.'")).count, 12)
+        capture(app, "Months")
+        app.buttons["Previous year"].firstMatch.tap()
+        january.tap()
+        XCTAssertTrue(january.waitForNonExistence(timeout: 4))
+        XCTAssertNotEqual(picker.label, original)
+        picker.tap()
+        app.buttons["This Month"].firstMatch.tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: original, timeout: 4))
+    }
+
     @MainActor func testAuthenticatedAndQuickEntry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

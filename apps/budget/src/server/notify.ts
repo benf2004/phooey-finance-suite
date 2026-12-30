@@ -23,7 +23,9 @@ export async function deliver(
   if (!enabled(env)) return false;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    redirect: "error",
+    // Workers support manual redirects. Treat any 3xx as a failed delivery
+    // without forwarding the provider key or the invitation to another URL.
+    redirect: "manual",
     signal: AbortSignal.timeout(8000),
     headers: {
       Authorization: "Bearer " + env.RESEND_API_KEY,

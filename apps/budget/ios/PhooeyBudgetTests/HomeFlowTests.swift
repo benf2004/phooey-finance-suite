@@ -2,6 +2,21 @@ import XCTest
 @testable import PhooeyBudget
 
 final class HomeFlowTests: XCTestCase {
+    @MainActor func testHomeMonthGridRequiresCalendarMonthsThroughout() {
+        let monthly: JSON = ["anchor": "2026-03-01", "unit": "month", "interval": 1]
+        let custom: [JSON] = [
+            ["anchor": "2026-01-15", "unit": "month", "interval": 1],
+            ["anchor": "2026-01-01", "unit": "month", "interval": 3],
+            ["anchor": "2026-02-01", "unit": "week", "interval": 4],
+            ["anchor": "2026-01-01", "unit": "twice-monthly", "interval": 1],
+        ]
+        XCTAssertTrue(HomeBalance.usesMonthGrid(["schedule": monthly]))
+        for schedule in custom {
+            XCTAssertFalse(HomeBalance.usesMonthGrid(["schedule": schedule]))
+            XCTAssertFalse(HomeBalance.usesMonthGrid(["schedule": monthly, "history": [schedule]]))
+        }
+    }
+
     func testLegacyWatchlistAndExplicitScope() throws {
         func legacy(_ ids: [String]) throws -> HomeLayout {
             let data = try JSONEncoder().encode(JSON.object([

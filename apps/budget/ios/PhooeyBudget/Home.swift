@@ -4,7 +4,10 @@ import SwiftUI
 struct PeriodPicker: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
+    var monthOnly = false
     @State private var picking = false
+    @State private var year = 0
+    private var browsingYear: Bool { monthOnly && picking }
     private var start: String { store.result["period"]["start"].string }
     private var end: String { store.result["period"]["end"].string }
     private var label: String {
@@ -18,43 +21,76 @@ struct PeriodPicker: View {
     var body: some View {
         HStack(spacing: 4) {
             Button {
+                year = Calendar(identifier: .gregorian).component(.year, from: dayDate(store.day))
                 picking.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Text(label).font(.headline).multilineTextAlignment(.leading)
+                    Text(browsingYear ? String(year) : label).font(.headline).multilineTextAlignment(.leading)
                     Image(systemName: picking ? "chevron.up" : "chevron.down").font(.caption.bold()).foregroundStyle(
                         .secondary)
                 }.frame(minHeight: 44).contentShape(Rectangle())
-            }.foregroundStyle(.primary).accessibilityHint("Choose a date").accessibilityIdentifier("period.choose")
+            }.foregroundStyle(.primary)
+                .accessibilityHint(monthOnly ? "Choose a month" : "Choose a date")
+                .accessibilityIdentifier("period.choose")
             Spacer(minLength: 0)
             Button {
-                picking = false
-                store.day = shifted(start, by: -1)
+                if browsingYear { year -= 1 }
+                else { choose(shifted(start, by: -1)) }
             } label: {
                 Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Previous period")
+            }.accessibilityLabel(browsingYear ? "Previous year" : "Previous period")
+                .disabled(browsingYear && year <= 5)
             Button {
-                picking = false
-                store.day = end
+                if browsingYear { year += 1 }
+                else { choose(end) }
             } label: {
                 Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Next period")
+            }.accessibilityLabel(browsingYear ? "Next year" : "Next period")
+                .disabled(browsingYear && year >= 9997)
         }.buttonStyle(.borderless)
-        if picking {
+        if browsingYear {
+            months
+            Button("This Month") { choose(store.today) }
+                .buttonStyle(.bordered).controlSize(.large)
+        } else if picking {
             DatePicker(
                 "Period containing",
                 selection: Binding(
                     get: { dayDate(store.day) },
-                    set: {
-                        store.day = isoDay($0)
-                        picking = false
-                    }), displayedComponents: .date
+                    set: { choose(isoDay($0)) }), displayedComponents: .date
             ).datePickerStyle(.graphical)
-            Button("Today") {
-                store.day = store.today
-                picking = false
-            }.buttonStyle(.bordered).controlSize(.large)
+            Button("Today") { choose(store.today) }.buttonStyle(.bordered).controlSize(.large)
         }
+    }
+
+    private var months: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: size.isAccessibilitySize ? 2 : 3)
+        return LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(1...12, id: \.self) { month in
+                let key = String(format: "%04d-%02d", year, month)
+                let date = dayDate(key + "-01")
+                let selected = store.day.hasPrefix(key)
+                Button {
+                    choose(store.today.hasPrefix(key) ? store.today : key + "-01")
+                } label: {
+                    Text(date, format: .dateTime.month(.abbreviated))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(selected ? .white : Color.accentColor)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(selected ? Color.accentColor : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(date.formatted(.dateTime.month(.wide).year()))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("period.month.\(month)")
+            }
+        }
+    }
+
+    private func choose(_ day: String) {
+        store.day = day
+        picking = false
     }
 }
 

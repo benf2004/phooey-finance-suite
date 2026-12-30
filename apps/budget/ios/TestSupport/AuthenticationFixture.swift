@@ -308,6 +308,11 @@
                     if ledger == nil {
                         ledger = ProcessInfo.processInfo.arguments.contains("-emptyLedger")
                             ? try LedgerEngine().call("initial", []) : try TestHousehold.load(includeTransfers: true)
+                        if ProcessInfo.processInfo.arguments.contains("-weeklyBudget"), var data = ledger {
+                            let today = JSON.string(householdDay(data))
+                            data["settings"]["schedule"] = ["unit": "week", "interval": 1, "anchor": today]
+                            ledger = data
+                        }
                         if ProcessInfo.processInfo.arguments.contains("-scheduledEntry"), var data = ledger {
                             var bill = data["bills"][0]
                             bill.remove("repeat")
