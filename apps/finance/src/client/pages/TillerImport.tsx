@@ -18,8 +18,15 @@ const quote = (s: string) => '"' + s.replaceAll('"', '""') + '"';
 export function PublicTillerPreview() {
   return (
     <main className="content">
-      <a href="https://phooey.foo/">phooey!</a>{" "}
-      <a href="/business/">finance</a>
+      <div className="brand-lockup">
+        <a href="https://phooey.foo/" aria-label="Phooey home">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcSet="/business/assets/phooey-dark.svg" />
+            <img src="/business/assets/phooey.svg" alt="phooey!" />
+          </picture>
+        </a>
+        <a href="/business/">finance</a>
+      </div>
       <h1>Preview a transactions CSV</h1>
       <p>
         Your file stays in this browser. Choose destination accounts and check

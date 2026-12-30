@@ -74,14 +74,6 @@ function png(pixels: Uint8Array) {
   return btoa(binary);
 }
 
-export const wordmark = {
-  filename: "phooey.png",
-  type: "image/png",
-  disposition: "inline" as const,
-  contentId: "phooey-logo",
-  content: assets.logo,
-};
-
 export function categoryDonut(
   rows: { amount: number; color: string }[],
   total: string,

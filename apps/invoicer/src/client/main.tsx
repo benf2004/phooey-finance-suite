@@ -272,6 +272,7 @@ function App() {
   const hub = (budgetUrl || financeUrl || accountUrl) && (
     <ProductHub
       product="invoicer"
+      logo={invoicePath("/phooey-wordmark.svg")}
       key={path}
       accountUrl={accountUrl}
       budgetUrl={budgetUrl}

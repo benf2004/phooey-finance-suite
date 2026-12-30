@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { database, sqlite } from "./fixtures/hosted";
 import { hash } from "../apps/budget/src/server/helpers";
@@ -252,7 +253,8 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   );
   expect(payload(2).text).toContain("/#reports?household=one&week=2026-12-21");
   expect(payload(2).text).toContain("/#notifications?household=one");
-  expect(payload(0).attachments).toBeUndefined();
+  expect(payload(0).attachments).toEqual([payload(2).attachments[0]]);
+  expect(payload(0).html).toContain('src="cid:phooey-logo"');
   expect(payload(2).attachments.map((image) => image.contentId)).toEqual([
     "phooey-logo",
     "budget-categories",
@@ -459,13 +461,19 @@ it("keeps personalized links out of cached reports and stops all households imme
   expect(scan.headers.get("Cache-Control")).toContain("no-store");
   expect(scan.headers.get("Referrer-Policy")).toBe("no-referrer");
   const html = await scan.text();
+  const logo = readFileSync("apps/budget/src/client/assets/phooey.svg", "utf8").trim();
+  expect(html).toContain(logo);
+  expect(html).not.toMatch(/<img|<script|<link/i);
+  expect(scan.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
   expect(html).toContain('form method="post"');
   expect(html).not.toContain("owner@example.test");
   expect((await prefs()).weeklyDigest).toBe(true);
   vi.setSystemTime(new Date("2027-02-08T16:00:00Z"));
   const response = await stop(env, link);
   expect(response.status).toBe(200);
-  expect(await response.text()).toContain("You’re unsubscribed");
+  const done = await response.text();
+  expect(done).toContain("You’re unsubscribed");
+  expect(done).toContain(logo);
   const { emailRevision, topics, weeklyDigest } = await prefs();
   expect(emailRevision).toBeTruthy();
   expect(topics).toEqual([]);

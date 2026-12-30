@@ -1,3 +1,4 @@
+import { InlineWordmark } from "./InlineWordmark";
 import {
   useLayoutEffect,
   useRef,
@@ -18,6 +19,7 @@ import "./product-hub.css";
 
 export function ProductHub({
   product,
+  logo,
   accountUrl,
   budgetUrl,
   financeUrl,
@@ -27,6 +29,7 @@ export function ProductHub({
   initiallyOpen = false,
 }: {
   product: "budget" | "finance" | "invoicer";
+  logo: string;
   accountUrl?: string;
   budgetUrl?: string;
   financeUrl?: string;
@@ -157,7 +160,7 @@ export function ProductHub({
         onClick={() => (pinned.current ? close() : show())}
       >
         <LayoutGrid aria-hidden />
-        <span className="nav-label">phooey! hub</span>
+        <span className="nav-label"><InlineWordmark src={logo} /> hub</span>
         <ChevronRight aria-hidden />
       </button>
       {open && (

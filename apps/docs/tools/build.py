@@ -122,9 +122,9 @@ def template(path,title,body,toc):
     return f'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Learn how to use Phooey Budget, Finance, and Invoicer."><meta name="theme-color" content="#fbfaf8"><title>{e(title)} · Phooey! Help</title><link rel="stylesheet" href="/assets/help.css"><script defer src="/assets/help.js"></script></head>
 <body data-section="{e(g.lower())}"><a class="skip" href="#main">Skip to content</a>
-<header class="topbar"><div class="header-inner"><div class="brand"><a href="https://phooey.foo/" aria-label="Phooey home">phooey<span>!</span></a><small><a href="/">help</a></small></div><button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="sidebar">☰ <span>Menu</span></button><form class="search" action="/search/" role="search"><label class="sr-only" for="query">Search guides</label><input id="query" name="q" type="search" placeholder="Search guides…" autocomplete="off"><button type="submit">Search</button></form><a class="back" href="https://phooey.foo/">phooey.foo ↗</a></div></header>
+<header class="topbar"><div class="header-inner"><div class="brand"><a href="https://phooey.foo/" aria-label="Phooey home"><img src="/assets/phooey.svg" width="96" height="33" alt="phooey!"></a><small><a href="/">help</a></small></div><button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="sidebar">☰ <span>Menu</span></button><form class="search" action="/search/" role="search"><label class="sr-only" for="query">Search guides</label><input id="query" name="q" type="search" placeholder="Search guides…" autocomplete="off"><button type="submit">Search</button></form><a class="back" href="https://phooey.foo/">phooey.foo ↗</a></div></header>
 <div class="layout"><aside id="sidebar" class="sidebar" aria-label="Documentation navigation"><nav>{sidebar(path)}</nav></aside>
-<main id="main"><nav aria-label="Breadcrumb" class="breadcrumbs">{breadcrumb}</nav><article>{body}</article>{guide_links}<footer>© <a href="https://phooey.foo/">Phooey!</a> · <a href="/troubleshooting/">Troubleshooting</a> · <a href="https://legal.phooey.foo/contact/">Contact</a> · <a href="https://legal.phooey.foo/privacy/">Privacy policy</a> · <a href="https://legal.phooey.foo/terms/">Terms of service</a></footer></main>
+<main id="main"><nav aria-label="Breadcrumb" class="breadcrumbs">{breadcrumb}</nav><article>{body}</article>{guide_links}<footer>© <a href="https://phooey.foo/"><img src="/assets/phooey.svg" width="59" height="20" alt="phooey!"></a> · <a href="/troubleshooting/">Troubleshooting</a> · <a href="https://legal.phooey.foo/contact/">Contact</a> · <a href="https://legal.phooey.foo/privacy/">Privacy policy</a> · <a href="https://legal.phooey.foo/terms/">Terms of service</a></footer></main>
 <aside class="toc" aria-label="On this page">{'<p>On this page</p>'+toclinks if toclinks and path!='index.md' else ''}</aside></div>
 </body></html>'''
 
@@ -144,6 +144,7 @@ def build():
     stage.mkdir();(stage/'assets').mkdir()
     for f in (DOC/'assets').iterdir():shutil.copy2(f,stage/'assets'/f.name)
     for f in (ROOT/'theme').iterdir():shutil.copy2(f,stage/'assets'/f.name)
+    shutil.copy2(ROOT.parent/'finance/public/business/assets/phooey.svg',stage/'assets/phooey.svg')
     index=[];parsed={}
     for p,md in PAGES.items():
         title,body,toc=render(p,md);page=stage/URLS[p].lstrip('/')/'index.html';page.parent.mkdir(parents=True,exist_ok=True)

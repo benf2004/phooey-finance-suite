@@ -1,5 +1,6 @@
 import { calculate } from "../engine";
-import { categoryDonut, wordmark } from "./digest-images";
+import { categoryDonut } from "./digest-images";
+import { budgetMailBrand, wordmark } from "../../../../packages/shared/budget-mail";
 import { currencyDigits } from "../currency";
 import { addDays } from "../engine-calendar";
 import {
@@ -356,7 +357,7 @@ export function weeklyDigest(
   const secondary = (value: string, color: string) =>
     `<div class="${value.length <= 10 ? "other" : ""}" style="font-size:${value.length <= 10 ? 18 : 16}px;font-weight:650;line-height:1.43;letter-spacing:-.5px;color:${color};overflow-wrap:anywhere">${value}</div>`;
   const html = `<tr><td class="pad" style="padding:23px 32px 12px">
-    <img src="cid:${wordmark.contentId}" alt="phooey!" width="97" height="33" style="vertical-align:middle;display:inline-block;font-size:18px;line-height:30px;color:#4b2948;font-weight:bold"><span style="font-size:22px;color:#152238;font-weight:480;letter-spacing:-.85px;vertical-align:middle;margin-left:4px">budget</span>
+    ${budgetMailBrand}
     </td></tr>
     <tr><td class="pad" style="padding:13px 32px 0">
       <div style="${line};padding-top:19px">
