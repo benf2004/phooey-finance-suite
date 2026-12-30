@@ -93,6 +93,20 @@ private final class MemoryVault: CredentialStorage {
 }
 
 final class SyncTests: XCTestCase {
+    @MainActor func testAccountDeletionClearsOnlyTheConfirmedHostedSession() async throws {
+        let service = try HouseholdService()
+        defer { service.close() }
+        let app = await service.open()
+        app.accountDeleted(user: "someone-else")
+        XCTAssertTrue(app.authenticated)
+        XCTAssertNotNil(try service.local.read("u", "one"))
+        app.accountDeleted(user: "u")
+        XCTAssertFalse(app.authenticated)
+        XCTAssertTrue(app.data.isNull)
+        XCTAssertNil(service.vault.key)
+        XCTAssertNil(try service.local.read("u", "one"))
+    }
+
     @MainActor func testReminderPreferencesAndActivityAreScopedToMemberAndHousehold() async throws {
         let service = try HouseholdService()
         defer { service.close() }

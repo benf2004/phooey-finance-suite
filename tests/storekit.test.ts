@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { generateKeyPair, exportPKCS8 } from "jose";
 import { fixture, app } from "./fixtures/hosted";
 import { issueSession, type Customer } from "../apps/account/src/control";
+import account from "../apps/account/src/worker";
 import { preparePurchase, syncApple } from "../apps/account/src/storekit";
 import { startTrial } from "../apps/account/src/trials";
 import { hash, now } from "../apps/finance/src/server/util";
@@ -354,42 +355,131 @@ it("does not consume a new trial over an existing Stripe trial or an open checko
   expect((await mobile("start")).status).toBe(409);
   expect(current().trial_until).toBe(0);
 });
-it("lets a fresh personal sign-in close only its own identity, retaining the sponsor", async () => {
+it("completes native account deletion without a StoreKit rollout or a paid plan", async () => {
   const { db, env, request } = fixture();
-  db.raw
-    .prepare(
-      "INSERT INTO customers(id,email,subject) VALUES('sponsor','sponsor@example.test','first'),('personal','personal@example.test','second')",
-    )
-    .run();
-  db.raw
-    .prepare(
-      "INSERT INTO suite_budget_logins(sponsor,personal,budget_audience,portal_audience) VALUES('sponsor','personal',?,?)",
-    )
-    .run(budget, app + "#budget_portal");
-  const cookie = (
-    await issueSession(env, "personal", app, "budget_portal")
-  ).split(";")[0];
-  const headers = { Origin: app, Cookie: cookie };
+  delete env.STOREKIT_ENVIRONMENT;
+  db.raw.exec(
+    "INSERT INTO customers(id,email,subject) VALUES('new','new@example.test','new')",
+  );
+  const Cookie = (await issueSession(env, "new", app)).split(";")[0];
+  const headers = { Origin: app, Cookie };
   const path = app + "/cloud/native/closure";
+  expect((await request(path)).status).toBe(401);
   const review = await request(path, { headers });
   expect(review.status).toBe(200);
   const { ticket } = (await review.json()) as { ticket: string };
-  const result = await request(path, {
-    method: "POST",
-    headers,
-    body: new URLSearchParams({ ticket, confirmation: "CLOSE MY ACCOUNT" }),
+  const body = new URLSearchParams({
+    ticket,
+    confirmation: "CLOSE MY ACCOUNT",
   });
-  expect(result.status).toBe(200);
+  expect(
+    (
+      await request(path, {
+        method: "POST",
+        headers: { ...headers, Origin: budget },
+        body,
+      })
+    ).status,
+  ).toBe(403);
+  const pending: Promise<unknown>[] = [];
+  const response = await account.fetch(
+    new Request(path, { method: "POST", headers, body }),
+    env,
+    {
+      waitUntil: (job: Promise<unknown>) => pending.push(job),
+    } as unknown as ExecutionContext,
+  );
+  expect(await response.json()).toEqual({ closing: true });
+  await Promise.all(pending);
   expect(
     db.raw
-      .prepare("SELECT customer,workspace,personal_only FROM suite_closures")
-      .all(),
-  ).toEqual([{ customer: "personal", workspace: null, personal_only: 1 }]);
+      .prepare("SELECT stage FROM suite_closures WHERE customer='new'")
+      .get(),
+  ).toEqual({ stage: "complete" });
   expect(
-    db.raw.prepare("SELECT email FROM customers WHERE id='sponsor'").get()
-      ?.email,
-  ).toBe("sponsor@example.test");
+    db.raw.prepare("SELECT email FROM customers WHERE id='new'").get(),
+  ).toEqual({ email: "" });
+  expect((await request(path, { headers })).status).toBe(401);
 });
+
+it.each(["Sandbox", "Production"] as const)(
+  "lets a fresh personal sign-in close only its own identity in %s",
+  async (environment) => {
+    const { db, env, request, mobile } = await setup();
+    env.STOREKIT_ENVIRONMENT = environment;
+    db.raw
+      .prepare(
+        "INSERT INTO customers(id,email,subject) VALUES('sponsor','sponsor@example.test','first'),('personal','personal@example.test','second')",
+      )
+      .run();
+    db.raw
+      .prepare(
+        "INSERT INTO suite_budget_logins(sponsor,personal,budget_audience,portal_audience) VALUES('sponsor','personal',?,?)",
+      )
+      .run(budget, app + "#budget_portal");
+    const cookie = (
+      await issueSession(env, "personal", app, "budget_portal")
+    ).split(";")[0];
+    const headers = { Origin: app, Cookie: cookie };
+    const path = app + "/cloud/native/closure";
+    if (environment === "Production") {
+      db.raw.exec(
+        "UPDATE sessions SET customer='personal' WHERE digest='budget-ios:example'",
+      );
+      expect(await (await mobile("status")).json()).toEqual({
+        sponsored: true,
+        billingEnabled: false,
+        canManageProfile: false,
+        canClose: true,
+      });
+      expect((await mobile("prepare")).status).toBe(403);
+      const profile = (action: string) =>
+        request(app + "/cloud/native/profile", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+      expect(await (await profile("profile")).json()).toEqual({
+        id: "personal",
+        personal: true,
+        canClose: true,
+        closureOnly: true,
+      });
+      expect((await profile("cancel-stripe")).status).toBe(403);
+      const sponsor = (await issueSession(env, "sponsor", app)).split(";")[0];
+      expect(
+        (await request(path, { headers: { Cookie: sponsor } })).status,
+      ).toBe(409);
+      expect(
+        (
+          await request(path, {
+            headers: {
+              Cookie: sponsor + "; __Host-phooey_budget_portal=expired",
+            },
+          })
+        ).status,
+      ).toBe(401);
+    }
+    const review = await request(path, { headers });
+    expect(review.status).toBe(200);
+    const { ticket } = (await review.json()) as { ticket: string };
+    const result = await request(path, {
+      method: "POST",
+      headers,
+      body: new URLSearchParams({ ticket, confirmation: "CLOSE MY ACCOUNT" }),
+    });
+    expect(result.status).toBe(200);
+    expect(
+      db.raw
+        .prepare("SELECT customer,workspace,personal_only FROM suite_closures")
+        .all(),
+    ).toEqual([{ customer: "personal", workspace: null, personal_only: 1 }]);
+    expect(
+      db.raw.prepare("SELECT email FROM customers WHERE id='sponsor'").get()
+        ?.email,
+    ).toBe("sponsor@example.test");
+  },
+);
 
 it("clears a completed checkout after a canceled web subscription is confirmed", async () => {
   const { db, env, current, mobile } = await setup();
@@ -570,12 +660,13 @@ it("shows an existing plan outside the pilot without granting billing access", a
     });
   expect(await (await profile("profile")).json()).toMatchObject({
     id: "owner",
-    canClose: false,
+    canClose: true,
   });
   expect((await profile("cancel-stripe")).status).toBe(403);
   expect(fetch).not.toHaveBeenCalled();
   db.raw.exec("UPDATE sessions SET expires=unixepoch()+1800");
   expect((await profile("profile")).status).toBe(401);
+  expect((await request(app + "/cloud/native/closure", { headers: { Cookie: cookie } })).status).toBe(403);
   db.raw.exec("DELETE FROM budget_mobile_access");
   expect((await mobile("status")).status).toBe(401);
 });

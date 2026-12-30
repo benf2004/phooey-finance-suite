@@ -56,10 +56,12 @@ struct AccountSecurity: View {
                                 }
                             }
                         } else {
-                            profile
-                            if info["personal"].bool { separateLogin } else { credentials }
-                            methods
-                            devices
+                            if !info["closureOnly"].bool {
+                                profile
+                                if info["personal"].bool { separateLogin } else { credentials }
+                                methods
+                                devices
+                            }
                             if info["canClose"] != false { deletion }
                         }
                     }.disabled(busy)
@@ -299,22 +301,29 @@ struct AccountSecurity: View {
                 if review["others"].int > 0 {
                     Text("You’ll also leave \(review["others"].int) other households. Their data stays intact.")
                 }
+                Text("You’ll be signed out immediately. Phooey will finish deleting your data in the background.")
                 if review["apple"].bool {
-                    Text(
-                        "Apple billing continues after deletion. Cancel with Apple first. Deletion is immediate and you can’t restore purchases to another account."
-                    )
+                    Text("Deleting your account won’t cancel your Apple subscription. Cancel it separately with Apple. You can’t restore purchases to another Phooey account.")
                     Button("Manage Apple Subscription") { manage = true }
+                }
+                if info["providers"].array.contains(where: { $0["provider"].string == "apple" }) {
+                    Text("After deletion, remove Phooey from Sign in with Apple in Settings under your name.")
+                    Link("How to remove Sign in with Apple", destination: URL(string: "https://support.apple.com/102571")!)
                 }
                 TextField("Type CLOSE MY ACCOUNT", text: $confirmation).autocorrectionDisabled()
                     .textInputAutocapitalization(.characters)
                 Button("Permanently Delete Account", role: .destructive) {
                     perform {
                         let retire = confirmRetirement && !retiring.isEmpty ? "&retire=yes" : ""
-                        _ = try await call(
+                        let user = info.id
+                        let result = try await call(
                             "native/closure",
                             form: "confirmation=CLOSE+MY+ACCOUNT&ticket=" + review["ticket"].string + retire)
+                        guard result["closing"].bool else {
+                            throw BudgetFailure("Couldn’t confirm account deletion. Check your account before trying again.")
+                        }
+                        store.accountDeleted(user: user)
                         dismiss()
-                        await store.signOut()
                     }
                 }.disabled(confirmation != "CLOSE MY ACCOUNT" || (!retiring.isEmpty && !confirmRetirement))
                 Button("Cancel", role: .cancel) {

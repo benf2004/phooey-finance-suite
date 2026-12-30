@@ -175,6 +175,13 @@ struct PhooeyAccount: View {
         }
         if status["sponsored"].bool {
             Text("Your plan owner manages billing.").budgetSurface()
+            if status["canManageProfile"] == false && status["canClose"].bool {
+                Button("Delete Budget Sign-In", role: .destructive) {
+                    cancelStripe = false
+                    security = true
+                }
+                .frame(minHeight: 44)
+            }
         } else if !status.isNull {
             access
             if status["eligible"].bool || (provider.isEmpty && !trial && status["canBuy"].bool) {

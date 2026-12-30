@@ -5,6 +5,25 @@ import XCTest
 final class BudgetTests: XCTestCase {
     private let date: JSON = "2026-12-12"
 
+    func testAppDeclaresItsUseOfPrivatePreferences() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+        let manifest = try XCTUnwrap(plist as? [String: Any])
+        let apis = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let defaults = try XCTUnwrap(apis.first {
+            $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults"
+        })
+        let reasons = try XCTUnwrap(defaults["NSPrivacyAccessedAPITypeReasons"] as? [String])
+        XCTAssertTrue(reasons.contains("CA92.1"))
+    }
+
+    func testSimpleFINSetupRequiresUSAppStore() {
+        XCTAssertEqual(simpleFINSetupURL(storefront: "USA")?.absoluteString, "https://bridge.simplefin.org/simplefin/create")
+        for country in ["CAN", "FRA", "US", "", nil] {
+            XCTAssertNil(simpleFINSetupURL(storefront: country))
+        }
+    }
+
     func testMoneyAndHouseholdCalendar() throws {
         XCTAssertEqual(minorUnits("42.50", "USD"), 4250)
         XCTAssertNil(minorUnits("42.501", "USD"))

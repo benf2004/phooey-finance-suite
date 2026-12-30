@@ -38,17 +38,21 @@ for (const file of [
     for (const [, url] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (url.startsWith("#"))
         assert.ok(html.includes('id="' + url.slice(1) + '"'), url);
-      if (url.startsWith("/"))
-        assert.ok(
-          files.includes(
-            url.slice(1) + (url.endsWith("/") ? "index.html" : ""),
-          ),
-          url,
-        );
+      if (url.startsWith("/")) {
+        const [path, anchor] = url.slice(1).split("#");
+        const target = !path || path.endsWith("/") ? path + "index.html" : path;
+        assert.ok(files.includes(target), url);
+        if (anchor) {
+          const linked = await readFile(new URL(target, dist), "utf8");
+          assert.ok(linked.includes('id="' + anchor + '"'), url);
+        }
+      }
     }
     if (file === "privacy/index.html" || file === "terms/index.html") {
       assert.ok(
-        html.includes('Effective <time datetime="2026-12-28">December 28, 2026'),
+        html.includes(
+          'Last revised <time datetime="2026-12-30">December 30, 2026',
+        ),
       );
       assert.doesNotMatch(html, /Draft for review|Not yet in effect/i);
     }
@@ -74,4 +78,40 @@ test("the Terms explain the limits of legal advice and tax estimates", async () 
   assert.match(html, /href="#advice"/);
   assert.match(html, /<h2>No legal or tax advice<\/h2>/);
   assert.match(html, /does not file returns or send tax payments/);
+});
+
+test("the Terms distinguish the trial from paid Apple and Stripe renewals", async () => {
+  const terms = await readFile(new URL("terms/index.html", dist), "utf8");
+  assert.match(terms, /30 days .* without a payment method/);
+  assert.match(terms, /trial ends without a charge/);
+  assert.match(terms, /billing starts immediately/);
+  assert.match(terms, /Apple charges your Apple Account/);
+  assert.match(terms, /renews automatically each year/);
+  assert.match(terms, /Manage Subscription/);
+  assert.match(terms, /Manage billing/);
+  assert.match(terms, /https:\/\/support\.apple\.com\/en-us\/118428/);
+  const contact = await readFile(new URL("contact/index.html", dist), "utf8");
+  for (const page of [terms, contact])
+    assert.ok(page.includes('href="https://reportaproblem.apple.com/"'));
+});
+
+test("the Privacy Policy explains Apple purchase data and why it is used", async () => {
+  const privacy = await readFile(new URL("privacy/index.html", dist), "utf8");
+  assert.match(privacy, /random identifier linked to your Phooey account/);
+  assert.match(privacy, /original transaction ID/);
+  assert.match(privacy, /restore access to the right account/);
+  assert.match(privacy, /renewal status/);
+});
+
+test("both policies separate account deletion from canceling Apple billing", async () => {
+  for (const slug of ["terms", "privacy"]) {
+    const html = await readFile(new URL(slug + "/index.html", dist), "utf8");
+    assert.match(html, /Profile and Security → Delete account/);
+    assert.match(html, /does not cancel an Apple subscription/);
+    assert.match(html, /without closing the account that pays for it/);
+    assert.doesNotMatch(
+      html,
+      /cancels your hosted subscription|Separate Budget sign-ins require support review/,
+    );
+  }
 });

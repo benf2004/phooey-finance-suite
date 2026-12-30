@@ -1,4 +1,38 @@
+import StoreKit
 import SwiftUI
+
+// Setup opens a paid third-party signup. Token entry works in every storefront.
+func simpleFINSetupURL(storefront: String?) -> URL? {
+    guard storefront == "USA" else { return nil }
+    return URL(string: "https://bridge.simplefin.org/simplefin/create")
+}
+
+private struct SimpleFINSetupLink: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var destination: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let destination, phase == .active {
+                Link("Create Setup Token", destination: destination)
+            } else {
+                Text("Enter a setup token from your existing SimpleFIN account.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .task(id: phase) {
+            destination = nil
+            guard phase == .active else { return }
+            let current = await Storefront.current
+            guard !Task.isCancelled else { return }
+            destination = simpleFINSetupURL(storefront: current?.countryCode)
+            for await storefront in Storefront.updates {
+                guard !Task.isCancelled else { return }
+                destination = simpleFINSetupURL(storefront: storefront.countryCode)
+            }
+        }
+    }
+}
 
 struct BankConnections: View {
     @Environment(BudgetStore.self) private var store
@@ -161,7 +195,7 @@ private struct SimpleFINConnection: View {
             } else if !store.isOwner {
                 Text("Ask the owner to connect SimpleFIN.").foregroundStyle(.secondary)
             } else {
-                Link("Create Setup Token", destination: URL(string: "https://bridge.simplefin.org/simplefin/create")!)
+                SimpleFINSetupLink()
                 if !store.server.isHosted {
                     Text("Budget sends your SimpleFIN credentials to \(store.server.base).")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -183,10 +217,7 @@ private struct SimpleFINConnection: View {
             Label("SimpleFIN", systemImage: "building.columns")
         } footer: {
             if !current.isNull && !current["connected"].bool && store.isOwner {
-                Text("SimpleFIN bills you separately ($1.50/month). Choose accounts after connecting.")
-                if store.server.isHosted {
-                    Text("Managed bank sync (unavailable) · $5/year for up to 2 bank logins across your subscription. Each extra login adds $5/year. Multiple accounts under one login count once.")
-                }
+                Text("SimpleFIN bills separately. Choose which accounts to sync after connecting.")
             }
         }
         .disabled(busy || !store.online)

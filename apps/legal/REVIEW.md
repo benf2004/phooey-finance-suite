@@ -6,6 +6,12 @@ The operator separately approved the merchant disclosure on December 28, 2026 UT
 
 The operator approved publishing revised Terms on December 28, 2026 UTC. The Terms now direct readers to checkout because prices can change and vary by platform. This revision updates only the Terms effective date.
 
+## Pending App Store changes
+
+Both policies were revised on December 30, 2026 UTC. The December 28 approvals apply to the previous text. The displayed revision date records the edit. Confirm approval, effective dates and any required notice before publication. Verify the published pages before submitting the iOS build.
+
+The review used `apps/account/src/{storekit,trials,closure,billing-payments}.ts`, `apps/budget/ios/PhooeyBudget/{Subscriptions,PurchaseRecovery,AccountSecurity}.swift` and `docs/budget-storekit.md`. Test immediate billing during a card-free trial, legacy Stripe trials, purchase restoration, identity-specific deletion and last-member confirmation. Verify the wording against [Apple’s cancellation steps](https://support.apple.com/en-us/118428), [refund process](https://support.apple.com/en-us/118223) and [account deletion guidance](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion).
+
 ## Quick reference
 
 AI Prompt Genius LLC, Utah, USA, supplied its legal name, age limit of 18, mailing address (788 N 700 E Apt 2, Provo, UT 84606, United States) and support@phooey.foo. No geographic restriction, exclusive forum or governing law was specified. The scope is the hosted suite and its apps, related public sites and support. Self-hosted operators control their own copies. Other projects linked from the homepage are outside the suite.

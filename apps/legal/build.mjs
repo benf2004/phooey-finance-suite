@@ -26,7 +26,7 @@ const contact = `<p>Email ${email} for help with Phooey Budget, Finance, Invoice
 <section>
   <h2>What to include</h2>
   <p><strong>Product support.</strong> Tell us which app you’re using, what you tried and what happened. You can also check the <a href="https://docs.phooey.foo/">help center</a>.</p>
-  <p><strong>Billing and refunds.</strong> Include your billing email and the date of the charge.</p>
+  <p><strong>Billing and refunds.</strong> For a web purchase, include your billing email and the date of the charge. For App Store purchases, <a href="https://reportaproblem.apple.com/">request a refund from Apple</a>.</p>
   <p><strong>Privacy requests.</strong> Tell us which product and account your request concerns and what you’d like to access, correct or delete.</p>
   <p>Leave out passwords, verification codes, bank details, access keys and financial files. Cover personal and financial information in screenshots.</p>
 </section>
@@ -43,7 +43,7 @@ function navigation(active) {
 
 async function render(path, title, body, policy = false) {
   const slug = path.split("/")[0];
-  const effective = { privacy: "28", terms: "28" }[slug];
+  const revised = { privacy: "30", terms: "30" }[slug];
   const sections = [
     ...body.matchAll(/<section id="([^"]+)">\s*<h2>([^<]+)<\/h2>/g),
   ];
@@ -76,7 +76,7 @@ async function render(path, title, body, policy = false) {
     ${toc}
     <article>
       <h1>${title}</h1>
-      ${policy ? '<p class="effective">Effective <time datetime="2026-12-' + effective + '">December ' + effective + ', 2026</time> (UTC)</p>' : ""}
+      ${policy ? '<p class="effective">Last revised <time datetime="2026-12-' + revised + '">December ' + revised + ', 2026</time> (UTC)</p>' : ""}
       ${body}
     </article>
   </main>

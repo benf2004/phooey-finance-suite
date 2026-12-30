@@ -61,7 +61,7 @@ import {budgetDomain, budgetHandoff} from "./budget-domain";
 import { invoiceAlias, invoiceDomain, invoiceEntry, invoiceHandoff, invoiceOrigin } from "./invoicer-domain";
 import { forwardInvoice, publicInvoiceRead } from "./invoicer";
 import { socialProviders, startSocial, finishSocial } from "./social";
-import { nativeProfile } from "./native-account";
+import { nativeAccount, nativeProfile } from "./native-account";
 import { appleNotice,refreshApple } from "./storekit";
 import { startTrial } from "./trials";
 import { runTrialUpgrades, trialUpgradeCron } from "./trial-upgrades";
@@ -371,10 +371,8 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
   }
   if(isApp && p==="/cloud/native/closure"){
     if(!read)checkOrigin(req);
-    const personal=await customer(env,req,"budget_portal");
-    const account=personal??await customer(env,req);
-    assert(account && subscriptionPilot(env, account.id),401,"Confirm your identity again.");
-    return closurePage(req,env,account,ctx,true,!!personal);
+    const { account, personal } = await nativeAccount(req, env);
+    return closurePage(req, env, account, ctx, true, personal);
   }
   if (isPortal && p === "/cloud/webhook" && req.method === "POST")
     return webhook(env, req, source => ctx.waitUntil(runBillingPayments(env, source)));

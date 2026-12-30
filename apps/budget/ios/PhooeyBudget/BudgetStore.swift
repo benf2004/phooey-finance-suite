@@ -289,16 +289,29 @@ enum BudgetEntry {
             self.error = error.localizedDescription
         }
     }
-    func signOut() async {
-        guard !busy else { return }
-        let key = credential
-        let user = key?.user ?? session["userId"].string
-        let previous = local
+    private func clearLocalSession(user: String, ledger: LocalLedger) {
         lock()
         online = true
         if !user.isEmpty {
-            do { try previous.prune(user, keeping: []) } catch { self.error = error.localizedDescription }
+            do { try ledger.prune(user, keeping: []) } catch { self.error = error.localizedDescription }
         }
+    }
+
+    // Closure already revoked the session on the server. Clear local data even
+    // during a refresh, without signing out a different account on a late reply.
+    func accountDeleted(user: String) {
+        guard !user.isEmpty else { return }
+        if server.isHosted && credential?.user == user {
+            clearLocalSession(user: user, ledger: local)
+        } else {
+            do { try storage.scoped(to: .hosted).prune(user, keeping: []) } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    func signOut() async {
+        guard !busy else { return }
+        let key = credential
+        clearLocalSession(user: key?.user ?? session["userId"].string, ledger: local)
         if let key {
             if key.canRenew, let device = key.device {
                 do {
