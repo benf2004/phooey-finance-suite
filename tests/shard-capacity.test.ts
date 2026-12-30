@@ -151,10 +151,20 @@ it("keeps capacity email pending after a failed send and delivers recovery in or
     const deliveries: string[] = [];
     const notify = alertSender(
       async (sql, args) => raw.prepare(sql).all(...(args ?? [])),
-      { from: "alerts@example.test", to: "owner@example.test" },
-      async (_, key) => {
-        deliveries.push(key);
-        if (deliveries.length === 1) throw Error("Unavailable");
+      { to: "owner@example.test" },
+      async (payload) => {
+        expect(payload).toMatchObject({
+          from: { name: "phooey!", address: "hello@notify2.phooey.foo" },
+          to: ["owner@example.test"],
+        });
+        deliveries.push(JSON.stringify(payload));
+        return {
+          message_id: "example",
+          delivered: [],
+          queued: deliveries.length === 1 ? [] : ["owner@example.test"],
+          permanent_bounces: [],
+          suppressed_recipients: deliveries.length === 1 ? ["owner@example.test"] : [],
+        };
       },
     );
     await expect(notify("budget", "capacity", "closed")).rejects.toThrow();

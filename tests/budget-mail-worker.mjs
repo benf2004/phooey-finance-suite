@@ -119,7 +119,7 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
   for (const body of messages) {
     assert.deepEqual(body.to, ["owner@example.test"]);
     assert.deepEqual(body.from, {
-      name: "Phooey Budget",
+      name: "phooey!",
       email: "sender@example.test",
     });
   }

@@ -63,7 +63,7 @@ Keep inputs and outputs outside the source tree in encrypted private storage. Us
 
 ## Private refill runner
 
-Use one protected runner with durable state and exclusive deployment access. Pin a clean checkout and built assets to the approved release. Give it the minimum provider permissions for D1 and the three private Worker deployments. Keep the two wrapping keys, Cloudflare account ID and API token, and Resend API key in runner secrets. Restrict access to logs and private state. No runner is installed by building or testing.
+Use one protected runner with durable state and exclusive deployment access. Pin a clean checkout and built assets to the approved release. Give it the minimum provider permissions for D1 and the three private Worker deployments. Grant the runner permission to send capacity alerts through Cloudflare Email Sending. Keep the two wrapping keys, Cloudflare account ID and API token in runner secrets. Alerts retry until Cloudflare reports delivery or queuing. A lost response may cause a duplicate. Restrict access to logs and private state. No runner is installed by building or testing.
 
 Place a private JSON state file beside the four generated configs. It requires `account`, `control` (D1 UUID), `revision` (full Git SHA), `from`, `to` and `products`. Each of `budget`, `finance` and `invoicer` under products needs `size` (approved integer up to 250), `worker` (exact private target), `version` (current fully deployed version ID) and `configHash` (SHA-256 hex of the exact config file). Re-pin after every intentional release.
 

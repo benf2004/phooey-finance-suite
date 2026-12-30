@@ -1,0 +1,278 @@
+diff --git a/server/src/services/email.tsx b/server/src/services/email.tsx
+--- a/server/src/services/email.tsx
++++ b/server/src/services/email.tsx
+@@ -1,14 +1,6 @@
+ import { Context } from 'hono'
+ import { env } from 'hono/adapter'
+-import { BrevoMailer } from './email/brevo'
+-import { IMailer } from './email/interface'
+-import { MailgunMailer } from './email/mailgun'
+-import { ResendMailer } from './email/resend'
+-import { SendgridMailer } from './email/sendgrid'
+-import { PostmarkMailer } from './email/postmark'
+-import { SmtpMailer } from './email/smtp'
+-import {
+-  cryptoUtil, loggerUtil,
+-} from 'utils'
++import { checkEmailSetup, sendEmail } from '../IdentityMail'
++import { cryptoUtil } from 'utils'
+ import {
+   ChangeEmailVerificationTemplate,
+@@ -21,146 +13,8 @@
+ } from 'templates'
+ import { brandingService } from 'services'
+-import {
+-  emailLogModel, userModel,
+-} from 'models'
+-import {
+-  errorConfig, variableConfig,
+-  localeConfig, messageConfig, typeConfig,
+-} from 'configs'
+-import { systemConfig } from 'configs/variable'
+-
+-const checkEmailSetup = (c: Context<typeConfig.Context>) => {
+-  const {
+-    BREVO_API_KEY: brevoApiKey,
+-    BREVO_SENDER_ADDRESS: brevoSender,
+-    SENDGRID_API_KEY: sendgridApiKey,
+-    SENDGRID_SENDER_ADDRESS: sendgridSender,
+-    MAILGUN_API_KEY: mailgunApiKey,
+-    MAILGUN_SENDER_ADDRESS: mailgunSender,
+-    RESEND_API_KEY: resendApiKey,
+-    RESEND_SENDER_ADDRESS: resendSender,
+-    POSTMARK_API_KEY: postmarkApiKey,
+-    POSTMARK_SENDER_ADDRESS: postmarkSender,
+-  } = env(c)
+-  if (
+-    !c.env.SMTP &&
+-    (!mailgunApiKey || !mailgunSender) &&
+-    (!brevoApiKey || !brevoSender) &&
+-    (!sendgridApiKey || !sendgridSender) &&
+-    (!resendApiKey || !resendSender) &&
+-    (!postmarkApiKey || !postmarkSender)
+-  ) {
+-    loggerUtil.triggerLogger(
+-      c,
+-      loggerUtil.LoggerLevel.Error,
+-      messageConfig.ConfigError.NoEmailSender,
+-    )
+-    throw new errorConfig.Forbidden(messageConfig.ConfigError.NoEmailSender)
+-  }
+-}
+-
+-const buildMailer = (context: Context<typeConfig.Context>): IMailer => {
+-  const vars = env(context)
+-
+-  const { EMAIL_PROVIDER_NAME: emailProviderName } = vars
+-  switch (emailProviderName) {
+-  case 'smtp':
+-    return new SmtpMailer({ context })
+-  case 'sendgrid':
+-    return new SendgridMailer({ context })
+-  case 'mailgun':
+-    return new MailgunMailer({ context })
+-  case 'brevo':
+-    return new BrevoMailer({ context })
+-  case 'resend':
+-    return new ResendMailer({ context })
+-  case 'postmark':
+-    return new PostmarkMailer({ context })
+-  }
+-
+-  // Keep legacy way below for backward compatibility
+-
+-  if (context.env.SMTP) {
+-    return new SmtpMailer({ context })
+-  }
+-
+-  if (vars.SENDGRID_API_KEY && vars.SENDGRID_SENDER_ADDRESS) {
+-    return new SendgridMailer({ context })
+-  }
+-
+-  if (vars.MAILGUN_API_KEY && vars.MAILGUN_SENDER_ADDRESS) {
+-    return new MailgunMailer({ context })
+-  }
+-
+-  if (vars.BREVO_API_KEY && vars.BREVO_SENDER_ADDRESS) {
+-    return new BrevoMailer({ context })
+-  }
+-
+-  if (vars.RESEND_API_KEY && vars.RESEND_SENDER_ADDRESS) {
+-    return new ResendMailer({ context })
+-  }
+-
+-  // checkEmailSetup should have been called before this
+-  return new PostmarkMailer({ context })
+-}
+-
+-export const sendEmail = async (
+-  c: Context<typeConfig.Context>,
+-  receiverEmail: string,
+-  subject: string,
+-  emailBody: string,
+-) => {
+-  const {
+-    ENVIRONMENT: environment,
+-    DEV_EMAIL_RECEIVER: devEmailReceiver,
+-    EMAIL_SENDER_NAME: senderName,
+-  } = env(c)
+-
+-  let success = false
+-  let response = null
+-
+-  const receiver = (
+-    environment === variableConfig.DefaultEnvironment.Production || systemConfig.sendEmailToRealReceiverOnDev
+-  )
+-    ? receiverEmail
+-    : devEmailReceiver
+-  const { ENABLE_EMAIL_LOG: enableEmailLog } = env(c)
+-
+-  const mailer = buildMailer(c)
+-
+-  const res = await mailer.sendEmail({
+-    senderName, content: emailBody, email: receiver, subject,
+-  })
+-
+-  if (mailer instanceof SmtpMailer) {
+-    success = res?.accepted[0] === receiver
+-    response = res
+-  } else {
+-    success = res.ok
+-
+-    if (enableEmailLog) {
+-      response = {
+-        status: res.status,
+-        statusText: res.statusText,
+-        url: res.url,
+-        body: await res.text(),
+-      }
+-    }
+-  }
+-
+-  if (enableEmailLog) {
+-    await emailLogModel.create(
+-      c.env.DB,
+-      {
+-        success: success ? 1 : 0,
+-        receiver,
+-        response: cryptoUtil.redactMessageBody(JSON.stringify(response)),
+-        content: cryptoUtil.redactMessageBody(emailBody),
+-      },
+-    )
+-  }
+-
+-  return success
+-}
++import { userModel } from 'models'
++import { localeConfig, typeConfig } from 'configs'
++
++export { sendEmail }
+
+ export const sendEmailVerification = async (
+diff --git a/server/src/configs/type.ts b/server/src/configs/type.ts
+--- a/server/src/configs/type.ts
++++ b/server/src/configs/type.ts
+@@ -14,4 +14,6 @@
+   DB: D1Database;
+   KV: KVNamespace;
++  PHOOEY_EMAIL: SendEmail;
++  PHOOEY_SENDER_ADDRESS: string;
+   SMTP: { init: () => Transporter<SentMessageInfo> };
+   ENVIRONMENT: string;
+diff --git a/server/src/__tests__/normal/identity-other/reset-password.test.ts b/server/src/__tests__/normal/identity-other/reset-password.test.ts
+--- a/server/src/__tests__/normal/identity-other/reset-password.test.ts
++++ b/server/src/__tests__/normal/identity-other/reset-password.test.ts
+@@ -1,5 +1,5 @@
+ import { Database } from 'better-sqlite3'
+ import {
+-  afterEach, beforeEach, describe, expect, Mock, test,
++  afterEach, beforeEach, describe, expect, test,
+   vi,
+ } from 'vitest'
+@@ -17,5 +17,4 @@
+ } from 'tests/identity'
+ import {
+-  fetchMock,
+   migrate, mock,
+   mockedKV,
+@@ -23,4 +22,5 @@
+ import { disableUser } from 'tests/util'
+
++const mail = vi.fn(async (_message: EmailMessageBuilder) => ({ messageId: 'test' }))
+ let db: Database
+
+@@ -42,5 +42,5 @@
+       method: 'POST', body: JSON.stringify(body),
+     },
+-    mock(db),
++    { ...mock(db), PHOOEY_EMAIL: { send: mail }, PHOOEY_SENDER_ADDRESS: 'hi@example.test' },
+   )
+   return { res }
+@@ -79,9 +79,5 @@
+       'should send reset code',
+       async () => {
+-        const mockFetch = vi.fn(async () => {
+-          return Promise.resolve({ ok: true })
+-        })
+-        global.fetch = mockFetch as Mock
+-
++        mail.mockClear()
+         await insertUsers(db)
+         const { res } = await sendCorrectResetPasswordCodeReq()
+@@ -92,12 +88,7 @@
+         expect(code.length).toBe(6)
+
+-        expect(mockFetch).toBeCalledTimes(1)
+-
+-        const callArgs = mockFetch.mock.calls[0] as any[]
+-        const body = (callArgs[1] as unknown as { body: string }).body
+-        expect(callArgs[0]).toBe('https://api.sendgrid.com/v3/mail/send')
+-        expect(body).toContain(code)
+-
+-        global.fetch = fetchMock
++        expect(mail).toBeCalledTimes(1)
++        expect(mail.mock.calls[0][0].html).toContain(code)
++        expect(mail.mock.calls[0][0].text).toContain(code)
+       },
+     )
+diff --git a/server/src/services/email/resend.ts b/server/src/services/email/resend.ts
+deleted file mode 100644
+--- a/server/src/services/email/resend.ts
++++ /dev/null
+@@ -1,36 +0,0 @@
+-import { env } from 'hono/adapter'
+-import {
+-  IMailer, SendEmailOptions,
+-} from './interface'
+-
+-/**
+-* @docs https://resend.com/docs/api-reference/emails/send-email
+-*/
+-export class ResendMailer extends IMailer {
+-  async sendEmail ({
+-    email, subject, content, senderName,
+-  }: SendEmailOptions) {
+-    const {
+-      RESEND_API_KEY: apiKey, RESEND_SENDER_ADDRESS: senderEmail,
+-    } = env(this.context)
+-
+-    const res = await fetch(
+-      'https://api.resend.com/emails',
+-      {
+-        method: 'POST',
+-        headers: {
+-          Authorization: `bearer ${apiKey}`,
+-          'Content-Type': 'application/json',
+-        },
+-        body: JSON.stringify({
+-          subject,
+-          html: content,
+-          to: [email],
+-          from: `${senderName} <${senderEmail}>`,
+-        }),
+-      },
+-    )
+-
+-    return res
+-  }
+-}

@@ -1,3 +1,4 @@
+import { senderBinding } from "../packages/shared/phooey-mail.ts";
 import { bindMerchants } from "./merchant-bindings.mjs";
 import { mailAddress } from "../packages/shared/budget-mail.ts";
 // Fresh independent installations only. Never read the production launch manifest.
@@ -55,10 +56,9 @@ export const settings = z
       .refine((d) => new Set(Object.values(d)).size === databaseNames.length),
     kv: hex,
     places: z.number().int().min(1).max(250),
-    sender: z.email(),
-    resendKey: z.string().trim().min(1),
+    sender: z.email().max(254),
     budgetMailAddress: z.string().trim(),
-    budgetSenderAddress: z.email().max(254),
+    budgetSenderAddress: z.email().max(254).optional(),
     budgetHouseholdEmail: z.boolean().default(false),
     source: z
       .string()
@@ -100,9 +100,7 @@ function init() {
       kv: "",
       places: 10,
       sender: "",
-      resendKey: "",
       budgetMailAddress: "",
-      budgetSenderAddress: "",
       budgetHouseholdEmail: false,
       source: "https://github.com/benf2004/phooey-finance/tree/" + sha,
     },
@@ -278,11 +276,12 @@ export function configurations(site, state) {
       STRIPE_BUDGET_PRICE: site.stripe?.budget || "",
     },
   };
-  const binding = [{name:"BUDGET_EMAIL",allowed_sender_addresses:[site.budgetSenderAddress]}];
+  const sender = site.budgetSenderAddress ?? site.sender;
+  const binding = senderBinding("BUDGET_EMAIL",sender);
   const budgetMail = {
     BUDGET_ORIGIN: origins.BUDGET_ORIGIN,
     BUDGET_MAIL_ADDRESS: site.budgetMailAddress,
-    BUDGET_SENDER_ADDRESS: site.budgetSenderAddress,
+    BUDGET_SENDER_ADDRESS: sender,
   };
   const mail = {
     ...common,
@@ -406,7 +405,7 @@ const wr = (role, args, capture = false) =>
 function deploy(role, dry = false) {
   const args = ["deploy", "--minify"];
   if (dry) args.push("--dry-run");
-  else if (role !== "mail") args.push("--secrets-file", file(role + "-keys.json"));
+  else if (role !== "mail" && (role !== "identity" || Object.keys(JSON.parse(readFileSync(file("identity-keys.json"), "utf8"))).length)) args.push("--secrets-file", file(role + "-keys.json"));
   wr(role, args);
 }
 // A suite build replaces the gateway assets in dist/client. Refuse a mixed
@@ -473,13 +472,13 @@ function build(site, state) {
     providers: {
       googleLoginClient: site.googleLoginClient,
       appleLoginClient: site.appleLoginClient,
-      RESEND_SENDER_ADDRESS: site.sender,
+      sender: site.sender,
     },
     kv: { id: site.kv },
     db: { uuid: site.databases.identity },
   });
   configs.identity.account_id = site.accountId;
-  const keys = { ...state.keys, mail: {}, identity: { RESEND_API_KEY: site.resendKey } };
+  const keys = { ...state.keys, mail: {}, identity: {} };
   if (site.appleSecret)
     keys.identity.APPLE_AUTH_CLIENT_SECRET = site.appleSecret;
   if (site.stripe)

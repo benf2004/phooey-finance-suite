@@ -12,7 +12,7 @@ Fill in the settings below in `.private/launch/providers.json`. Keep this file p
 | --- | --- | --- |
 | Google | `googleLoginClient` (Web application client ID) | Authorized JavaScript origin `https://finance.phooey.foo` |
 | Apple | `appleLoginClient` (Services ID) and `APPLE_LOGIN_SECRET` (signed JWT) | For shared Account, register `account.phooey.foo` and `https://account.phooey.foo/identity/v1/authorize-apple`. Retain `finance.phooey.foo` and `https://finance.phooey.foo/identity/v1/authorize-apple` for legacy requests. |
-| Resend | `RESEND_API_KEY` and `RESEND_SENDER_ADDRESS` | Verify the sending domain for signup verification and password resets |
+| Cloudflare Email Sending | `PHOOEY_EMAIL` binding and `PHOOEY_SENDER_ADDRESS` | Verify the sending domain for signup verification and password resets |
 | Stripe | `stripePrice`, `stripeFinancePrice`, `stripeBudgetPrice`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET` | Configure the [annual USD prices](hosted-launch.md#product-plans), enable the billing portal, and send events to `https://finance.phooey.foo/cloud/webhook` |
 
 To import Google's downloaded Web client JSON and generate the Apple JWT locally, run:
