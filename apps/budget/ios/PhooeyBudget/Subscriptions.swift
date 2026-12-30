@@ -1,6 +1,53 @@
 import StoreKit
 import SwiftUI
 
+enum WebPurchaseDestination {
+    case simpleFIN, budget
+
+    func url(storefront: String?) -> URL? {
+        guard storefront == "USA" else { return nil }
+        switch self {
+        case .simpleFIN: return URL(string: "https://bridge.simplefin.org/simplefin/create")
+        case .budget: return URL(string: BudgetServer.hostedAccountOrigin + "/cloud/account?plan=budget#workspace-title")
+        }
+    }
+}
+
+// The device locale can differ from the App Store account. Discard the
+// previous storefront whenever the scene stops being active.
+struct StorefrontPurchase<Content: View>: View {
+    let destination: WebPurchaseDestination
+    let content: (URL?) -> Content
+    @Environment(\.scenePhase) private var phase
+    @State private var storefront: String?
+
+    init(_ destination: WebPurchaseDestination, @ViewBuilder content: @escaping (URL?) -> Content) {
+        self.destination = destination
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content(phase == .active ? destination.url(storefront: storefront) : nil)
+        }
+        .task(id: phase) {
+            storefront = nil
+            guard phase == .active else { return }
+            #if BUDGET_UI_TESTS
+                storefront = ProcessInfo.processInfo.environment["TEST_STOREFRONT"]
+            #else
+                let current = await Storefront.current
+                guard !Task.isCancelled else { return }
+                storefront = current?.countryCode
+                for await update in Storefront.updates {
+                    guard !Task.isCancelled else { return }
+                    storefront = update.countryCode
+                }
+            #endif
+        }
+    }
+}
+
 extension BudgetStore {
     func plan(_ requestBody: JSON = ["action": "status"]) async throws -> JSON {
         guard server.isHosted else { throw BudgetFailure("Subscriptions apply to hosted accounts.") }
@@ -314,6 +361,23 @@ struct PhooeyAccount: View {
         #endif
     }
 
+    static func webOfferPrice(status: JSON, applePrice: Decimal, currency: String) -> Int? {
+        let usd = status["webBudgetPriceUSD"].int
+        guard status["canBuy"].bool, !status["sponsored"].bool, status["provider"].string.isEmpty,
+            currency == "USD", usd > 0, Decimal(usd) < applePrice else { return nil }
+        return usd
+    }
+
+    private var webPrice: Int? {
+        guard message == nil else { return nil }
+        #if BUDGET_UI_TESTS
+            return Self.webOfferPrice(status: status, applePrice: 11.99, currency: "USD")
+        #else
+            guard let product = budgetProduct else { return nil }
+            return Self.webOfferPrice(status: status, applePrice: product.price, currency: product.priceFormatStyle.currencyCode)
+        #endif
+    }
+
     @ViewBuilder private var budgetOffer: some View {
         if let price = offerPrice {
             annualPlan(price: price) {
@@ -339,8 +403,23 @@ struct PhooeyAccount: View {
             AnnualPlanButton(price: price, choose: choose)
                 .padding(.horizontal, 18)
                 .background(Color.budgetCard, in: RoundedRectangle(cornerRadius: 16))
-            Text("Billed today. Renews yearly until canceled.")
+            Text("Apple bills you today. Renews yearly until canceled.")
                 .multilineTextAlignment(.center).font(.footnote).foregroundStyle(Color.budgetMuted)
+            if let webPrice {
+                StorefrontPurchase(.budget) { url in
+                    if let url {
+                        Link(destination: url) {
+                            Label("Subscribe on the web · $\(webPrice)/year", systemImage: "arrow.up.right.square")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("budgetWebSubscription")
+                        Text("Sign in to the same Phooey account to pay with Stripe.")
+                            .font(.footnote).foregroundStyle(Color.budgetMuted)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+            }
         }
         .padding(.top, 4)
         .disabled(busy)

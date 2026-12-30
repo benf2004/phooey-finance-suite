@@ -2,11 +2,11 @@ import { subscriptionPilot } from "./subscription-rollout";
 import { z } from "zod";
 import { assert, hash, now, readJSON } from "../../finance/src/server/util";
 import { checkOrigin, rateLimit } from "../../finance/src/server/auth";
-import { customer, readCookie, type HostedEnv, type Customer } from "./control";
+import { customer, hasAccess, readCookie, type HostedEnv, type Customer } from "./control";
 import { freshSession, socialLogins } from "./identities";
 import { budgetLoginFor } from "./suite-identities";
 import { accountJson, passwordLogin } from "./account-credentials";
-import { reconcile, refreshCheckout } from "./billing";
+import { reconcile, refreshCheckout, webBudgetPriceUSD } from "./billing";
 import { stripe } from "./stripe-call";
 import { configured, preparePurchase, syncApple } from "./storekit";
 import { eligibleForTrial, startTrial } from "./trials";
@@ -19,11 +19,15 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
   const load = () =>
     db
       .prepare(
-        `SELECT h.* FROM budget_mobile_access a JOIN sessions s ON s.digest=a.device
+        `SELECT h.*,
+   EXISTS(SELECT 1 FROM apple_customers WHERE customer=h.id AND pending_until>unixepoch())
+   OR EXISTS(SELECT 1 FROM signup_trials WHERE customer=h.id)
+   OR EXISTS(SELECT 1 FROM suite_budget_invites WHERE sponsor=h.id) AS web_pending
+ FROM budget_mobile_access a JOIN sessions s ON s.digest=a.device
  JOIN hosted_accounts h ON h.id=s.customer WHERE a.digest=? AND a.expires>? AND s.expires>? AND s.audience=?`,
       )
       .bind(digest, now(), now(), env.BUDGET_ORIGIN!)
-      .first<Customer>();
+      .first<Customer & { web_pending: number }>();
   const c = await load();
   assert(c, 401, "Sign in again to manage your plan.");
   // A device can read its own membership even outside the billing pilot.
@@ -96,6 +100,20 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     current.complimentary
   );
   const eligible = eligibleForTrial(current);
+  const canBuy =
+    storeKitEnabled &&
+    configured(env) &&
+    !paid &&
+    !included &&
+    !current.checkout_id &&
+    !current.checkout_attempt;
+  // Admin grants have no checkout on the account page. The ordinary
+  // self-service trial does allow paying before its deadline.
+  const webOffer =
+    canBuy &&
+    current.web_pending === 0 &&
+    current.paid_until <= now() &&
+    (trial || !hasAccess(current));
   return accountJson({
     // Older builds use billingEnabled to render the entire offer, including
     // the free trial. Only storeKitEnabled authorizes StoreKit operations.
@@ -119,13 +137,8 @@ export async function mobilePlans(req: Request, env: HostedEnv) {
     trialPlan: trial ? current.trial_plan : null,
     eligible,
     canExpand: trial && !paid && current.trial_plan !== "bundle",
-    canBuy:
-      storeKitEnabled &&
-      configured(env) &&
-      !paid &&
-      !included &&
-      !current.checkout_id &&
-      !current.checkout_attempt,
+    canBuy,
+    webBudgetPriceUSD: webOffer ? await webBudgetPriceUSD(env, current) : undefined,
     legacyTrial: current.trial_ends_at > now(),
   });
 }

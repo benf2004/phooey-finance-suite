@@ -548,6 +548,115 @@ it("retires an abandoned Stripe checkout before starting a Phooey trial", async 
   expect(current()).toMatchObject({ checkout_id: null, trial_plan: "bundle" });
 });
 
+async function webOfferFixture() {
+  const f = await setup();
+  Object.assign(f.env, {
+    STOREKIT_ENVIRONMENT: "Production",
+    STOREKIT_PUBLIC_SALES: "true",
+    STOREKIT_PRIVATE_KEY: "unused",
+    STOREKIT_KEY_ID: "test",
+    STOREKIT_ISSUER: "test",
+    STRIPE_SECRET: "fixture",
+    STRIPE_PRICE: "suite",
+    STRIPE_BUDGET_PRICE: "budget",
+  });
+  const status = async () => {
+    const response = await f.mobile("status");
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const view = async (query = "?plan=budget", cookie = f.cookie) => {
+    const response = await f.request(app + "/cloud/account" + query, {
+      headers: { Cookie: cookie },
+    });
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+  return { ...f, status, view };
+}
+
+it("offers the annual web price alongside StoreKit before, during and after a self-service trial", async () => {
+  const { status, view, db, mobile, current, cookie } = await webOfferFixture();
+  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("unexpected provider call"));
+  expect(await status()).toMatchObject({ canBuy: true, eligible: true, webBudgetPriceUSD: 10 });
+  const form = 'action="/cloud/checkout?plan=budget"';
+  expect(await view("")).not.toContain(form);
+  expect(await view("", "__Host-phooey_signup_plan=budget; " + cookie)).not.toContain(form);
+  expect(await view("?plan=finance")).not.toContain(form);
+  const plans = await view();
+  expect(plans).toContain('action="/cloud/trial?plan=bundle"');
+  expect(plans).toContain(form);
+  expect(plans).toContain("Billing starts today");
+  expect(plans).toContain("Subscribe to Budget · $10/year");
+  expect(current()).toMatchObject({ trial_until: 0, checkout_attempt: null, checkout_id: null });
+  expect((await mobile("start")).status).toBe(200);
+  expect(await status()).toMatchObject({ trialPlan: "bundle", webBudgetPriceUSD: 10 });
+  expect(await view()).toContain(form);
+  db.raw.exec("UPDATE product_trials SET started=1,deadline=2");
+  expect(await status()).toMatchObject({ trialUntil: 0, eligible: false, webBudgetPriceUSD: 10 });
+  expect(await view()).toContain(form);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps sandbox and unconfigured web purchases out of the native and pre-trial offers", async () => {
+  const { status, view, env } = await webOfferFixture();
+  const hidden = async () => {
+    expect(await status()).not.toHaveProperty("webBudgetPriceUSD");
+    expect(await view()).not.toContain('action="/cloud/checkout?plan=budget"');
+  };
+  env.STOREKIT_ENVIRONMENT = "Sandbox";
+  await hidden();
+  env.STOREKIT_ENVIRONMENT = "Production";
+  env.STOREKIT_SANDBOX_CUSTOMERS = "other, owner";
+  expect(await status()).toMatchObject({ canBuy: true });
+  await hidden();
+  env.STOREKIT_SANDBOX_CUSTOMERS = "";
+  env.STOREKIT_PUBLIC_SALES = "false";
+  expect(await status()).not.toHaveProperty("webBudgetPriceUSD");
+  env.STOREKIT_PUBLIC_SALES = "true";
+  env.STRIPE_BUDGET_PRICE = "suite";
+  await hidden();
+  env.STRIPE_BUDGET_PRICE = undefined;
+  await hidden();
+  env.STRIPE_BUDGET_PRICE = "budget";
+  env.STRIPE_SECRET = "";
+  await hidden();
+});
+
+it("suppresses real billing while the signup, a payment or Budget placement is unresolved", async () => {
+  const { status, view, env, db } = await webOfferFixture();
+  const hidden = async () => {
+    expect(await status()).not.toHaveProperty("webBudgetPriceUSD");
+    expect(await view()).not.toContain('action="/cloud/checkout?plan=budget"');
+  };
+  env.PRODUCT_ROUTES = true;
+  env.SHARDED = "true";
+  await hidden();
+  env.SHARDED = "false";
+  db.raw.exec("INSERT INTO signup_trials(customer,product) VALUES('owner','budget')");
+  await hidden();
+  db.raw.exec("DELETE FROM signup_trials; INSERT INTO suite_budget_invites VALUES('owner','invite@example.test','digest',unixepoch()+60,0)");
+  await hidden();
+  db.raw.exec("DELETE FROM suite_budget_invites; INSERT INTO apple_customers VALUES('owner','token',unixepoch()+60)");
+  await hidden();
+  db.raw.exec("UPDATE apple_customers SET pending_until=unixepoch()-1");
+  expect(await status()).toMatchObject({ webBudgetPriceUSD: 10 });
+  db.raw.exec("UPDATE customers SET checkout_id='cs',checkout_attempt='attempt'");
+  await hidden();
+});
+
+it.each([
+  "UPDATE customers SET subscription='sub',paid_until=unixepoch()+3600",
+  "UPDATE customers SET gift_until=unixepoch()+3600",
+  "UPDATE customers SET budget_trial_until=unixepoch()+3600",
+  "INSERT INTO free_accounts(customer,granted_by) VALUES('owner','owner')",
+  "INSERT INTO apple_customers VALUES('owner','token',0); INSERT INTO apple_terms VALUES('1','Production','owner','budget',unixepoch()+3600,1,1,1)",
+])("omits the native web price for existing access (%s)", async (sql) => {
+  const { status, db } = await webOfferFixture();
+  db.raw.exec(sql);
+  expect(await status()).not.toHaveProperty("webBudgetPriceUSD");
+});
+
 it("offers one Phooey trial outside the sandbox and keeps purchases restricted", async () => {
   const { env, request, cookie, mobile, current, web } = await setup();
   const view = async () =>

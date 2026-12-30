@@ -551,6 +551,10 @@ extension FlowTests {
         tap(app.buttons["Last Month"])
         tap(app.buttons["Transactions"])
         XCTAssertTrue(app.buttons["Remove Pending filter"].firstMatch.waitForExistence(timeout: 6))
+        // The native iPad tab strip scrolls to Insights in portrait.
+        if !app.buttons["Home"].firstMatch.isHittable {
+            app.buttons["Transactions"].firstMatch.swipeRight()
+        }
         tap(app.buttons["Home"])
         if !app.buttons["insights.range"].firstMatch.exists { tap(app.buttons["home.insights"]) }
         XCTAssertTrue(app.buttons["insights.range"].firstMatch.waitForExistence(timeout: 6))
@@ -623,11 +627,9 @@ extension FlowTests {
         reveal(banks, in: app)
         tap(banks)
         XCTAssertTrue(app.buttons["bank.time"].firstMatch.waitForExistence(timeout: 6))
-        tap(app.buttons["bank.frequency"])
         tap(app.buttons["Twice daily"])
         XCTAssertTrue(app.buttons["bank.time.1"].firstMatch.waitForExistence(timeout: 6))
         capture("TwiceDaily")
-        tap(app.buttons["bank.frequency"])
         tap(app.buttons["Once daily"])
         XCTAssertTrue(app.buttons["bank.time.1"].firstMatch.waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["bank.time"].firstMatch.waitForExistence(timeout: 8))

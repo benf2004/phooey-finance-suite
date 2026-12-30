@@ -292,7 +292,11 @@
                         }
                         return try response(["billingEnabled": false, "eligible": false, "canBuy": false])
                     }
-                    return try response(["billingEnabled": true, "eligible": .bool(trialEligible), "canBuy": true])
+                    var plan: JSON = ["billingEnabled": true, "eligible": .bool(trialEligible), "canBuy": true]
+                    if ProcessInfo.processInfo.arguments.contains("-webOffer") {
+                        plan["webBudgetPriceUSD"] = 10
+                    }
+                    return try response(plan)
                 }
                 if path.hasSuffix("/api/households/local/leave") && request.httpMethod == "GET" { return try response(["retire": false]) }
                 if settingsDemo && path.hasPrefix("/api/households/local/") {
