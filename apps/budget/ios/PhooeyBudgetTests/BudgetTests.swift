@@ -20,6 +20,9 @@ final class BudgetTests: XCTestCase {
     func testStatementImportOnlyAcceptsRecognizedOrSavedColumns() throws {
         let engine = LedgerEngine()
         for (header, expected) in [("Date,Payee,Amount", true), ("Posted,Merchant,Net Amount", true),
+                                    ("Transaction_Date,Merchant Name,Net-Amount", true),
+                                    ("Updated,Payee,Amount", false), ("Date,Merchant ID,Amount", false),
+                                    ("Date,Payee,Fee Amount,Balance Amount", false),
                                     ("When,What,Total", false), ("Date,Payee,Total", false)] {
             let parsed = try engine.call("readCSV", [.string(header + "\n2026-12-12,Cafe,-4.50")])
             let headers = parsed["headers"].array.map(\.string)
@@ -32,13 +35,31 @@ final class BudgetTests: XCTestCase {
         XCTAssertFalse(StatementColumns.usable(columns, mapping: ["date": 0, "payee": 1, "amount": 1], saved: true))
     }
 
+    func testAmbiguousStatementDatesRequireAProfileOrWebConfirmation() throws {
+        let engine = LedgerEngine()
+        let csv = "Date,Payee,Amount\n03/04/2026,Cafe,-4.50"
+        let parsed = try engine.call("readCSV", [.string(csv)])
+        let headers = parsed["headers"].array.map(\.string)
+        let ambiguous = parsed["ambiguousDates"].bool
+        XCTAssertFalse(StatementColumns.usable(headers, mapping: parsed["mapping"], saved: false, ambiguousDates: ambiguous))
+        var saved = parsed["mapping"]
+        saved["dateFormat"] = "dmy"
+        XCTAssertTrue(StatementColumns.usable(headers, mapping: saved, saved: true, ambiguousDates: ambiguous))
+        let resolved = try engine.call("readCSV", [.string(csv + "\n15/04/2026,Cafe,-3")])
+        XCTAssertFalse(resolved["ambiguousDates"].bool)
+        XCTAssertEqual(resolved["mapping"]["dateFormat"], "dmy")
+    }
+
     #if targetEnvironment(simulator)
         @MainActor func testHouseholdWebLinksStayOnConfiguredServer() async throws {
             let store = AuthenticationFixture.makeStore()
             await store.start()
             XCTAssertEqual(store.webPage("danger").absoluteString, "https://budget.phooey.foo/#settings?household=local&section=danger")
             XCTAssertEqual(store.webPage("data").fragment, "settings?household=local&section=data")
-            XCTAssertEqual(store.webPage("connections").fragment, "connections?household=local")
+            XCTAssertEqual(store.webPage("spreadsheet").fragment, "transactions?household=local&view=spreadsheet")
+            for page in ["connections", "reports"] {
+                XCTAssertEqual(store.webPage(page).fragment, "\(page)?household=local")
+            }
         }
     #endif
 

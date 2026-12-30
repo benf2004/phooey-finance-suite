@@ -118,11 +118,16 @@ extension BudgetStore {
     func webPage(_ page: String) -> URL {
         var components = URLComponents(string: server.base + "/")!
         if session["householdWebLinks"].bool {
-            components.fragment = page == "danger" || page == "data"
-                ? "settings?household=\(household.id)&section=\(page)"
-                : "\(page)?household=\(household.id)"
+            switch page {
+            case "danger", "data":
+                components.fragment = "settings?household=\(household.id)&section=\(page)"
+            case "spreadsheet":
+                components.fragment = "transactions?household=\(household.id)&view=spreadsheet"
+            default:
+                components.fragment = "\(page)?household=\(household.id)"
+            }
         } else {
-            components.fragment = page
+            components.fragment = page == "spreadsheet" ? "transactions" : page
         }
         return components.url!
     }

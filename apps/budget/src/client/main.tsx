@@ -105,6 +105,7 @@ type FrameProps = {
   demo: boolean;
   page: Page;
   week?: string;
+  spreadsheet?: boolean;
   session: Session;
   household: Home;
   requestWalkthrough: typeof api.walkthrough;
@@ -128,6 +129,7 @@ function Frame({
   demo,
   page: requestedPage,
   week,
+  spreadsheet,
   session,
   household,
   requestWalkthrough,
@@ -597,7 +599,8 @@ function Frame({
             )}
             {page === "transactions" && (
               <Transactions
-                key={JSON.stringify(filter) ?? "all"}
+                key={JSON.stringify([filter, spreadsheet])}
+                spreadsheet={spreadsheet}
                 initial={filter}
                 backTo={origin?.page}
               />
@@ -836,6 +839,7 @@ function App() {
         key={JSON.stringify([demo, user.userId, home.id, home.role])}
         page={page}
         week={route.week}
+        spreadsheet={route.spreadsheet}
         change={change}
         switchTo={(id) => {
           switchTo(id);

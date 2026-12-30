@@ -18,6 +18,17 @@ function emailLink(hash: string) {
   const tools = householdTools(hash);
   if (tools)
     return { name: "settings", household: tools.household, week: undefined };
+  const sheet =
+    /^#transactions\?household=([a-zA-Z0-9_-]{1,64})&view=spreadsheet$/.exec(
+      hash,
+    );
+  if (sheet)
+    return {
+      name: "transactions",
+      household: sheet[1],
+      week: undefined,
+      spreadsheet: true,
+    };
   const match =
     /^#(notifications|reports|plan|connections)\?household=([a-zA-Z0-9_-]{1,64})(?:&week=(\d{4}-\d\d-\d\d))?$/.exec(
       hash,
@@ -50,6 +61,7 @@ export function locationState(hash: string) {
     invite,
     household: link?.household,
     week: link?.week,
+    spreadsheet: link?.spreadsheet,
     signIn: !!page || hash === "#sign-in",
     next: page && !demo && !invite ? name : undefined,
   };
@@ -66,7 +78,7 @@ export function rememberEmailLink() {
   }
 }
 
-function initialRoute() {
+export function initialRoute() {
   const current = window.location.hash;
   const value = sessionStorage.getItem(pendingLink);
   if (value) {

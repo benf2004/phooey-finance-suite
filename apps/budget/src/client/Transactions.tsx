@@ -86,9 +86,11 @@ function Categorize({ ids, reset }: { ids: string[]; reset: () => void }) {
 }
 export function Transactions({
   initial = {},
+  spreadsheet = false,
   backTo,
 }: {
   initial?: RegisterQuery;
+  spreadsheet?: boolean;
   backTo?: Page;
 }) {
   const { data, open, close, edit, household, session, go, save, demo } =
@@ -150,12 +152,16 @@ export function Transactions({
   const [prefs, configure] = useState(() =>
     settingsFor(localStorage.getItem(key)),
   );
+  // A native shortcut opens the grid for this visit only. Keep the saved
+  // view preference until the user explicitly switches views.
+  const [openGrid, setOpenGrid] = useState(spreadsheet);
   const [full, expand] = useState(false);
   const [menu, showMenu] = useState(false);
   const toolsId = useId();
   const toolsButton = useRef<HTMLButtonElement>(null);
   const change = useCallback(
     (patch: Partial<SheetSettings>) => {
+      if (patch.grid !== undefined) setOpenGrid(false);
       const next = { ...prefs, ...patch };
       configure(next);
       localStorage.setItem(key, JSON.stringify(next));
@@ -233,7 +239,8 @@ export function Transactions({
     });
     return entries;
   }, [data, activeQuery]);
-  const { sort, reverse, grid } = prefs;
+  const { sort, reverse } = prefs;
+  const grid = openGrid || prefs.grid;
   const rows = useMemo(() => {
     if (sort === "date" && reverse) return filtered;
     // Compute expensive category paths and currency conversions once per row.
@@ -480,7 +487,7 @@ export function Transactions({
           <button
             aria-label="List"
             title="List"
-            aria-pressed={!prefs.grid}
+            aria-pressed={!grid}
             onClick={() => change({ grid: false })}
           >
             <List />
@@ -489,7 +496,7 @@ export function Transactions({
           <button
             aria-label="Spreadsheet"
             title="Spreadsheet"
-            aria-pressed={prefs.grid}
+            aria-pressed={grid}
             onClick={() => change({ grid: true })}
           >
             <Table2 />
@@ -881,7 +888,7 @@ export function Transactions({
             </button>
           )}
       </div>
-      {prefs.grid ? (
+      {grid ? (
         <Spreadsheet
           prefs={prefs}
           change={change}

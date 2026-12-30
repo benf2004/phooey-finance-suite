@@ -2,6 +2,21 @@ import XCTest
 @testable import PhooeyBudget
 
 final class HomeFlowTests: XCTestCase {
+    func testInsightsFollowsWindowSizeWithoutLeavingHomeCovered() {
+        let narrow = SectionTab.insights.adaptingInsights(hasTab: false, pushed: false)
+        XCTAssertEqual(narrow.tab, .home)
+        XCTAssertTrue(narrow.pushed)
+        let wide = narrow.tab.adaptingInsights(hasTab: true, pushed: narrow.pushed)
+        XCTAssertEqual(wide.tab, .insights)
+        XCTAssertFalse(wide.pushed)
+        for tab in [SectionTab.transactions, .accounts, .budget] {
+            let background = tab.adaptingInsights(hasTab: true, pushed: true)
+            XCTAssertEqual(background.tab, tab)
+            XCTAssertFalse(background.pushed)
+        }
+        XCTAssertEqual(SectionTab.home.adaptingInsights(hasTab: true, pushed: false).tab, .home)
+    }
+
     @MainActor func testHomeMonthGridRequiresCalendarMonthsThroughout() {
         let monthly: JSON = ["anchor": "2026-03-01", "unit": "month", "interval": 1]
         let custom: [JSON] = [

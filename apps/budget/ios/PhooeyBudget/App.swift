@@ -119,6 +119,13 @@ private struct BudgetRoot: View {
 
 enum SectionTab: String, Hashable {
     case home, transactions, accounts, budget, insights
+
+    func adaptingInsights(hasTab: Bool, pushed: Bool) -> (tab: SectionTab, pushed: Bool) {
+        // Widening retires the compact Home destination without stealing
+        // focus if the user has since switched to another tab.
+        if hasTab { return (self == .home && pushed ? .insights : self, false) }
+        return self == .insights ? (.home, true) : (self, pushed)
+    }
 }
 private enum AppSheet: String, Identifiable {
     case record, profile, queue, account, widgets, plan, reminders
@@ -180,10 +187,9 @@ private struct MainTabs: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .onChange(of: showsReportTab) {
-            if !showsReportTab && tab == .insights {
-                tab = .home
-                showInsights = true
-            }
+            let destination = tab.adaptingInsights(hasTab: showsReportTab, pushed: showInsights)
+            tab = destination.tab
+            showInsights = destination.pushed
         }
         .onChange(of: store.pendingRestore, initial: true) {
             if store.pendingRestore { sheet = .plan }

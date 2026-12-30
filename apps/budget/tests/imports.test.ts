@@ -1,12 +1,14 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { initial } from "../src/initial";
 import { calculate } from "../src/engine";
 import type { Role } from "../src/model";
 import { Context, type Workspace } from "../src/client/workspace";
 import { PayeeIcon } from "../src/client/LedgerIcons";
 import { registerPayee } from "../src/client/format";
+import { Transactions } from "../src/client/Transactions";
+import { locationState } from "../src/client/identity";
 import { Bank, Imports } from "../src/client/Imports";
 import { readCSV, excludedRows } from "../src/client/jobs";
 import { previewCSV } from "../src/server/imports";
@@ -26,11 +28,11 @@ function fixture() {
   ];
   return data;
 }
-function panels(role: Role, demo = false) {
+function workspace(role: Role, demo = false): Workspace {
   const data = fixture();
   const household = { id: "demo", name: "Home", role };
   const noop = () => {};
-  const value: Workspace = {
+  return {
     demo,
     data,
     day: today,
@@ -55,11 +57,13 @@ function panels(role: Role, demo = false) {
     open: noop,
     close: noop,
   };
+}
+function panels(role: Role, demo = false) {
   return renderToStaticMarkup(
     createElement(
       Context.Provider,
-      { value },
-      createElement(Imports, { close: noop }),
+      { value: workspace(role, demo) },
+      createElement(Imports, { close: () => {} }),
       createElement(Bank),
     ),
   );
@@ -75,6 +79,49 @@ describe("CSV and bank controls", () => {
     const demo = panels("owner", true);
     expect(demo).not.toMatch(/type="file"|type="password"|setup-token/);
     expect(demo).toContain("sample household");
+  });
+  it("opens the native spreadsheet link without replacing the normal list preference", () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+    try {
+      const render = (hash: string) =>
+        renderToStaticMarkup(
+          createElement(
+            Context.Provider,
+            { value: workspace("owner") },
+            createElement(Transactions, {
+              spreadsheet: locationState(hash).spreadsheet,
+            }),
+          ),
+        );
+      expect(render("#transactions?household=demo&view=spreadsheet")).toContain(
+        'role="grid"',
+      );
+      expect(render("#transactions")).not.toContain('role="grid"');
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("checks date order across all rows before automatic import", () => {
+    const read = (...dates: string[]) =>
+      readCSV(
+        "Date,Payee,Amount\n" + dates.map((d) => d + ",Tea,-1").join("\n"),
+      );
+    expect(read("03/04/2026").ambiguousDates).toBe(true);
+    expect(read("03/04/2026", "31/02/2026").ambiguousDates).toBe(true);
+    expect(read("03/04/2026", "21/04/2026")).toMatchObject({
+      ambiguousDates: false,
+      mapping: { dateFormat: "dmy" },
+    });
+    expect(read("03/04/2026", "04/21/2026")).toMatchObject({
+      ambiguousDates: false,
+      mapping: { dateFormat: "mdy" },
+    });
+    expect(read("21/04/2026", "04/21/2026").ambiguousDates).toBe(true);
+    expect(read("2026-04-21", "04/21/2026").ambiguousDates).toBe(true);
+    expect(read("2026-04-21").ambiguousDates).toBe(false);
   });
   it("preselects new valid rows only, honoring quoted descriptions and mapped signs", () => {
     const input = readCSV(

@@ -177,7 +177,7 @@ private struct SimpleFINConnection: View {
                 )
                 .id(current["generation"])
                 if store.isOwner {
-                    Link(destination: store.webPage("data")) {
+                    Link(destination: store.webPage("connections")) {
                         Label("Sync history on the web", systemImage: "arrow.up.right.square")
                     }
                 }
@@ -336,7 +336,7 @@ private struct BankSelection: View {
                         "Choose an existing account to keep its history."
                     )
                 }
-                Link(destination: store.webPage("data")) {
+                Link(destination: store.webPage("connections")) {
                     Label("Map accounts on the web", systemImage: "arrow.up.right.square")
                 }
                 Section("SimpleFIN") {

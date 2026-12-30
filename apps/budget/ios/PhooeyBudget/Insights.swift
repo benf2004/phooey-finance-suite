@@ -198,7 +198,7 @@ struct InsightsScreen: View {
                     } label: {
                         Label("Assets & Debt", systemImage: "building.columns.fill")
                     }
-                    Link(destination: URL(string: store.server.base + "/#reports")!) {
+                    Link(destination: store.webPage("reports")) {
                         Label("Advanced Reports on the Web", systemImage: "arrow.up.right.square")
                     }
                 }

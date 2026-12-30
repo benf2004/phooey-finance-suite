@@ -810,9 +810,9 @@ struct TransactionRegister: View {
                 ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0) }
             }
         } label: {
-            Label(inlineControls ? sort : "Sort by", systemImage: "arrow.up.arrow.down")
+            Label(inlineControls ? sort : "Sort by \(sort)", systemImage: "arrow.up.arrow.down")
         }
-        .accessibilityValue(sort)
+        .accessibilityLabel("Sort by \(sort)")
         .accessibilityIdentifier("transactions.sort")
     }
 
@@ -845,7 +845,7 @@ struct TransactionRegister: View {
                     Button("Edit History", systemImage: "arrow.uturn.backward") { tool = .history }
                     Button("Trash", systemImage: "trash") { tool = .trash }
                     Divider()
-                    Link(destination: URL(string: store.server.base + "/#transactions")!) {
+                    Link(destination: store.webPage("spreadsheet")) {
                         Label("Spreadsheet on the Web", systemImage: "arrow.up.right.square")
                     }
                 } label: {

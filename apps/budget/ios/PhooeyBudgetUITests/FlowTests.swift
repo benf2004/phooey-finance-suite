@@ -26,6 +26,12 @@ final class FlowTests: XCTestCase {
         add(image)
     }
 
+    private func goBack(in app: XCUIApplication) {
+        // Compact devices can put Back in a side toolbar, outside the navigation bar.
+        let back = app.buttons["BackButton"].firstMatch
+        tap(back.exists ? back : app.navigationBars.buttons.firstMatch)
+    }
+
     func testPlanSavesHaveSeparateDestinations() {
         let app = open()
         tap(app.buttons["Budget"])
@@ -40,7 +46,7 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["plan.spending"])
         XCTAssertTrue(app.buttons["Selected"].firstMatch.isSelected)
         tap(app.buttons["Cancel"])
-        tap(app.navigationBars.buttons.firstMatch)
+        goBack(in: app)
         let savings = app.buttons["Savings & Envelopes"]
         reveal(savings, in: app)
         tap(savings)
@@ -60,7 +66,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(days.waitForExistence(timeout: 5))
         XCTAssertEqual(days.value as? String, entered)
         tap(app.buttons["Cancel"])
-        tap(app.navigationBars.buttons.firstMatch)
+        goBack(in: app)
         for _ in 0..<4 where !app.buttons["Budget options"].firstMatch.isHittable { app.swipeDown() }
         tap(app.buttons["Budget options"])
         tap(app.buttons["Budget Settings"])
@@ -178,8 +184,15 @@ extension FlowTests {
     }
 
     func testNoteAndTagsAreIndependent() {
-        let app = open("record")
-        tap(app.buttons["More Details"])
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        // The editor remembers its last expansion even across test launches.
+        let app = XCUIApplication()
+        app.launchArguments = ["-destination", "record", "-prefs.owner.local.fields", "collapsed"]
+        app.openHousehold()
+        let details = app.buttons["More Details"].firstMatch
+        reveal(details, in: app)
+        tap(details)
         let tags = app.buttons["transaction.tagsToggle"].firstMatch
         let note = app.buttons["transaction.noteToggle"].firstMatch
         XCTAssertTrue(tags.waitForExistence(timeout: 6))
@@ -196,13 +209,14 @@ extension FlowTests {
         tap(app.buttons["tags.done"])
         XCTAssertTrue(tags.waitForNonExistence(timeout: 4))
         let remove = app.buttons["Remove Weekend"].firstMatch
-        reveal(remove, in: app)
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        // Let XCTest scroll to the chip in the form, even on a secondary display.
         capture("TransactionTags")
-        tap(remove)
+        remove.tap()
         XCTAssertTrue(remove.waitForNonExistence(timeout: 4))
         XCTAssertTrue(app.buttons["Remove Road trip"].exists)
         XCTAssertTrue(note.exists)
-        tap(note)
+        note.tap()
         XCTAssertTrue(note.waitForNonExistence(timeout: 4))
         XCTAssertTrue(app.textFields["transaction.note"].firstMatch.exists ||
                       app.textViews["transaction.note"].firstMatch.exists)
@@ -378,7 +392,7 @@ extension FlowTests {
         let range = app.buttons["insights.range"].firstMatch
         XCTAssertTrue(range.waitForExistence(timeout: 8))
         XCTAssertTrue((range.value as? String)?.contains("Custom") == true)
-        tap(app.navigationBars.buttons.element(boundBy: 0))
+        goBack(in: app)
         XCTAssertTrue(app.buttons["home.spending"].firstMatch.waitForExistence(timeout: 6))
     }
 
@@ -441,6 +455,9 @@ extension FlowTests {
         capture("MultiCurrency")
         tap(app.buttons["transactions.filter"])
         tap(app.buttons["Reset Filters"])
+        // Keep the four current-period rows in view after clearing the status.
+        tap(date)
+        tap(app.buttons["Budget Period"])
         tap(app.buttons["Needs review"])
         tap(app.buttons["Apply"])
         XCTAssertTrue(bakery.waitForExistence(timeout: 5))
@@ -457,7 +474,12 @@ extension FlowTests {
         tap(app.buttons["Amount"])
         tap(app.buttons["Remove Pending filter"])
         XCTAssertTrue(app.buttons["Remove Pending filter"].firstMatch.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["transactions.sort"].firstMatch.value as? String, "Amount")
+        // Both rows are dated today. Amount order puts -400 before -850,
+        // reversing their order in the fixture even after the filter clears.
+        let pending = app.buttons["transactions.row.pending"].firstMatch
+        XCTAssertTrue(bakery.waitForExistence(timeout: 5))
+        XCTAssertTrue(pending.exists)
+        XCTAssertLessThan(pending.frame.minY, bakery.frame.minY)
     }
 
     func testReportAccountCurrency() {

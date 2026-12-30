@@ -6,7 +6,7 @@ import {
   type previewCSV,
 } from "../server/import-plan";
 export type { Mapping, Decisions };
-import { parseCSV } from "../../../../packages/shared/csv";
+import { normalizeDate, parseCSV } from "../../../../packages/shared/csv";
 export type Connection = {
   connected: boolean;
   status: string;
@@ -98,10 +98,30 @@ export function readCSV(text: string) {
     );
   const headers = rows[0].slice(0, 101);
   const mapping = inferMapping(headers);
-  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(rows[1][mapping.date]))
-    mapping.dateFormat =
-      Number(rows[1][mapping.date].split("/")[0]) > 12 ? "dmy" : "mdy";
-  return { text, headers, mapping };
+  // A first row like 03/04 is not evidence for either date order. Check
+  // the whole statement before offering a mapping without manual controls.
+  const orders = new Set<"mdy" | "dmy">();
+  let slashDates = false;
+  let isoDates = false;
+  for (const row of rows.slice(1)) {
+    const date = row[mapping.date]?.trim() ?? "";
+    if (/^\d{4}-\d\d-\d\d$/.test(date)) isoDates = true;
+    const match = /^(\d{1,2})\/(\d{1,2})\/\d{4}$/.exec(date);
+    if (!match) continue;
+    slashDates = true;
+    if (+match[1] <= 12 && +match[2] <= 12) continue;
+    const order = +match[1] > 12 ? "dmy" : "mdy";
+    try {
+      normalizeDate(date, order);
+      orders.add(order);
+    } catch {
+      // A malformed row cannot establish the order for the valid rows.
+    }
+  }
+  if (slashDates && !isoDates)
+    mapping.dateFormat = orders.has("dmy") ? "dmy" : "mdy";
+  const ambiguousDates = slashDates && (isoDates || orders.size !== 1);
+  return { text, headers, mapping, ambiguousDates };
 }
 
 export const excludedRows = (

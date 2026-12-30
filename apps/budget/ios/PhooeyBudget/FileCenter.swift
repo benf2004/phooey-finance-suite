@@ -501,16 +501,19 @@ private final class SpreadsheetXML: NSObject, XMLParserDelegate {
 // readCSV also suggests positional defaults for manual column mapping on web.
 // Only accept recognizable columns or a profile saved for these exact headers.
 enum StatementColumns {
-    static func usable(_ headers: [String], mapping: JSON, saved: Bool) -> Bool {
+    static func usable(_ headers: [String], mapping: JSON, saved: Bool, ambiguousDates: Bool = false) -> Bool {
         let fields = ["date", "payee", "amount"]
         let columns = fields.map { mapping[$0].int }
         guard Set(columns).count == fields.count, columns.allSatisfy(headers.indices.contains),
               fields.allSatisfy({ !mapping[$0].isNull }) else { return false }
         if saved { return true }
-        let names = columns.map { headers[$0].lowercased().ledgerTrim }
-        return (names[0].contains("date") || names[0] == "posted")
-            && ["payee", "description", "merchant", "vendor", "memo"].contains(where: names[1].contains)
-            && names[2].contains("amount")
+        if ambiguousDates { return false }
+        let names = columns.map {
+            headers[$0].lowercased().split { $0.isWhitespace || $0 == "_" || $0 == "-" }.joined(separator: " ")
+        }
+        return ["date", "posted", "posted date", "transaction date", "posting date"].contains(names[0])
+            && ["payee", "description", "transaction description", "merchant", "merchant name", "vendor", "memo"].contains(names[1])
+            && ["amount", "transaction amount", "net amount"].contains(names[2])
     }
 }
 
@@ -612,7 +615,7 @@ private struct StatementImport: View {
             }
         } footer: {
             if needsWeb {
-                Text("This file needs column or worksheet selection. Choose it again on the web.")
+                Text("Choose this file again on the web to confirm its worksheet, columns or date format.")
             } else if !headers.isEmpty {
                 Text("Preview sends this statement to your server for review.")
             }
@@ -669,7 +672,9 @@ private struct StatementImport: View {
                 let saved = UserDefaults.standard.data(forKey: profile)
                 let previous = saved.flatMap { try? JSONDecoder().decode(JSON.self, from: $0) }
                 if let previous { mapping = previous }
-                needsWeb = !StatementColumns.usable(headers, mapping: mapping, saved: previous != nil)
+                needsWeb = !StatementColumns.usable(
+                    headers, mapping: mapping, saved: previous != nil, ambiguousDates: parsed["ambiguousDates"].bool
+                )
             } catch { issue = error.localizedDescription }
         }
     }
