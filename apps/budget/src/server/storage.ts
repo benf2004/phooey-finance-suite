@@ -128,6 +128,7 @@ export function storage(
       revision: number;
       ledger: string;
       settings: string | null;
+      schedule: Data["settings"]["schedule"];
     }
   >();
   async function load(): Promise<Data> {
@@ -165,6 +166,7 @@ export function storage(
       revision: data.revision,
       ledger: meta.active_ledger,
       settings: meta.body,
+      schedule: { ...data.settings.schedule },
     });
     // Compare legacy plans before presentation. Capture the snapshot first so
     // verified metadata is included in the next revision-checked write.
@@ -427,9 +429,9 @@ export function storage(
         if (
           changed.some((r) => plan.has(r.collection)) ||
           deleted.some(([collection]) => plan.has(collection)) ||
-          (snap.settings &&
-            JSON.stringify(JSON.parse(snap.settings).schedule) !==
-              JSON.stringify(data.settings.schedule))
+          snap.schedule.anchor !== data.settings.schedule.anchor ||
+          snap.schedule.interval !== data.settings.schedule.interval ||
+          snap.schedule.unit !== data.settings.schedule.unit
         )
           topics.push("budget");
         if (topics.length)
@@ -473,7 +475,13 @@ export function storage(
       throw e;
     }
     data.revision = revision;
-    snapshots.set(data, { records: after, revision, ledger, settings });
+    snapshots.set(data, {
+      records: after,
+      revision,
+      ledger,
+      settings,
+      schedule: { ...data.settings.schedule },
+    });
   }
   return { load, save, searchTransactions };
 }

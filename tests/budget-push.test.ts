@@ -386,3 +386,75 @@ it("keeps transactions and plan edits isolated across two shared cells and uses 
     await two.prepare("SELECT * FROM budget_push_events").first(),
   ).toBeNull();
 });
+
+it("reports the first schedule change, even before any ledger settings exist", async () => {
+  const { call, run, fetch } = await setup();
+  await call(endpoint, { ...options, topics: ["budget"] });
+  const value = initial().settings;
+  value.schedule.interval = 2;
+  const result = await call(
+    path + "/actions",
+    {
+      revision: 0,
+      requestKey: "new-schedule",
+      action: { kind: "settings", value },
+    },
+    "web",
+  );
+  expect(result.status).toBe(200);
+  await run();
+  expect(JSON.parse(String(fetch.mock.calls[0][1].body)).topic).toBe("budget");
+});
+
+it("keeps activity delivery history through a restore, while discarding stale ledger changes", async () => {
+  const { call, env, ctx, fetch, db } = await setup();
+  env.FILES = { put: vi.fn(), delete: vi.fn() } as unknown as R2Bucket;
+  const { backupEnvelope } = await import("../apps/budget/src/backup");
+  await call(endpoint, { registration, topics: ["household", "transactions"] });
+  await note(ctx.db, "joined");
+  await dispatchPush(env, ctx, initial());
+  expect(fetch).toHaveBeenCalledOnce();
+  await call(path + "/actions", edit, "web");
+  const response = await call(path + "/backups/restore", {
+    backup: backupEnvelope(initial()),
+    revision: 1,
+    mode: "replace",
+    confirmation: "RESTORE",
+  });
+  expect(response.status).toBe(200);
+  expect(
+    db.raw
+      .prepare(
+        "SELECT count(*) AS n FROM budget_push_events WHERE topic='transactions'",
+      )
+      .get()?.n,
+  ).toBe(0);
+  await dispatchPush(env, ctx, initial());
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("does not resume another household after device revocation and a fresh opt-in", async () => {
+  const { call, env, ctx, fetch, control } = await setup();
+  const second = sqlite("apps/budget/migrations");
+  close.push(() => second.raw.close());
+  second.raw.exec("INSERT INTO budget_identity VALUES(1,'two',1)");
+  control.raw.exec(
+    "UPDATE customers SET paid_until=unixepoch()+5000 WHERE id='guest'; INSERT INTO workspaces VALUES('two','https://two.example.test','guest'); INSERT INTO budget_households(id,owner,binding,state) VALUES('two','guest','BUDGET_DB_two','active'); INSERT INTO budget_members(household,person,name,role) VALUES('two','owner','Owner','viewer')",
+  );
+  env.BUDGET_DB_two = second as unknown as D1Database;
+  const secondEndpoint = "/households/two/notifications/push";
+  await call(endpoint, options);
+  const deleted = await handle(
+    new Request(origin + "/api/push-token", {
+      method: "DELETE",
+      headers: { Origin: origin, Cookie: "__Host-phooey_session=owner" },
+    }),
+    env,
+  );
+  expect(deleted.status).toBe(200);
+  expect((await call(secondEndpoint, options)).status).toBe(200);
+  await call(path + "/actions", edit, "web");
+  await dispatchPush(env, ctx, initial());
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await (await call(endpoint)).json()).toMatchObject({ topics: [] });
+});

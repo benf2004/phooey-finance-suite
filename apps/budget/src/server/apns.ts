@@ -120,7 +120,9 @@ export async function sendPush(
     "https://" + host + "/3/device/" + target.token,
     {
       method: "POST",
-      redirect: "error",
+      // Our Workers compatibility date rejects "error". A redirect is a
+      // failed delivery and must never forward the bearer or device token.
+      redirect: "manual",
       signal: AbortSignal.timeout(10000),
       headers: {
         authorization,
