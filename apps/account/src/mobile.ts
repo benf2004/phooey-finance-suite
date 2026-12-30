@@ -35,17 +35,18 @@ export async function beginMobile(env: HostedEnv, req: Request) {
     40,
     900,
   );
+  const method = query.get("method");
   const pending = await challenge(
     env,
     "mobile-browser",
     {
       proof: proof.parse(query.get("challenge")),
       state: proof.parse(query.get("state")),
+      signup: method === "signup",
     },
     600,
   );
-  // Presentation only. Keep the same single-use proof, account confirmation and grant.
-  const method = query.get("method");
+
   const target = method === "signup" ? "/cloud/signup?next=/cloud/account"
     : method && ["apple", "google", "passkey", "email"].includes(method)
       ? "/cloud/start?next=/cloud/account&mobileMethod=" + method
@@ -78,6 +79,8 @@ export async function mobileSignupConfirmation(
       .bind(await hash(token), now())
       .first());
   if (!pending) return reconnectFinance();
+  if (req.headers.get("Accept") === "application/json")
+    return Response.json({ ready: true }, { headers: { "Cache-Control": "no-store" } });
   return page(
     "Your workspace is ready",
     `<p class="page-lead">Continue in Finance as <strong>${escape(c.email)}</strong>.</p>` +
@@ -90,6 +93,16 @@ export async function authorizeMobile(
   req: Request,
   c: Customer,
 ) {
+  // An app restart can lose the in-memory session after account creation
+  // and before activation. Only the verified owner's pending mobile signup
+  // may resume, and approval still requires active access on a later request.
+  if (!hasFinance(c) && req.headers.get("Accept") === "application/json" &&
+      await env.CONTROL.prepare(
+        "SELECT 1 FROM signup_trials WHERE customer=? AND product='mobile' AND budget_email IS NULL",
+      ).bind(c.id).first())
+    return Response.json({ code: "setup_pending" }, {
+      status: 409, headers: { "Cache-Control": "no-store" },
+    });
   const slot = await workspace(env, c.id);
   assert(slot && hasFinance(c), 403, "An active workspace is required.");
   let pending: { proof: string; state: string };

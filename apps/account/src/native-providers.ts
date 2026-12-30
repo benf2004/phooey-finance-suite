@@ -1,10 +1,13 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
+import { headroom } from "./shards";
 import { rateLimit } from "../../finance/src/server/auth";
 import { assert, hash, now, readJSON } from "../../finance/src/server/util";
 import {
   afterPrimary,
   challenge,
+  completeSignIn,
+  signupProfile,
   consume,
   cookie,
   readCookie,
@@ -75,8 +78,26 @@ export function linkedAccount(env: HostedEnv, subject: string) {
     .first<{ id: string; security_version: number }>();
 }
 
-// Finance signs in existing identities only. Never authorize registration or
-// linking here, even when a verified email matches a customer.
+async function financeStart(env: HostedEnv, req: Request) {
+  const mobile = await hash(readCookie(req, "mobile"));
+  const start = await env.CONTROL.prepare(
+    "SELECT json_extract(payload, '$.signup') AS signup FROM challenges WHERE digest=? AND audience='mobile-browser' AND expires>?",
+  )
+    .bind(mobile, now())
+    .first<{ signup: number | null }>();
+  assert(start, 400, "Restart Finance sign-in.");
+  return { mobile, signup: start.signup === 1 };
+}
+
+async function requireSignupCapacity(env: HostedEnv) {
+  assert(
+    env.BUDGET_ORIGIN &&
+      (env.SHARDED !== "true" || (await headroom(env.CONTROL)).bundle),
+    503,
+    "New signups are temporarily paused.",
+  );
+}
+
 export async function financeProvider(
   env: HostedEnv,
   req: Request,
@@ -97,16 +118,7 @@ export async function financeProvider(
     40,
     900,
   );
-  const mobile = await hash(readCookie(req, "mobile"));
-  assert(
-    await env.CONTROL.prepare(
-      "SELECT 1 FROM challenges WHERE digest=? AND audience='mobile-browser' AND expires>?",
-    )
-      .bind(mobile, now())
-      .first(),
-    400,
-    "Restart Finance sign-in.",
-  );
+  const { mobile, signup } = await financeStart(env, req);
   const purpose = "finance-ios:" + provider;
   if (start) {
     const secret = await challenge(env, purpose, { mobile }, 300);
@@ -142,7 +154,34 @@ export async function financeProvider(
     env,
     socialAccounts[provider].issuer + "|" + claims.sub,
   );
-  assert(account, 403, "Use a linked sign-in method.");
+  if (!account) {
+    assert(signup, 403, "Use a linked sign-in method.");
+    const email = z.email().max(254).safeParse(claims.email);
+    assert(
+      email.success &&
+        (claims.email_verified === true || claims.email_verified === "true"),
+      403,
+      "Sign up with a verified email.",
+    );
+    const address = email.data.toLowerCase();
+    await requireSignupCapacity(env);
+    await checkSignupIdentity(env, provider, claims.sub, address);
+    const ticket = await challenge(
+      env,
+      "finance-ios-signup",
+      { mobile, provider, subject: claims.sub, email: address },
+      300,
+    );
+    return Response.json(
+      { next: "/cloud/security/finance/signup", email: address },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+          "Set-Cookie": cookie("ceremony", ticket, 300),
+        },
+      },
+    );
+  }
   await providerProfile(env, provider, claims.sub);
   return afterPrimary(
     env,
@@ -150,6 +189,54 @@ export async function financeProvider(
     false,
     account.security_version,
     "/cloud/account",
+  );
+}
+
+// Check before offering a profile and again before contacting the identity
+// service. completeSignIn also checks for collisions in the insert transaction.
+async function checkSignupIdentity(
+  env: HostedEnv,
+  provider: Provider,
+  subject: string,
+  email: string,
+) {
+  const identity = socialAccounts[provider].issuer + "|" + subject;
+  const conflict = await env.CONTROL.prepare(
+    `SELECT 1 FROM customers WHERE pending_free=0 AND (email=?1 COLLATE NOCASE OR subject=?2)
+     UNION ALL SELECT 1 FROM login_identity_emails WHERE email=?1 COLLATE NOCASE OR subject=?2
+     UNION ALL SELECT 1 FROM login_identities WHERE subject=?2
+     UNION ALL SELECT 1 FROM retired_budget_login_subjects WHERE subject=?2 LIMIT 1`,
+  )
+    .bind(email, identity)
+    .first();
+  assert(!conflict, 409, "Sign in with your existing account.");
+}
+
+export async function finishFinanceSignup(env: HostedEnv, req: Request) {
+  const profile = signupProfile.strict().parse(await readJSON(req, 2048));
+  const { mobile, signup } = await financeStart(env, req);
+  assert(signup, 403, "Restart Finance signup.");
+  const attempt = await consume(
+    env,
+    "finance-ios-signup",
+    readCookie(req, "ceremony"),
+  );
+  assert(attempt.mobile === mobile, 403, "Restart Finance signup.");
+  const {
+    provider,
+    subject,
+    email,
+  }: { provider: Provider; subject: string; email: string } = attempt;
+  await requireSignupCapacity(env);
+  await checkSignupIdentity(env, provider, subject, email);
+  await providerProfile(env, provider, subject, email);
+  return completeSignIn(
+    env,
+    socialAccounts[provider].issuer + "|" + subject,
+    email,
+    "/cloud/account",
+    profile,
+    { product: "mobile" },
   );
 }
 

@@ -484,7 +484,7 @@ it("allows Apple linking outside the billing pilot only after fresh authenticati
   expect((await post(path + "options", cookie(finish))).status).toBe(403);
 });
 
-async function financeLogin() {
+async function financeLogin(signup = false) {
   const f = await native();
   const financeClient = "finance-ios.apps.googleusercontent.com";
   f.env.FINANCE_GOOGLE_IOS_CLIENT = financeClient;
@@ -498,9 +498,12 @@ async function financeLogin() {
         new URLSearchParams({
           challenge: await pkceChallenge(verifier),
           state,
+          ...(signup ? { method: "signup" } : {}),
         }),
     );
-    expect(res.headers.get("location")).toBe("/cloud/account");
+    expect(res.headers.get("location")).toBe(
+      signup ? "/cloud/signup?next=/cloud/account" : "/cloud/account",
+    );
     return cookie(res);
   };
   const mobile = await start();
@@ -645,4 +648,118 @@ it("waits for Finance second factor and rechecks workspace access at approval", 
   expect(await result.json()).toEqual({ next: portal + "/cloud/account" });
   f.sql.exec("UPDATE customers SET paid_until=0");
   expect((await f.approve(result)).status).toBe(403);
+});
+
+const financeSignup = "finance/signup";
+const financeProfile = { displayName: "Renée", businessName: "Studio & Co." };
+
+it.each(["apple", "google"] as const)(
+  "confirms a verified Finance %s profile and activates one suite trial before workspace approval",
+  async (provider) => {
+    const f = await financeLogin(true);
+    const offer = await (await f.provider(provider, newIdentity))();
+    expect(await offer.json()).toEqual({
+      next: "/cloud/security/finance/signup",
+      email: "new@example.test",
+    });
+    expect(f.melody).not.toHaveBeenCalled();
+    expect(f.sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+    const cookies = f.mobile + "; " + cookie(offer);
+    for (const bad of [
+      { displayName: " " },
+      { ...financeProfile, email: "other@example.test" },
+    ]) {
+      expect((await f.post(financeSignup, cookies, bad)).status).toBe(400);
+    }
+    const created = await f.post(financeSignup, cookies, financeProfile);
+    expect(await created.json()).toEqual({
+      next: portal + "/cloud/signup/continue",
+    });
+    expect((await f.post(financeSignup, cookies, financeProfile)).status).toBe(
+      400,
+    );
+    expect(f.melody).toHaveBeenCalledTimes(1);
+    expect(
+      f.sql
+        .prepare(
+          "SELECT display_name,business_name FROM customers WHERE email='new@example.test'",
+        )
+        .get(),
+    ).toEqual({
+      display_name: financeProfile.displayName,
+      business_name: financeProfile.businessName,
+    });
+    const resume = () =>
+      f.request(portal + "/cloud/signup/continue?open=mobile", {
+        headers: {
+          Accept: "application/json",
+          Cookie: cookie(created) + "; " + f.mobile,
+        },
+      });
+    expect((await resume()).status).toBe(503);
+    expect(f.sql.prepare("SELECT product FROM signup_trials").all()).toEqual([
+      { product: "mobile" },
+    ]);
+    f.env.BUDGET = {
+      fetch: async () => new Response(null, { status: 204 }),
+    } as unknown as Fetcher;
+    f.sql.exec(`INSERT INTO workspaces VALUES('spare','@spare',NULL);
+      INSERT INTO budget_households(id,state,binding) VALUES('spare','ready','BUDGET_DB_spare')`);
+    expect(await (await resume()).json()).toEqual({ ready: true });
+    expect(await (await resume()).json()).toEqual({ ready: true });
+    expect(f.sql.prepare("SELECT plan FROM product_trials").all()).toEqual([
+      { plan: "bundle" },
+    ]);
+    expect(f.sql.prepare("SELECT * FROM signup_trials").all()).toEqual([]);
+    expect((await f.approve(created)).headers.get("Location")).toMatch(
+      /^phooeyfinance:\/\/signin\?/,
+    );
+    expect((await f.approve(created)).status).toBe(400);
+  },
+);
+
+it("refuses unverified, conflicting, expired and swapped native Finance signup proofs", async () => {
+  const f = await financeLogin(true);
+  const offer = async (changes = {}) =>
+    (await f.provider("apple", { ...newIdentity, ...changes }))();
+  expect((await offer({ email_verified: false })).status).toBe(403);
+  expect((await offer({ email: "Owner@example.test" })).status).toBe(409);
+  const ticket = cookie(await offer());
+  expect(
+    (
+      await f.post(
+        financeSignup,
+        (await f.start()) + "; " + ticket,
+        financeProfile,
+      )
+    ).status,
+  ).toBe(403);
+  const stale = cookie(await offer());
+  f.sql.exec(
+    "UPDATE challenges SET expires=0 WHERE audience='finance-ios-signup'",
+  );
+  expect(
+    (await f.post(financeSignup, f.mobile + "; " + stale, financeProfile))
+      .status,
+  ).toBe(400);
+  const raced = cookie(await offer());
+  f.sql
+    .prepare("INSERT INTO login_identity_emails VALUES(?,?)")
+    .run(socialAccounts.apple.issuer + "|linked", "new@example.test");
+  expect(
+    (await f.post(financeSignup, f.mobile + "; " + raced, financeProfile))
+      .status,
+  ).toBe(409);
+  expect(f.melody).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
+});
+
+it("preserves existing Finance verification during signup without creating a trial", async () => {
+  const f = await financeLogin(true);
+  await f.enroll("second");
+  const result = await (await f.provider("google"))();
+  expect(await result.json()).toEqual({ next: "/cloud/security/verify" });
+  expect(result.headers.get("X-Phooey-Factors")).toBe("key");
+  expect(f.sql.prepare("SELECT * FROM signup_trials").all()).toEqual([]);
+  expect(f.sql.prepare("SELECT * FROM sessions").all()).toEqual([]);
 });

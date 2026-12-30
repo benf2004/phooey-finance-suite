@@ -74,6 +74,12 @@ async function resumeSignup(env: HostedEnv, req: Request, owner: Customer) {
   )
     .bind(owner.id)
     .first<{ product: SignupProduct; budget_email: string | null }>();
+  // A native retry may only resume Finance's own shared-account setup.
+  // Separate Budget invitations and web signup continuations stay in Account.
+  if (pending && req.headers.get("Accept") === "application/json" &&
+      new URL(req.url).searchParams.get("open") === "mobile" &&
+      (pending.product !== "mobile" || pending.budget_email))
+    return redirect("/cloud/account");
   if (!pending) {
     // A returning customer may have used a signup button. An app hint
     // can open existing access only, never create or extend a trial.

@@ -15,7 +15,7 @@ enum FinanceAuthorization {
 
   static func authorize(
     _ method: FinanceMethod, options: FinanceSignIn.Options, second: Bool,
-    controller: AuthorizationController
+    controller: AuthorizationController, signupName: ((String) -> Void)? = nil
   ) async throws -> Data {
     if method == .passkey {
       return try await passkey(options, second: second, controller: controller)
@@ -23,20 +23,23 @@ enum FinanceAuthorization {
     guard let nonce = options.nonce, !nonce.isEmpty else { throw failed }
     let token: String
     if method == .google {
-      token = try await google(options, nonce: nonce)
+      token = try await google(options, nonce: nonce, signupName: signupName)
     } else {
       let request = ASAuthorizationAppleIDProvider().createRequest()
+      request.requestedScopes = signupName == nil ? [.email] : [.email, .fullName]
       request.nonce = nonce
       guard case .appleID(let credential) = try await controller.performRequest(request),
         let value = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) })
       else { throw failed }
+      if let name = credential.fullName { signupName?(name.formatted()) }
       token = value
     }
     return try JSONEncoder().encode(["identityToken": token])
   }
 
-  private static func google(_ options: FinanceSignIn.Options, nonce: String) async throws -> String
-  {
+  private static func google(
+    _ options: FinanceSignIn.Options, nonce: String, signupName: ((String) -> Void)?
+  ) async throws -> String {
     guard googleConfigured, let client = options.clientID,
       client == Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
       let server = options.serverClientID, !server.isEmpty,
@@ -52,6 +55,7 @@ enum FinanceAuthorization {
       let result = try await sdk.signIn(
         withPresenting: presenter, hint: nil, additionalScopes: nil, nonce: nonce)
       guard let token = result.user.idToken?.tokenString else { throw failed }
+      if let name = result.user.profile?.name { signupName?(name) }
       return token
     } catch let error as NSError
       where error.domain == kGIDSignInErrorDomain

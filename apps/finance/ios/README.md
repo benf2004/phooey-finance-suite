@@ -11,7 +11,7 @@ Open either Swift file below, then choose **Editor → Canvas**. Click **Resume*
 | OverviewPreview | PhooeyFinance/FinanceViews.swift | Compare the income and expense lines, then select Figures to read each month. |
 | InvoiceEditorPreview | PhooeyFinance/Invoices.swift | Change the rate on the $800 invoice and watch the balance due update. |
 
-Run the scheme to use the actual app. Sign in with an existing Phooey Account, complete any required verification, then tap **Open Workspace**. Email, password recovery, verification codes and workspace approval use SwiftUI. Passkeys, security keys and Sign in with Apple use AuthenticationServices. Google uses its iOS SDK when configured. **Create an Account** and **Sign in with Browser** open the system authorization sheet. Saving, issuing and exporting PDFs require a configured hosted workspace.
+Run the scheme to use the actual app. Sign in with an existing Phooey Account, complete any required verification, then tap **Open Workspace**. Email, password recovery, verification codes and workspace approval use SwiftUI. Passkeys, security keys and Sign in with Apple use AuthenticationServices. Google uses its iOS SDK when configured. **Create an Account** opens native signup. **Sign in with Browser** opens the system authorization sheet. Saving, issuing and exporting PDFs require a configured hosted workspace.
 
 Switch Account removes this device’s workspace cookie and asks the browser to use an ephemeral session next time. Sign Out Everywhere remains a separate confirmed action.
 
@@ -40,12 +40,18 @@ The iOS deployment target is 17.0. The app uses SwiftUI, Swift Charts and PDFKit
 
 Machine-local signing may be set in Signing.local.xcconfig beside the project (ignored by Git); choose the correct Apple team and verify App Group/device provisioning in Xcode before a physical build.
 
+## Native account creation
+
+Choose **Create an Account** to use Apple, Google when configured, or email. For email, enter the six-digit code before choosing a password. The app offers a new code after 30 seconds. A verified address already in use returns to sign-in. The browser signup option remains available for Google while its iOS client is unconfigured.
+
+Review the verified address, your name and an optional business name before tapping **Create Account**. Native signup uses one login across the suite. The Account gateway starts the existing 30-day suite trial for eligible new owners. **Try Again** retries workspace setup without creating another account. **Open Workspace** still requires a live mobile request, the verified Account session and Finance access.
+
 ## Native sign-in setup
 
 - Deploy the matching Account gateway separately before testing native providers. It serves the Finance and Budget passkey association on `account.phooey.foo` and lists the allowed second factors. Older gateways may require **Sign in with Browser**.
 - For `foo.phooey.finance`, enable Sign in with Apple and Associated Domains on the signing team. Check that the application identifier matches the Account association and group Apple sign-in with the existing Phooey primary App ID so linked identities match. Verify on a signed device before release.
 - For [Google Sign-In](https://developers.google.com/identity/sign-in/ios/start-integrating), register an iOS OAuth client specifically for `foo.phooey.finance`. Set `FINANCE_GOOGLE_CLIENT_PREFIX` in `GoogleSignIn.xcconfig` to its public ID without `.apps.googleusercontent.com`. Set `financeGoogleServerClient` in the private hosted manifest to the corresponding web client ID and regenerate configs as described in the root instructions. Until the iOS client is configured, Google uses browser sign-in. Never put a client secret in the app.
-- To run the synthetic client checks on macOS, compile from the repository root with `xcrun swiftc apps/finance/ios/PhooeyFinance/FinanceSignIn.swift tests/FinanceSignInChecks.swift -o /tmp/finance-signin-checks`, then run `/tmp/finance-signin-checks`. The gateway fixtures run with `npm test -- tests/hosted-budget-native.test.ts tests/hosted-auth-regression.test.ts`.
+- To run the synthetic client checks on macOS, compile from the repository root with `xcrun swiftc apps/finance/ios/PhooeyFinance/FinanceSignIn.swift tests/FinanceSignInChecks.swift -o /tmp/finance-signin-checks`, then run `/tmp/finance-signin-checks`. The gateway fixtures run with `npm test -- tests/hosted-budget-native.test.ts tests/hosted-signup.test.ts tests/hosted-auth-regression.test.ts`.
 - Run the invoice retry, conflict and sign-in cancellation checks with `xcrun swiftc apps/finance/ios/PhooeyFinance/{FinanceSignIn,InvoiceDraft}.swift tests/FinanceInvoiceChecks.swift -o /tmp/finance-invoice-checks && /tmp/finance-invoice-checks` from the repository root.
 
-The app holds the Account session only in memory. It uses a Finance mobile start and a separate Account login challenge. After verification, the explicit approval posts to `/cloud/mobile/authorize`. The server checks Finance access and the assigned workspace. Only the workspace dashboard cookie persists. Budget sessions, Budget registration proofs and standalone server keys cannot open Finance. New accounts and provider linking remain in Phooey Account.
+The app holds the Account session only in memory. It uses a Finance mobile start and a separate Account login challenge. After verification, the explicit approval posts to `/cloud/mobile/authorize`. The server checks Finance access and the assigned workspace. Only the workspace dashboard cookie persists. Budget sessions, Budget registration proofs and standalone server keys cannot open Finance. Link additional providers in Phooey Account. A matching email alone cannot link a provider.

@@ -756,3 +756,42 @@ it("keeps verified Google signup usable without a cookie update on the callback 
   expect(ready.headers.get("location")).toBe(env.BUDGET_ORIGIN + "/auth/login");
   expect(db.raw.prepare("SELECT plan FROM product_trials").all()).toEqual([{plan: "bundle"}]);
 });
+
+it("completes the native Finance email profile once and resumes setup on a fresh app request", async () => {
+  const f = await signupProxy("/cloud/signup", false, true);
+  const start = async () => cookie(await f.request(app + "/cloud/mobile/start?method=signup&challenge=" +
+    "p".repeat(43) + "&state=" + "s".repeat(43)), "mobile");
+  const mobile = await start();
+  const login = await f.request(app + "/cloud/signup?next=/cloud/account", { headers: { Cookie: mobile } });
+  const query = new URL(login.headers.get("Location")!).searchParams;
+  const state = query.get("state")!;
+  expect(state).toMatch(/^bundle-split\./);
+  const headers = { Cookie: cookie(login) + "; " + mobile, Origin: app, "Content-Type": "application/json" };
+  for (const fields of [send, verify, { ...confirm, budgetSeparate: false }]) {
+    const reply = await f.request(app + "/identity/v1/authorize-account", {
+      method: "POST", headers, body: JSON.stringify({
+        state, email, clientId: query.get("client_id"), codeChallenge: query.get("code_challenge"),
+        codeChallengeMethod: "S256", redirectUri: app + "/cloud/callback", ...fields,
+      }),
+    });
+    expect(reply.status).toBe(200);
+  }
+  expect(f.sent.every(r => !r.headers.has("Cookie"))).toBe(true);
+  const created = await f.request(app + "/cloud/callback?state=" + state + "&code=verified", {
+    headers: { Cookie: cookie(login) },
+  });
+  expect(created.headers.get("Location")).toBe(app + "/cloud/signup/continue");
+  expect(f.sql.prepare("SELECT display_name,business_name FROM customers WHERE email=?").get(email))
+    .toEqual({ display_name: names.displayName, business_name: names.businessName });
+  const nativeHeaders = { Cookie: cookie(created, "session") + "; " + await start(), Origin: app, Accept: "application/json" };
+  const approve = () => f.request(app + "/cloud/mobile/authorize", { method: "POST", headers: nativeHeaders });
+  const pending = await approve();
+  expect(pending.status).toBe(409);
+  expect(await pending.json()).toEqual({ code: "setup_pending" });
+  const resume = () => f.request(app + "/cloud/signup/continue?open=mobile", { headers: nativeHeaders });
+  expect(await (await resume()).json()).toEqual({ ready: true });
+  expect(await (await resume()).json()).toEqual({ ready: true });
+  expect((await approve()).status).toBe(303);
+  expect(f.sql.prepare("SELECT plan FROM product_trials").all()).toEqual([{ plan: "bundle" }]);
+  expect(f.invitations).toEqual([]);
+});

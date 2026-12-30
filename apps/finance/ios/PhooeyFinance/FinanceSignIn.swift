@@ -15,7 +15,8 @@ func randomSecret() throws -> String {
 }
 
 struct WorkspaceError: LocalizedError {
-  static let sessionExpired = WorkspaceError("Your session expired. Sign in to continue.", status: 401)
+  static let sessionExpired = WorkspaceError(
+    "Your session expired. Sign in to continue.", status: 401)
 
   let errorDescription: String?
   let status: Int?
@@ -69,6 +70,14 @@ private func isToken(_ value: String) -> Bool {
   value.range(of: #"^[A-Za-z0-9_-]{43}\z"#, options: .regularExpression) != nil
 }
 
+// Only Account login states may carry a suite presentation prefix.
+private func isLoginState(_ value: String) -> Bool {
+  if isToken(value) { return true }
+  return ["bundle.", "bundle-split."].contains { prefix in
+    value.hasPrefix(prefix) && isToken(String(value.dropFirst(prefix.count)))
+  }
+}
+
 private func parameters(_ target: String, endpoint: String) throws -> [String: String] {
   guard target.hasPrefix(endpoint + "?"), !target.contains("#"),
     let items = URLComponents(string: target.replacingOccurrences(of: "+", with: "%20"))?.queryItems
@@ -118,13 +127,16 @@ enum FinanceMethod: String {
 final class FinanceSignIn {
   enum Step: Equatable {
     case choices, password, emailCode
+    case signup, signupCode
+    case profile(password: Bool)
+    case setup
     case factor(code: Bool, key: Bool)
     case approve
     case recover, recoveryCode, newPassword
 
     var needsCode: Bool {
       switch self {
-      case .emailCode, .recoveryCode, .factor(true, _): true
+      case .emailCode, .signupCode, .recoveryCode, .factor(true, _): true
       default: false
       }
     }
@@ -147,6 +159,10 @@ final class FinanceSignIn {
   private var pending = ""
   private var address = ""
   private var resetCode = ""
+  private var signupChallenge = ""
+  private var signupTicket = ""
+  private var providerTicket = ""
+  private(set) var verifiedEmail = ""
 
   init(fetch: @escaping Fetch = { try await signInTransport.data(for: $0) }) {
     self.fetch = fetch
@@ -173,7 +189,8 @@ final class FinanceSignIn {
       let attributes = fields.dropFirst().map {
         $0.trimmingCharacters(in: .whitespaces).lowercased()
       }
-      guard isToken(String(fields[0].dropFirst(prefix.count))), attributes.count == 5,
+      let value = String(fields[0].dropFirst(prefix.count))
+      guard name == "login" ? isLoginState(value) : isToken(value), attributes.count == 5,
         attributes.contains("secure"), attributes.contains("httponly"),
         attributes.contains("path=/"),
         attributes.contains("samesite=lax"),
@@ -209,23 +226,34 @@ final class FinanceSignIn {
   }
 
   private var loginCookie: String? { login["state"].map { "__Host-phooey_login=" + $0 } }
-  private func begin(_ method: FinanceMethod) async throws {
+  private func begin(_ method: FinanceMethod, signup: Bool = false) async throws {
+    signupChallenge = ""
+    signupTicket = ""
+    providerTicket = ""
+    verifiedEmail = ""
     accountSession = ""
     verification = ""
     pending = ""
     login = [:]
     let proof = try MobileProof()
     self.proof = proof
+    let target = signup ? "/cloud/signup?next=/cloud/account" : "/cloud/account"
     let start = try await request(
-      "/cloud/mobile/start?challenge=" + proof.challenge + "&state=" + proof.state)
-    guard start.status == 303, start.location == "/cloud/account" else { throw interrupted }
+      "/cloud/mobile/start?challenge=" + proof.challenge + "&state=" + proof.state
+        + (signup ? "&method=signup" : ""))
+    guard start.status == 303, start.location == target else { throw interrupted }
     mobile = try start.cookie("mobile")
     guard method == .email || method == .passkey else { return }
-    let reply = try await request("/cloud/start?next=/cloud/account", cookie: mobile)
+    let reply = try await request(
+      signup ? target : "/cloud/start?next=/cloud/account", cookie: mobile)
+    if signup && reply.status == 503 {
+      throw WorkspaceError("New signups are temporarily paused. Try again later.")
+    }
     guard reply.status == 303 else { throw interrupted }
     let fields = try parameters(reply.location, endpoint: Self.account + "/oauth2/v1/authorize")
     let callback = Self.account + "/cloud/callback"
-    guard let state = fields["state"], isToken(state),
+    guard let state = fields["state"], isLoginState(state),
+      !signup || fields["step"] == "sign_up",
       try reply.cookie("login") == "__Host-phooey_login=" + state,
       fields["redirect_uri"] == callback, fields["response_type"] == "code",
       let client = fields["client_id"], !client.isEmpty, fields["scope"] == "openid profile",
@@ -241,7 +269,8 @@ final class FinanceSignIn {
 
   private struct Identity: Decodable {
     let state, redirectUri, code, nextPage: String?
-    let success: Bool?
+    let success, signIn: Bool?
+    let challenge, ticket: String?
   }
   private func identity(_ path: String, fields: [String: String], error: String) async throws
     -> Identity
@@ -258,6 +287,74 @@ final class FinanceSignIn {
       value.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil
     else { throw WorkspaceError("Enter a valid email address.") }
     return value
+  }
+
+  private func signupRequest(_ fields: [String: Any], error: String) async throws -> Identity {
+    guard let loginCookie, !mobile.isEmpty else { throw interrupted }
+    var body: [String: Any] = login
+    body["email"] = address
+    body.merge(fields) { _, new in new }
+    let reply = try await request(
+      "/identity/v1/authorize-account", cookie: loginCookie + "; " + mobile,
+      body: JSONSerialization.data(withJSONObject: body))
+    guard reply.status == 200 else { throw WorkspaceError(error) }
+    return try reply.decode(Identity.self)
+  }
+
+  func signup(email: String) async throws -> Step {
+    address = try validateEmail(email)
+    try await begin(.email, signup: true)
+    try await sendSignupCode()
+    return .signupCode
+  }
+
+  // Resending on the original login invalidates the old code only after a
+  // successful delivery. Keep its challenge if the mail request fails.
+  func sendSignupCode() async throws {
+    guard signupTicket.isEmpty, verifiedEmail.isEmpty else { throw interrupted }
+    let result = try await signupRequest(
+      ["action": "send"], error: "Couldn’t send a code. Check your email address and try again.")
+    guard let challenge = result.challenge, !challenge.isEmpty else { throw interrupted }
+    signupChallenge = challenge
+  }
+
+  func createAccount(name: String, business: String, password: String) async throws -> Step {
+    let display = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let company = business.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !display.isEmpty, display.utf16.count <= 80,
+      display.range(of: #"[\p{Cc}\p{Zl}\p{Zp}]"#, options: .regularExpression) == nil
+    else { throw WorkspaceError("Enter your name on one line, up to 80 characters.") }
+    guard company.utf16.count <= 160,
+      company.range(of: #"[\p{Cc}\p{Zl}\p{Zp}]"#, options: .regularExpression) == nil
+    else { throw WorkspaceError("Use one line for your business name, up to 160 characters.") }
+    guard !verifiedEmail.isEmpty else { throw interrupted }
+    let profile = ["displayName": display, "businessName": company]
+    if !providerTicket.isEmpty {
+      let reply = try await request(
+        "/cloud/security/finance/signup", cookie: mobile + "; " + providerTicket,
+        body: JSONEncoder().encode(profile))
+      if reply.status == 409 { return .choices }
+      guard reply.status == 200 else {
+        throw WorkspaceError(
+          "Couldn’t finish signup. Start again or sign in if you already created an account.")
+      }
+      providerTicket = ""
+      return try await complete(reply, next: reply.decode(Next.self).next)
+    }
+    guard !signupTicket.isEmpty, verifiedEmail == address else { throw interrupted }
+    guard password.count >= 8 && password.utf8.count <= 72 else {
+      throw WorkspaceError("Use at least 8 characters and at most 72 bytes.")
+    }
+    var fields: [String: Any] = profile
+    fields["ticket"] = signupTicket
+    fields["password"] = password
+    // Native signup uses the same account across the suite, like Budget.
+    fields["budgetSeparate"] = false
+    let result = try await signupRequest(
+      fields, error: "Check the password requirements or request a new code.")
+    signupTicket = ""
+    if result.signIn == true { return .choices }
+    return try await callback(result)
   }
 
   func password(email: String, password: String) async throws -> Step {
@@ -289,7 +386,7 @@ final class FinanceSignIn {
     let reply = try await request(
       "/cloud/callback?" + query.replacingOccurrences(of: "+", with: "%2B"), cookie: loginCookie)
     guard reply.status == 303 else { throw interrupted }
-    return try complete(reply, next: reply.location)
+    return try await complete(reply, next: reply.location)
   }
 
   func sendEmailCode() async throws {
@@ -305,6 +402,15 @@ final class FinanceSignIn {
     }
     let error = "Check the code or try a new one."
     switch step {
+    case .signupCode where !signupChallenge.isEmpty:
+      let result = try await signupRequest(
+        ["action": "verify", "challenge": signupChallenge, "mfaCode": code], error: error)
+      if result.signIn == true { return .choices }
+      guard let ticket = result.ticket, !ticket.isEmpty else { throw interrupted }
+      signupChallenge = ""
+      signupTicket = ticket
+      verifiedEmail = address
+      return .profile(password: true)
     case .emailCode where !verification.isEmpty:
       let result = try await identity(
         "process-email-mfa",
@@ -314,7 +420,7 @@ final class FinanceSignIn {
       let reply = try await request(
         "/cloud/security/verify-code", cookie: pending, body: JSONEncoder().encode(["code": code]))
       guard reply.status == 200 else { throw WorkspaceError(error) }
-      return try complete(reply, next: reply.decode(Next.self).next)
+      return try await complete(reply, next: reply.decode(Next.self).next)
     case .recoveryCode:
       let result = try await identity(
         "verify-reset-password-code", fields: ["email": address, "code": code], error: error)
@@ -348,12 +454,18 @@ final class FinanceSignIn {
     return .password
   }
 
-  private struct Next: Decodable { let next: String }
+  private struct Next: Decodable {
+    let next: String
+    let email: String?
+  }
 
-  func provider(_ method: FinanceMethod, second: Bool = false, authorize: Authorize) async throws
+  func provider(
+    _ method: FinanceMethod, second: Bool = false, signup: Bool = false, authorize: Authorize
+  ) async throws
     -> Step
   {
-    if !second { try await begin(method) }
+    guard !signup || (!second && (method == .apple || method == .google)) else { throw interrupted }
+    if !second { try await begin(method, signup: signup) }
     let path: String
     let cookie: String
     if method == .passkey {
@@ -373,16 +485,33 @@ final class FinanceSignIn {
     let assertion = try await authorize(method, options.decode(Options.self), second)
     let reply = try await request(
       path + "/finish", cookie: cookie + "; " + ceremony, body: assertion)
+    if signup {
+      if reply.status == 409 { return .choices }
+      if reply.status == 503 {
+        throw WorkspaceError("Signup is temporarily unavailable. Try again later.")
+      }
+      if reply.status == 403 {
+        throw WorkspaceError(
+          "Couldn’t verify your email with this provider. Try signing up with email.")
+      }
+    }
     guard reply.status == 200 else {
       throw WorkspaceError(
         method == .passkey
           ? "Couldn’t verify that key. Try again."
           : "Use a sign-in method linked to your account. You can link another in Phooey Account.")
     }
-    return try complete(reply, next: reply.decode(Next.self).next)
+    let result = try reply.decode(Next.self)
+    if signup && result.next == "/cloud/security/finance/signup" {
+      guard let email = result.email, !email.isEmpty else { throw interrupted }
+      verifiedEmail = email
+      providerTicket = try reply.cookie("ceremony")
+      return .profile(password: false)
+    }
+    return try await complete(reply, next: result.next)
   }
 
-  private func complete(_ reply: Reply, next: String) throws -> Step {
+  private func complete(_ reply: Reply, next: String) async throws -> Step {
     if next == "/cloud/security/verify" {
       guard let header = reply.http.value(forHTTPHeaderField: "X-Phooey-Factors"), !header.isEmpty
       else {
@@ -393,18 +522,42 @@ final class FinanceSignIn {
       pending = try reply.cookie("pending")
       return .factor(code: factors.contains("code"), key: factors.contains("key"))
     }
-    guard next == Self.account + "/cloud/account" else {
+    let continuation = Self.account + "/cloud/signup/continue"
+    let setup = next == continuation || next == continuation + "?open=mobile"
+    guard setup || next == Self.account + "/cloud/account" else {
       throw WorkspaceError("Use your Finance account or continue in your browser.")
     }
     accountSession = try reply.cookie("session")
     pending = ""
+    if setup {
+      do { return try await finishSetup() } catch is URLError { return .setup }
+    }
     return .approve
   }
+
+  // Retry only the idempotent trial continuation. Never resubmit a password or
+  // provider ticket after the Account session has already been issued.
+  func finishSetup() async throws -> Step {
+    struct Confirmation: Decodable { let ready: Bool }
+    guard !accountSession.isEmpty, !mobile.isEmpty else { throw interrupted }
+    let reply = try await request(
+      "/cloud/signup/continue?open=mobile", cookie: accountSession + "; " + mobile)
+    if reply.status == 503 { return .setup }
+    guard reply.status == 200, (try? reply.decode(Confirmation.self).ready) == true else {
+      throw WorkspaceError("Sign in again to check your Finance workspace.", status: 401)
+    }
+    return .approve
+  }
+
+  struct SetupPending: Error {}
 
   func approve() async throws -> (code: String, verifier: String) {
     guard let proof, !accountSession.isEmpty, !mobile.isEmpty else { throw interrupted }
     let reply = try await request(
       "/cloud/mobile/authorize", cookie: accountSession + "; " + mobile, body: Data("{}".utf8))
+    if reply.status == 409, (try? reply.decode([String: String].self))?["code"] == "setup_pending" {
+      throw SetupPending()
+    }
     if reply.status == 403 {
       throw WorkspaceError(
         "This account needs an active Finance workspace. Continue in your browser to check access.")
