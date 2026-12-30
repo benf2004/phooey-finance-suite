@@ -161,8 +161,8 @@ it("keeps the dedicated account custom domain on its private edge and retains pr
   expect(portal.vars.SEPARATE_SIGNINS).toBe("true");
   expect(budget.d1_databases.some((d:any)=>d.binding==="BUDGET_DB_reviewer01"&&d.database_id===slots[1].budgetDatabaseId)).toBe(true);
   const privateMail=JSON.parse(readFileSync("deployment/budget-invite-mail/wrangler.jsonc","utf8"));
-  expect(budget.send_email).toEqual([{name:"BUDGET_EMAIL",allowed_sender_addresses:["hello@notify2.phooey.foo"]}]);
-  expect(budget.vars.BUDGET_SENDER_ADDRESS).toBe("hello@notify2.phooey.foo");
+  expect(budget.send_email).toEqual([{name:"BUDGET_EMAIL",allowed_sender_addresses:["hello@notify.phooey.foo"]}]);
+  expect(budget.vars.BUDGET_SENDER_ADDRESS).toBe("hello@notify.phooey.foo");
   expect(privateMail.send_email).toEqual(budget.send_email);
   expect(privateMail.vars.BUDGET_SENDER_ADDRESS).toBe(budget.vars.BUDGET_SENDER_ADDRESS);
   expect(privateMail).toMatchObject({workers_dev:false,preview_urls:false,routes:[]});

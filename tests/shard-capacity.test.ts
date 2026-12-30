@@ -154,7 +154,7 @@ it("keeps capacity email pending after a failed send and delivers recovery in or
       { to: "owner@example.test" },
       async (payload) => {
         expect(payload).toMatchObject({
-          from: { name: "phooey!", address: "hello@notify2.phooey.foo" },
+          from: { name: "phooey!", address: "hello@notify.phooey.foo" },
           to: ["owner@example.test"],
         });
         deliveries.push(JSON.stringify(payload));
