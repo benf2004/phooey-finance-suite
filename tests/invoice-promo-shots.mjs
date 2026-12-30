@@ -95,7 +95,7 @@ export async function captureInvoicer(editor, origin, draft, settings) {
       await page.setViewportSize(size);
       for (const [path, key, ready] of [
         ["/", "invoices", ".invoice-rows"],
-        ["/customers", "customers", ".customer-card"],
+        ["/customers", "customers", ".customer-row"],
         ["/presets", "branding", ".preset-card"],
       ]) {
         await page.goto(origin + path);

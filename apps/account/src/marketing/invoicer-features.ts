@@ -46,7 +46,7 @@ export const invoicerFeatures: Feature[] = [
     title: "Download an invoice as a PDF",
     summary: "See exactly what your client will get before you send it.",
     image: "invoice-editor",
-    alt: "An invoice and its PDF preview",
+    alt: "Draft invoice with the Preview PDF button",
     steps: [
       [
         "Preview the draft",

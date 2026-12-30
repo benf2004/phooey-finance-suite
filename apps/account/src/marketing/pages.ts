@@ -25,6 +25,8 @@ function guide(product: Product, feature: Feature) {
   const { features } = catalogs[product];
   const next = features.find((item) => item.slug === feature.related)!;
   const image = "/business/assets/" + feature.image;
+  // Budget caches screenshots for a day. Keep this in sync with its gallery.
+  const version = product === "budget" ? "?v=20261229" : "";
   return `<div class="walkthrough">
     <div class="steps">${feature.steps
       .map(
@@ -34,10 +36,10 @@ function guide(product: Product, feature: Feature) {
       .join("")}
     </div>
     <figure>
-      <a class="screen" href="${image}.png" aria-label="Enlarge screenshot — ${escape(feature.alt)}">
+      <a class="screen" href="${image}.png${version}" aria-label="Enlarge screenshot — ${escape(feature.alt)}">
         <picture>
-          <source media="(max-width: 610px)" width="390" height="796" srcset="${image}-mobile.png">
-          <img src="${image}.png" alt="${escape(feature.alt)}" width="1440" height="900">
+          <source media="(max-width: 610px)" width="390" height="796" srcset="${image}-mobile.png${version}">
+          <img src="${image}.png${version}" alt="${escape(feature.alt)}" width="1440" height="900">
         </picture>
       </a>
       <figcaption>${escape(feature.alt)}</figcaption>

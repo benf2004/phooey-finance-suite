@@ -97,7 +97,7 @@ export const financeFeatures: Feature[] = [
       "Paying off your card shouldn’t count as a second expense. Here’s how to link the two sides.",
     demo: "transactions",
     image: "finance-overview",
-    alt: "Monthly income, expenses and profit",
+    alt: "Monthly income, expenses and net cash flow",
     steps: [
       [
         "Link a card payment",
