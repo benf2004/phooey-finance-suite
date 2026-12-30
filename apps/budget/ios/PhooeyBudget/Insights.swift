@@ -12,35 +12,54 @@ struct ExportedReport: FileDocument {
     }
 }
 
+// The Home report and the iPad tab share a selection. Spending card drill-downs
+// use their own selection so inspecting a month never replaces the user's report.
+@Observable final class ReportSelection {
+    var filters: JSON = [:]
+    var selection: JSON = "month"
+    var view = "Spending"
+    var payee = false
+    var horizon = 30
+
+    init(monthToDate day: String? = nil) {
+        if let day {
+            selection = ["start": .string(String(day.prefix(7)) + "-01"), "end": .string(day)]
+        }
+    }
+}
+
 struct InsightsScreen: View {
     @Environment(BudgetStore.self) var store
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var filters: JSON = [:]
-    @State private var selection: JSON
+    @State private var options: ReportSelection
+    private var filters: JSON {
+        get { options.filters }
+        nonmutating set { options.filters = newValue }
+    }
+    private var selection: JSON {
+        get { options.selection }
+        nonmutating set { options.selection = newValue }
+    }
+    private var view: String { options.view }
+    private var payee: Bool { options.payee }
+    private var horizon: Int { options.horizon }
     @State private var editingDates = false
     private let presets = [
         ("month", "This Month"), ("lastMonth", "Last Month"),
         ("quarter", "This Quarter"), ("year", "This Year"),
     ]
 
-    // Home opens an independent report so Back restores the dashboard and
-    // the Insights tab retains its own report, range and filters.
     init(report: JSON) {
-        _selection = State(initialValue: ["start": report["start"], "end": report["end"]])
+        let state = ReportSelection()
+        state.selection = ["start": report["start"], "end": report["end"]]
+        _options = State(initialValue: state)
     }
 
-    init(monthToDate: String? = nil) {
-        // The spending widget links to the same through-today amount it shows.
-        if let day = monthToDate {
-            _selection = State(initialValue: ["start": .string(String(day.prefix(7)) + "-01"), "end": .string(day)])
-        } else {
-            _selection = State(initialValue: "month")
-        }
+    init(remembering options: ReportSelection = ReportSelection()) {
+        _options = State(initialValue: options)
     }
     @State private var filtered: JSON = .null
     @State private var editing = false
-    @State private var view = "Spending"
-    @State private var payee = false
     @State private var selected: JSON?
     @State private var wide = false
     private var split: Bool { wide && view == "Spending" && failure == nil }
@@ -48,11 +67,10 @@ struct InsightsScreen: View {
         SpendingReport(
             compare: filters.object.isEmpty && report["start"] == store.result["report"]["start"]
                 && report["end"] == store.result["report"]["end"],
-            payee: $payee, selected: $selected, result: result, content: content)
+            payee: $options.payee, selected: $selected, result: result, content: content)
     }
     @State private var export: ExportedReport?
     @State private var showExport = false
-    @State private var horizon = 30
     @State private var failure: String?
     private var result: JSON { filtered.isNull ? store.result : filtered }
     private var report: JSON { result["report"] }
@@ -112,10 +130,10 @@ struct InsightsScreen: View {
         .accessibilityValue(failure == nil ? "\(title), \(subtitle)" : title)
         .accessibilityIdentifier("insights.range")
     }
-    private var options: [String] { ["Spending", "Cash flow", "Net worth", "Forecast"] }
+    private var reports: [String] { ["Spending", "Cash flow", "Net worth", "Forecast"] }
     private var picker: some View {
-        Picker("Report", selection: $view) {
-            ForEach(options, id: \.self) { option in Text(option) }
+        Picker("Report", selection: $options.view) {
+            ForEach(reports, id: \.self) { option in Text(option) }
         }
     }
     var body: some View {
@@ -162,7 +180,7 @@ struct InsightsScreen: View {
                         spending(split ? .chart : .combined)
                     case "Cash flow": FlowReport(result: result)
                     case "Net worth": WorthReport(result: result)
-                    default: ForecastReport(result: result, horizon: $horizon)
+                    default: ForecastReport(result: result, horizon: $options.horizon)
                     }
                     Section {
                         Button("Export \(view) CSV", systemImage: "square.and.arrow.up") {

@@ -54,6 +54,7 @@ struct TrialReminder: View {
 
 struct PhooeyAccount: View {
     var landing = false
+    var subscriptionOnly = false
     @Environment(BudgetStore.self) private var store
     @State private var status: JSON = .null
     @State private var budgetProduct: Product?
@@ -114,7 +115,7 @@ struct PhooeyAccount: View {
             }
         }
         .background(Color.budgetCanvas.ignoresSafeArea())
-        .navigationTitle(landing ? "" : "Phooey Account")
+        .navigationTitle(landing ? "" : (subscriptionOnly ? "Subscription" : "Phooey Account"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(landing ? .hidden : .automatic, for: .navigationBar)
         .task { run(restore: store.takeRestoreRequest()) {} }
@@ -347,7 +348,7 @@ struct PhooeyAccount: View {
 
     private var footer: some View {
         VStack {
-            if !landing && status["canManageProfile"] != false { profile.frame(minHeight: 44) }
+            if !landing && !subscriptionOnly && status["canManageProfile"] != false { profile.frame(minHeight: 44) }
             let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 20))
             row {
                 if billingEnabled && !status.isNull {

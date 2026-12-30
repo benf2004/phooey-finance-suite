@@ -12,7 +12,7 @@ extension XCUIApplication {
         launch()
         if destination.isEmpty { return }
         let name = destination == "record" ? "Add Transaction" : destination.capitalized
-        let button = buttons[name].firstMatch
+        let button = buttons[destination == "insights" ? "home.insights" : name].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 14))
         button.tap()
     }

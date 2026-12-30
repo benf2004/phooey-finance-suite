@@ -709,7 +709,14 @@ struct TransactionEditor: View {
 
     private var details: some View {
         Section {
-            DisclosureGroup(isExpanded: $expanded) {
+            DisclosureGroup(isExpanded: Binding(
+                get: { expanded },
+                set: { value in
+                    expanded = value
+                    if entry == nil {
+                        UserDefaults.standard.set(value ? "show" : "", forKey: preferenceKey(store, "fields"))
+                    }
+                })) {
                 Toggle(isOn: $draft.ledgerBool("pending")) {
                     LedgerFieldLabel(title: "Pending", symbol: "clock")
                 }.disabled(locked && entry?.canPostDetached(in: account) != true).frame(minHeight: 44)

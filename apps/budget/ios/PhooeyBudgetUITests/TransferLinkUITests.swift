@@ -52,7 +52,7 @@ final class TransferLinkUITests: XCTestCase {
 
     @MainActor func testLinkChangeAndUnlinkFromTransaction() {
         let app = authenticated(["-destination", "accounts"])
-        ready(app.buttons["accounts.transactions"].firstMatch).tap()
+        ready(app.buttons["Transactions"].firstMatch).tap()
         search("Savings deposit", in: app)
         ready(app.buttons["transactions.row.savings-out-1"].firstMatch, in: app).tap()
         let edit = app.buttons["transaction.edit"].firstMatch

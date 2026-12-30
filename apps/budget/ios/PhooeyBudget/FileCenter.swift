@@ -43,7 +43,7 @@ struct FileCenter: View {
             if !notice.isEmpty {
                 Section { Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(.secondary) }
             }
-            if store.canEdit {
+            if rows == nil && store.canEdit {
                 Section {
                     Button {
                         importing = true
@@ -75,13 +75,13 @@ struct FileCenter: View {
             } footer: {
                 Text("Exports include transactions, notes and accounts. Keep them private.")
             }
-            if store.canEdit && store.online { historySections }
+            if rows == nil && store.canEdit && store.online { historySections }
         }
         .disabled(loading)
         .overlay {
             if loading { ProgressView().controlSize(.large).padding().background(.regularMaterial, in: .circle) }
         }
-        .navigationTitle("Import & Export")
+        .navigationTitle(rows == nil ? "Import & Export" : "Export Transactions")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $importing) {
             StatementImport {
@@ -220,7 +220,7 @@ struct FileCenter: View {
     }
 
     private func monitor() async {
-        guard store.online, store.canEdit else { return }
+        guard rows == nil, store.online, store.canEdit else { return }
         historyIssue = nil
         do {
             repeat {
@@ -498,19 +498,32 @@ private final class SpreadsheetXML: NSObject, XMLParserDelegate {
     }
 }
 
+// readCSV also suggests positional defaults for manual column mapping on web.
+// Only accept recognizable columns or a profile saved for these exact headers.
+enum StatementColumns {
+    static func usable(_ headers: [String], mapping: JSON, saved: Bool) -> Bool {
+        let fields = ["date", "payee", "amount"]
+        let columns = fields.map { mapping[$0].int }
+        guard Set(columns).count == fields.count, columns.allSatisfy(headers.indices.contains),
+              fields.allSatisfy({ !mapping[$0].isNull }) else { return false }
+        if saved { return true }
+        let names = columns.map { headers[$0].lowercased().ledgerTrim }
+        return (names[0].contains("date") || names[0] == "posted")
+            && ["payee", "description", "merchant", "vendor", "memo"].contains(where: names[1].contains)
+            && names[2].contains("amount")
+    }
+}
+
 private struct StatementImport: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     var completed: () -> Void
     @State private var account = ""
     @State private var picking = false
-    @State private var source: StatementSource?
-    @State private var sheet = 0
+    @State private var needsWeb = false
     @State private var file = ""
     @State private var headers: [String] = []
     @State private var mapping: JSON = [:]
-    @State private var profile = ""
-    @State private var remember = false
     @State private var preview: ImportSelection?
     @State private var work = ""
     @State private var issue: String?
@@ -533,7 +546,7 @@ private struct StatementImport: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if preview == nil { Button("Cancel") { dismiss() } } else { Button("Columns") { preview = nil } }
+                    if preview == nil { Button("Cancel") { dismiss() } } else { Button("Back") { preview = nil } }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if let preview {
@@ -541,7 +554,7 @@ private struct StatementImport: View {
                             .disabled(preview.count == 0 || !store.online || !store.canEdit)
                     } else {
                         Button("Preview") { check() }.disabled(
-                            headers.isEmpty || account.isEmpty || !store.online || !store.canEdit)
+                            needsWeb || headers.isEmpty || account.isEmpty || !store.online || !store.canEdit)
                     }
                 }
             }
@@ -597,84 +610,41 @@ private struct StatementImport: View {
             } label: {
                 Label(file.isEmpty ? "Choose Statement" : file, systemImage: "doc.badge.plus")
             }
-            if let source, source.names.count > 1 {
-                Picker("Worksheet", selection: $sheet) {
-                    ForEach(source.names.indices, id: \.self) { index in Text(source.names[index]).tag(index) }
-                }.onChange(of: sheet) { load(source, index: sheet) }
+        } footer: {
+            if needsWeb {
+                Text("This file needs column or worksheet selection. Choose it again on the web.")
+            } else if !headers.isEmpty {
+                Text("Preview sends this statement to your server for review.")
+            }
+        }
+        if !headers.isEmpty && !needsWeb {
+            Section("Detected columns") {
+                ForEach(["date", "payee", "amount"], id: \.self) { key in
+                    LabeledContent(key.capitalized, value: headers[mapping[key].int])
+                }
+                LabeledContent("Dates", value: ["iso": "YYYY-MM-DD", "mdy": "MM/DD/YYYY", "dmy": "DD/MM/YYYY"][mapping["dateFormat"].string] ?? "")
+                if mapping["invert"].bool { Text("Amount signs reversed") }
+                if !mapping["account"].isNull { Text("Account names in the file override the default.") }
+            }
+        }
+        Section {
+            Link(destination: store.webPage("data")) {
+                Label("Advanced import on the web", systemImage: "arrow.up.right.square")
             }
         } footer: {
-            if headers.isEmpty {
-                Text(
-                    "Choose up to 5,000 rows or 1.5 MB of data. Use a single header row and values without formulas. YNAB Register and Wallet CSV exports are supported."
-                )
-            } else {
-                Text(
-                    "Preview sends the worksheet to your server. Confirm to import."
-                )
-            }
-        }
-        if !headers.isEmpty {
-            Section("Required Columns") {
-                ForEach(["date", "payee", "amount"], id: \.self) { field in column(field, required: true) }
-                Picker(
-                    "Date Format",
-                    selection: Binding(
-                        get: { mapping["dateFormat"].string }, set: { mapping["dateFormat"] = .string($0) })
-                ) {
-                    Text("YYYY-MM-DD").tag("iso")
-                    Text("MM/DD/YYYY").tag("mdy")
-                    Text("DD/MM/YYYY").tag("dmy")
-                }
-                Toggle(
-                    "Reverse Amount Signs",
-                    isOn: Binding(get: { mapping["invert"].bool }, set: { mapping["invert"] = .bool($0) }))
-            }
-            Section {
-                ForEach(
-                    ["category", "type", "account", "currency", "tags", "notes", "reference", "pending"], id: \.self
-                ) { field in
-                    column(field, required: false)
-                }
-            } header: {
-                Text("Other Columns")
-            } footer: {
-                Text(
-                    "If expenses are positive, reverse the signs. An account column overrides the default account on rows where it has a value."
-                )
-            }
-            Section {
-                Toggle("Remember Columns", isOn: $remember)
-            } footer: {
-                Text("Only columns and formats are saved here.")
-            }
-        }
-    }
-
-    private func column(_ field: String, required: Bool) -> some View {
-        Picker(
-            field.capitalized,
-            selection: Binding(
-                get: { mapping[field].isNull ? -1 : mapping[field].int },
-                set: { mapping[field] = $0 == -1 ? .null : .int($0) })
-        ) {
-            if !required { Text(field == "category" ? "Use Rules" : "Ignore").tag(-1) }
-            ForEach(headers.indices, id: \.self) { index in
-                Text("\(index + 1) · \(headers[index].isEmpty ? "Unnamed" : String(headers[index].prefix(100)))").tag(
-                    index)
-            }
+            if !needsWeb { Text("For custom columns, worksheets or date formats, select the file again on the web.") }
         }
     }
 
     private func open(_ url: URL) {
         file = url.lastPathComponent
-        source = nil
+        needsWeb = false
         headers = []
         work = "Reading statement"
         Task {
             do {
                 let opened = try await Task.detached(priority: .userInitiated) { try StatementSource.open(url) }.value
-                sheet = 0
-                source = opened
+                guard opened.names.count == 1 else { needsWeb = true; work = ""; return }
                 load(opened, index: 0)
             } catch {
                 work = ""
@@ -695,14 +665,11 @@ private struct StatementImport: View {
                 headers = parsed["headers"].array.map(\.string)
                 mapping = parsed["mapping"]
                 let digest = SHA256.hash(data: try parsed["headers"].encoded())
-                profile = preferenceKey(store, "columns." + Data(digest).base64EncodedString())
-                remember = false
-                if let saved = UserDefaults.standard.data(forKey: profile),
-                    let previous = try? JSONDecoder().decode(JSON.self, from: saved)
-                {
-                    mapping = previous
-                    remember = true
-                }
+                let profile = preferenceKey(store, "columns." + Data(digest).base64EncodedString())
+                let saved = UserDefaults.standard.data(forKey: profile)
+                let previous = saved.flatMap { try? JSONDecoder().decode(JSON.self, from: $0) }
+                if let previous { mapping = previous }
+                needsWeb = !StatementColumns.usable(headers, mapping: mapping, saved: previous != nil)
             } catch { issue = error.localizedDescription }
         }
     }
@@ -717,11 +684,6 @@ private struct StatementImport: View {
             do {
                 let payload = input
                 let result = try await store.request("/imports/preview", method: "POST", body: payload)
-                if remember {
-                    UserDefaults.standard.set(try mapping.encoded(), forKey: profile)
-                } else {
-                    UserDefaults.standard.removeObject(forKey: profile)
-                }
                 guard !result["rows"].array.isEmpty, !result["revision"].isNull else {
                     throw BudgetFailure("The file has no transactions to review.")
                 }
@@ -764,9 +726,8 @@ private struct ImportSelection: Sendable {
         invalid = issues.filter { !$0["error"].isNull }.count
         selectNew()
     }
-    mutating func selectNew(duplicates: Bool = false) {
-        skipped = Set(
-            issues.compactMap { !duplicates || $0["exact"].bool || !$0["error"].isNull ? $0["row"].int : nil })
+    mutating func selectNew() {
+        skipped = Set(issues.map { $0["row"].int })
         decisions = [:]
     }
     mutating func resolve(_ id: Int, value: String) {
@@ -815,13 +776,6 @@ private struct ImportReview: View {
             }
             Menu {
                 Button("Select New Rows") { selection.selectNew() }
-                if !selection.issues.isEmpty {
-                    Button("Keep Both Where Possible") { selection.selectNew(duplicates: true) }
-                    if selection.issues.contains(where: { $0["canReplace"].bool && !$0["exact"].bool }) {
-                        Button("Merge All Eligible") { resolveAll("merge") }
-                        Button("Use Imported Where Eligible") { resolveAll("replace") }
-                    }
-                }
                 Button("Clear Selection") {
                     selection.skipped = Set(selection.rows.map { $0["row"].int })
                     selection.decisions = [:]
@@ -831,9 +785,8 @@ private struct ImportReview: View {
             }
         } footer: {
             if !selection.issues.isEmpty {
-                Text(
-                    "Invalid rows and exact matches are skipped. Merge keeps the recorded amount and fills in missing notes, categories, references and tags."
-                )
+                Link("Review duplicates in bulk on the web ↗", destination: store.webPage("data"))
+                Text("Select the file again on the web. Invalid rows and exact matches are skipped here.")
             }
         }
         if !totals.isEmpty {
@@ -867,13 +820,6 @@ private struct ImportReview: View {
         }
     }
 
-    private func resolveAll(_ action: String) {
-        var copy = selection
-        for row in copy.issues where row["canReplace"].bool && !row["exact"].bool && row["error"].isNull {
-            copy.resolve(row["row"].int, value: action)
-        }
-        selection = copy
-    }
 }
 
 extension JSON {

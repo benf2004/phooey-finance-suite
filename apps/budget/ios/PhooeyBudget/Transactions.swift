@@ -694,6 +694,18 @@ struct TransactionRegister: View {
         let list = rows
         let linked = refunded
         List {
+            if inlineControls && !selecting {
+                HStack(spacing: 12) {
+                    filterAndSort
+                    Spacer()
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
             if filter.hasFilters { activeFilters }
             if list.isEmpty {
                 noTransactions
@@ -779,6 +791,31 @@ struct TransactionRegister: View {
             && row["splits"].array.isEmpty && row["paymentId"].isNull && row["transferId"].isNull
             && row["occurrence"].isNull && !row["review"].bool && !refunded.contains(row.id)
     }
+    @Environment(\.horizontalSizeClass) private var width
+    private var inlineControls: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
+
+    @ViewBuilder private var filterAndSort: some View {
+        Button {
+            filtering = true
+        } label: {
+            Label(
+                "Filter",
+                systemImage: !filter.hasFilters
+                    ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .accessibilityIdentifier("transactions.filter")
+        .accessibilityValue(filter.hasFilters ? "Active" : "All transactions")
+        Menu {
+            Picker("Sort by", selection: $sort) {
+                ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0) }
+            }
+        } label: {
+            Label(inlineControls ? sort : "Sort by", systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityValue(sort)
+        .accessibilityIdentifier("transactions.sort")
+    }
+
     @ToolbarContentBuilder private func commands(_ list: [JSON]) -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if selecting {
@@ -795,32 +832,14 @@ struct TransactionRegister: View {
                     selected = []
                 }
             } else {
-                Button {
-                    filtering = true
-                } label: {
-                    Label(
-                        "Filter",
-                        systemImage: !filter.hasFilters
-                            ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                }
-                .accessibilityIdentifier("transactions.filter")
-                .accessibilityValue(filter.hasFilters ? "Active" : "All transactions")
-                Menu {
-                    Picker("Sort by", selection: $sort) {
-                        ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0) }
-                    }
-                } label: {
-                    Label("Sort by", systemImage: "arrow.up.arrow.down")
-                }
-                .accessibilityValue(sort)
-                .accessibilityIdentifier("transactions.sort")
+                if !inlineControls { filterAndSort }
                 Menu {
                     if store.online && store.canEdit {
                         Button("Select", systemImage: "checkmark.circle") { selecting = true }
                     }
                     Button("Transfer Matches", systemImage: "arrow.left.arrow.right") { tool = .transfers }
                         .accessibilityIdentifier("transactions.transferMatches")
-                    Button("Import & Export", systemImage: "square.and.arrow.up") { tool = .files }
+                    Button("Export Transactions", systemImage: "square.and.arrow.up") { tool = .files }
                     Button("Templates", systemImage: "doc.on.doc") { tool = .templates }
                     Button("Pending & Duplicates", systemImage: "rectangle.on.rectangle") { tool = .review }
                     Button("Edit History", systemImage: "arrow.uturn.backward") { tool = .history }
@@ -851,6 +870,7 @@ struct TransactionRegister: View {
             Label("Add Transaction", systemImage: "plus")
                 .labelStyle(.iconOnly).font(.title3.weight(.semibold))
         }
+        .keyboardShortcut("n")
         .disabled(store.busy)
     }
 }

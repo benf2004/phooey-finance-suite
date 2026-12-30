@@ -33,6 +33,7 @@
         let folder = LocalLedger(folder: URL.temporaryDirectory.appending(path: newID()))
         var client: BudgetHTTP { BudgetHTTP(fetch: respond) }
         var requests: [String] = []
+        private var syncHours: JSON = [15, 15]
         var needsHousehold = ProcessInfo.processInfo.arguments.contains("-plans")
         var trialEligible = true
         private(set) var planActions: [String] = []
@@ -83,9 +84,11 @@
             let hosted = origin == budget
             let plans = hosted && needsHousehold
             let expiring = ProcessInfo.processInfo.arguments.contains("-expiringTrial")
+            let settingsDemo = ProcessInfo.processInfo.arguments.contains("-settingsDemo")
             let identity: JSON = [
+                "householdWebLinks": true,
                 "hosted": .bool(hosted), "userId": wrongSession && path.hasSuffix("/session") ? "changed" : "owner",
-                "name": "Test household", "households": plans ? [] : [["id": "local", "role": expiring ? "owner" : "editor", "name": "Test household"]],
+                "name": settingsDemo ? "Alex Rivera" : "Test household", "households": plans ? [] : [["id": "local", "role": expiring || settingsDemo ? "owner" : "editor", "name": "Test household"]],
             ]
             let portalCookie = (separateBudget ? "__Host-phooey_budget_portal=" : "__Host-phooey_session=") + String(repeating: "p", count: 43)
             func response(_ json: JSON = .null, status: Int = 200, to: String? = nil, set: String? = nil) throws -> (
@@ -290,6 +293,24 @@
                         return try response(["billingEnabled": false, "eligible": false, "canBuy": false])
                     }
                     return try response(["billingEnabled": true, "eligible": .bool(trialEligible), "canBuy": true])
+                }
+                if path.hasSuffix("/api/households/local/leave") && request.httpMethod == "GET" { return try response(["retire": false]) }
+                if settingsDemo && path.hasPrefix("/api/households/local/") {
+                    switch path.split(separator: "/").last {
+                    case "members":
+                        return try response([["id": "owner", "name": "Alex Rivera", "role": "owner"],
+                                             ["id": "member", "name": "Sam Rivera", "role": "editor"]])
+                    case "invitations": return try response([])
+                    case "notifications":
+                        return try response(["available": true, "topics": ["bills", "tags"], "weeklyDigest": true, "events": []])
+                    case "connections": return try response(["grants": []])
+                    case "jobs": return try response(["jobs": []])
+                    case "connection", "schedule":
+                        if path.hasSuffix("/schedule") { syncHours = body["syncHoursUtc"] }
+                        return try response(["connected": true, "status": "connected", "selected": ["checking"],
+                                             "generation": "river", "syncHoursUtc": syncHours])
+                    default: break
+                    }
                 }
                 if path.hasSuffix("/api/session") { return try response(identity) }
                 if path.hasSuffix("/api/logout") { return try response(["ok": true]) }

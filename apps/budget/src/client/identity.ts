@@ -4,11 +4,22 @@ import * as api from "../api";
 import { describeError } from "./format";
 import { budgetPage } from "../routes";
 
-// Email links carry only a household ID and (for digests) the Monday shown.
+// Household links carry only an ID and, for digests, a Monday.
+export function householdTools(hash: string) {
+  const match =
+    /^#settings\?household=([a-zA-Z0-9_-]{1,64})&section=(danger|data)$/.exec(
+      hash,
+    );
+  if (match) return { household: match[1], section: match[2] };
+}
+
 // Keep them out of the hosted sign-in redirect's page-name allowlist.
 function emailLink(hash: string) {
+  const tools = householdTools(hash);
+  if (tools)
+    return { name: "settings", household: tools.household, week: undefined };
   const match =
-    /^#(notifications|reports|plan)\?household=([a-zA-Z0-9_-]{1,64})(?:&week=(\d{4}-\d\d-\d\d))?$/.exec(
+    /^#(notifications|reports|plan|connections)\?household=([a-zA-Z0-9_-]{1,64})(?:&week=(\d{4}-\d\d-\d\d))?$/.exec(
       hash,
     );
   if (!match) return;

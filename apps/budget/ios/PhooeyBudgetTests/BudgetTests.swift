@@ -17,6 +17,31 @@ final class BudgetTests: XCTestCase {
         XCTAssertTrue(reasons.contains("CA92.1"))
     }
 
+    func testStatementImportOnlyAcceptsRecognizedOrSavedColumns() throws {
+        let engine = LedgerEngine()
+        for (header, expected) in [("Date,Payee,Amount", true), ("Posted,Merchant,Net Amount", true),
+                                    ("When,What,Total", false), ("Date,Payee,Total", false)] {
+            let parsed = try engine.call("readCSV", [.string(header + "\n2026-12-12,Cafe,-4.50")])
+            let headers = parsed["headers"].array.map(\.string)
+            let mapping = parsed["mapping"]
+            XCTAssertEqual(StatementColumns.usable(headers, mapping: mapping, saved: false), expected)
+            XCTAssertTrue(StatementColumns.usable(headers, mapping: mapping, saved: true))
+        }
+        let columns = ["When", "What", "Total"]
+        XCTAssertFalse(StatementColumns.usable(columns, mapping: ["date": 0, "payee": 1, "amount": 3], saved: true))
+        XCTAssertFalse(StatementColumns.usable(columns, mapping: ["date": 0, "payee": 1, "amount": 1], saved: true))
+    }
+
+    #if targetEnvironment(simulator)
+        @MainActor func testHouseholdWebLinksStayOnConfiguredServer() async throws {
+            let store = AuthenticationFixture.makeStore()
+            await store.start()
+            XCTAssertEqual(store.webPage("danger").absoluteString, "https://budget.phooey.foo/#settings?household=local&section=danger")
+            XCTAssertEqual(store.webPage("data").fragment, "settings?household=local&section=data")
+            XCTAssertEqual(store.webPage("connections").fragment, "connections?household=local")
+        }
+    #endif
+
     func testSimpleFINSetupRequiresUSAppStore() {
         XCTAssertEqual(simpleFINSetupURL(storefront: "USA")?.absoluteString, "https://bridge.simplefin.org/simplefin/create")
         for country in ["CAN", "FRA", "US", "", nil] {

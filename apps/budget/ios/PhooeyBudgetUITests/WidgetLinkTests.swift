@@ -25,7 +25,7 @@ final class WidgetLinkTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'to date'"))
             .firstMatch.waitForExistence(timeout: 5))
         let capture = XCTAttachment(screenshot: app.screenshot())
-        capture.name = "Settings"
+        capture.name = "WidgetPreview"
         capture.lifetime = .keepAlways
         add(capture)
         app.buttons["Done"].firstMatch.tap()

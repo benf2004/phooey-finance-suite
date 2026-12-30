@@ -2,10 +2,65 @@ import AuthenticationServices
 import StoreKit
 import SwiftUI
 
+struct MyAccount: View {
+    @Environment(BudgetStore.self) private var store
+    @State private var status: JSON = .null
+    @State private var security = false
+    @State private var deleting = false
+    @State private var error: String?
+
+    var body: some View {
+        let personal = store.session["budgetOnly"].bool
+        List {
+            Section {
+                Label(store.session["name"].string, systemImage: "person.crop.circle.fill")
+                    .font(.headline)
+                if !personal || status["canManageProfile"].bool {
+                    Button("Sign-in & Security", systemImage: "lock") {
+                        deleting = false
+                        security = true
+                    }
+                }
+                if !personal && !status["sponsored"].bool {
+                    NavigationLink {
+                        PhooeyAccount(subscriptionOnly: true)
+                    } label: {
+                        Label("Subscription", systemImage: "creditcard")
+                    }
+                }
+            } footer: {
+                if personal || status["sponsored"].bool { Text("Your plan owner manages billing.") }
+            }
+            if let error {
+                Text(error).foregroundStyle(.secondary)
+                Button("Try Again") { Task { await load() } }
+            }
+            if personal ? status["canClose"].bool : status["canClose"] != false {
+                Button(personal ? "Delete Budget Sign-In" : "Delete Phooey Account", role: .destructive) {
+                    deleting = true
+                    security = true
+                }
+            }
+        }
+        .navigationTitle("My Account")
+        .task(id: store.online) { await load() }
+        .sheet(isPresented: $security) {
+            AccountSecurity(cancelStripe: false, deletionOnly: deleting)
+        }
+    }
+
+    private func load() async {
+        error = nil
+        do { status = try await store.plan() }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+}
+
 // A fresh, in-memory portal session is confined to this sheet and this origin.
 // Never use a Budget device credential for portal operations.
 struct AccountSecurity: View {
     let cancelStripe: Bool
+    var deletionOnly = false
     @Environment(BudgetStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authorizationController) private var controller
@@ -55,45 +110,59 @@ struct AccountSecurity: View {
                                     }
                                 }
                             }
-                        } else {
-                            if !info["closureOnly"].bool {
-                                profile
-                                if info["personal"].bool { separateLogin } else { credentials }
-                                methods
-                                devices
-                            }
+                        } else if deletionOnly || info["closureOnly"].bool {
                             if info["canClose"] != false { deletion }
+                            else { Text("Account deletion is unavailable for this account.") }
+                        } else {
+                            profile
+                            Section {
+                                NavigationLink(info["personal"].bool ? "Budget Sign-In" : "Email & Password") {
+                                    securityForm("Sign-In") {
+                                        if info["personal"].bool { separateLogin } else { credentials }
+                                    }
+                                }
+                                if !info["personal"].bool {
+                                    NavigationLink("Sign-in Methods") { securityForm("Sign-in Methods") { providers } }
+                                }
+                                NavigationLink("Passkeys") { securityForm("Passkeys") { keys } }
+                                NavigationLink("Two-Factor Authentication") { securityForm("Two-Factor Authentication") { secondFactor } }
+                                NavigationLink("Devices") { securityForm("Devices") { devices } }
+                            }
+                            if info["canClose"] != false {
+                                NavigationLink("Delete Account") { securityForm("Delete Account") { deletion } }
+                            }
                         }
                     }.disabled(busy)
                 }
             }
-            .navigationTitle(info.isNull ? "Confirm Your Identity" : "Account Settings")
+            .navigationTitle(info.isNull ? "Confirm Your Identity" : (deletionOnly ? "Delete Account" : cancelStripe ? "Subscription" : "Sign-in & Security"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .overlay { if busy { ProgressView() } }
-            .alert(
-                "Account", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(issue ?? "")
-            }
-            .confirmationDialog(
-                "Remove this sign-in method?",
-                isPresented: Binding(get: { !remove.isNull }, set: { if !$0 { remove = .null } }),
-                presenting: remove
-            ) { item in
-                Button("Remove", role: .destructive) {
-                    perform {
-                        let path = item["path"].string
-                        _ = try await call(path, ["id": item["id"]])
-                        await changed()
-                    }
+        }
+        .id(info.id)
+        .overlay { if busy { ProgressView() } }
+        .alert(
+            "Account", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(issue ?? "")
+        }
+        .confirmationDialog(
+            "Remove this sign-in method?",
+            isPresented: Binding(get: { !remove.isNull }, set: { if !$0 { remove = .null } }),
+            presenting: remove
+        ) { item in
+            Button("Remove", role: .destructive) {
+                perform {
+                    let path = item["path"].string
+                    _ = try await call(path, ["id": item["id"]])
+                    await changed()
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("You’ll need to sign in again.")
             }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You’ll need to sign in again.")
         }
         .manageSubscriptionsSheet(isPresented: $manage)
         .task(id: session) {
@@ -104,27 +173,51 @@ struct AccountSecurity: View {
         }
     }
 
+    private func securityForm<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        Form {
+            if let notice { Text(notice) }
+            content()
+        }
+        .disabled(busy)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
     private var profile: some View {
-        Section("Profile and recovery contacts") {
-            TextField("Display name", text: $name)
-            Button("Save Name") {
-                perform {
-                    _ = try await call("account/name", ["displayName": .string(name)])
-                    notice = "Name saved."
+        Section {
+            NavigationLink {
+                securityForm("Display Name") {
+                    TextField("Display name", text: $name)
+                    Button("Save") {
+                        perform {
+                            _ = try await call("account/name", ["displayName": .string(name)])
+                            try await reload()
+                            notice = "Name saved."
+                        }
+                    }
                 }
-            }
-            TextField("Backup email", text: $backup).keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-            Button("Save Backup Email") { save("backup-email", backup) }
-            TextField("Backup phone", text: $phone).keyboardType(.phonePad)
-            Button("Save Backup Phone") { save("backup-phone", phone) }
-            Text("Backup contacts are unverified.").font(.footnote)
+            } label: { LabeledContent("Name", value: info["name"].string) }
+            contact("Backup Email", "backup-email", "backupEmail", $backup, .emailAddress)
+            contact("Backup Phone", "backup-phone", "backupPhone", $phone, .phonePad)
         }
     }
-    private func save(_ field: String, _ value: String) {
-        perform {
-            _ = try await call("account/" + field, ["value": .string(value)])
-            notice = "Saved."
+
+    private func contact(_ title: String, _ field: String, _ key: String, _ value: Binding<String>, _ keyboard: UIKeyboardType) -> some View {
+        NavigationLink {
+            securityForm(title) {
+                Section {
+                    TextField(title, text: value).keyboardType(keyboard).textInputAutocapitalization(.never)
+                    Button("Save") {
+                        perform {
+                            _ = try await call("account/" + field, ["value": .string(value.wrappedValue)])
+                            try await reload()
+                            notice = "Saved."
+                        }
+                    }
+                } footer: { Text("Backup contacts are unverified.") }
+            }
+        } label: {
+            LabeledContent(title, value: info[key].string.isEmpty ? "Add" : info[key].string)
         }
     }
 
@@ -133,16 +226,18 @@ struct AccountSecurity: View {
             Text(info["email"].string)
             Text("The sponsor manages billing separately. Only you can change this sign-in.")
             if info["emailChange"].isNull {
-                TextField("New email", text: $email).keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Send Verification to My New Email") {
-                    perform {
-                        let address = email.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-                        _ = try await call("signup/budget-email", form: "email=" + address + "&own=1")
-                        try await reload()
-                        notice = "Open the link in your email to verify the new address."
-                    }
-                }.disabled(email.isEmpty)
+                DisclosureGroup("Change Email") {
+                    TextField("New email", text: $email).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Send Verification") {
+                        perform {
+                            let address = email.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+                            _ = try await call("signup/budget-email", form: "email=" + address + "&own=1")
+                            try await reload()
+                            notice = "Open the link in your email to verify the new address."
+                        }
+                    }.disabled(email.isEmpty)
+                }
             } else {
                 Text("Pending verification: " + info["emailChange"]["new_email"].string)
                 Button("Cancel Email Change") {
@@ -161,10 +256,11 @@ struct AccountSecurity: View {
         Section("Email and password") {
             LabeledContent("Current email", value: info["email"].string)
             if pending.isNull {
-                TextField("New email", text: $email).textInputAutocapitalization(.never).keyboardType(
-                    .emailAddress
-                ).autocorrectionDisabled()
-                Button("Change Email") { credential("email") }.disabled(email.isEmpty)
+                DisclosureGroup("Change Email") {
+                    TextField("New email", text: $email).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Send Verification") { credential("email") }.disabled(email.isEmpty)
+                }
                 Button("Set or Change Password") { credential("password") }
             } else {
                 if pending["step"].string == "password" {
@@ -200,25 +296,25 @@ struct AccountSecurity: View {
     }
 
     @State private var otpCode = ""
-    @ViewBuilder private var methods: some View {
-        if !info["personal"].bool {
-            Section("Sign-in methods") {
-                ForEach(info["providers"].array) { item in
-                    Button("Unlink " + item["provider"].string.capitalized, role: .destructive) {
-                        remove = [
-                            "path": .string(
-                                "security/unlink?provider=" + item["provider"].string + "&identity=" + item.id)
-                        ]
-                    }
+    private var providers: some View {
+        Section("Sign-in methods") {
+            ForEach(info["providers"].array) { item in
+                Button("Unlink " + item["provider"].string.capitalized, role: .destructive) {
+                    remove = [
+                        "path": .string(
+                            "security/unlink?provider=" + item["provider"].string + "&identity=" + item.id)
+                    ]
                 }
-                ForEach([BudgetProvider.apple, .google], id: \.self) { method in
-                    if !info["providers"].array.contains(where: { $0["provider"].string == method.rawValue }) {
-                        Button("Link " + method.rawValue.capitalized) { perform { try await link(method) } }
-                    }
+            }
+            ForEach([BudgetProvider.apple, .google], id: \.self) { method in
+                if !info["providers"].array.contains(where: { $0["provider"].string == method.rawValue }) {
+                    Button("Link " + method.rawValue.capitalized) { perform { try await link(method) } }
                 }
             }
         }
-        Section("Passkeys") {
+    }
+    private var keys: some View {
+        Section {
             ForEach(info["keys"].array) { key in
                 LabeledContent(
                     key["label"].string, value: key["role"].string == "primary" ? "Sign-in" : "Second factor")
@@ -226,10 +322,14 @@ struct AccountSecurity: View {
                     remove = ["path": "security/remove-key", "id": key["id"]]
                 }
             }
-            TextField("Passkey name", text: $label)
-            Button("Add Passkey") { perform { try await register() } }.disabled(label.isEmpty)
+            DisclosureGroup("Add Passkey") {
+                TextField("Passkey name", text: $label)
+                Button("Continue") { perform { try await register() } }.disabled(label.isEmpty)
+            }
         }
-        Section("Two-factor authentication") {
+    }
+    private var secondFactor: some View {
+        Section {
             if info["otp"].bool {
                 Button("Remove Authenticator", role: .destructive) {
                     remove = ["path": "security/remove-code"]

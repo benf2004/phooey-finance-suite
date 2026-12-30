@@ -472,7 +472,6 @@ struct PlanConfiguration: View {
 
     var body: some View {
         let selected = store.result["planAccounts"]
-        let funding = store.data["funding"][0]
         let spendingCount = selected.isNull ? store.planAccounts.count : selected.array.count
         let selection = selected.isNull ? "eligible" : "selected"
         List {
@@ -481,31 +480,12 @@ struct PlanConfiguration: View {
                     .spending, "creditcard",
                     "\(spendingCount) \(selection) · \(store.currency) · From \(dayLabel(store.planStart))")
                 row(
-                    .funding, "banknote",
-                    funding.isNull
-                        ? "Choose cash accounts"
-                        : "\(funding["accounts"].array.count) selected · Protect \(funding["days"].int) days")
-                row(
                     .calendar, "calendar",
                     "\(dayLabel(store.planStart)) – \(dayLabel(shifted(store.result["period"]["end"].string, by: -1)))")
             } footer: {
                 Text("Changes apply to this household.")
             }
-            if store.canEdit && !store.planRows.isEmpty {
-                Section {
-                    PlanCommand(
-                        "Move Budget to Trash", "trash",
-                        [
-                            "kind": "plan",
-                            "value": ["type": "trash", "period": .string(store.planStart), "id": .string(newID())],
-                        ],
-                        message: "You can restore limits and rollover. Accounts and transactions stay unchanged.",
-                        destructive: true)
-                } footer: {
-                    Text("You can restore the budget from the Budget tab. Transactions stay in your accounts.")
-                }
-            }
-        }.scrollContentBackground(.hidden).background(Color.budgetCanvas).navigationTitle("Period & Accounts")
+        }.scrollContentBackground(.hidden).background(Color.budgetCanvas).navigationTitle("Budget Settings")
             .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -633,13 +613,14 @@ struct PlanSettingsEditor: View {
                     if needsCash { Text("Choose at least one cash account to fund envelopes.") }
                 }
                 Section {
-                    LabeledContent("Days to protect") {
-                        HStack(spacing: 12) {
+                    LabeledContent("Reserve bills for") {
+                        HStack(spacing: 8) {
                             TextField("Days", text: $days)
                                 .keyboardType(.numberPad).multilineTextAlignment(.center)
                                 .monospacedDigit().textFieldStyle(.roundedBorder)
                                 .frame(width: dayFieldWidth).frame(minHeight: 44)
                                 .accessibilityIdentifier("plan.days")
+                            Text("days")
                             Stepper("Days to protect", value: Binding(
                                 get: { min(366, max(1, Int(days) ?? 1)) },
                                 set: { days = String($0) }), in: 1...366)

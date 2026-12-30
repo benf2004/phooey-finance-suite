@@ -22,7 +22,7 @@ final class ComponentTests: XCTestCase {
         let menu = app.buttons["Household"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 12))
         menu.tap()
-        app.buttons["Household Settings"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
         let prefs = app.buttons["Preferences"].firstMatch
         XCTAssertTrue(prefs.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["River household"].firstMatch.waitForExistence(timeout: 5))
@@ -76,7 +76,7 @@ final class ComponentTests: XCTestCase {
         let accounts = app.buttons["Accounts"].firstMatch
         XCTAssertTrue(accounts.waitForExistence(timeout: 12))
         accounts.tap()
-        app.buttons["accounts.transactions"].firstMatch.tap()
+        app.buttons["Transactions"].firstMatch.tap()
         app.buttons["transactions.row.recent0"].firstMatch.tap()
         app.buttons["transaction.edit"].firstMatch.tap()
         let payment = app.buttons["Scheduled payment"].firstMatch

@@ -69,11 +69,6 @@ private struct ProviderHistory: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let latest = jobs.first { jobRow(latest, latest: true) }
-            if jobs.count > 1 {
-                DisclosureGroup("Earlier Syncs") {
-                    ForEach(jobs.dropFirst()) { job in jobRow(job, latest: false) }
-                }
-            }
             if let issue {
                 Text(issue).foregroundStyle(.secondary)
                 Button("Retry History") { refresh += 1 }
@@ -98,10 +93,10 @@ private struct ProviderHistory: View {
                         .accessibilityLabel("Sync progress")
                 }
             }
-            if job["totalBatches"].int > 1 {
+            if (status == "running" || status == "syncing") && job["totalBatches"].int > 1 {
                 Text("\(job["completedBatches"].int) of \(job["totalBatches"].int) batches complete · \(job["processed"].int) rows processed")
                     .font(.subheadline).monospacedDigit()
-            } else if job["total"].int > 0 {
+            } else if (status == "running" || status == "syncing") && job["total"].int > 0 {
                 Text("\(job["processed"].int) of \(job["total"].int) records").font(.subheadline).monospacedDigit()
             }
             if !error.isEmpty && (!latest || error != connectionError) { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline) }
@@ -170,10 +165,18 @@ private struct SimpleFINConnection: View {
                 if store.isOwner {
                     if !current["selected"].array.isEmpty {
                         if current["syncHoursUtc"].array.count == 2 {
-                            schedulePicker(0)
-                            schedulePicker(1)
-                            Text("Local time, saved in UTC. Choose the same hour twice for one daily sync.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                            let hours = current["syncHoursUtc"].array.map(\.int)
+                            let twice = hours[0] != hours[1]
+                            Picker("Sync", selection: Binding(
+                                get: { twice },
+                                set: { value in saveSchedule([hours[0], value ? (hours[0] + 12) % 24 : hours[0]]) }
+                            )) {
+                                Text("Once daily").tag(false)
+                                Text("Twice daily").tag(true)
+                            }
+                            .accessibilityIdentifier("bank.frequency")
+                            schedulePicker(0, hours, twice).id(twice)
+                            if twice { schedulePicker(1, hours, twice) }
                         }
                         Button("Sync Now", systemImage: "arrow.clockwise") {
                             Task { await mutate("/refresh", payload: [:]) }
@@ -192,6 +195,11 @@ private struct SimpleFINConnection: View {
                     revision: revision + statusVersion, updateStatus: load
                 )
                 .id(current["generation"])
+                if store.isOwner {
+                    Link(destination: store.webPage("data")) {
+                        Label("Sync history on the web", systemImage: "arrow.up.right.square")
+                    }
+                }
             } else if !store.isOwner {
                 Text("Ask the owner to connect SimpleFIN.").foregroundStyle(.secondary)
             } else {
@@ -238,24 +246,28 @@ private struct SimpleFINConnection: View {
         }
     }
 
-    private func schedulePicker(_ index: Int) -> some View {
-        let hours = current["syncHoursUtc"].array
-        let generation = current["generation"]
+    private func saveSchedule(_ hours: [Int]) {
+        let payload: JSON = ["generation": current["generation"], "syncHoursUtc": .array(hours.map(JSON.int))]
+        Task { await mutate("/schedule", payload: payload) }
+    }
+
+    private func schedulePicker(_ index: Int, _ hours: [Int], _ twice: Bool) -> some View {
         let midnight = floor(Date().timeIntervalSince1970 / 86400) * 86400
-        return Picker(index == 0 ? "First Sync" : "Second Sync", selection: Binding(
-            get: { hours[index].int },
+        return Picker(twice ? (index == 0 ? "First Sync" : "Second Sync") : "Sync Time", selection: Binding(
+            get: { hours[index] },
             set: { value in
                 var next = hours
-                next[index] = .int(value)
-                Task {
-                    await mutate("/schedule", payload: ["generation": generation, "syncHoursUtc": .array(next)])
-                }
+                next[index] = value
+                saveSchedule(twice ? next : [value, value])
             }
         )) {
             ForEach(0..<24, id: \.self) { hour in
-                Text(Date(timeIntervalSince1970: midnight + Double(hour * 3600)), style: .time).tag(hour)
+                if !twice || hour != hours[1 - index] {
+                    Text(Date(timeIntervalSince1970: midnight + Double(hour * 3600)), style: .time).tag(hour)
+                }
             }
         }
+        .accessibilityIdentifier(twice ? "bank.time.\(index)" : "bank.time")
     }
 
     private var lastSync: Date? {
@@ -340,8 +352,11 @@ private struct BankSelection: View {
                     }
                 } footer: {
                     Text(
-                        "Choose an existing account to keep its history. Budget imports up to 44 days at a time and resumes automatically after a request limit."
+                        "Choose an existing account to keep its history."
                     )
+                }
+                Link(destination: store.webPage("data")) {
+                    Label("Map accounts on the web", systemImage: "arrow.up.right.square")
                 }
                 Section("SimpleFIN") {
                     if status["accounts"].array.isEmpty {

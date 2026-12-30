@@ -34,6 +34,7 @@ struct AccountsScreen: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.budgetPreferenceRevision) private var preferences
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage("budgetPreferenceRevision") private var revision = 0
     @State private var wide = false
     @State private var recentAccount = ""
     @State private var addAccount = false
@@ -135,26 +136,17 @@ struct AccountsScreen: View {
                 FirstAccountPrompt { addAccount = true }
                     .listRowBackground(Color.budgetCard)
             }
-            Section {
-                if units.count == 1, let unit = units.first, !shown.isEmpty {
-                    balanceSummary(totals[unit] ?? .null, unit)
-                }
-                NavigationLink {
-                    TransactionRegister()
-                } label: {
-                    Label("Transactions", systemImage: "list.bullet.rectangle")
-                        .font(.headline).foregroundStyle(Color.accentColor)
-                }
-                .accessibilityIdentifier("accounts.transactions")
+            if units.count == 1, let unit = units.first, !shown.isEmpty {
+                Section { balanceSummary(totals[unit] ?? .null, unit) }
+                    .listRowBackground(Color.budgetCard)
             }
-            .listRowBackground(Color.budgetCard)
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.budgetNegative)
                     .listRowBackground(Color.budgetCard)
             }
             if !accounts.isEmpty && shown.isEmpty {
                 Section {
-                    Text("All accounts are archived. Show them in Preferences.")
+                    Text("All accounts are archived.")
                         .foregroundStyle(Color.budgetMuted)
                 } header: {
                     balanceHeader
@@ -195,12 +187,18 @@ struct AccountsScreen: View {
             }
             .listRowBackground(Color.budgetCard)
             Section {
-                if store.isOwner {
-                    NavigationLink {
-                        BankConnections()
-                    } label: {
-                        Label("Bank Connections", systemImage: "building.columns")
-                    }
+                if accounts.contains(where: { $0["archived"].bool }) {
+                    Toggle("Show Archived", isOn: Binding(
+                        get: { !hideArchived },
+                        set: { show in
+                            UserDefaults.standard.set(show ? "" : "hide", forKey: preferenceKey(store, "archive"))
+                            revision &+= 1
+                        }))
+                }
+                NavigationLink {
+                    BankConnections()
+                } label: {
+                    Label("Bank Connections", systemImage: "building.columns")
                 }
                 NavigationLink {
                     OrganizeScreen()

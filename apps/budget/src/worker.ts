@@ -242,6 +242,7 @@ async function route(
   if (read && path === "/session")
     return Response.json({
       ...(await session(env, actor)),
+      householdWebLinks: true,
       merchantIcons: enabled(env),
       logoDevKey: enabled(env)
         ? undefined

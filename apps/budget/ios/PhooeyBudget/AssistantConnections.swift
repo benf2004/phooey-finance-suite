@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 private let accessNames = [
     "budget:read": "Read household records",
@@ -15,7 +14,6 @@ struct AssistantConnections: View {
     @State private var status: JSON = .null
     @State private var message: String?
     @State private var busy = false
-    @State private var creating = false
     @State private var revoke: JSON?
 
     var body: some View {
@@ -48,7 +46,6 @@ struct AssistantConnections: View {
                     if !status.isNull && status["grants"].array.isEmpty {
                         Text("No assistants have access.").foregroundStyle(.secondary)
                     }
-                    Button("Create Token", systemImage: "key") { creating = true }
                 } header: {
                     Text("Connections")
                 } footer: {
@@ -57,35 +54,15 @@ struct AssistantConnections: View {
                     )
                 }
                 .disabled(busy)
-                Section {
-                    Text(store.server.base + "/mcp").textSelection(.enabled)
-                } header: {
-                    Text("MCP Server")
-                } footer: {
-                    Text(
-                        "Add this address to your assistant. For OAuth, approve access in the browser."
-                    )
-                }
-                if !status["audit"].array.isEmpty {
-                    let activity = status["audit"].array
-                    Section("Recent activity") {
-                        ForEach(activity.indices, id: \.self) { index in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(activity[index]["label"].string)
-                                Text(activity[index]["operation"].string).font(.subheadline)
-                                Text(settingsDate(activity[index]["occurred"])).font(.caption).foregroundStyle(
-                                    .secondary)
-                            }
-                        }
-                    }
+                Link(destination: store.webPage("connections")) {
+                    Label("Setup and activity on the web", systemImage: "arrow.up.right.square")
                 }
             }
         }
-        .navigationTitle("Assistant Access")
+        .navigationTitle("Connected Assistants")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: store.online) { await reload() }
         .refreshable { await reload() }
-        .sheet(isPresented: $creating, onDismiss: { Task { await reload() } }) { NewAssistantToken() }
         .alert(
             "Revoke Access?", isPresented: Binding(get: { revoke != nil }, set: { if !$0 { revoke = nil } }),
             presenting: revoke
@@ -109,125 +86,5 @@ struct AssistantConnections: View {
             }
             status = try await store.request("/connections")
         } catch { if !Task.isCancelled { message = error.localizedDescription } }
-    }
-}
-
-private struct NewAssistantToken: View {
-    @Environment(BudgetStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var phase
-    @State private var scopes = Set<String>()
-    @State private var name = ""
-    @State private var duration = "90"
-    private var days: Int? {
-        guard let value = Int(duration), (1...365).contains(value) else { return nil }
-        return value
-    }
-    @State private var secret = ""
-    @State private var copied = false
-    @State private var error: String?
-    @State private var busy = false
-    @State private var creating = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                if secret.isEmpty {
-                    Section {
-                        TextField("Assistant Name", text: $name)
-                        LabeledContent("Expires in days") {
-                            TextField("1–365", text: $duration)
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityLabel("Expires in days")
-                        }
-                        if days == nil {
-                            Text("Enter 1 to 365 days.").foregroundStyle(.secondary)
-                        }
-                    } footer: {
-                        Text(
-                            "This token can read all financial records in \(store.data["settings"]["name"].string). Share only with a trusted assistant."
-                        )
-                    }
-                    if store.canEdit {
-                        Section {
-                            ForEach(
-                                ["transactions:write", "categories:write", "rules:write", "targets:write", "schedules:write"], id: \.self
-                            ) { scope in
-                                Toggle(
-                                    accessNames[scope] ?? scope,
-                                    isOn: Binding(
-                                        get: { scopes.contains(scope) },
-                                        set: { enabled in
-                                            if enabled { scopes.insert(scope) } else { scopes.remove(scope) }
-                                        }))
-                            }
-                        } header: {
-                            Text("Editing permissions")
-                        } footer: {
-                            Text("Bulk edits need no confirmation. Transaction edits include moving items to Trash. Category edits include archiving and replacing categories.")
-                        }
-                    }
-                    Section {
-                        Button("Create Token") { creating = true }
-                            .disabled(
-                                name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 80
-                                    || days == nil || !store.online || busy)
-                        if let error { Text(error).foregroundStyle(.red) }
-                    }
-                } else {
-                    Section {
-                        Text(secret).font(.body.monospaced()).privacySensitive().textSelection(.enabled)
-                            .blur(radius: phase == .active ? 0 : 16)
-                        Button(copied ? "Copied" : "Copy Token", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                            UIPasteboard.general.setItems(
-                                [[UTType.utf8PlainText.identifier: secret]],
-                                options: [
-                                    .localOnly: true, .expirationDate: Date().addingTimeInterval(120),
-                                ])
-                            copied = true
-                        }
-                    } footer: {
-                        Text(
-                            "Save this private token now. It appears only once. Copy Token uses this device’s clipboard for two minutes."
-                        )
-                    }
-                }
-            }
-            .navigationTitle(secret.isEmpty ? "New Token" : "Save Your Token").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(secret.isEmpty ? "Cancel" : "Done") {
-                        secret = ""
-                        dismiss()
-                    }.disabled(busy)
-                }
-            }
-            .interactiveDismissDisabled(busy || !secret.isEmpty)
-            .alert("Allow \(name) to access your household?", isPresented: $creating) {
-                Button("Create Token") { Task { await create() } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("You can revoke this \(duration)-day token anytime.")
-            }
-        }
-    }
-
-    private func create() async {
-        guard !busy, store.online, let days else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let response = try await store.request(
-                "/connections", method: "POST",
-                body: [
-                    "action": "create", "label": .string(name), "days": .int(days),
-                    "scopes": .array(store.canEdit ? scopes.sorted().map(JSON.string) : []),
-                ])
-            guard !response["token"].string.isEmpty else {
-                throw BudgetFailure("No token received. Check connections before retrying.")
-            }
-            secret = response["token"].string
-        } catch { self.error = error.localizedDescription }
     }
 }

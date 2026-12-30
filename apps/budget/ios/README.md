@@ -21,15 +21,16 @@ Use Apple, Google or email to sign up or return to an existing account. New acco
 | Destination | What to try |
 | --- | --- |
 | Home | Check spending and balances, inspect recent activity and customize sections and your watchlist. |
-| Accounts | Search the register, review transfers and duplicates, split transactions, use templates, organize categories and import statements. |
+| Accounts | Check balances, connect banks, review transfers and duplicates, organize categories and import statements. |
+| Transactions | Search all activity, split purchases, use templates and export filtered results. |
 | Budget | Set several limits at once, inspect purchases, move available amounts, fund envelopes, schedule bills and review projects. |
 | Insights | Compare limits, choose accounts, tap spending slices, export results and manage assets, prices, rates and debt. |
 
-Open **Home → Recent Activity** for the selected budget period or **Accounts → Transactions** for the full register. The filter sheet previews matches. Reset takes effect when you tap Apply. Search and sort stay independent. Use **Budget Period** when the selected plan has different dates from This Month or Last Month. Custom supports open-ended dates.
+Open **Home → Recent Activity** for the selected budget period or **Transactions** for the full register. The filter sheet previews matches. Reset takes effect when you tap Apply. Search and sort stay independent. Use **Budget Period** when the selected plan has different dates from This Month or Last Month. Custom supports open-ended dates.
 
-In Insights, choose an account or a currency group under **Accounts**. Tap a spending slice or row for its transactions. For compound filters and pivots, open **Advanced Reports on the Web**. For spreadsheet entry, open **Transactions → Transaction Tools → Spreadsheet on the Web** and choose Spreadsheet. Both links use your configured Budget server.
+Open **Insights** next to the plus on Home or in the full iPad sidebar. The toolbar remembers your last report. Tap the spending heading on Home for a separate report covering its selected period. In Insights, choose an account or a currency group under **Accounts**. Tap a spending slice or row for its transactions. For compound filters and pivots, open **Advanced Reports on the Web**. For spreadsheet entry, open **Transactions → Transaction Tools → Spreadsheet on the Web** and choose Spreadsheet. Both links use your configured Budget server.
 
-Use **+** or Command-N for quick entry. Open **More Details** for notes, tags, pending status, templates and scheduled payments. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Use **Insights → Cash flow** to compare income and expenses across periods. The household menu includes the sync queue, household switching and **Household Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
+Use **+** or Command-N for quick entry. Open **More Details** for notes, tags, pending status, templates and scheduled payments. Open **New Limit** or press Command-L in Budget to set a limit. In Budget, tap a date to choose a period or use the arrows to step through periods. In Insights, tap the date range to choose **This Month**, **Last Month**, **This Quarter**, **This Year**, or **Custom**. Clearing filters keeps the dates you chose. Use **Insights → Cash flow** to compare income and expenses across periods. The household menu includes the sync queue, household switching and **Settings → Preferences** for appearance and other device options. On iPad, expand the sidebar or hide it for more room. Wide windows show limits alongside purchases, accounts alongside recent activity and the spending chart beside its breakdown.
 
 ## Home and Organize
 
@@ -45,7 +46,7 @@ In **Accounts → Organize → Rules**, choose **Add Rule**, enter part of a pay
 
 ## Reminders and email
 
-Open **Household Settings → Reminders** to see current reminders and recent invitation or household changes. Choose which topics appear on this device. To show them on Home, turn on **Reminders** in **Customize Home**. These are in-app reminders. Budget does not request iOS notification permission.
+Choose **Reminders** in the household menu for current items and recent activity. Open **Settings → Reminders** to choose in-app topics, email topics and the weekly digest. To show them on Home, turn on **Reminders** in **Customize Home**. These are in-app reminders. Budget does not request iOS notification permission.
 
 In **Accounts → Organize → Tags**, open a tag such as *Reimbursements* and set **Remind Household** to the date you want to review it. The reminder appears once for the tag, regardless of the number of transactions using it. To clear or reschedule it for everyone, an Owner or Editor can open **Manage Tag Reminders** and change the date or turn off the switch. Scheduled items have their own **Remind Household** switch and lead time.
 
@@ -88,7 +89,7 @@ See sign-in on [iPhone SE](Previews/iPhoneSE-Welcome.png) and [iPhone in Dark Mo
 
 One welcome screen handles signup and sign-in. Choose **Continue with Apple**, **Continue with Google**, **Continue with Email** or use an existing passkey. Apple and passkeys use AuthenticationServices directly. [Google Sign-In for iOS](https://developers.google.com/identity/sign-in/ios/sign-in) can display Google's system account or consent sheet.
 
-Apple and Google recognize returning users by their linked provider identity. For a new account, Budget uses the name supplied by the provider or asks for a display name. If a different method already uses your email, sign in as usual and connect the provider in **Household Settings → Phooey Account → Profile and Security**.
+Apple and Google recognize returning users by their linked provider identity. For a new account, Budget uses the name supplied by the provider or asks for a display name. If a different method already uses your email, sign in as usual and connect the provider in **Settings → My Account → Sign-in & Security → Sign-in Methods**.
 
 Choose **Continue with Email**, enter your address and tap **Continue**. If you already have a password, enter it on the next screen. New users verify a code before choosing a name and password. Two-factor authentication still applies after sign-in. Account verification and restoration only offer existing methods.
 
@@ -96,7 +97,7 @@ Release the account gateway first, then the Melody identity service, then the up
 
 After a successful new signup, Budget checks eligibility and creates the household automatically. The 30-day bundle trial starts with household creation and ends on the same date for all three apps. No payment method is required and the trial ends without a charge. Returning users, including those without a household, keep their current access. Household owners can still send and revoke invitations from Settings. Recipients complete signup and accept invitations on the web. Signing in to that account on iOS opens the shared household without starting a personal trial.
 
-To subscribe during a trial, choose **Household Settings → Phooey Account**. In the last three days, household owners who can subscribe also see a link on Home. During sandbox testing, only designated accounts can complete a purchase or restore. Use **Restore Purchases** with the original Phooey account. Eligible signed-in accounts without a household can also start a trial on the plans screen. The account icon at the upper left opens **Profile and Security**. **Household Settings → Phooey Account** shows access, the annual Budget plan and purchase restoration. Apple subscribers can manage their subscription in the system sheet. Stripe subscribers can turn off renewal. **Profile and Security** requires a fresh sign-in and keeps its Account cookie in memory while the sheet is open. A separate Budget sign-in manages only its own identity. See the [App Store configuration and review checklist](../../../docs/budget-storekit.md).
+To subscribe during a trial, choose **Settings → My Account → Subscription**. In the last three days, household owners who can subscribe also see a link on Home. During sandbox testing, only designated accounts can complete a purchase or restore. Use **Restore Purchases** with the original Phooey account. Eligible signed-in accounts without a household can also start a trial on the plans screen. The account icon at the upper left opens **Profile and Security**. **Settings → My Account → Subscription** shows access, the annual Budget plan and purchase restoration. Apple subscribers can manage their subscription in the system sheet. Stripe subscribers can turn off renewal. **Profile and Security** requires a fresh sign-in and keeps its Account cookie in memory while the sheet is open. A separate Budget sign-in manages only its own identity. See the [App Store configuration and review checklist](../../../docs/budget-storekit.md).
 
 When the hosted welcome screen opens, Budget prepares an anonymous Google sign-in challenge with Phooey Account. The app keeps it in memory for one use within two minutes and contacts Google only after a tap. Apple and Google send the Budget PKCE challenge and state with the provider options request. Email and passkey sign-in start at `/auth/mobile/start`. Budget validates the callback destination and state, then exchanges a short-lived code with its original verifier at `/auth/mobile/exchange`. Budget registers a new device key during that exchange. The app stores the private key and the Budget session in this device’s Keychain. It discards the portal cookies and provider credentials.
 
@@ -125,11 +126,15 @@ To switch accounts or servers, resolve pending entries and choose **Household �
 
 The household service checks the revision and both entries before saving a transfer match. After queued entries are resolved, an Owner or Editor opening a household can automatically match its earlier transactions. Viewers never trigger a write. A running import or sync defers this check.
 
-Bank connections and assistant access require a signed-in household and the appropriate role. SimpleFIN shows sync history, including partial results. Assistant tokens default to 90 days and can last 1 to 365 days. Write permissions allow bulk edits without a separate approval, including moving transactions to the trash.
+In **Accounts → Bank Connections**, check the last sync and retry interrupted imports. Owners can select once or twice daily. Use the web links for detailed history and larger account mappings. In **Accounts → Import & Export**, choose a recognized single-sheet statement and preview balance changes. For custom columns, date formats, multiple worksheets or bulk duplicate decisions, select the file again on the web. In **Transactions → Transaction Tools → Export Transactions**, export all or matching rows.
+
+In **Settings**, open the household name for details and **Connected Assistants**. Review permissions and revoke access here. Setup and activity history open on the web. Owners can export, reset or delete a household using the web link once pending entries have synced. Servers that do not yet advertise household links retain native reset and deletion controls. Personal deletion starts separately in **Settings → My Account**.
+
+Find **Budget Settings** in Budget’s Limits menu. Set funding accounts through **Savings & Envelopes**. In Accounts, **Show Archived** appears when accounts are archived. In Add Transaction, Budget remembers whether you opened **More Details** for this household.
 
 ## Home Screen widgets
 
-In **Household Settings → Widgets**, turn on **Show amounts in widgets** for the current household. Review the preview, then touch and hold the Home Screen and choose **Edit → Add Widget**. Search for Budget. Each widget supports small, medium and large sizes on iPhone and iPad.
+In **Settings → Widgets**, turn on **Show amounts in widgets** for the current household. Review the preview, then touch and hold the Home Screen and choose **Edit → Add Widget**. Search for Budget. Each widget supports small, medium and large sizes on iPhone and iPad.
 
 | Widget | Opens |
 | --- | --- |

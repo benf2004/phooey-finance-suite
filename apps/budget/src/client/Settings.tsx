@@ -25,6 +25,7 @@ import {
 import * as api from "../api";
 import type { Member, Role, Settings as Preferences } from "../model";
 import { periodAt } from "../engine-calendar";
+import { householdTools } from "./identity";
 import { useBudget } from "./workspace";
 import { Dialog } from "./shared";
 import { calendarDate, describeError, frequency, range } from "./format";
@@ -464,6 +465,7 @@ function Household({
               </p>
             )}
           </section>
+          <ClearData />
           <section>
             <div className="pref-line">
               <div>
@@ -693,18 +695,19 @@ export function Settings({
   sharing: boolean;
   onRemoved: () => void;
 }) {
-  const { session, demo, owner } = useBudget(),
-    [active, set] = useState(
-      sharing
-        ? 3
-        : location.hash.includes("notifications")
-          ? 4
-          : location.hash.endsWith("data")
-            ? 5
-            : location.hash.endsWith("periods")
-              ? 2
-              : 0,
-    );
+  const { session, demo, owner, household } = useBudget();
+  const [active, set] = useState(() => {
+    const tools = householdTools(location.hash);
+    if (tools) {
+      if (tools.household !== household.id) return 0;
+      return tools.section === "danger" ? 6 : 5;
+    }
+    if (sharing) return 3;
+    if (location.hash.includes("notifications")) return 4;
+    if (location.hash.endsWith("data")) return 5;
+    if (location.hash.endsWith("periods")) return 2;
+    return 0;
+  });
   useEffect(() => {
     const show = () => set(4);
     window.addEventListener("budget-show-reminders", show);
@@ -792,7 +795,8 @@ export function Settings({
         <div className="preferences">
           {owner ? (
             <>
-              <ClearData />
+              <h2>{household.name}</h2>
+              {demo && <ClearData />}
               <Household danger onRemoved={onRemoved} />
             </>
           ) : (

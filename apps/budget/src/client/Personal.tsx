@@ -123,6 +123,7 @@ export function ClearData() {
         <div>
           <h2>Clear financial data</h2>
           <p>
+            Delete financial records, plans, bank links, imports and history for everyone.
             Keep your household, members, preferences, categories, payees and
             reusable rules.
           </p>

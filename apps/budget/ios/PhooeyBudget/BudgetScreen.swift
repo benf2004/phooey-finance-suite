@@ -11,6 +11,7 @@ struct BudgetScreen: View {
     @State private var pushed: String?
     @State private var sheet: Editor?
     @State private var configuring = false
+    @State private var trashPeriod: String?
     @State private var sort = 0
 
     private enum Editor: String, Identifiable {
@@ -102,6 +103,22 @@ struct BudgetScreen: View {
         .onChange(of: wantsWide) { updateColumns() }
         .onChange(of: editingDetail) { updateColumns() }
         .navigationTitle("Budget")
+        .confirmationDialog("Move budget to Trash?", isPresented: Binding(
+            get: { trashPeriod != nil }, set: { if !$0 { trashPeriod = nil } }
+        ), titleVisibility: .visible, presenting: trashPeriod) { period in
+            Button("Move Budget to Trash", role: .destructive) {
+                Task {
+                    do {
+                        try await store.save(["kind": "plan", "value": [
+                            "type": "trash", "period": .string(period), "id": .string(newID())
+                        ]])
+                    } catch { store.error = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { period in
+            Text("Move the budget starting \(dayLabel(period)) to Trash. Restore it from Budget. Your accounts and transactions stay unchanged.")
+        }
         .navigationDestination(isPresented: $configuring) { PlanConfiguration() }
         .navigationDestination(item: $pushed) { id in BudgetBreakdown(id: id, embedded: false, editing: $editingDetail)
         }
@@ -139,7 +156,7 @@ struct BudgetScreen: View {
                 Button {
                     configuring = true
                 } label: {
-                    Label("Period & Accounts", systemImage: "calendar")
+                    Label("Budget Settings", systemImage: "calendar")
                 }
                 Button {
                     sheet = .create
@@ -225,8 +242,12 @@ struct BudgetScreen: View {
                         if store.canEdit {
                             Divider()
                             Button("Move Limit", systemImage: "arrow.left.arrow.right") { sheet = .move }
-                            Button("Period & Accounts", systemImage: "calendar") { configuring = true }
+                            Button("Budget Settings", systemImage: "calendar") { configuring = true }
                             Button("Category Order", systemImage: "arrow.up.arrow.down") { sheet = .order }
+                            Divider()
+                            Button("Move Budget to Trash", systemImage: "trash", role: .destructive) {
+                                trashPeriod = store.planStart
+                            }.disabled(!store.planWritable)
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)

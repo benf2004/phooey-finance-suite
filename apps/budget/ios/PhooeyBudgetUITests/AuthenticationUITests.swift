@@ -206,7 +206,7 @@
             XCTAssertTrue(household.waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["Try free for 30 days"].exists)
             household.tap()
-            XCTAssertTrue(app.buttons["Household Settings"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Join a Household"].exists)
         }
 

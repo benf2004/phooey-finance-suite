@@ -306,3 +306,27 @@ it("keeps email household and week links out of the hosted redirect target", () 
   ])
     expect(locationState(hash).next).toBeUndefined();
 });
+
+it("routes native tools to the named household without passing parameters to sign-in", () => {
+  for (const section of ["danger", "data"]) {
+    expect(
+      locationState("#settings?household=river-3&section=" + section),
+    ).toMatchObject({
+      next: "settings",
+      page: "settings",
+      household: "river-3",
+      signIn: true,
+    });
+  }
+  expect(locationState("#connections?household=river-3")).toMatchObject({
+    next: "connections",
+    page: "connections",
+    household: "river-3",
+  });
+  for (const hash of [
+    "#settings?household=../river&section=danger",
+    "#settings?household=river&section=danger&next=evil",
+    "#connections?household=river&week=2026-12-28",
+  ])
+    expect(locationState(hash).next).toBeUndefined();
+});

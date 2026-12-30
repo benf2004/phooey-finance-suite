@@ -299,7 +299,7 @@ struct HomeScreen: View {
             }
         case "reminders":
             NavigationLink {
-                ReminderPreferences()
+                CurrentReminders()
             } label: {
                 heading(part.label)
             }
@@ -422,7 +422,7 @@ struct HomeScreen: View {
         default:
             let items = reminders + visibleActivity(store)
             if items.isEmpty { Text("No reminders today").foregroundStyle(Color("SupportingText")) }
-            ForEach(Array(items.prefix(part.size))) { row in Label(row["text"].string, systemImage: "bell") }
+            ForEach(Array(items.prefix(part.size))) { row in ReminderLink(item: row) }
         }
     }
 

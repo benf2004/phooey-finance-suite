@@ -273,7 +273,7 @@ extension NavigationTests {
 
     @MainActor func testRegisterEditAndSearch() {
         let app = authenticated("accounts")
-        let register = app.buttons["accounts.transactions"].firstMatch
+        let register = app.buttons["Transactions"].firstMatch
         XCTAssertTrue(register.waitForExistence(timeout: 6))
         register.tap()
         let recent = app.buttons["transactions.row.recent0"].firstMatch

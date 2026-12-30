@@ -35,7 +35,7 @@ struct PlanEnvelopes: View {
                     Label(issue.string, systemImage: "exclamationmark.circle").font(.subheadline)
                 }
                 if store.canEdit {
-                    Button("Funding Accounts", systemImage: "building.columns") { setup = true }.disabled(
+                    Button("Funding Accounts", systemImage: "building.columns") { setup = true }.accessibilityIdentifier("plan.funding").disabled(
                         !store.planWritable)
                 }
             } footer: {

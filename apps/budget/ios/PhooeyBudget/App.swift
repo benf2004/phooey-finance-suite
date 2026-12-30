@@ -118,10 +118,10 @@ private struct BudgetRoot: View {
 }
 
 enum SectionTab: String, Hashable {
-    case home, accounts, budget, insights
+    case home, accounts, budget, transactions, insights
 }
 private enum AppSheet: String, Identifiable {
-    case record, profile, queue, account, widgets, plan
+    case record, profile, queue, account, widgets, plan, reminders
     var id: String { rawValue }
 }
 
@@ -133,11 +133,35 @@ private struct MainTabs: View {
     @State private var tab = SectionTab.home
     @State private var sheet: AppSheet?
     @State private var leaving = false
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var showInsights = false
+    @State private var report = ReportSelection()
+    private var showsReportTab: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house.fill", value: SectionTab.home) {
-                stack { HomeScreen(tab: $tab) }
+                stack {
+                    HomeScreen(tab: $tab)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button {
+                                    if showsReportTab { tab = .insights } else { showInsights = true }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "chart.bar.fill")
+                                        if !showsReportTab { Text("Insights").lineLimit(1) }
+                                    }
+                                    .font(.subheadline.weight(.medium))
+                                }
+                                .accessibilityLabel("Insights")
+                                .accessibilityIdentifier("home.insights")
+                            }
+                        }
+                        .navigationDestination(isPresented: $showInsights) {
+                            InsightsScreen(remembering: report)
+                        }
+                }.id(widgetVisits[.home])
             }
             Tab("Accounts", systemImage: "wallet.bifold.fill", value: SectionTab.accounts) {
                 stack { AccountsScreen() }.id(widgetVisits[.accounts])
@@ -145,12 +169,22 @@ private struct MainTabs: View {
             Tab("Budget", systemImage: "list.bullet.rectangle.fill", value: SectionTab.budget) {
                 stack { BudgetScreen() }.id(widgetVisits[.budget])
             }
-            Tab("Insights", systemImage: "chart.bar.fill", value: SectionTab.insights) {
-                stack { InsightsScreen(monthToDate: widgetVisits[.insights] == nil ? nil : store.today) }
-                    .id(widgetVisits[.insights])
+            Tab("Transactions", systemImage: "receipt.fill", value: SectionTab.transactions) {
+                stack(register: true) { TransactionRegister() }
+            }
+            if showsReportTab {
+                Tab("Insights", systemImage: "chart.bar.fill", value: SectionTab.insights) {
+                    stack { InsightsScreen(remembering: report) }.id(widgetVisits[.insights])
+                }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: showsReportTab) {
+            if !showsReportTab && tab == .insights {
+                tab = .home
+                showInsights = true
+            }
+        }
         .onChange(of: store.pendingRestore, initial: true) {
             if store.pendingRestore { sheet = .plan }
         }
@@ -166,7 +200,10 @@ private struct MainTabs: View {
             case .settings: sheet = .widgets; return
             case .balances: tab = .accounts
             case .available: tab = .budget
-            case .spending: tab = .insights
+            case .spending:
+                report = ReportSelection(monthToDate: store.today)
+                tab = showsReportTab ? .insights : .home
+                showInsights = !showsReportTab
             }
             store.day = store.today
             widgetVisits[tab, default: 0] += 1
@@ -181,6 +218,7 @@ private struct MainTabs: View {
             case .profile: modal { HouseholdSettings() }
             case .widgets: modal { WidgetSettings() }
             case .queue: modal { PendingPurchases() }
+            case .reminders: modal { CurrentReminders() }
             }
         }
         .confirmationDialog(
@@ -209,14 +247,17 @@ private struct MainTabs: View {
         }.tint(Color.budgetAction).keyboardShortcut("n").disabled(store.busy || (account && !store.online))
     }
 
-    private func stack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func stack<Content: View>(register: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
             content().toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Section(store.data["settings"]["name"].string) {
-                            Button("Household Settings", systemImage: "gearshape") { sheet = .profile }
-                            Button("Sync Queue", systemImage: "arrow.triangle.2.circlepath") { sheet = .queue }
+                            Button("Settings", systemImage: "gearshape") { sheet = .profile }
+                            Button("Reminders", systemImage: "bell") { sheet = .reminders }
+                            if !store.entries.isEmpty || !store.online {
+                                Button("Sync Queue", systemImage: "arrow.triangle.2.circlepath") { sheet = .queue }
+                            }
                         }
                         if store.session["households"].array.count > 1 {
                             Section("Switch Household") {
@@ -239,11 +280,11 @@ private struct MainTabs: View {
                         ) { leaving = true }
                         .disabled(store.busy)
                     } label: {
-                        if store.session["households"].array.count > 1 {
+                        if store.session["households"].array.count > 1 && (width == .regular || !register) {
                             HStack(spacing: 6) {
                                 Image(systemName: "house.circle.fill").foregroundStyle(.tint)
                                 Text(store.data["settings"]["name"].string)
-                                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: 140)
+                                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: width == .regular ? 140 : 88)
                                 Image(systemName: "chevron.down").font(.caption.bold())
                             }
                         } else {
@@ -254,7 +295,7 @@ private struct MainTabs: View {
                     .accessibilityValue(store.data["settings"]["name"].string)
                     .accessibilityHint("Settings, sync and sign out")
                 }
-                if store.canEdit {
+                if store.canEdit && !register {
                     if #available(iOS 26, *) {
                         ToolbarItem(placement: .primaryAction) {
                             addAction.buttonStyle(.glassProminent).buttonBorderShape(.circle)
