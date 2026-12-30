@@ -24,7 +24,9 @@ node scripts/self-host.mjs init
 
 Open `.private/self-host/site.json` in a text editor. Set `accountId` to the same Cloudflare ID. Set `zone` to your domain without `https://` or a trailing slash. Set `sender` and `resendKey` to your Resend address and key. Keep the entire `.private` folder out of Git and screen sharing.
 
-For household invitation emails, reminder counts and weekly digests, add an optional `budgetResendKey` to the same file. Use a send-only key authorized for the verified `sender` domain. Only the Budget Worker gets this key. Leaving it out keeps Budget email off. Account sign-in mail still uses `resendKey`.
+Set `budgetMailAddress` to the operator’s legal name and current physical postal address on one line, including the country. Check that you can receive mail there and are comfortable disclosing it to recipients. Both Budget senders print this line in every message. This field is required even without weekly emails because this installation supports separate Budget sign-ins, invitations and security notices via `resendKey`.
+
+For household invitations, reminder counts and weekly digests, add an optional `budgetResendKey` to the same file. Use a send-only key authorized for the verified `sender` domain. Only the Budget Worker gets this key. Leaving it out keeps these three email types off. [Budget email delivery](budget.md#budget-email-delivery) explains how unsubscribe links work.
 
 ## 3. Create storage
 
@@ -84,7 +86,7 @@ Confirm only the intended databases. This one-time command checks the empty stor
 node scripts/self-host.mjs services
 ```
 
-This publishes identity, invitation mail, Invoicer, Finance and Budget with their own bindings and secrets. Verify in **Workers & Pages** that these five Workers have no public routes or preview URLs. Each product checks its shard on a one-minute schedule.
+This publishes identity, Invoicer, Finance, Budget and invitation mail with their own bindings and secrets. Verify in **Workers & Pages** that these five Workers have no public routes or preview URLs. Each product checks its shard on a one-minute schedule.
 
 ## 6. Publish the gateway
 
@@ -129,5 +131,7 @@ This guide covers the web suite. Native apps need their own builds, registered i
 Keep encrypted backups of all five databases, the identity KV namespace, private files, `site.json`, `installation.json` and the working revision. Keep a record of pending jobs. Restore and test on isolated resources with schedules, queue delivery and outbound integrations disabled. Recover an individual workspace from an isolated copy. Restoring a whole shard rolls back everyone on it.
 
 For an update with unchanged schemas, keep the same domain, account, IDs, capacity and keys. Update `source`, reinstall dependencies and repeat `check`, `services` and `publish` from the same release. Avoid switching builds between these commands. Skip `init`, `storage` and `admin`. Recheck sign-in, membership, totals and invoices.
+
+For the Budget email update, add `budgetMailAddress` before `check`, apply CONTROL migration `0038_budget_email_recipients.sql` before upgrading the Workers and follow the [mail rollout checks](budget.md#unsubscribe-and-release-checks). Preserve the recipient table when restoring data.
 
 If schemas changed, plan the [coordinated upgrade](sharded-storage.md#coordinated-maintenance-window) before deploying. The fresh installer does not upgrade existing namespaces or import one-key data. A code rollback cannot undo database changes.

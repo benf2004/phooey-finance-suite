@@ -24,6 +24,7 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
     appOrigin: "https://app.example.test",
     portalOrigin: "https://site.example.test",
     budgetOrigin: "https://budget.example.test",
+    budgetMailAddress: "Example Co, 123 Example Road, Test City, NY 10001, USA",
     budgetPromoOrigin: "https://getbudget.example.test",
     budgetSourceUrl: "https://github.com/owner/suite/tree/" + "a".repeat(40),
     controlDatabaseId: randomUUID(),
@@ -43,6 +44,12 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
     generate();
     const budget = file("budget"),
       portal = file("portal");
+    expect(budget.vars.BUDGET_MAIL_ADDRESS).toBe(manifest.budgetMailAddress);
+    expect(portal.vars).not.toHaveProperty("BUDGET_MAIL_ADDRESS");
+    const address = manifest.budgetMailAddress;
+    manifest.budgetMailAddress = "Example Co\n123 Example Road";
+    expect(generate).toThrow();
+    manifest.budgetMailAddress = address;
     expect(budget.vars.LOGO_DEV_PUBLISHABLE_KEY).toBe("pk_test");
     expect(file("west").vars.LOGO_DEV_PUBLISHABLE_KEY).toBe("pk_test");
     expect(file("east-a").vars.LOGO_DEV_PUBLISHABLE_KEY).toBe("pk_test");
@@ -143,6 +150,8 @@ it("keeps the dedicated account custom domain on its private edge and retains pr
   expect(portal.vars.SEPARATE_SIGNINS).toBe("true");
   expect(budget.d1_databases.some((d:any)=>d.binding==="BUDGET_DB_reviewer01"&&d.database_id===slots[1].budgetDatabaseId)).toBe(true);
   expect(budget.vars.PORTAL).toBe("https://account.phooey.foo");
+  const mail=JSON.parse(readFileSync("deployment/budget-invite-mail/wrangler.jsonc","utf8"));
+  expect(mail.vars.BUDGET_ORIGIN).toBe(budget.vars.BUDGET_ORIGIN);
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
 

@@ -82,6 +82,20 @@ describe("weekly digest", () => {
     expect(mail.html).toContain("Spending by category");
   });
 
+  it("keeps full daily amounts accessible and leaves the wrapper to the recipient formatter", () => {
+    const data = household();
+    data.transactions.push(post(-123456789));
+    const { html, text } = weeklyDigest(data, monday, links);
+    expect(html).toContain('aria-label="Mon $1,234,567.89"');
+    expect(html).toContain(">1.23M</div>");
+    expect(text).toContain("Mon  $1,234,567.89");
+    expect(html).toMatch(/^<tr>.*<\/tr>$/s);
+    expect(html).not.toMatch(/<html|<body|<style|unsubscribe/i);
+    for (const body of [html, text]) {
+      expect(body).toContain("View this week in Reports");
+    }
+  });
+
   it("matches Reports for exclusions, partial transfers and loan principal", () => {
     const data = household();
     data.accounts.push(
@@ -177,9 +191,11 @@ describe("weekly digest", () => {
     data.settings.name = 'Family\n<script> & "friends"';
     data.categories[0].name = '<img src="x">\nPrivate budget';
     data.transactions.push(post(-300));
-    const { subject, html, text } = weeklyDigest(data, monday, links);
+    const mail = weeklyDigest(data, monday, links);
+    const { subject, html, text } = mail;
     expect(subject).toBe("Your weekly digest from phooey! budget");
-    expect(html).toContain("Family &lt;script&gt; &amp; &quot;friends&quot;");
+    expect(mail.household).toBe('Family <script> & "friends"');
+    expect(html).not.toContain("Family");
     expect(html).toContain("&lt;img src=&quot;x&quot;&gt; Private budget");
     expect(text).not.toContain("\nPrivate budget");
     expect(html).not.toMatch(/<(script|img|svg|iframe|link)\b|url\(/i);

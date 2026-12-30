@@ -8,7 +8,7 @@ Turn on **Weekly digest** to receive a summary of the previous Monday through Su
 
 The digest includes your household name, income, spending, net cash flow and category names. Charts show daily spending and the categories that contributed most. When there’s previous spending to compare, you can see how much it changed. Weeks with no spending get a shorter summary.
 
-Budget uses posted activity in the household’s planning currency. Transfers, pending entries and excluded activity stay out of the totals. Refunds reduce spending. Choose **Open Budget** to see the same week in Reports. Transactions posted or corrected after the email was sent can change the report.
+Budget uses posted activity in the household’s planning currency. Transfers, pending entries and excluded activity stay out of the totals. Refunds reduce spending. Choose **View this week in Reports** to see the same week in Budget. Transactions posted or corrected after the email was sent can change the report.
 
 ## What is a tag reminder?
 
@@ -39,3 +39,9 @@ Budget shows up to 30 recent invitation and household changes from the last seve
 - **Weekly digest** has its own switch because it includes financial amounts and categories. Only enable it if you’re comfortable receiving those details in your inbox.
 
 Email choices apply across devices for your account in that household. Email requires a hosted account with delivery configured. The sample household and standalone installations use in-app and browser reminders. If delivery is temporarily unavailable, you can still switch off existing subscriptions.
+
+## Stop Budget emails
+
+To stop one kind of email for one household, turn off that switch in Notifications. To stop **all optional Budget email** to an address, open the unsubscribe link in any Budget email and confirm once. You don’t need to sign in or enter your address.
+
+This stops reminders, weekly digests, household invitations and invitations to set up a separate Budget sign-in across all households. You’ll still receive necessary verification and security messages. Your membership, in-app reminders and browser alerts stay the same. To receive a reminder or digest again, turn it back on in that household. Your other email choices stay off.

@@ -1,4 +1,5 @@
 import { bindMerchants } from "./merchant-bindings.mjs";
+import { mailAddress } from "../packages/shared/budget-mail.ts";
 // Fresh independent installations only. Never read the production launch manifest.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -56,6 +57,7 @@ export const settings = z
     places: z.number().int().min(1).max(250),
     sender: z.email(),
     resendKey: z.string().trim().min(1),
+    budgetMailAddress: z.string().trim(),
     budgetResendKey: z.string().trim().min(1).optional(),
     source: z
       .string()
@@ -75,6 +77,12 @@ export const settings = z
       .optional(),
   })
   .strict()
+  // The private sign-in Worker sends Budget invitations even when the
+  // optional household reminder and digest provider key is absent.
+  .refine((s) => !!mailAddress("https://budget." + s.zone, s.budgetMailAddress), {
+    path: ["budgetMailAddress"],
+    message: "Enter the operator's legal name and physical postal address on one line.",
+  })
   .refine((s) => !!s.appleLoginClient === !!s.appleSecret);
 
 function init() {
@@ -92,6 +100,7 @@ function init() {
       places: 10,
       sender: "",
       resendKey: "",
+      budgetMailAddress: "",
       source: "https://github.com/benf2004/phooey-finance/tree/" + sha,
     },
     "wx",
@@ -266,12 +275,20 @@ export function configurations(site, state) {
       STRIPE_BUDGET_PRICE: site.stripe?.budget || "",
     },
   };
+  const budgetMail = {
+    BUDGET_ORIGIN: origins.BUDGET_ORIGIN,
+    BUDGET_MAIL_ADDRESS: site.budgetMailAddress,
+  };
   const mail = {
     ...common,
     name: name("mail"),
     main: resolve("deployment/budget-invite-mail/worker.ts"),
     observability: { enabled: false },
-    vars: { ACCOUNT_ORIGIN: account, RESEND_SENDER_ADDRESS: site.sender },
+    vars: {
+      ...budgetMail,
+      ACCOUNT_ORIGIN: account,
+      RESEND_SENDER_ADDRESS: site.sender,
+    },
   };
   const configs = { portal, mail };
   for (const product of products) {
@@ -299,7 +316,7 @@ export function configurations(site, state) {
             SHARDED: "true",
             PORTAL: account,
             FINANCE_ORIGIN: origins.APP_ORIGIN,
-            BUDGET_ORIGIN: origins.BUDGET_ORIGIN,
+            ...budgetMail,
             BUDGET_PROMO_ORIGIN: origins.BUDGET_PROMO_ORIGIN,
           }
         : {
@@ -365,7 +382,8 @@ export function clientSql(account) {
   return sql.replace(callback, account + "/cloud/callback");
 }
 
-const roles = ["identity", "mail", "invoicer", "finance", "budget", "portal"];
+// Publish the unsubscribe endpoint before the private sign-in mail Worker.
+const roles = ["identity", "invoicer", "finance", "budget", "mail", "portal"];
 const configPath = (role) =>
   role === "identity"
     ? resolve(server, "self-host.json")
@@ -408,7 +426,7 @@ function checkedInputs() {
   return hash.digest("hex");
 }
 
-// Keep Budget mail optional and separate from the account sign-in sender.
+// Keep household mail optional and separate from the account sign-in sender.
 // Only the private Worker secrets file receives the operator-supplied key.
 export function budgetSecrets(site, state) {
   return {

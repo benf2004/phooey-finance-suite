@@ -314,11 +314,12 @@ enum BudgetEntry {
     }
     // Email settings belong to this member and household. Change only the
     // requested channel so a digest choice on another device is preserved.
-    func reminderPreferences(topics: [JSON]? = nil, weeklyDigest: Bool? = nil) async throws -> JSON {
+    func reminderPreferences(topics: [JSON]? = nil, weeklyDigest: Bool? = nil, emailRevision: String = "") async throws -> JSON {
         let identity = generation
         var changes: JSON = .null
         if let topics { changes["topics"] = .array(topics) }
         if let weeklyDigest { changes["weeklyDigest"] = .bool(weeklyDigest) }
+        if !changes.isNull && !emailRevision.isEmpty { changes["emailRevision"] = .string(emailRevision) }
         let response = try await request(
             "/notifications", method: changes.isNull ? "GET" : "POST", body: changes.isNull ? nil : changes)
         guard generation == identity else { throw CancellationError() }

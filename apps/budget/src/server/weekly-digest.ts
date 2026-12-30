@@ -100,19 +100,20 @@ function dailyChart(days: Row[], money: Money, currency: string) {
   });
   const compact = new Intl.NumberFormat("en-US", {
     notation: "compact",
+    useGrouping: false,
     maximumSignificantDigits: 3,
   });
   const peak = Math.max(...days.map((d) => Math.abs(d.amount)));
   const columns = days.map(({ name, amount }) => {
     const size = peak ? Math.round((Math.abs(amount) / peak) * 88) : 0;
     const color =
-      amount < 0 ? "#107452" : amount === peak ? "#2056d9" : "#739afa";
+      amount < 0 ? "#107452" : amount === peak ? "#2056d9" : "#5e86df";
     // Keep the seven columns legible on phones. Preserve exact values in
     // the accessible label and plain text when a large number needs rounding.
     const units = amount / 10 ** digits;
     const value = decimal.format(units);
-    return `<td valign="bottom" align="center" style="padding:0 1px;vertical-align:bottom">
-      <div class="day" title="${money(amount)}" aria-label="${name} ${money(amount)}" style="font-size:12px;line-height:17px;color:${amount < 0 ? "#107452" : "#152238"};padding-bottom:5px">${value.length > 6 ? compact.format(units) : value}</div>
+    return `<td valign="bottom" align="center" style="vertical-align:bottom">
+      <div class="day" title="${money(amount)}" aria-label="${name} ${money(amount)}" style="font-size:12px;line-height:17px;letter-spacing:-.3px;color:${amount < 0 ? "#107452" : "#152238"};padding-bottom:5px">${value.length > 6 ? compact.format(units) : value}</div>
       ${amount ? `<table role="presentation" width="55%" align="center" cellpadding="0" cellspacing="0" border="0" aria-hidden="true"><tr><td height="${size || 1}" bgcolor="${color}" style="font-size:1px;line-height:1px;border-radius:4px 4px 0 0"></td></tr></table>` : ""}
       </td>`;
   });
@@ -132,14 +133,16 @@ function categoryChart(rows: Row[], money: Money) {
       <tr><td style="padding-right:10px;overflow-wrap:anywhere;word-break:break-word">${escape(label(name))}</td>
       <td align="right" style="font-weight:600;color:${amount < 0 ? color : "#152238"}">${money(amount)}</td></tr>
       <tr><td colspan="2" style="padding-top:6px">
-        <table ${table} bgcolor="#eef4ff" aria-hidden="true" style="border-radius:3px;table-layout:fixed"><tr>
-          <td width="${width}%" height="6" bgcolor="${color}" style="border-radius:3px;line-height:1px;font-size:1px"></td>${width < 100 ? "<td></td>" : ""}
+        <table ${table} aria-hidden="true" style="table-layout:fixed"><tr>
+          <td width="${width}%" height="6" bgcolor="${color}" style="border-radius:2px;line-height:1px;font-size:1px"></td>${width < 100 ? "<td></td>" : ""}
         </tr></table>
       </td></tr></table>`;
     })
     .join("");
 }
 
+// Only the shared household content is cacheable. The mail formatter adds the
+// header and recipient-specific unsubscribe link separately for each delivery.
 export function weeklyDigest(
   data: Data,
   monday: string,
@@ -221,44 +224,31 @@ export function weeklyDigest(
     ...(refundNote ? [refundNote] : []),
     note,
     "",
-    "Open Budget",
+    "View this week in Reports",
     links.budget,
     "",
     "Manage email preferences",
     links.settings,
   ].join("\n");
-  const html = `<!doctype html>
-<html lang="en"><head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>@media(max-width:500px){.day{font-size:10px!important;letter-spacing:-.25px}.metric{display:block!important;text-align:left!important;padding:4px 0!important}.metric strong{float:right;font-size:16px!important}.metric span{line-height:24px!important}.metric br{display:none}.pad{padding-left:14px!important;padding-right:14px!important}}</style>
-</head><body style="margin:0;padding:0;background:#f8fafd">
-  <div style="display:none;max-height:0;overflow:hidden">Your weekly income, spending and cash flow summary.</div>
-  <table ${table} bgcolor="#f8fafd"><tr><td align="center" style="padding:22px 8px">
-  <table ${table} bgcolor="#ffffff" style="max-width:600px;table-layout:fixed;border:1px solid #dce2eb;border-radius:8px;color:#152238;font:14px/20px 'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums">
-    <tr><td class="pad" style="padding:18px 32px">
-      <table ${table} style="table-layout:fixed"><tr>
-        <td style="font-size:20px;letter-spacing:-.8px;font-weight:bold;color:#4b2948">phooey! <span style="color:#2056d9;font-weight:600">budget</span></td>
-        <td align="right" style="${muted};overflow-wrap:anywhere;word-break:break-word">${escape(household)}</td>
-      </tr></table>
-    </td></tr>
-    <tr><td class="pad" bgcolor="#eef4ff" style="padding:24px 32px">
+  const html = `<tr><td class="pad" bgcolor="#eef4ff" style="padding:24px 32px">
       <div style="color:#2056d9;font-weight:600">${dates}</div>
       <h1 style="margin:4px 0 20px;font-size:28px;line-height:34px;letter-spacing:-1px">Your week in Budget</h1>
-      <table ${table}><tr>${metrics
+      <div class="metrics">${metrics
         .map(
-          (
-            { name, value, color },
-            i,
-          ) => `<td class="metric" align="${["left", "center", "right"][i]}" style="overflow-wrap:anywhere">
-        <span style="${muted}">${name}</span><br><strong style="font-size:${value.length > 11 ? 16 : 21}px;line-height:26px;letter-spacing:-.45px;color:${color}">${value}</strong>
-      </td>`,
+          ({
+            name,
+            value,
+            color,
+          }) => `<div class="metric" style="line-height:28px;overflow:hidden;overflow-wrap:anywhere">
+        <span style="${muted}">${name}</span> <strong style="float:right;font-size:${value.length > 11 ? 16 : 19}px;letter-spacing:-.45px;color:${color}">${value}</strong>
+      </div>`,
         )
-        .join("")}</tr></table>
-      <p style="margin:16px 0 0;padding-top:14px;border-top:1px solid #cfddf9">${summary}</p>
+        .join("")}</div>
+      <p style="margin:16px 0 0;padding-top:14px;border-top:1px solid #dce2eb">${summary}</p>
     </td></tr>
     ${
       hasExpenses
-        ? `<tr><td class="pad" style="padding:24px 32px">
+        ? `<tr><td class="pad daily" style="padding:24px 12px">
       <h2 style="${heading}">Daily spending <span style="${muted};font-weight:normal;letter-spacing:0">&nbsp;${currency}</span></h2>${dailyChart(days, money, currency)}
     </td></tr>`
         : ""
@@ -271,11 +261,14 @@ export function weeklyDigest(
         : ""
     }
     <tr><td class="pad" style="${line};padding:22px 32px">
-      <a href="${escape(links.budget)}" style="display:inline-block;padding:11px 19px;background:#2056d9;color:white;border-radius:5px;text-decoration:none;font-weight:600">Open Budget &nbsp;→</a>
+      <a href="${escape(links.budget)}" style="display:inline-block;padding:12px 18px;line-height:20px;background:#2056d9;color:white;border-radius:4px;text-decoration:none;font-weight:600">View this week in Reports</a>
       <p style="${muted};margin:16px 0 8px">${refundNote} ${note}</p>
-      <a href="${escape(links.settings)}" style="font-size:13px;color:#2056d9">Manage email preferences</a>
-    </td></tr>
-  </table></td></tr></table>
-</body></html>`;
-  return { subject: "Your weekly digest from phooey! budget", text, html };
+      <a href="${escape(links.settings)}" style="display:inline-block;padding:12px 0;font-size:14px;line-height:20px;color:#2056d9">Manage email preferences</a>
+    </td></tr>`;
+  return {
+    subject: "Your weekly digest from phooey! budget",
+    text,
+    html,
+    household,
+  };
 }

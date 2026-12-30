@@ -645,6 +645,10 @@ struct ReminderPreferences: View {
                     Text(message).foregroundStyle(.secondary)
                     Button("Try Again") { Task { await update() } }.disabled(!store.online || busy)
                 }
+                if !preferences["emailRevision"].string.isEmpty {
+                    Text("You unsubscribed from Budget email. Only the items you turn back on here will be sent for this household.")
+                        .foregroundStyle(.secondary)
+                }
                 if available || !preferences["topics"].array.isEmpty {
                     ForEach(reminderTopics, id: \.0) { topic, label in
                         let setting = byMail(topic)
@@ -694,7 +698,7 @@ struct ReminderPreferences: View {
         message = nil
         defer { busy = false }
         do {
-            preferences = try await store.reminderPreferences(topics: topics, weeklyDigest: weeklyDigest)
+            preferences = try await store.reminderPreferences(topics: topics, weeklyDigest: weeklyDigest, emailRevision: preferences["emailRevision"].string)
         } catch is CancellationError {
         } catch {
             message = error.localizedDescription

@@ -17,6 +17,7 @@ type Delivery = {
   available: boolean;
   topics: Topic[];
   weeklyDigest: boolean;
+  emailRevision?: string;
   events: Reminder[];
 };
 const unavailable: Delivery = {
@@ -197,7 +198,12 @@ function useReminders() {
     setBusy(true);
     setError("");
     try {
-      update(await request<Delivery>(household.id, "/notifications", changes));
+      update(
+        await request<Delivery>(household.id, "/notifications", {
+          ...changes,
+          emailRevision: prefs?.emailRevision,
+        }),
+      );
     } catch (e) {
       setError("Couldn’t save email settings. " + describeError(e));
     } finally {
@@ -285,6 +291,12 @@ export function NotificationCenter() {
   return (
     <div className="preferences notification-settings">
       <section>
+        {prefs?.emailRevision && (
+          <p className="muted">
+            You unsubscribed from Budget email. Only the items you turn back on
+            here will be sent for this household.
+          </p>
+        )}
         <label className="digest-choice">
           <ChartColumn aria-hidden />
           <span>

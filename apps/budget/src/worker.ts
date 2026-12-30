@@ -18,6 +18,7 @@ import { detachBankAccounts } from "./server/detach-bank";
 import { transferScanReady } from "./server/jobs-common";
 import { logoKey } from "../../../packages/shared/logo-key";
 import { walkthrough } from "../../../packages/shared/walkthrough-server";
+import { unsubscribe } from "./server/unsubscribe";
 import { preferences, dispatch } from "./server/notify";
 import { invitationActivity, note } from "./server/notification-events";
 import { updateRates } from "./server/rates";
@@ -191,6 +192,7 @@ async function route(
       403,
       "Use the configured Budget site.",
     );
+  if (path === "/unsubscribe" && env.CONTROL) return unsubscribe(req, env.CONTROL);
   if (!read)
     check(
       req.headers.get("Origin") === url.origin,
@@ -273,7 +275,7 @@ async function route(
       url.searchParams.has("json"),
       (domain) => hasBudgetDomain(ctx.db, domain),
     );
-  if (rest === "/notifications") return preferences(req, env, ctx);
+  if (rest === "/notifications") return preferences(req, env, ctx, actor.email);
   if (rest === "/connections") return connections(req, env, ctx, prefix);
   const owner = h.role === "owner";
   if (read && rest === "/data") {

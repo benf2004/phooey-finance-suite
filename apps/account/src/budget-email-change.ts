@@ -1,3 +1,4 @@
+import { budgetRecipient } from "../../../packages/shared/budget-mail";
 import { assert, hash, now, randomToken, readText } from "../../finance/src/server/util";
 import { checkOrigin, rateLimit } from "../../finance/src/server/auth";
 import {
@@ -57,14 +58,23 @@ const expired = () =>
     "<p>Ask the current Budget owner to start again.</p>",
     410,
   );
-async function mail(env: HostedEnv, data: object) {
+async function mail(
+  env: HostedEnv,
+  data: { to: string; subject: string } & (
+    | { url: string; expiresIn: number }
+    | { notice: string }
+  ),
+) {
   try {
+    // Verification and security messages remain necessary even when this
+    // address has opted out of all optional Budget mail.
+    const recipient = await budgetRecipient(env.CONTROL, data.to);
     return (
       await env.BUDGET_INVITE_MAIL!.fetch(
         new Request("https://budget-invite.internal.invalid/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
+          body: JSON.stringify({ ...data, unsubscribeToken: recipient.token }),
         }),
       )
     ).ok;
@@ -171,8 +181,8 @@ export async function budgetEmailRoute(
     )
       .bind(digest)
       .run();
-    // The old owner receives notice after committed replacement. No link,
-    // password or ledger data is sent. Notification failure cannot roll back.
+    // The previous address receives no login link or ledger data. A failure
+    // to deliver the security notice cannot roll back the committed change.
     await mail(env, {
       to: change.old_email,
       subject: "Your Phooey Budget sign-in changed",

@@ -1,3 +1,9 @@
+import {
+  budgetMailGeneration,
+  budgetRecipient,
+  formatBudgetMail,
+  mailAddress,
+} from "../../../../packages/shared/budget-mail";
 import { z } from "zod";
 import { type Env, accessList, registry } from "./access";
 import type { JobContext } from "./jobs-common";
@@ -16,20 +22,38 @@ import type { Data } from "../model";
 export function enabled(env: Env) {
   return !!(
     env.CONTROL &&
-    env.BUDGET_ORIGIN &&
+    mailAddress(env.BUDGET_ORIGIN, env.BUDGET_MAIL_ADDRESS) &&
     env.RESEND_API_KEY?.trim() &&
-    env.RESEND_SENDER_ADDRESS?.trim()
+    z.email().safeParse(env.RESEND_SENDER_ADDRESS?.trim()).success
   );
 }
+type Digest = ReturnType<typeof weeklyDigest>;
+type Message = { subject: string } & (
+  | { kind: "household"; role: "editor" | "viewer"; url: string }
+  | { kind: "reminders"; count: number; url: string }
+  | { kind: "digest"; digest: Digest }
+);
+
 export async function deliver(
   env: Env,
   to: string,
   key: string,
-  subject: string,
-  text: string,
-  html?: string,
+  message: Message,
+  consent?: string,
 ) {
   if (!enabled(env)) return false;
+  const recipient = await budgetRecipient(env.CONTROL!, to);
+  if (
+    recipient.blocked &&
+    (message.kind === "household" || consent !== recipient.generation)
+  )
+    return false;
+  const mail = formatBudgetMail({
+    ...message,
+    origin: env.BUDGET_ORIGIN!,
+    address: mailAddress(env.BUDGET_ORIGIN, env.BUDGET_MAIL_ADDRESS)!,
+    token: recipient.token,
+  });
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     // Workers support manual redirects. Treat any 3xx as a failed delivery
@@ -42,11 +66,10 @@ export async function deliver(
       "Idempotency-Key": await hash(key),
     },
     body: JSON.stringify({
-      from: env.RESEND_SENDER_ADDRESS!.trim(),
+      from: "Phooey Budget <" + env.RESEND_SENDER_ADDRESS!.trim() + ">",
       to: [to],
-      subject,
-      text,
-      html,
+      subject: message.subject,
+      ...mail,
     }),
   });
   if (!response.ok) {
@@ -67,33 +90,76 @@ const changes = z
       .max(5)
       .optional(),
     weeklyDigest: z.boolean().optional(),
+    emailRevision: z.uuid().optional(),
   })
   .refine((v) => v.topics !== undefined || v.weeklyDigest !== undefined);
 
-async function selected(db: D1Database, person: string) {
+// A marker in the private household preference list records a new, explicit
+// opt-in after a global unsubscribe. No household, member or topic information
+// goes into the control plane. Older topic-only rows never override an opt-out.
+const marker = "consent:";
+function consentOf(topics: string[]) {
+  return topics.find((t) => t.startsWith(marker))?.slice(marker.length);
+}
+async function selected(
+  db: D1Database,
+  person: string,
+  revision: string | null,
+) {
   const raw = await db
     .prepare("SELECT topics FROM budget_notifications WHERE person=?")
     .bind(person)
     .first<string>("topics");
-  return JSON.parse(raw ?? "[]") as (Topic | typeof weekly)[];
+  const stored: string[] = JSON.parse(raw ?? "[]");
+  if (revision && consentOf(stored) !== revision) return [];
+  return stored.filter((t) => !t.startsWith(marker)) as (
+    Topic | typeof weekly
+  )[];
 }
 
-export async function preferences(req: Request, env: Env, ctx: JobContext) {
+export async function preferences(
+  req: Request,
+  env: Env,
+  ctx: JobContext,
+  email?: string,
+) {
   const { db, actorId } = ctx;
+  check(!env.CONTROL || email, 503, "Account email unavailable.");
+  const revision = env.CONTROL
+    ? await budgetMailGeneration(env.CONTROL, email!)
+    : null;
   if (req.method === "POST") {
     const update = changes.parse(await body(req, 1024));
+    check(
+      (update.emailRevision ?? null) === revision,
+      409,
+      "Email settings changed. Reload before choosing email again.",
+    );
     const list: (Topic | typeof weekly)[] = [...new Set(update.topics)];
     if (update.weeklyDigest) list.push(weekly);
     if (!enabled(env) && list.length) {
-      const existing = await selected(db, actorId);
+      const existing = await selected(db, actorId, revision);
       check(
         list.every((t) => existing.includes(t)),
         400,
         "The host has not configured email delivery.",
       );
     }
-    const values = JSON.stringify(list);
+    const stamp = revision ? [marker + revision] : [];
+    const values = JSON.stringify([...list, ...stamp]);
     await db.batch([
+      // Discard old opt-ins before merging any new choices. An explicit
+      // digest opt-in must never restore suppressed reminders, or vice versa.
+      ...(revision
+        ? [
+            db
+              .prepare(
+                `DELETE FROM budget_notifications WHERE person=?
+        AND NOT EXISTS (SELECT 1 FROM json_each(topics) WHERE value=?)`,
+              )
+              .bind(actorId, marker + revision),
+          ]
+        : []),
       // Start each newly enabled activity topic at the current event. A
       // change to another topic mustn't drop pending or retryable alerts.
       db
@@ -114,7 +180,7 @@ export async function preferences(req: Request, env: Env, ctx: JobContext) {
               SELECT value FROM json_each(excluded.topics)
               UNION ALL
               SELECT value FROM json_each(budget_notifications.topics)
-              WHERE CASE WHEN value='weeklyDigest' THEN ? ELSE ? END
+              WHERE value NOT LIKE 'consent:%' AND CASE WHEN value='weeklyDigest' THEN ? ELSE ? END
             )
           )`,
         )
@@ -125,15 +191,14 @@ export async function preferences(req: Request, env: Env, ctx: JobContext) {
           Number(update.topics === undefined),
         ),
       db
-        .prepare(
-          "DELETE FROM budget_notifications WHERE person=? AND topics='[]'",
-        )
-        .bind(actorId),
+        .prepare("DELETE FROM budget_notifications WHERE person=? AND topics=?")
+        .bind(actorId, JSON.stringify(stamp)),
     ]);
   } else check(req.method === "GET", 405, "Unsupported request.");
-  const list = await selected(db, actorId);
+  const list = await selected(db, actorId, revision);
   return Response.json({
     available: enabled(env),
+    emailRevision: revision ?? undefined,
     topics: list.filter((t) => t !== weekly),
     weeklyDigest: list.includes(weekly),
     events: await events(db),
@@ -141,7 +206,6 @@ export async function preferences(req: Request, env: Env, ctx: JobContext) {
 }
 
 type Subscription = { person: string; topics: string; enabled_at: number };
-type Message = { subject: string; text: string; html?: string };
 
 async function sendPending(
   env: Env,
@@ -190,15 +254,14 @@ async function sendPending(
     .bind(person, user.topics, user.enabled_at)
     .first();
   if (!active) return;
-  const { subject, text, html } = render(pending.length);
+
   if (
     await deliver(
       env,
       addr,
       JSON.stringify([householdId, person, pending]),
-      subject,
-      text,
-      html,
+      render(pending.length),
+      consentOf(JSON.parse(user.topics)),
     )
   ) {
     await db
@@ -258,10 +321,10 @@ export async function dispatch(
   const household = "?household=" + encodeURIComponent(householdId);
   const settings = env.BUDGET_ORIGIN + "/#notifications" + household;
   let list: Reminder[] | undefined;
-  let digest: Message | undefined;
+  let digest: Digest | undefined;
   for (const user of users.results) {
     const wanted: string[] = JSON.parse(user.topics);
-    if (wanted.some((t) => t !== weekly)) {
+    if (wanted.some((t) => t !== weekly && !t.startsWith(marker))) {
       try {
         list ??= reminders(data, today);
         const ids = list
@@ -280,13 +343,9 @@ export async function dispatch(
         }
         await sendPending(env, ctx, user, ids, (count) => ({
           subject: "phooey! budget reminders",
-          text:
-            "You have " +
-            count +
-            " new reminder" +
-            (count === 1 ? "" : "s") +
-            ". Review reminders or change your email settings in Budget.\n\n" +
-            settings,
+          kind: "reminders",
+          count,
+          url: settings,
         }));
       } catch {
         console.error("budget.reminders.failed");
@@ -294,22 +353,18 @@ export async function dispatch(
     }
     if (monday && wanted.includes(weekly)) {
       try {
-        await sendPending(
-          env,
-          ctx,
-          user,
-          ["weekly:" + today],
-          () =>
-            (digest ??= weeklyDigest(data, today, {
-              budget:
-                env.BUDGET_ORIGIN +
-                "/#reports" +
-                household +
-                "&week=" +
-                addDays(today, -7),
-              settings,
-            })),
-        );
+        await sendPending(env, ctx, user, ["weekly:" + today], () => {
+          digest ??= weeklyDigest(data, today, {
+            budget:
+              env.BUDGET_ORIGIN +
+              "/#reports" +
+              household +
+              "&week=" +
+              addDays(today, -7),
+            settings,
+          });
+          return { kind: "digest", subject: digest.subject, digest };
+        });
       } catch {
         console.error("budget.digest.failed");
       }

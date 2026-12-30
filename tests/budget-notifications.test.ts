@@ -42,6 +42,7 @@ async function setup() {
     BUDGET_SECRET: "s".repeat(48),
     BUDGET_ORIGIN: origin,
     RESEND_API_KEY: "mock",
+    BUDGET_MAIL_ADDRESS: "Example Operator, 1 Test Road, Fiction, UT 00000",
     RESEND_SENDER_ADDRESS: "budget@example.test",
     FILES: { put: vi.fn() },
     JOBS: {
@@ -74,6 +75,7 @@ async function setup() {
     return res.json<{
       topics: string[];
       weeklyDigest: boolean;
+      emailRevision?: string;
       available: boolean;
       events: { text: string; topic: string }[];
     }>();
@@ -198,7 +200,7 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   expect(payload(0).text).toContain("1 new reminder.");
   expect(payload(0).text).toContain(origin + "/#notifications?household=one");
   expect(payload(0).text).not.toContain("Private receipt");
-  expect(payload(0).html).toBeUndefined();
+  expect(payload(0).html).toContain("Review reminders");
   await tick(monday);
   await tick("2026-12-29T01:00:00Z");
   expect(mail).toHaveBeenCalledTimes(3);
@@ -341,4 +343,174 @@ it("keeps a single alert for a long-lived tag until its date changes", async () 
   expect(db.raw.prepare("SELECT event FROM budget_deliveries").all()).toEqual([
     { event: "tag:private:2026-12-28" },
   ]);
+});
+
+function optout(message: {
+  headers: Record<string, string>;
+  text: string;
+  html: string;
+  from: string;
+}) {
+  const link = message.headers["List-Unsubscribe"].slice(1, -1);
+  expect(link).toMatch(
+    /^https:\/\/budget\.example\.test\/api\/unsubscribe\?token=[0-9a-f]{64}$/,
+  );
+  expect(message.headers["List-Unsubscribe-Post"]).toBe(
+    "List-Unsubscribe=One-Click",
+  );
+  expect(message.from).toBe("Phooey Budget <budget@example.test>");
+  for (const part of [message.text, message.html]) {
+    expect(part).toContain(link);
+    expect(part).toContain("Unsubscribe from all optional Budget email");
+    expect(part).toContain("Example Operator, 1 Test Road");
+  }
+  return link;
+}
+function stop(
+  env: Env,
+  url: string,
+  body: BodyInit = new URLSearchParams({ "List-Unsubscribe": "One-Click" }),
+) {
+  return handle(new Request(url, { method: "POST", body }), env);
+}
+
+it("keeps personalized links out of cached reports and stops all households immediately without a login", async () => {
+  const { env, call, control, prefs, mail, run, data, payload } = await setup();
+  data.settings.name = 'Family <script> & "friends"';
+  await prefs({ topics: ["tags", "bills"], weeklyDigest: true });
+  await prefs({ weeklyDigest: true }, "guest");
+  await run();
+  expect(mail).toHaveBeenCalledTimes(3);
+  const link = optout(payload(0));
+  expect(optout(payload(1))).toBe(link);
+  expect(optout(payload(2))).not.toBe(link);
+  expect(payload(1).html).toContain(
+    "Family &lt;script&gt; &amp; &quot;friends&quot;",
+  );
+  expect(payload(2).html).not.toContain(link);
+  expect(payload(0).html).not.toContain("Private receipt");
+  const other = sqlite("apps/budget/migrations");
+  close.push(() => other.raw.close());
+  env.BUDGET_DB_two = other as unknown as D1Database;
+  control.raw.exec(
+    "UPDATE customers SET paid_until=253402300799 WHERE id='guest'; INSERT INTO workspaces VALUES('two','https://two.example.test','guest'); INSERT INTO budget_households(id,owner,binding,state) VALUES('two','guest','BUDGET_DB_two','active'); INSERT INTO budget_members(household,person,name,role) VALUES('two','owner','Other viewer','viewer')",
+  );
+  other.raw.exec("INSERT INTO budget_identity VALUES(1,'two',1)");
+  const second = "/households/two/notifications";
+  expect((await call(second, { weeklyDigest: true })).status).toBe(200);
+  const scan = await handle(new Request(link), env);
+  expect(scan.status).toBe(200);
+  expect(scan.headers.get("Cache-Control")).toContain("no-store");
+  expect(scan.headers.get("Referrer-Policy")).toBe("no-referrer");
+  const html = await scan.text();
+  expect(html).toContain('form method="post"');
+  expect(html).not.toContain("owner@example.test");
+  expect((await prefs()).weeklyDigest).toBe(true);
+  vi.setSystemTime(new Date("2027-02-08T16:00:00Z"));
+  const response = await stop(env, link);
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("You’re unsubscribed");
+  const { emailRevision, topics, weeklyDigest } = await prefs();
+  expect(emailRevision).toBeTruthy();
+  expect(topics).toEqual([]);
+  expect(weeklyDigest).toBe(false);
+  expect(await (await call(second)).json()).toMatchObject({
+    topics: [],
+    weeklyDigest: false,
+  });
+  expect((await call(endpoint, { topics: ["tags"] })).status).toBe(409);
+  data.tags![0].reminder = "2027-02-08";
+  await run();
+  expect(mail).toHaveBeenCalledTimes(4);
+  expect(payload(3).to).toEqual(["guest@example.test"]);
+  // A fresh opt-in can only restore the requested channel in this household.
+  expect(await prefs({ weeklyDigest: true, emailRevision })).toMatchObject({
+    topics: [],
+    weeklyDigest: true,
+  });
+  await run();
+  expect(mail).toHaveBeenCalledTimes(5);
+  expect(optout(payload(4))).toBe(link);
+  expect(await (await call(second)).json()).toMatchObject({
+    weeklyDigest: false,
+  });
+  expect(await prefs({ topics: ["bills"], emailRevision })).toMatchObject({
+    topics: ["bills"],
+    weeklyDigest: true,
+  });
+  expect(await prefs({ weeklyDigest: false, emailRevision })).toMatchObject({
+    topics: ["bills"],
+    weeklyDigest: false,
+  });
+  expect(await prefs({ topics: [], emailRevision })).toMatchObject({
+    topics: [],
+    weeklyDigest: false,
+  });
+  await prefs({ topics: ["tags"], emailRevision });
+  const form = new FormData();
+  form.set("List-Unsubscribe", "One-Click");
+  expect((await stop(env, link, form)).status).toBe(200);
+  expect((await stop(env, link)).status).toBe(200);
+  expect((await prefs()).topics).toEqual([]);
+  expect(
+    (await call(endpoint, { weeklyDigest: true, emailRevision })).status,
+  ).toBe(409);
+  await run();
+  expect(mail).toHaveBeenCalledTimes(5);
+});
+
+it("honors an external invitee's opt-out across case variants, separately from invite expiry and acceptance", async () => {
+  const { env, call, mail, payload, control } = await setup();
+  const invite = async (email: string) =>
+    (
+      await call(base + "/invitations", { email, role: "editor", send: true })
+    ).json<{ url: string; delivery: string }>();
+  const first = await invite("Outside@example.test");
+  expect(first.delivery).toBe("sent");
+  const link = optout(payload(0));
+  for (const part of [payload(0).text, payload(0).html]) {
+    expect(part).toContain("an editor");
+    expect(part).toContain("24 hours");
+    expect(part).toContain(first.url);
+  }
+  expect(link).not.toContain(first.url.split("#invite=")[1]);
+  control.raw.exec("DELETE FROM budget_invites");
+  expect((await stop(env, link)).status).toBe(200);
+  expect((await invite("OUTSIDE@example.test")).delivery).toBe("failed");
+  expect(mail).toHaveBeenCalledTimes(1);
+  expect((await invite("else@example.test")).delivery).toBe("sent");
+  expect(optout(payload(1))).not.toBe(link);
+  expect(mail).toHaveBeenCalledTimes(2);
+  expect(
+    JSON.stringify(
+      control.raw.prepare("SELECT * FROM budget_email_recipients").all(),
+    ),
+  ).not.toContain("@");
+});
+
+it("rejects forged links, ambiguous tokens and malformed posts without changing settings", async () => {
+  const { env, prefs, run, payload } = await setup();
+  await prefs({ weeklyDigest: true });
+  await run();
+  const link = optout(payload(0));
+  const fake = origin + "/api/unsubscribe?token=" + "a".repeat(64);
+  for (const url of [fake, link + "&token=other", link.slice(0, -1)]) {
+    expect((await stop(env, url)).status).toBe(400);
+  }
+  expect((await stop(env, link.replace("budget.", "fake."))).status).toBe(403);
+  expect(
+    (await stop(env, link, new URLSearchParams({ confirm: "no" }))).status,
+  ).toBe(400);
+  expect((await stop(env, link, "List-Unsubscribe=One-Click")).status).toBe(
+    400,
+  );
+  expect(
+    (await stop(env, link, new URLSearchParams({ x: "x".repeat(4097) })))
+      .status,
+  ).toBe(413);
+  expect((await prefs()).weeklyDigest).toBe(true);
+  env.BUDGET_MAIL_ADDRESS = undefined;
+  expect((await prefs()).available).toBe(false);
+  expect((await stop(env, link)).status).toBe(200);
+  expect((await prefs()).weeklyDigest).toBe(false);
 });

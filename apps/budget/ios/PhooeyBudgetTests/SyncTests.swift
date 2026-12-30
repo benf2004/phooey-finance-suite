@@ -116,6 +116,9 @@ final class SyncTests: XCTestCase {
         _ = try await app.reminderPreferences(topics: [])
         _ = try await app.reminderPreferences(weeklyDigest: false)
         XCTAssertEqual(requests, [.null, ["weeklyDigest": true], ["topics": []], ["weeklyDigest": false]])
+        _ = try await app.reminderPreferences(emailRevision: "current")
+        _ = try await app.reminderPreferences(weeklyDigest: true, emailRevision: "current")
+        XCTAssertEqual(Array(requests.suffix(2)), [.null, ["weeklyDigest": true, "emailRevision": "current"]])
 
         let defaults = UserDefaults.standard
         let keys = ["tags", "invitations", "household"].map { preferenceKey(app, "reminder." + $0) }

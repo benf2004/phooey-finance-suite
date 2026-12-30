@@ -26,6 +26,7 @@ export interface Env extends ShardBindings, MerchantBindings {
   ADMIN_KEY?: string;
   RESEND_SENDER_ADDRESS?: string;
   RESEND_API_KEY?: string;
+  BUDGET_MAIL_ADDRESS?: string;
   BUDGET_ORIGIN?: string;
   BUDGET_PROMO_ORIGIN?: string;
   BUDGET_PAUSE_AUTOFUNDING?: string;
@@ -278,6 +279,7 @@ export async function invite(env: Env, req: Request, h: Access, base: string) {
     ? z.email().max(254).parse(input.email).toLowerCase()
     : "";
   const raw = token();
+  const invitedRole = role.parse(input.role);
   const db = registry(env);
   const insert = db
     .prepare(
@@ -287,7 +289,7 @@ export async function invite(env: Env, req: Request, h: Access, base: string) {
     .bind(
       await hash(raw),
       recipient,
-      role.parse(input.role),
+      invitedRole,
       now() + 86400,
       h.id,
       h.owner,
@@ -311,9 +313,7 @@ export async function invite(env: Env, req: Request, h: Access, base: string) {
       env,
       recipient,
       "invitation-" + (await hash(raw)),
-      "An invitation to phooey! budget",
-      "An owner invited you to a shared household. Everyone in the household can see all its financial records. Review this single-use invitation within 24 hours. " +
-        url,
+      { kind: "household", subject: "An invitation to phooey! budget", url, role: invitedRole },
     ).catch(() => false))
       ? "sent"
       : "failed";

@@ -54,6 +54,7 @@ function hosting() {
     BUDGET_DB_one: d1(a),
     BUDGET_DB_two: d1(b),
     BUDGET_SECRET: secret,
+    BUDGET_MAIL_ADDRESS: "Example Operator, 1 Test Road, Fiction, UT 00000",
     BUDGET_ORIGIN: origin,
     PORTAL: app,
   } as unknown as BudgetEnv;
@@ -115,6 +116,21 @@ const action: Action[] = [
 ];
 const write = { revision: 0, action, requestKey: "purchase-1" };
 describe("Budget product boundaries", () => {
+  it("routes unsubscribe confirmations and inbox POSTs without a session, leaving other writes protected", async () => {
+    const { db, request } = hosting();
+    const token = "b".repeat(64);
+    db.raw.prepare("INSERT INTO budget_email_recipients(recipient,token) VALUES('test',?)").run(token);
+    const link = origin + "/api/unsubscribe?token=" + token;
+    const visit = await request(link, { headers: { Accept: "text/html" } });
+    expect(visit.status).toBe(200);
+    expect(visit.headers.get("Set-Cookie")).toBeNull();
+    expect(await visit.text()).toContain('name="List-Unsubscribe"');
+    const post = () => ({method:"POST", body:new URLSearchParams({"List-Unsubscribe":"One-Click"})});
+    expect((await request(link, post())).status).toBe(200);
+    expect(db.raw.prepare("SELECT generation FROM budget_email_recipients").get()?.generation).toBeTruthy();
+    expect((await request(origin + "/api/households/one/notifications", post())).status).toBe(403);
+  });
+
   it("provides the configured public home to browsers without requiring a session", async () => {
     const { budget, call } = hosting();
     expect(await (await call("", "/bootstrap")).json()).not.toHaveProperty("promoUrl");

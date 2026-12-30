@@ -1,3 +1,4 @@
+import { budgetRecipient } from "../../../packages/shared/budget-mail";
 import { z } from "zod";
 import { assert, hash, id, now, randomToken, readText } from "../../finance/src/server/util";
 import { rateLimit, checkOrigin } from "../../finance/src/server/auth";
@@ -115,12 +116,17 @@ export async function sendBudgetInvite(
   // Explicitly configured service binding; no external transport is included
   // or enabled. Integration tests supply a synthetic sink, never an inbox.
   try {
+    // Keep the pending invitation manageable. Use the same failure response
+    // as a delivery error so the sponsor cannot see recipient preferences.
+    const recipient = await budgetRecipient(env.CONTROL, email);
+    if (recipient.blocked) return false;
     const sent = await env.BUDGET_INVITE_MAIL!.fetch(
       new Request("https://budget-invite.internal.invalid/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           to: email,
+          unsubscribeToken: recipient.token,
           subject: "Set up your Phooey Budget sign-in",
           url: portal(env) + invitePath + "?token=" + encodeURIComponent(token),
           expiresIn: lifetime,
@@ -202,7 +208,7 @@ export async function inviteRoute(
     }
     return page(
       "Budget invitation",
-      `<p>${url.searchParams.has("failed") ? "Invitation could not be sent. Try again." : invite.expires <= now() || invite.sponsor_version !== owner.security_version ? "This invitation expired. Send a new one to continue." : "Check your email to finish setting up Budget."}</p>
+      `<p>${url.searchParams.has("failed") ? "We couldn’t send the invitation. Try another email or use one login." : invite.expires <= now() || invite.sponsor_version !== owner.security_version ? "This invitation expired. Send a new one to continue." : "Check your email to finish setting up Budget."}</p>
        <p class="security-account"><strong>${escape(invite.email)}</strong></p>
        <p>Verify this email to use a separate Budget login, or continue with one login for all three apps.</p>
        <form method="post" class="signup-profile"><input type="hidden" name="flow" value="${escape(invite.digest)}"><button name="action" value="resend">Resend invite</button><button name="action" value="cancel">Use one login</button></form>

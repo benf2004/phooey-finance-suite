@@ -180,6 +180,19 @@ try {
   await digest.click();
   await expect(digest).not.toBeChecked();
 
+  prefs.available = true;
+  prefs.emailRevision = "3ba06bc9-4722-4841-b205-e95088b73afa";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(
+    page.getByText(/You unsubscribed from Budget email/),
+  ).toBeVisible();
+  await digest.click();
+  await expect(digest).toBeChecked();
+  expect(changes.at(-1)).toEqual({
+    weeklyDigest: true,
+    emailRevision: prefs.emailRevision,
+  });
+
   signedIn = false;
   await page.goto(origin + "/#reports?household=shared&week=2026-12-28");
   await page.reload();

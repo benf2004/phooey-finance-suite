@@ -203,14 +203,25 @@ Use the [reminders and weekly emails guide](../apps/docs/docs/budget/reminders.m
 
 - Configure `RESEND_API_KEY` and `RESEND_SENDER_ADDRESS` on the **hosted Budget Worker**. Use a dedicated send-only key and a verified sender. The launcher accepts these fields alongside the unchanged `BUDGET_SECRET` in the private `budget-secret.json` for an authorized release. The account sign-in and invitation services have separate credentials. A working password reset does not establish that Budget mail is configured.
 - Keep the existing Budget origin, CONTROL binding, scheduled trigger and queue consumer. Household maintenance runs about once per hour. Email requires hosted, verified identities. Standalone installs still support in-app and browser alerts.
-- Each member can opt in independently for each household. Budget resolves their current verified address and rechecks access and preferences before delivery. The digest uses the last completed Monday–Sunday in the household calendar, starting on the first Monday check at or after 08:00. It retries later that Monday. It uses the existing notification and delivery tables without a schema change.
+- Each member can opt in independently for each household. Budget resolves their current verified address and rechecks access and preferences before delivery. The digest uses the last completed Monday–Sunday in the household calendar, starting on the first Monday check at or after 08:00. It retries later that Monday. The household notification and delivery tables stay unchanged. The shared CONTROL database stores recipient preferences for unsubscribe links.
 - Reminder email contains only a count and a link. The opt-in digest sends household name, category names, dates and amounts through the provider. It omits individual payees and account names. The charts use inline HTML with a plain-text alternative. Household invitations are only emailed when the owner requests delivery. They retain a single-use link if the sender fails.
-- If the email option is disabled, check that both Budget secrets are present. If enabled but mail is missing, check the maintenance queue and the Worker logs for `budget.email.rejected` with its HTTP status, `budget.reminders.failed` and `budget.digest.failed`. Check the provider’s delivery or bounce status separately. Never log messages, addresses, access links or credentials.
+- If the email option is disabled, check the provider key, verified sender and operator’s postal address. If enabled but mail is missing, check the maintenance queue and the Worker logs for `budget.email.rejected` with its HTTP status, `budget.reminders.failed` and `budget.digest.failed`. Check the provider’s delivery or bounce status separately. Never log messages, addresses, access links or credentials.
+
+### Unsubscribe and release checks
+
+Every Budget message includes a reason, the operator’s legal name and postal address, and an unsubscribe link in HTML and plain text. Confirming stops reminders, weekly digests, household invitations and separate sign-in invitations to that address across households. New-login verification and previous-address security notices remain available. Keep these messages limited to the stated service purpose.
+
+1. Back up CONTROL and apply migrations through `0038_budget_email_recipients.sql` before deploying any sender. Include this table in backups and preserve opt-outs through account closure, recovery and rollback.
+2. Verify the sender domain, mailbox and postal address. Only `https://budget.phooey.foo` defaults to Phooey’s published address. For independent installations, set `budgetMailAddress` to the operator’s legal name and current physical postal address on one line. The Budget Worker and [private sign-in mail Worker](../deployment/budget-invite-mail/README.md) must use the same `BUDGET_ORIGIN` and `BUDGET_MAIL_ADDRESS`. The hosted manifest configures the Budget service, while the private mail Worker has its own configuration.
+3. Release the Budget Worker with its public `/api/unsubscribe` handler first. Coordinate the private mail Worker and Account gateway in the same window, pausing separate sign-in invitations and login changes until both versions match. The updated private contract requires an independent `unsubscribeToken` for each recipient.
+4. Keep the unsubscribe endpoint available for previously delivered mail. Exclude token URLs from logs, analytics and tracking redirects. Opening a link must show a confirmation page, even without a session. Confirming by POST must stop future optional sends without affecting other recipients.
+5. During an authorized delivery test, use a controlled inbox. Check HTML and plain text, the actual From mailbox and subject, and the postal address. For recurring messages, check the received `List-Unsubscribe` and `List-Unsubscribe-Post` headers and DKIM coverage. Check that mailbox one-click and browser confirmations both work. Verify that subsequent optional deliveries stop across households.
 
 From the repository root, run the synthetic checks below. The Worker test intercepts outbound requests locally, so it needs no real inbox or key.
 
 ```sh
-npm test -- tests/budget-notifications.test.ts tests/budget-dispatch.test.ts
+npm test -- tests/budget-notifications.test.ts tests/budget-dispatch.test.ts tests/budget-invite-mail.test.ts tests/hosted-budget-invite.test.ts tests/budget-config.test.ts
+node --test tests/self-host-setup.mjs
 npm --prefix apps/budget test -- tests/weekly-digest.test.ts tests/reminders.test.ts
 node tests/budget-mail-worker.mjs
 node apps/budget/tests/notifications.browser.mjs

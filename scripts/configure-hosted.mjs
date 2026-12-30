@@ -2,6 +2,7 @@ import { bindMerchants } from "./merchant-bindings.mjs";
 // Generate deployment configs only. This command never creates resources, uploads secrets, or deploys.
 import { configureProducts } from "./product-groups.mjs";
 import { logoKey } from "../packages/shared/logo-key.ts";
+import { mailAddress } from "../packages/shared/budget-mail.ts";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -147,6 +148,9 @@ if (m.budgetOrigin) {
   if (!m.appOrigin || origins.has(host)) throw Error('Budget requires a separate domain and a suite app domain.');
   origins.add(host);
   gateway.vars.BUDGET_ORIGIN=host;
+  if (m.budgetMailAddress !== undefined &&
+      (typeof m.budgetMailAddress !== "string" || !mailAddress(host, m.budgetMailAddress)))
+    throw Error("Set budgetMailAddress to the operator's legal name and physical postal address on one line.");
   // One-time expansion of active trials. Independent of the merchant collector.
   gateway.triggers.crons.push("2-59/5 * * * *");
   const google = await readFile(resolve(root, "apps/budget/ios/GoogleSignIn.xcconfig"), "utf8");
@@ -183,6 +187,7 @@ if (m.budgetOrigin) {
     assets:{...base.assets,run_worker_first:['/ready/*','/api/*','/mcp','/oauth/*','/.well-known/*'],directory:resolve(root,'apps/budget/dist-hosted')},
     vars: {
       BUDGET_ORIGIN: host,
+      ...(m.budgetMailAddress && { BUDGET_MAIL_ADDRESS: m.budgetMailAddress.trim() }),
       ...(logo && { LOGO_DEV_PUBLISHABLE_KEY: logo }),
       BUDGET_PROMO_ORIGIN: gateway.vars.BUDGET_PROMO_ORIGIN,
       PORTAL: m.accountOrigin || m.appOrigin,

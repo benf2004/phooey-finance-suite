@@ -24,10 +24,22 @@ const site = settings.parse({
   places: 2,
   sender: "account@family.example",
   resendKey: "synthetic-only",
+  budgetMailAddress: "Example Family, 123 Example Road, Test City, NY 10001, USA",
   source: "https://github.com/example/repo/tree/" + "a".repeat(40),
 });
 const state = newInstallation(site);
-test("Budget mail requires an explicit key and keeps it out of generated public settings", () => {
+test("both Budget senders use the operator's address and the same unsubscribe origin", () => {
+  for (const budgetMailAddress of [undefined, "  ", "Example", "Name\n123 Example Rd", "a".repeat(501)]) {
+    assert.throws(() => settings.parse({ ...site, budgetMailAddress }));
+  }
+  const configs = configurations(site, state);
+  for (const worker of [configs.mail, configs.budget]) {
+    assert.equal(worker.vars.BUDGET_MAIL_ADDRESS, site.budgetMailAddress);
+    assert.equal(worker.vars.BUDGET_ORIGIN, configs.portal.vars.BUDGET_ORIGIN);
+  }
+  assert.equal(configs.portal.vars.BUDGET_MAIL_ADDRESS, undefined);
+});
+test("Household mail requires an explicit key and keeps it out of generated public settings", () => {
   assert.deepEqual(budgetSecrets(site, state), { BUDGET_SECRET: state.keys.budget.BUDGET_SECRET });
   const configured = settings.parse({ ...site, budgetResendKey: "budget-mail-synthetic" });
   assert.deepEqual(budgetSecrets(configured, state), {
