@@ -66,7 +66,7 @@ const BillForm = lazy(async () => ({
   default: (await import("./Scheduled")).BillForm,
 }));
 import { applyPreferences } from "./Personal";
-import { NotificationProvider, openReminders, ReminderShortcut } from "./Notifications";
+import { NotificationCenter, NotificationProvider, openReminders, ReminderShortcut } from "./Notifications";
 const Payees = lazy(async () => ({
   default: (await import("./Payees")).Payees,
 }));
@@ -275,9 +275,11 @@ function Frame({
       ? origin.page
       : undefined;
   const title =
-    navPage === "wealth"
-      ? "Accounts & assets"
-      : (pages.find(([id]) => id === navPage)?.[1] ?? "Settings");
+    navPage === "notifications"
+      ? "Reminders"
+      : navPage === "wealth"
+        ? "Accounts & assets"
+        : (pages.find(([id]) => id === navPage)?.[1] ?? "Settings");
   useEffect(() => {
     document.title = title + " · phooey! budget";
     const showHub = hasHub && requestedPage === "hub";
@@ -631,6 +633,7 @@ function Frame({
                 />
               </Activity>
             )}
+            {page === "notifications" && <NotificationCenter />}
             {page === "connections" && <Connections />}
             {(page === "settings" || page === "household") && (
               <Settings
@@ -730,7 +733,9 @@ function Frame({
         close,
       }}
     >
-      <NotificationProvider>{workspace}</NotificationProvider>
+      <NotificationProvider viewing={page === "notifications"}>
+        {workspace}
+      </NotificationProvider>
     </Context.Provider>
   );
 }

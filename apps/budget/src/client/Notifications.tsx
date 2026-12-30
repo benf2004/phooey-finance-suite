@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Bell, BellOff, ChartColumn, Mail, Monitor } from "lucide-react";
+import "./settings.css";
 import { request } from "../api";
 import { reminders, topics, type Reminder, type Topic } from "../reminders";
 import { describeError } from "./format";
@@ -40,16 +41,12 @@ export function openReminders(demo: boolean, household: string) {
   const hash = demo
     ? "#demo/notifications"
     : "#notifications?household=" + encodeURIComponent(household);
-  if (location.hash === hash) {
-    // Settings tabs can change without navigation after opening an email.
-    window.dispatchEvent(new Event("budget-show-reminders"));
-    window.scrollTo(0, 0);
-  } else location.hash = hash;
+  if (location.hash === hash) window.scrollTo(0, 0);
+  else location.hash = hash;
 }
 
-// The app and the settings panel share a single list and polling loop. Changing
-// an in-app switch immediately changes what can trigger a browser alert.
-function useReminders() {
+// The navigation badge and Reminders page share one list and polling loop.
+function useReminders(panel: boolean) {
   const { household, session, data, today, demo, refresh } = useBudget();
   const key = "budget-notifications:" + household.id + ":" + session.userId;
   const [enabled, setEnabled] = useState(
@@ -59,7 +56,6 @@ function useReminders() {
   const seenKey = key + "-seen";
   const [seen, setSeen] = useState(() => new Set(storedList(seenKey)));
   const [browserMessage, browserStatus] = useState("");
-  const [panel, showPanel] = useState(false);
   const [prefs, update] = useState<Delivery | undefined>(
     demo ? unavailable : undefined,
   );
@@ -246,7 +242,6 @@ function useReminders() {
   return {
     panel,
     unread,
-    showPanel,
     prefs,
     list,
     error,
@@ -264,16 +259,21 @@ function useReminders() {
 const Notifications = createContext<ReturnType<typeof useReminders> | null>(
   null,
 );
-export function NotificationProvider({ children }: { children: ReactNode }) {
-  const state = useReminders();
+export function NotificationProvider({
+  children,
+  viewing,
+}: {
+  children: ReactNode;
+  viewing: boolean;
+}) {
+  const state = useReminders(viewing);
   return (
     <Notifications.Provider value={state}>{children}</Notifications.Provider>
   );
 }
 
 export function ReminderShortcut({ open }: { open: () => void }) {
-  const { list, panel, unread } = useContext(Notifications)!;
-  if (!list.length || panel) return null;
+  const { panel, unread } = useContext(Notifications)!;
   const title = unread
     ? unread + (unread === 1 ? " new reminder" : " new reminders")
     : "Reminders";
@@ -281,6 +281,8 @@ export function ReminderShortcut({ open }: { open: () => void }) {
     <button
       type="button"
       className="reminder-shortcut"
+      data-page="notifications"
+      aria-current={panel ? "page" : undefined}
       title={title}
       aria-label={title}
       onClick={open}
@@ -295,7 +297,6 @@ export function ReminderShortcut({ open }: { open: () => void }) {
 export function NotificationCenter() {
   const { data, go, demo, session } = useBudget();
   const {
-    showPanel,
     prefs,
     list,
     error,
@@ -308,16 +309,41 @@ export function NotificationCenter() {
     enabled,
     retry,
   } = useContext(Notifications)!;
-  useEffect(() => {
-    showPanel(true);
-    return () => showPanel(false);
-  }, [showPanel]);
   const selected = prefs?.topics ?? [];
   const weekly = prefs?.weeklyDigest ?? false;
   const disabled = (checked: boolean) =>
     busy || !prefs || (!prefs.available && !checked);
   return (
     <div className="preferences notification-settings">
+      <section>
+        <h2>In-app reminders</h2>
+        {list.length ? (
+          list.map((item) => (
+            <div className="pref-line" key={item.id}>
+              {item.text}
+              <button
+                className="quiet"
+                aria-label={"Review " + item.text}
+                onClick={() =>
+                  go(
+                    item.topic === "bills"
+                      ? "scheduled"
+                      : item.topic === "tags"
+                        ? "tags"
+                        : item.topic === "prices"
+                          ? "assets"
+                          : "household",
+                  )
+                }
+              >
+                Review
+              </button>
+            </div>
+          ))
+        ) : (
+          <p className="muted">No reminders today.</p>
+        )}
+      </section>
       <section>
         {prefs?.emailRevision && (
           <p className="muted">
@@ -365,7 +391,7 @@ export function NotificationCenter() {
         )}
       </section>
       <section>
-        <h2>Reminders</h2>
+        <h2>Reminder preferences</h2>
         <p className="muted">
           In-app choices apply to this browser. Reminder emails include counts
           only.
@@ -432,35 +458,6 @@ export function NotificationCenter() {
           {enabled ? <BellOff aria-hidden /> : <Bell aria-hidden />}
           {enabled ? "Turn off browser alerts" : "Enable browser alerts"}
         </button>
-      </section>
-      <section>
-        <h2>In-app reminders</h2>
-        {list.length ? (
-          list.map((item) => (
-            <div className="pref-line" key={item.id}>
-              {item.text}
-              <button
-                className="quiet"
-                aria-label={"Review " + item.text}
-                onClick={() =>
-                  go(
-                    item.topic === "bills"
-                      ? "scheduled"
-                      : item.topic === "tags"
-                        ? "tags"
-                        : item.topic === "prices"
-                          ? "assets"
-                          : "household",
-                  )
-                }
-              >
-                Review
-              </button>
-            </div>
-          ))
-        ) : (
-          <p className="muted">No reminders today.</p>
-        )}
       </section>
     </div>
   );

@@ -129,7 +129,13 @@ try {
 
   for (const width of [1280, 320, 390]) {
     await page.setViewportSize({ width, height: 890 });
+    await expect(button("Reminders")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toBeVisible();
+    const position = await button("Reminders").boundingBox();
+    await page.goto(origin + "/#settings");
     await button("Preferences").click();
+    await expect(button("Reminders")).not.toHaveAttribute("aria-current", "page");
+    expect(await button("Reminders").boundingBox()).toEqual(position);
     await expect(page.locator(".reminder-shortcut b")).toHaveCount(0);
     await button("Reminders").click();
     await expect(digest).toBeChecked();
@@ -144,6 +150,7 @@ try {
         fullPage: true,
       });
   }
+  await page.goto(origin + "/#settings");
   await button("Preferences").click();
   prefs.events.push({
     topic: "household",
@@ -190,6 +197,7 @@ try {
   await page.evaluate(() => window.alerts[0].onclick());
   await expect(digest).toBeChecked();
   await expect(page.getByText("No reminders today.")).toBeVisible();
+  await expect(button("Reminders")).toHaveAttribute("aria-current", "page");
 
   prefs.events.push({
     topic: "household",
