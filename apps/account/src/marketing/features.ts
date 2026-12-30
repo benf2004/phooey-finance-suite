@@ -189,7 +189,7 @@ export const features: Feature[] = [
     summary: "Everyone can see what you spent. You choose who can edit it.",
     demo: "budget",
     image: "household",
-    alt: "Upcoming bills and recent purchases",
+    alt: "Cash balance and remaining household budget",
     steps: [
       [
         "Choose what to share",
