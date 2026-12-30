@@ -414,6 +414,37 @@ it("leaves zero-dollar trials and App Store purchases with no merchant documents
   expect(payment()).toBeUndefined();
 });
 
+it("does not queue unrelated Stripe subscriptions for endless retries", async () => {
+  const { get, webhook, stripe, payment, retry } = await fixture();
+  const unrelated = { ...invoice, subscription: "sub_elsewhere", id: "in_elsewhere" };
+  stripe.mockImplementation(async () => Response.json({
+    id: unrelated.subscription,
+    customer: unrelated.customer,
+    items: { data: [{ price: { ...price, id: "price_other" }, quantity: 1 }] },
+    status: "active",
+    latest_invoice: unrelated,
+  }));
+  expect((await webhook("invoice.paid", unrelated)).status).toBe(200);
+  await retry();
+  expect(payment()).toBeUndefined();
+  expect(await (await get()).text()).toContain("No payments yet");
+});
+
+it("preserves the Stripe billing name when it contains non-ASCII punctuation", async () => {
+  const { stripe, webhook, merchant } = await fixture();
+  const original = stripe.getMockImplementation()!;
+  stripe.mockImplementation(async (input) =>
+    input.includes("/invoices/")
+      ? Response.json({ ...invoice, customer_name: "Renée O’Neill" })
+      : original(input),
+  );
+  expect((await webhook()).status).toBe(200);
+  const saved = merchant.raw.prepare("SELECT document FROM invoices").get()!;
+  expect(JSON.parse(String(saved.document)).billTo).toMatchObject({
+    name: "Renée O’Neill", email: invoice.customer_email,
+  });
+});
+
 it("retains unverified events for retry without exposing mismatched customer details", async () => {
   const { get, webhook, stripe, service, payment, retry } = await fixture();
   vi.spyOn(console, "error").mockImplementation(() => {});

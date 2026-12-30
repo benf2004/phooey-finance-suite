@@ -109,22 +109,50 @@ describe("PDF renderer", () => {
     }
   });
 
-  it("preserves an unsupported billing address in a readable PDF attachment", async () => {
+  it("prints a supported customer name outside Latin-1 on the page", async () => {
     const d = newDocument();
-    const address = "中環\n香港\nHK";
-    d.billTo.address = address;
+    d.billTo.name = "Łukasz O’Neill";
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    const task = getDocument({ data: await renderPdf(d, { font }), useSystemFonts: true });
+    const task = getDocument({
+      data: await renderPdf(d, { font }),
+      useSystemFonts: true,
+    });
+    try {
+      const pdf = await task.promise;
+      const content = await (await pdf.getPage(1)).getTextContent();
+      expect(
+        content.items.some((item) => "str" in item && item.str === d.billTo.name),
+      ).toBe(true);
+      expect((await pdf.getAttachments())?.has("billing-name.txt")).toBeFalsy();
+    } finally {
+      await task.destroy();
+    }
+  });
+
+  it("preserves unsupported billing details in readable PDF attachments", async () => {
+    const d = newDocument();
+    const details = { name: "陳小明", address: "中環\n香港\nHK" };
+    d.billTo = { ...d.billTo, ...details };
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = getDocument({
+      data: await renderPdf(d, { font, receipt: true }),
+      useSystemFonts: true,
+    });
     try {
       const pdf = await task.promise;
       const attachments = await pdf.getAttachments();
-      expect(attachments?.has("billing-address.txt")).toBe(true);
-      const bytes = await pdf.getAttachmentContent("billing-address.txt");
-      expect(new TextDecoder().decode(bytes!)).toBe(address);
-      const page = await pdf.getPage(1);
-      const content = await page.getTextContent();
-      expect(content.items.map(item => "str" in item ? item.str : "").join(" ")).toContain("See attached billing-address.txt");
-      expect(d.billTo.address).toBe(address);
+      const content = await (await pdf.getPage(1)).getTextContent();
+      const text = content.items
+        .map((item) => ("str" in item ? item.str : ""))
+        .join(" ");
+      for (const [field, value] of Object.entries(details)) {
+        const file = `billing-${field}.txt`;
+        expect(attachments?.has(file)).toBe(true);
+        const bytes = await pdf.getAttachmentContent(file);
+        expect(new TextDecoder().decode(bytes!)).toBe(value);
+        expect(text).toContain(`See attached ${file}`);
+      }
+      expect(d.billTo).toMatchObject(details);
     } finally {
       await task.destroy();
     }

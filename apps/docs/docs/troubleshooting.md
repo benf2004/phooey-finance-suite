@@ -29,7 +29,7 @@ Preview the final document before sending it. If it contains a demo watermark, u
 
 Open [Billing in Phooey Account](https://account.phooey.foo/cloud/account/billing) and find the payment by date, amount or card ending. Choose **Invoice** or **Receipt** to download the matching PDF. If the documents are still being prepared, check back in a few minutes. Free trials have no payment to download.
 
-Both documents use the billing address available to Stripe at payment time. If the PDF directs you to an attached address, open its attachments panel in a PDF reader and choose **billing-address.txt**.
+Both documents use the billing address available to Stripe at payment time. If the PDF directs you to an attachment, open its attachments panel in a PDF reader and choose **billing-name.txt** or **billing-address.txt**.
 
 If Apple billed you through the App Store, [view your Apple purchase history](https://reportaproblem.apple.com/) or look for the receipt from Apple in your email. Apple Pay purchases made on the Phooey website appear in Phooey Account.
 

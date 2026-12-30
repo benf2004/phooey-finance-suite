@@ -494,7 +494,9 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
     customer.subscription !== sub.id &&
     customer.paid_until > now()
   )
-    return;
+    // A late paid notice can still belong to a prior Phooey subscription.
+    // Keep the current entitlement and return only the verified payer.
+    return customer.stripe_customer;
   const invoice = sub.latest_invoice;
   const active =
     sub.status === "active" &&
@@ -552,6 +554,7 @@ export async function reconcile(env: HostedEnv, subscriptionId: string, expected
       .bind(customer.id)
       .run();
   }
+  return customer.stripe_customer;
 }
 
 // Capture the exact invoice from invoice.paid, including a late renewal
@@ -566,7 +569,7 @@ async function queuePaidInvoice(
     amount_paid?: number;
     paid_out_of_band?: boolean;
   },
-  customer: string | null | undefined = invoice.customer,
+  customer: string | null | undefined,
 ) {
   if (
     !customer ||
@@ -684,9 +687,9 @@ export async function webhook(
     const subscription =
       object.subscription ?? object.parent?.subscription_details?.subscription;
     if (typeof subscription === "string" && subscription) {
-      await reconcile(env, subscription);
-      if (event.type === "invoice.paid") {
-        const source = await queuePaidInvoice(env, object);
+      const payer = await reconcile(env, subscription);
+      if (payer && event.type === "invoice.paid") {
+        const source = await queuePaidInvoice(env, object, payer);
         if (source) processPayment(source);
       }
     }

@@ -151,17 +151,17 @@ Account → Billing lists verified Stripe payments for the signed-in payer, incl
 
 During an authorized hosted release, use the existing resource manifest and targets.
 
-1. Apply CONTROL migrations through `0037_billing_payments.sql`. Regenerate the portal config to include the billing retry schedule. Use the existing Stripe webhook URL with the events above. The portal needs Stripe read access to invoices with expanded charges, subscriptions and Checkout sessions with expanded payment intents.
+1. Regenerate the portal configuration to include the billing retry schedule. For [sharded storage](sharded-storage.md), use the generated shard overlay for both Workers and verify the existing bindings and routes. Set `PORTAL_CONFIG` to the path of the verified final portal configuration. Apply CONTROL migrations through `0037_billing_payments.sql`. Use the existing Stripe webhook URL with the events above. The portal needs Stripe read access to invoices with expanded charges, subscriptions and Checkout sessions with expanded payment intents.
 2. Deploy the updated Invoicer service for the selling business **before** enabling the portal integration. Earlier versions ignore monthly numbering. Verify the business name, contact details and default branding in Invoicer. Create a dedicated **Read and write** key for that business in **API & MCP**.
-3. Deploy the updated gateway. Store the business key as `BILLING_INVOICER_KEY` only on the portal Worker. Keep the per-workspace `INVOICER_KEY` unchanged. Use [Cloudflare's secret prompt](https://developers.cloudflare.com/workers/configuration/secrets/) with the verified portal config. The following command deploys a new Worker version immediately.
+3. Deploy the updated gateway and verify its cron triggers include `4-59/5 * * * *`. Version uploads require a separate trigger update. Store the business key as `BILLING_INVOICER_KEY` only on the portal Worker. Keep the per-workspace `INVOICER_KEY` unchanged. Use [Cloudflare's secret prompt](https://developers.cloudflare.com/workers/configuration/secrets/) with the verified portal config. The following command deploys a new Worker version immediately.
 
 ```sh
-npx wrangler secret put BILLING_INVOICER_KEY --config .private/launch/portal.json
+npx wrangler secret put BILLING_INVOICER_KEY --config "${PORTAL_CONFIG:?Set PORTAL_CONFIG to the verified portal configuration}"
 ```
 
 The portal routes the key through the existing hosted Invoicer API. Keep it out of client settings, source files, chat, manifests and logs. Rotate it within the same business so the original documents and idempotency records stay accessible.
 
-New Checkout sessions request the full billing address and subscriptions save it on the Stripe customer for renewals. The document uses the finalized invoice or Checkout billing address, falling back to the charge's billing details when more complete. When Stripe has only a partial address, the available fields are used. The invoice snapshots the phooey! wordmark and the seller's business details. If the bundled PDF font lacks a character in the billing address, the PDF includes the complete address as a UTF-8 text attachment.
+New Checkout sessions request the full billing address and subscriptions save it on the Stripe customer for renewals. The document uses the finalized invoice or Checkout billing address, falling back to the charge's billing details when more complete. When Stripe has only a partial address, the available fields are used. The invoice snapshots the phooey! wordmark and the seller's business details. When the bundled PDF font lacks a character in the customer's name or billing address, the PDF includes that field as a UTF-8 text attachment.
 
 A positive payment creates one paid invoice using the UTC payment date. The receipt renders from the same record. The monthly sequence starts at `YYYY-MM-01` and advances past previous numbers for that business. Free trials and zero-dollar invoices produce no documents. The [charge.refunded event](https://docs.stripe.com/api/events/types#event_types-charge.refunded) updates the displayed refund amount and hides the paid downloads. Handle any necessary adjustments in the seller's books separately.
 

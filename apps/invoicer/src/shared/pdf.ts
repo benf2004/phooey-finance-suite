@@ -57,19 +57,28 @@ export async function renderPdf(
     }
   }
   const supported = new Set(regular.getCharacterSet());
-  // Stripe can return billing addresses in scripts outside the embedded
-  // fonts. Preserve the entire address rather than printing missing glyphs.
-  const address = doc.billTo.address;
-  if ([...address].some(char => !/[\r\n\t]/.test(char) && !supported.has(char.codePointAt(0)!))) {
-    await pdf.attach(new TextEncoder().encode(address), "billing-address.txt", {
+  // Preserve billing details outside the selected fonts in the PDF without
+  // altering the saved invoice. The first line of the recipient uses bold.
+  const boldSupported = new Set(bold.getCharacterSet());
+  for (const field of ["name", "address"] as const) {
+    const value = doc.billTo[field];
+    const isBold = field === "name" || !doc.billTo.name;
+    const unsupported = [...value].some((char) => {
+      if (/[\r\n\t]/.test(char)) return false;
+      const point = char.codePointAt(0)!;
+      return !supported.has(point) || (isBold && !boldSupported.has(point));
+    });
+    if (!unsupported) continue;
+    const filename = `billing-${field}.txt`;
+    await pdf.attach(new TextEncoder().encode(value), filename, {
       mimeType: "text/plain",
-      description: "Full billing address (UTF-8)",
+      description: `Full billing ${field} (UTF-8)`,
       creationDate: timestamp,
       modificationDate: timestamp,
     });
     doc = {
       ...doc,
-      billTo: { ...doc.billTo, address: "See attached billing-address.txt" },
+      billTo: { ...doc.billTo, [field]: `See attached ${filename}` },
     };
   }
   function safe(value: string) {

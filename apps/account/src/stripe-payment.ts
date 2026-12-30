@@ -41,7 +41,13 @@ function billingAddress(customer: Address, card: Address) {
   const coverage = (a: Address) =>
     a ? [a.line1, a.city, a.postal_code, a.country].filter(Boolean).length : 0;
   const coherent = customer?.line1 && customer.city && customer.country;
-  const selected = !coherent && coverage(card) > coverage(customer) ? card : customer;
+  // Prefer a complete copy of the same address, even when the invoice has
+  // enough fields to look coherent but omits an apartment, state or ZIP.
+  const fields = ["line1", "line2", "city", "state", "postal_code", "country"] as const;
+  const fullerCopy = customer && card &&
+    fields.every((field) => !customer[field] || customer[field] === card[field]) &&
+    fields.some((field) => !customer[field] && card[field]);
+  const selected = fullerCopy || (!coherent && coverage(card) > coverage(customer)) ? card : customer;
   if (!selected) return "";
   const { line1, line2, city, state, postal_code, country } = selected;
   const locality = [city, state].filter(Boolean).join(", ");

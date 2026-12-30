@@ -47,13 +47,13 @@ async function invoiceBody(
     z.email().safeParse(payment.email).data ??
     z.email().safeParse(fallbackEmail).data ??
     "";
-  // The PDF renderer supports Latin text. Don't issue an unrenderable
-  // document when the billing name uses characters outside its fonts.
-  const name = payment.name.normalize("NFC");
-  const printableName = /^[ -~\u00a1-\u00ff]{1,200}$/.test(name);
+  // Preserve the Stripe name. Invoicer checks the chosen font when rendering.
+  const name = payment.name.normalize("NFC").replace(/\s+/gu, " ").trim();
+  const hasName = name.length > 0 && name.length <= 200;
+  const fallbackName = email && email.length <= 200 ? email : "Phooey customer";
   const billTo = {
-    name: printableName ? name : email.slice(0, 200) || "Phooey customer",
-    email: printableName || email.length > 200 ? email : "",
+    name: hasName ? name : fallbackName,
+    email: hasName || email.length > 200 ? email : "",
     address: payment.address.normalize("NFC"),
   };
   return JSON.stringify({

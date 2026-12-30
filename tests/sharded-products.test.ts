@@ -1,5 +1,6 @@
 import { it, expect, vi } from "vitest";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { sqlite, app, market } from "./fixtures/hosted";
 import {
@@ -21,6 +22,7 @@ import { type Product } from "../packages/shards/namespace";
 import { session, type Env } from "../apps/budget/src/server/access";
 import { verify } from "../apps/budget/src/server/storage";
 import { businessStorage } from "../apps/account/src/shard-business";
+import { billingInvoicer } from "../apps/account/src/billing-history";
 import portal from "../apps/account/src/worker";
 import finance, { type FinanceGroup } from "../apps/account/src/finance-group";
 import invoice from "../apps/account/src/invoice-group";
@@ -282,6 +284,86 @@ it("isolates real gateway and invoice requests, default IDs, FTS and table reset
       "finance",
     ),
   ).rejects.toThrow(/Wrong product/);
+});
+it("routes a billing key to its selling business and replays the same paid invoice on a shared shard", async () => {
+  const { env, inv, raw } = await setup(2, ["finance", "invoicer"]);
+  const seller = await claimShards(env, "alice", "finance", false);
+  const buyer = await claimShards(env, "bob", "finance", false);
+  raw.exec(
+    "UPDATE customers SET paid_until=unixepoch()+5000 WHERE id IN ('alice','bob')",
+  );
+  inv.ASSETS = {
+    fetch: async (req: Request) =>
+      new Response(
+        readFileSync("apps/invoicer/public" + new URL(req.url).pathname),
+      ),
+  } as unknown as Fetcher;
+  const origin = env.INVOICER_ORIGIN!;
+  const cookie = (await issueSession(env, "alice", origin)).split(";")[0];
+  const create = async (path: string, data: object, business = "default") => {
+    const res = await portal.fetch(
+      new Request(origin + "/api/v1/" + path, {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          Cookie: cookie,
+          "Content-Type": "application/json",
+          "X-Business-Id": business,
+        },
+        body: JSON.stringify(data),
+      }),
+      env,
+      ctx,
+    );
+    expect(res.status).toBe(201);
+    return res.json() as Promise<Record<string, string>>;
+  };
+  const business = await create("businesses", { name: "Sample seller" });
+  const { key } = await create(
+    "keys",
+    { name: "Billing", scope: "write" },
+    business.id,
+  );
+  env.BILLING_INVOICER_KEY = key;
+  const operation = {
+    reference: "ch_sample",
+    body: JSON.stringify({
+      status: "issued",
+      numbering: "monthly",
+      date: "2026-12-31",
+      billTo: { name: "Sample buyer" },
+      items: [{ description: "Finance", quantity: "1", rate: "15" }],
+      amountPaid: "15.00",
+    }),
+  };
+  const result = await billingInvoicer(env, operation);
+  expect(result.status).toBe(201);
+  const saved = (await result.json()) as { id: string };
+  expect(saved).toMatchObject({
+    number: "2026-12-01",
+    status: "paid",
+    document: { business: { name: "Sample seller" } },
+  });
+  const replay = await billingInvoicer(env, operation);
+  expect(replay.headers.get("Idempotency-Replayed")).toBe("true");
+  expect(await replay.json()).toEqual(saved);
+  const receipt = await billingInvoicer(env, {
+    invoice: saved.id,
+    kind: "receipt",
+  });
+  expect(receipt.headers.get("Content-Disposition")).toContain(
+    "receipt-2026-12-01.pdf",
+  );
+  const bytes = Buffer.from(await receipt.arrayBuffer());
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  const merchant = await businessStorage(inv, seller.id, "invoicer");
+  const customer = await businessStorage(inv, buyer.id, "invoicer");
+  const rows = (db: D1Database) =>
+    db.prepare("SELECT business_id,number FROM invoices").all();
+  expect((await rows(merchant.db)).results).toEqual([
+    { business_id: business.id, number: "2026-12-01" },
+  ]);
+  expect((await rows(customer.db)).results).toEqual([]);
 });
 it("confines shared bucket writes, lists and deletes to a single workspace", async () => {
   const objects = new Map<string, string>();

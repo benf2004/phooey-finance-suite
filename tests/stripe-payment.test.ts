@@ -104,6 +104,18 @@ describe("Stripe subscription payments", () => {
     expect(normalize({ customer_shipping: { address: billingAddress } })?.address).toBe("");
   });
 
+  it("keeps a matching charge's apartment, state and ZIP without mixing conflicting addresses", () => {
+    const address = { ...cardAddress, line2: "Suite 12" };
+    const billed = { ...charge, billing_details: { address } };
+    const partial = { line1: cardAddress.line1, city: cardAddress.city, country: "US" };
+    expect(normalize({ customer_address: partial, charge: billed })?.address).toBe(
+      "42 Main St\nSuite 12\nSeattle, WA 98101\nUS",
+    );
+    expect(normalize({ customer_address: { ...partial, line2: "Apt 6" }, charge: billed })?.address).toBe(
+      "42 Main St\nApt 6\nSeattle\nUS",
+    );
+  });
+
   it("uses the positive plan and actual charge on a prorated upgrade", () => {
     expect(
       normalize({
