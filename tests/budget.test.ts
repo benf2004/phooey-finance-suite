@@ -536,16 +536,13 @@ describe("Budget product boundaries", () => {
     expect(await (await call(owner, path)).json()).toEqual([]);
   });
 
-  it("emails the exact household link and keeps it usable if the provider redirects", async () => {
+  it("emails the exact household link and keeps it usable if the binding rejects a send", async () => {
     const { call, cookie, budget } = hosting();
     const owner = await cookie("owner");
     await call(owner, "/session");
-    budget.RESEND_API_KEY = "test-key";
-    budget.RESEND_SENDER_ADDRESS = "noreply@example.test";
-    const mail = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(Response.json({ id: "test" }))
-      .mockResolvedValue(Response.redirect("https://elsewhere.example.test"));
+    budget.BUDGET_SENDER_ADDRESS = "noreply@example.test";
+    const mail = vi.fn(async () => ({messageId:"accepted"})).mockResolvedValueOnce({messageId:"test"}).mockRejectedValue(new Error("rejected"));
+    budget.BUDGET_EMAIL = { send: mail };
     try {
       const invite = async (email: string) =>
         (
@@ -560,13 +557,10 @@ describe("Budget product boundaries", () => {
       expect(sent.url).toMatch(
         /^https:\/\/budget\.example\.test\/#invite=[a-f0-9]{64}$/,
       );
-      const [endpoint, options] = mail.mock.calls[0];
-      expect(endpoint).toBe("https://api.resend.com/emails");
-      expect(options).toMatchObject({ method: "POST", redirect: "manual" });
-      expect(JSON.parse(String(options?.body))).toMatchObject({
+      expect(mail).toHaveBeenCalledWith(expect.objectContaining({
         to: ["guest+b2@example.test"],
         text: expect.stringContaining(sent.url),
-      });
+      }));
       const fallback = await invite("guest@example.test");
       expect(fallback.delivery).toBe("failed");
       expect(mail).toHaveBeenCalledTimes(2);
@@ -585,11 +579,9 @@ describe("Budget product boundaries", () => {
     const second = await cookie("second");
     await call(owner, "/session");
     await call(second, "/session");
-    budget.RESEND_API_KEY = "test-key";
-    budget.RESEND_SENDER_ADDRESS = "noreply@example.test";
-    const mail = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => Response.json({ id: "accepted" }));
+    budget.BUDGET_SENDER_ADDRESS = "noreply@example.test";
+    const mail = vi.fn(async () => ({messageId:"accepted"}));
+    budget.BUDGET_EMAIL = { send: mail };
     try {
       const sender = (actor: string, household: string) => (email: string) =>
         call(actor, `/households/${household}/invitations`, {

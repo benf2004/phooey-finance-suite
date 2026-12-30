@@ -58,7 +58,8 @@ export const settings = z
     sender: z.email(),
     resendKey: z.string().trim().min(1),
     budgetMailAddress: z.string().trim(),
-    budgetResendKey: z.string().trim().min(1).optional(),
+    budgetSenderAddress: z.email().max(254),
+    budgetHouseholdEmail: z.boolean().default(false),
     source: z
       .string()
       .regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/tree\/[a-f0-9]{40}$/),
@@ -78,7 +79,7 @@ export const settings = z
   })
   .strict()
   // The private sign-in Worker sends Budget invitations even when the
-  // optional household reminder and digest provider key is absent.
+  // household reminder and digest switch is off.
   .refine((s) => !!mailAddress("https://budget." + s.zone, s.budgetMailAddress), {
     path: ["budgetMailAddress"],
     message: "Enter the operator's legal name and physical postal address on one line.",
@@ -101,6 +102,8 @@ function init() {
       sender: "",
       resendKey: "",
       budgetMailAddress: "",
+      budgetSenderAddress: "",
+      budgetHouseholdEmail: false,
       source: "https://github.com/benf2004/phooey-finance/tree/" + sha,
     },
     "wx",
@@ -275,19 +278,21 @@ export function configurations(site, state) {
       STRIPE_BUDGET_PRICE: site.stripe?.budget || "",
     },
   };
+  const binding = [{name:"BUDGET_EMAIL",allowed_sender_addresses:[site.budgetSenderAddress]}];
   const budgetMail = {
     BUDGET_ORIGIN: origins.BUDGET_ORIGIN,
     BUDGET_MAIL_ADDRESS: site.budgetMailAddress,
+    BUDGET_SENDER_ADDRESS: site.budgetSenderAddress,
   };
   const mail = {
     ...common,
     name: name("mail"),
+    send_email: binding,
     main: resolve("deployment/budget-invite-mail/worker.ts"),
     observability: { enabled: false },
     vars: {
       ...budgetMail,
       ACCOUNT_ORIGIN: account,
-      RESEND_SENDER_ADDRESS: site.sender,
     },
   };
   const configs = { portal, mail };
@@ -328,6 +333,7 @@ export function configurations(site, state) {
             SOURCE_URL: site.source,
           },
     };
+    if (budget && site.budgetHouseholdEmail) config.send_email = binding;
     if (budget)
       config.assets.run_worker_first = [
         "/ready/*",
@@ -400,7 +406,7 @@ const wr = (role, args, capture = false) =>
 function deploy(role, dry = false) {
   const args = ["deploy", "--minify"];
   if (dry) args.push("--dry-run");
-  else args.push("--secrets-file", file(role + "-keys.json"));
+  else if (role !== "mail") args.push("--secrets-file", file(role + "-keys.json"));
   wr(role, args);
 }
 // A suite build replaces the gateway assets in dist/client. Refuse a mixed
@@ -424,18 +430,6 @@ function checkedInputs() {
   ])
     hash.update(readFileSync(path));
   return hash.digest("hex");
-}
-
-// Keep household mail optional and separate from the account sign-in sender.
-// Only the private Worker secrets file receives the operator-supplied key.
-export function budgetSecrets(site, state) {
-  return {
-    ...state.keys.budget,
-    ...(site.budgetResendKey && {
-      RESEND_API_KEY: site.budgetResendKey,
-      RESEND_SENDER_ADDRESS: site.sender,
-    }),
-  };
 }
 
 function build(site, state) {
@@ -485,8 +479,7 @@ function build(site, state) {
     db: { uuid: site.databases.identity },
   });
   configs.identity.account_id = site.accountId;
-  const mail = { RESEND_API_KEY: site.resendKey };
-  const keys = { ...state.keys, budget: budgetSecrets(site, state), mail, identity: { ...mail } };
+  const keys = { ...state.keys, mail: {}, identity: { RESEND_API_KEY: site.resendKey } };
   if (site.appleSecret)
     keys.identity.APPLE_AUTH_CLIENT_SECRET = site.appleSecret;
   if (site.stripe)

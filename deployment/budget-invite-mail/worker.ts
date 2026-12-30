@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { formatBudgetMail, mailAddress } from "../../packages/shared/budget-mail";
 
-type Env = {
+import { configuredSender, sendBudgetMail, type BudgetSender } from "../../packages/shared/budget-sender";
+
+type Env = BudgetSender & {
   ACCOUNT_ORIGIN?: string;
   BUDGET_ORIGIN?: string;
   BUDGET_MAIL_ADDRESS?: string;
-  RESEND_API_KEY?: string;
-  RESEND_SENDER_ADDRESS?: string;
 };
 const destination = "https://budget-invite.internal.invalid/send";
 const validation = "https://budget-invite.internal.invalid/validate";
@@ -27,25 +27,16 @@ const payload = z.union([
   z.object({ ...recipient, subject: z.literal(noticeSubject), notice: z.literal(notice) }).strict(),
 ]);
 const result=(ok:boolean,status:number,reason?:string)=>Response.json({ok,...(reason?{reason}:{})},{status,headers:{"Cache-Control":"no-store"}});
-function networkReason(error:unknown) {
-  const message=error instanceof Error?error.message:"";
-  return /redirect/i.test(message)?"provider-redirect-mode":/illegal invocation/i.test(message)?"provider-invocation":/dns|resolve|hostname/i.test(message)?"provider-dns":/connect|network|fetch/i.test(message)?"provider-network":"provider-runtime";
-}
-export async function deliver(req:Request,env:Env,send:typeof fetch=(input,init)=>fetch(input,init)) {
-  // A fixed non-sending probe proves the Worker can reach its provider. The
-  // domain-restricted sending-only key must receive 401/403 on domain listing.
+export async function deliver(req:Request,env:Env) {
+  // A binding has no non-sending network probe. Report configuration only.
   if(req.url===connectivity&&req.method==="GET"){
-    if(!env.RESEND_API_KEY)return result(false,503,"sender-configuration");
-    try{
-      const probe=await send("https://api.resend.com/domains",{method:"GET",redirect:"manual",headers:{Authorization:"Bearer "+env.RESEND_API_KEY}});
-      return Response.json({ok:probe.status===401||probe.status===403,providerStatus:probe.status},{status:probe.status===401||probe.status===403?200:502,headers:{"Cache-Control":"no-store"}});
-    }catch(error){return result(false,502,networkReason(error))}
+    return configuredSender(env) ? result(true,200) : result(false,503,"sender-configuration");
   }
   // This Worker must be bound privately, with workers_dev and preview_urls off.
   // Exact internal URL, method, message schema, and known portal action only.
   const dry=req.url===validation;
   if((req.url!==destination&&!dry)||req.method!=="POST"||!req.headers.get("Content-Type")?.startsWith("application/json"))return result(false,404,"request");
-  if(!env.RESEND_API_KEY||!email.safeParse(env.RESEND_SENDER_ADDRESS).success)return result(false,503,"sender-configuration");
+  if(!configuredSender(env))return result(false,503,"sender-configuration");
   const body=await req.text();
   if(body.length>2048)return result(false,413,"payload-length");
   let message:z.infer<typeof payload>;
@@ -65,7 +56,7 @@ export async function deliver(req:Request,env:Env,send:typeof fetch=(input,init)
     if(link.origin!==account||link.protocol!=="https:"||link.pathname!==expected||link.username||link.password||link.hash||[...link.searchParams.keys()].length!==1||!/^[-_A-Za-z0-9]{43}$/.test(link.searchParams.get("token")||""))return result(false,400,"link");
     url = link.href;
   }
-  const { text, html, headers } = formatBudgetMail({
+  const mail = formatBudgetMail({
     kind: message.subject === inviteSubject
       ? "signin"
       : message.subject === changeSubject ? "verify" : "security",
@@ -77,29 +68,7 @@ export async function deliver(req:Request,env:Env,send:typeof fetch=(input,init)
   // Private validation endpoint never calls the provider. Useful for a
   // configured preflight without sending any mail or exposing the payload.
   if(dry)return result(true,200);
-  const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(message.to+"\n"+message.subject+"\n"+text)));
-  const idempotency=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
-  try{
-    const response = await send("https://api.resend.com/emails", {
-      method: "POST",
-      redirect: "manual",
-      headers: {
-        Authorization: "Bearer " + env.RESEND_API_KEY,
-        "Content-Type": "application/json",
-        "Idempotency-Key": "phooey-budget/" + idempotency,
-      },
-      body: JSON.stringify({
-        from: "Phooey Budget <" + env.RESEND_SENDER_ADDRESS + ">",
-        to: [message.to],
-        subject: message.subject,
-        text,
-        html,
-        headers,
-      }),
-    });
-    // Never log or return delivery body (which can contain external IDs),
-    // recipient, invite token, or provider credentials.
-    return response.ok?result(true,200):result(false,502,"provider-http-"+response.status);
-  }catch(error){return result(false,502,networkReason(error))}
+  return await sendBudgetMail(env,message.to,message.subject,mail)
+    ? result(true,200) : result(false,502,"provider-rejected");
 }
 export default {fetch:(req:Request,env:Env)=>deliver(req,env)};

@@ -76,7 +76,9 @@ function png(pixels: Uint8Array) {
 
 export const wordmark = {
   filename: "phooey.png",
-  content_id: "phooey-logo",
+  type: "image/png",
+  disposition: "inline" as const,
+  contentId: "phooey-logo",
   content: assets.logo,
 };
 
@@ -121,7 +123,9 @@ export function categoryDonut(
   drawTotal(pixels, total, currency);
   return {
     filename: "categories.png",
-    content_id: "budget-categories",
+    type: "image/png",
+    disposition: "inline" as const,
+    contentId: "budget-categories",
     content: png(pixels),
   };
 }

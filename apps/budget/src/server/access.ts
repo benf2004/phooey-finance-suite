@@ -1,3 +1,4 @@
+import type { BudgetSender } from "../../../../packages/shared/budget-sender";
 import type { MerchantBindings } from "../../../../packages/merchant-icons/catalog";
 import { revokeBrowserSession } from "../../../../packages/shared/web-sessions";
 import {openCell,type ShardBindings} from "../../../../packages/shards/storage";
@@ -14,7 +15,7 @@ export type Message =
   | Maintenance
   | { kind: "merchants"; householdId: string }
   | { householdId: string; jobId: string };
-export interface Env extends ShardBindings, MerchantBindings {
+export interface Env extends ShardBindings, MerchantBindings, BudgetSender {
   MERCHANT_COLLECTOR?: "budget";
   LOGO_DEV_PUBLISHABLE_KEY?: string;
   DB?: D1Database;
@@ -24,8 +25,6 @@ export interface Env extends ShardBindings, MerchantBindings {
   ASSETS: Fetcher;
   BUDGET_SECRET: string;
   ADMIN_KEY?: string;
-  RESEND_SENDER_ADDRESS?: string;
-  RESEND_API_KEY?: string;
   BUDGET_MAIL_ADDRESS?: string;
   BUDGET_ORIGIN?: string;
   BUDGET_PROMO_ORIGIN?: string;
@@ -356,7 +355,7 @@ export async function invite(env: Env, req: Request, h: Access, base: string) {
   let delivery = "link";
   if (mail) {
     const sent = await mail
-      .deliver(env, recipient, "invitation-" + (await hash(raw)), {
+      .deliver(env, recipient, {
         kind: "household",
         subject: "An invitation to phooey! budget",
         url,

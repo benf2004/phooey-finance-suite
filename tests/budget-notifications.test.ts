@@ -36,14 +36,17 @@ async function setup() {
       .run(await hash(id), id, origin);
   db.raw.exec("INSERT INTO budget_identity VALUES(1,'one',1)");
   const messages: Maintenance[] = [];
+  const mail = vi.fn(async (_message: EmailMessageBuilder) => ({
+    messageId: "accepted",
+  }));
   const env = {
     CONTROL: control,
     BUDGET_DB_one: db,
     BUDGET_SECRET: "s".repeat(48),
     BUDGET_ORIGIN: origin,
-    RESEND_API_KEY: "mock",
+    BUDGET_EMAIL: { send: mail },
     BUDGET_MAIL_ADDRESS: "Example Operator, 1 Test Road, Fiction, UT 00000",
-    RESEND_SENDER_ADDRESS: "budget@example.test",
+    BUDGET_SENDER_ADDRESS: "budget@example.test",
     FILES: { put: vi.fn() },
     JOBS: {
       sendBatch: async (batch: { body: Maintenance }[]) =>
@@ -80,13 +83,16 @@ async function setup() {
       events: { text: string; topic: string }[];
     }>();
   };
-  const mail = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(async () => Response.json({ id: "accepted" }));
-  const payload = (index: number) =>
-    JSON.parse(String(mail.mock.calls[index][1]?.body));
-  const key = (index: number) =>
-    new Headers(mail.mock.calls[index][1]?.headers).get("Idempotency-Key");
+  const payload = (index: number) => {
+    const value = mail.mock.calls[index][0];
+    return {
+      ...value,
+      text: value.text!,
+      html: value.html!,
+      headers: value.headers!,
+      attachments: value.attachments!,
+    };
+  };
   const data = initial("2026-12-21");
   data.settings.timeZone = "America/Los_Angeles";
   data.tags = [
@@ -105,7 +111,6 @@ async function setup() {
     messages,
     mail,
     payload,
-    key,
     run,
     data,
   };
@@ -143,7 +148,7 @@ it("keeps the digest private, independently opt-in, and removable during a sende
     expect((await call(endpoint, bad)).status).toBe(400);
   }
   expect((await call(endpoint, undefined, "outsider")).status).toBe(401);
-  env.RESEND_API_KEY = undefined;
+  env.BUDGET_EMAIL = undefined;
   expect((await call(endpoint, { weeklyDigest: true })).status).toBe(400);
   expect(await prefs({ topics: ["tags"] }, "guest")).toMatchObject({
     available: false,
@@ -162,7 +167,7 @@ it("keeps the digest private, independently opt-in, and removable during a sende
 });
 
 it("sends a separate count and one chart digest per local Monday via hosted maintenance", async () => {
-  const { prefs, env, db, mail, messages, payload, key, data } = await setup();
+  const { prefs, env, db, mail, messages, payload, data } = await setup();
   db.raw
     .prepare("INSERT INTO budget_settings VALUES(1,1,?)")
     .run(JSON.stringify(data.settings));
@@ -229,13 +234,11 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   };
   await tick("2026-12-28T15:00:00Z");
   expect(mail).toHaveBeenCalledTimes(2);
-  expect(mail.mock.calls[0][0]).toBe("https://api.resend.com/emails");
-  expect(mail.mock.calls[0][1]).toMatchObject({
-    redirect: "manual",
-    method: "POST",
+  expect(payload(0).from).toEqual({
+    name: "Phooey Budget",
+    email: "budget@example.test",
   });
-  expect(key(0)).toMatch(/^[\da-f]{64}$/);
-  expect(key(0)).not.toBe(key(1));
+  expect(payload(0).to).not.toEqual(payload(1).to);
   expect(payload(0).text).toContain("1 new reminder.");
   expect(payload(0).text).toContain(origin + "/#notifications?household=one");
   expect(payload(0).text).not.toContain("Private receipt");
@@ -250,11 +253,10 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   expect(payload(2).text).toContain("/#reports?household=one&week=2026-12-21");
   expect(payload(2).text).toContain("/#notifications?household=one");
   expect(payload(0).attachments).toBeUndefined();
-  expect(
-    payload(2).attachments.map(
-      (image: { content_id: string }) => image.content_id,
-    ),
-  ).toEqual(["phooey-logo", "budget-categories"]);
+  expect(payload(2).attachments.map((image) => image.contentId)).toEqual([
+    "phooey-logo",
+    "budget-categories",
+  ]);
   for (const body of [payload(2).html, payload(2).text]) {
     expect(body).toContain("$37.50 left");
     expect(body).toContain("/#plan?household=one");
@@ -263,30 +265,30 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   optout(payload(2));
   await tick("2027-01-04T17:00:00Z");
   expect(mail).toHaveBeenCalledTimes(4);
-  expect(key(3)).not.toBe(key(2));
+  expect(payload(3).text).not.toBe(payload(2).text);
 });
 
 it("retries only failed mail, isolates recipients, and checks membership and consent again before the digest", async () => {
-  const { prefs, mail, key, run, control, payload } = await setup();
+  const { prefs, mail, run, control, payload } = await setup();
   vi.spyOn(console, "error").mockImplementation(() => {});
   await prefs({ topics: ["tags"], weeklyDigest: true });
   await prefs({ weeklyDigest: true }, "guest");
   mail
     .mockRejectedValueOnce(new Error("timeout"))
-    .mockResolvedValueOnce(Response.redirect("https://example.test"));
+    .mockResolvedValueOnce({ messageId: "" });
   await run();
   expect(mail).toHaveBeenCalledTimes(3);
   expect(payload(2).to).toEqual(["guest@example.test"]);
   mail.mockImplementationOnce(async () => {
     await prefs({ weeklyDigest: false });
-    return Response.json({ id: "ok" });
+    return { messageId: "ok" };
   });
   await run();
   expect(mail).toHaveBeenCalledTimes(4);
-  expect(key(3)).toBe(key(0));
+  expect(payload(3)).toEqual(payload(0));
   await prefs({ weeklyDigest: true });
   await run();
-  expect(key(4)).toBe(key(1));
+  expect(payload(4)).toEqual(payload(1));
   await run();
   expect(mail).toHaveBeenCalledTimes(5);
   control.raw.exec("DELETE FROM budget_members");
@@ -400,7 +402,7 @@ function optout(message: {
   headers: Record<string, string>;
   text: string;
   html: string;
-  from: string;
+  from: EmailMessageBuilder["from"];
 }) {
   const link = message.headers["List-Unsubscribe"].slice(1, -1);
   expect(link).toMatch(
@@ -409,7 +411,10 @@ function optout(message: {
   expect(message.headers["List-Unsubscribe-Post"]).toBe(
     "List-Unsubscribe=One-Click",
   );
-  expect(message.from).toBe("Phooey Budget <budget@example.test>");
+  expect(message.from).toEqual({
+    name: "Phooey Budget",
+    email: "budget@example.test",
+  });
   for (const part of [message.text, message.html]) {
     expect(part).toContain(link);
     expect(part).toContain("Unsubscribe from all optional Budget email");
@@ -518,7 +523,7 @@ it("skips email limits for rejected requests, manual links and unconfigured mail
   expect((await call(path, input, "guest")).status).toBe(403);
   const link = await call(path, { ...input, send: false });
   expect(await link.json()).toMatchObject({ delivery: "link" });
-  env.RESEND_API_KEY = undefined;
+  env.BUDGET_EMAIL = undefined;
   expect(await (await call(path, input)).json()).toMatchObject({
     delivery: "failed",
     url: expect.stringContaining("#invite="),
@@ -557,7 +562,9 @@ it("limits household email attempts across recipients, including concurrent requ
   });
   expect(mail).toHaveBeenCalledTimes(5);
   vi.setSystemTime(Date.parse(monday) + 3_600_000);
-  expect(await (await invite(address)).json()).toMatchObject({ delivery: "sent" });
+  expect(await (await invite(address)).json()).toMatchObject({
+    delivery: "sent",
+  });
   expect(mail).toHaveBeenCalledTimes(6);
 });
 
@@ -615,4 +622,51 @@ it("rejects forged links, ambiguous tokens and malformed posts without changing 
   expect((await prefs()).available).toBe(false);
   expect((await stop(env, link)).status).toBe(200);
   expect((await prefs()).weeklyDigest).toBe(false);
+});
+
+it("claims each scheduled event once across competing jobs and recovers abandoned leases", async () => {
+  const { prefs, mail, run, db } = await setup();
+  await prefs({ topics: ["tags"], weeklyDigest: true });
+  db.raw
+    .prepare("INSERT INTO budget_deliveries VALUES (?,?,?)")
+    .run("owner", "weekly:2026-12-28", -Date.now());
+  // A second queue delivery starts while the first is awaiting Cloudflare.
+  const overlap = async () => {
+    await run();
+    return { messageId: "accepted" };
+  };
+  mail.mockImplementationOnce(overlap);
+  await run();
+  expect(mail).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(Date.now() + 601000);
+  mail.mockImplementationOnce(overlap);
+  await run();
+  expect(mail).toHaveBeenCalledTimes(2);
+  expect(
+    db.raw
+      .prepare("SELECT count(*) n FROM budget_deliveries WHERE sent>0")
+      .get()?.n,
+  ).toBe(2);
+});
+
+it("retries a quota rejection without forwarding provider details or mailing via HTTP", async () => {
+  const { prefs, mail, run } = await setup();
+  await prefs({ weeklyDigest: true });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const network = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValue(new Error("unexpected network"));
+  mail.mockRejectedValueOnce(
+    Object.assign(new Error("private@example.test"), {
+      code: "E_DAILY_LIMIT_EXCEEDED",
+    }),
+  );
+  await run();
+  expect(log.mock.calls).toEqual([
+    ["budget.email.rejected", "E_DAILY_LIMIT_EXCEEDED"],
+  ]);
+  await run();
+  await run();
+  expect(mail).toHaveBeenCalledTimes(2);
+  expect(network).not.toHaveBeenCalled();
 });

@@ -142,7 +142,7 @@ function categoryChart(rows: Row[], money: Money, currency: string) {
         ? `<div style="text-align:center;font-size:0;line-height:0">
       <!--[if mso]><table ${table}><tr><td width="196"><![endif]-->
       <div class="donut" style="display:inline-block;width:196px;max-width:100%;vertical-align:middle;text-align:left">
-        <img src="cid:${chart.content_id}" alt="Total ${escape(total)}" width="180" style="display:inline-block;width:180px;max-width:100%;height:auto;font-size:15px;line-height:21px;color:#152238">
+        <img src="cid:${chart.contentId}" alt="Total ${escape(total)}" width="180" style="display:inline-block;width:180px;max-width:100%;height:auto;font-size:15px;line-height:21px;color:#152238">
       </div><!--[if mso]></td><td width="310"><![endif]-->
       <div class="legend" style="display:inline-block;width:310px;max-width:100%;vertical-align:middle;text-align:left;font-size:16px;line-height:23px">${legend(spending)}</div>
       <!--[if mso]></td></tr></table><![endif]-->
@@ -356,7 +356,7 @@ export function weeklyDigest(
   const secondary = (value: string, color: string) =>
     `<div class="${value.length <= 10 ? "other" : ""}" style="font-size:${value.length <= 10 ? 18 : 16}px;font-weight:650;line-height:1.43;letter-spacing:-.5px;color:${color};overflow-wrap:anywhere">${value}</div>`;
   const html = `<tr><td class="pad" style="padding:23px 32px 12px">
-    <img src="cid:${wordmark.content_id}" alt="phooey!" width="97" height="33" style="vertical-align:middle;display:inline-block;font-size:18px;line-height:30px;color:#4b2948;font-weight:bold"><span style="font-size:22px;color:#152238;font-weight:480;letter-spacing:-.85px;vertical-align:middle;margin-left:4px">budget</span>
+    <img src="cid:${wordmark.contentId}" alt="phooey!" width="97" height="33" style="vertical-align:middle;display:inline-block;font-size:18px;line-height:30px;color:#4b2948;font-weight:bold"><span style="font-size:22px;color:#152238;font-weight:480;letter-spacing:-.85px;vertical-align:middle;margin-left:4px">budget</span>
     </td></tr>
     <tr><td class="pad" style="padding:13px 32px 0">
       <div style="${line};padding-top:19px">

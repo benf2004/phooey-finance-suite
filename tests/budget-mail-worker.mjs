@@ -1,5 +1,5 @@
 // Local workerd check for Budget's actual compatibility date, D1 namespace,
-// renderer and email transport. All outbound requests terminate in this test.
+// renderer and email transport. Only the local Miniflare email binding can send.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
@@ -40,8 +40,14 @@ const bundle = await build({
         post(17,-57815);
         post(23,180225);
         [-8490,-3260,-13835,-1975,-9250,-4895,-6310].forEach((n,i)=>post(21+i,n,[0,4,1,2,0,3,2][i]));
-        await dispatch(env,ctx,data,new Date("2026-12-28T08:10:00Z"));
-        return new Response("ok");
+        const messages=[];
+        const local={...env,BUDGET_EMAIL:{async send(message){
+          const result=await env.BUDGET_EMAIL.send(message);
+          if(result.messageId)messages.push(message);
+          return result;
+        }}};
+        await dispatch(local,ctx,data,new Date("2026-12-28T08:10:00Z"));
+        return Response.json(messages);
       }
     }
   `,
@@ -53,23 +59,25 @@ const mf = new Miniflare(
     cf: false,
     modules: true,
     script: bundle.outputFiles[0].text,
-    compatibilityDate: config.compatibility_date,
+    compatibilityDate: "2026-11-17",
     compatibilityFlags: config.compatibility_flags,
     d1Databases: { CONTROL: "control", SHARD: "shard" },
+    email: {
+      send_email: [
+        {
+          name: "BUDGET_EMAIL",
+          allowed_sender_addresses: ["sender@example.test"],
+        },
+      ],
+    },
     bindings: {
       BUDGET_ORIGIN: "https://budget.example.test",
-      RESEND_SENDER_ADDRESS: "sender@example.test",
-      RESEND_API_KEY: "synthetic",
+      BUDGET_SENDER_ADDRESS: "sender@example.test",
       BUDGET_MAIL_ADDRESS:
         "AI Prompt Genius LLC, 788 N 700 E Apt 2, Provo, UT 84606, United States",
     },
-    outboundService: async (req) => {
-      assert.equal(req.url, "https://api.resend.com/emails");
-      assert.equal(req.headers.get("Authorization"), "Bearer synthetic");
-      const body = await req.json();
-      assert.deepEqual(body.to, ["owner@example.test"]);
-      messages.push(body);
-      return Response.json({ id: "accepted" });
+    outboundService: async () => {
+      throw Error("Unexpected external HTTP request");
     },
   }),
 );
@@ -107,20 +115,29 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
     assert.equal(preferences.weeklyDigest, !!body.weeklyDigest);
   }
   for (let i = 0; i < 2; i++)
-    assert.equal(await (await mf.dispatchFetch(origin)).text(), "ok");
+    messages.push(...(await (await mf.dispatchFetch(origin)).json()));
+  for (const body of messages) {
+    assert.deepEqual(body.to, ["owner@example.test"]);
+    assert.deepEqual(body.from, {
+      name: "Phooey Budget",
+      email: "sender@example.test",
+    });
+  }
   assert.equal(messages.length, 2);
   assert.match(messages[0].text, /1 new reminder/);
   assert.match(messages[1].html, /Daily spending/);
   const digest = messages[1];
   assert.equal(messages[0].attachments, undefined);
   assert.deepEqual(
-    digest.attachments.map((a) => a.content_id),
+    digest.attachments.map((a) => a.contentId),
     ["phooey-logo", "budget-categories"],
   );
   for (const image of digest.attachments) {
+    assert.equal(image.disposition, "inline");
+    assert.equal(image.type, "image/png");
     assert.match(image.content, /^iVBORw0KGgo/);
     assert.ok(
-      !image.path && digest.html.includes('src="cid:' + image.content_id + '"'),
+      !image.path && digest.html.includes('src="cid:' + image.contentId + '"'),
     );
   }
   assert.doesNotMatch(
@@ -175,7 +192,7 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
   assert.equal(updated.weeklyDigest, true);
   assert.deepEqual(updated.topics, []);
   console.log(
-    "Budget mail passed in local workerd with a synthetic D1 shard and intercepted delivery.",
+    "Budget mail passed in local workerd with a synthetic D1 shard and simulated Cloudflare delivery.",
   );
 } finally {
   await mf.dispose();

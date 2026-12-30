@@ -92,7 +92,9 @@ type MailContent = {
     text: string;
     settings: string;
     household: string;
-    attachments: { filename: string; content: string; content_id: string }[];
+    attachments: (Extract<EmailAttachment, { disposition: "inline" }> & {
+      content: string;
+    })[];
   };
 };
 

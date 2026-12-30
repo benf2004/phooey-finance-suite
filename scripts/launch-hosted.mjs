@@ -332,6 +332,8 @@ async function main() {
     migrate("portal", "CONTROL");
     if(m.budgetOrigin){
       const budgetSecret=await read(cfg("budget-secret"));
+      if (Object.keys(budgetSecret ?? {}).some(key => key.startsWith("RESEND_")))
+        throw Error("Remove obsolete mail credentials from budget-secret.json before release.");
       if(typeof budgetSecret?.BUDGET_SECRET!=="string" || budgetSecret.BUDGET_SECRET.length<32)
         throw Error("Set BUDGET_SECRET in the private budget-secret.json before deploying.");
       for(const slot of m.slots){

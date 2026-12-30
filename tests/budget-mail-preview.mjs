@@ -1,4 +1,4 @@
-// Run only on the synthetic, intercepted Resend request in budget-mail-worker.
+// Run only on the synthetic, simulated Cloudflare message in budget-mail-worker.
 // Browsers lack MIME parts, so resolve the actual CID bytes locally for review.
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
@@ -27,7 +27,7 @@ export async function preview(mail, directory) {
       let html = mail.html;
       for (const image of mail.attachments) {
         html = html.replace(
-          "cid:" + image.content_id,
+          "cid:" + image.contentId,
           mode === "images-off"
             ? "data:,"
             : "data:image/png;base64," + image.content,

@@ -5,6 +5,12 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [],
-  "vars": { "BUDGET_ORIGIN": "https://budget.phooey.foo" },
+  "send_email": [
+    { "name": "BUDGET_EMAIL", "allowed_sender_addresses": ["budget@notify2.phooey.foo"] }
+  ],
+  "vars": {
+    "BUDGET_ORIGIN": "https://budget.phooey.foo",
+    "BUDGET_SENDER_ADDRESS": "budget@notify2.phooey.foo"
+  },
   "observability": {"enabled": false}
 }

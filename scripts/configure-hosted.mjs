@@ -177,16 +177,23 @@ if (m.budgetOrigin) {
   (gateway.services??=[]).push({binding:'BUDGET',service:'phooey-hosted-budget'});
   if (m.cloudReserve?.length)
     gateway.services.push({ binding: "WORKSPACE_CAPACITY", service: "phooey-workspace-capacity" });
+  const sender = m.budgetSenderAddress ?? (host === "https://budget.phooey.foo" ? "budget@notify2.phooey.foo" : undefined);
+  if (sender !== undefined && (typeof sender !== "string" || sender.length > 254 ||
+      !/^[a-z0-9_+-]+(?:[.][a-z0-9_+-]+)*@[a-z0-9-]+(?:[.][a-z0-9-]+)+$/i.test(sender) ||
+      !mailAddress(host, m.budgetMailAddress)))
+    throw Error("Budget mail requires a verified sender mailbox and the operator's postal address.");
   const queue='phooey-hosted-budget-jobs';
   budget={
     name:'phooey-hosted-budget',main:resolve(root,'apps/budget/src/worker.ts'),
     compatibility_date:base.compatibility_date,compatibility_flags:base.compatibility_flags,
     workers_dev:false,preview_urls:false,
+    ...(sender && {send_email:[{name:"BUDGET_EMAIL",allowed_sender_addresses:[sender]}]}),
     // Checkout and gift redemption require a 204 from the private readiness
     // handler. The SPA fallback would return index.html with status 200.
     assets:{...base.assets,run_worker_first:['/ready/*','/api/*','/mcp','/oauth/*','/.well-known/*'],directory:resolve(root,'apps/budget/dist-hosted')},
     vars: {
       BUDGET_ORIGIN: host,
+      ...(sender && { BUDGET_SENDER_ADDRESS: sender }),
       ...(m.budgetMailAddress && { BUDGET_MAIL_ADDRESS: m.budgetMailAddress.trim() }),
       ...(logo && { LOGO_DEV_PUBLISHABLE_KEY: logo }),
       BUDGET_PROMO_ORIGIN: gateway.vars.BUDGET_PROMO_ORIGIN,

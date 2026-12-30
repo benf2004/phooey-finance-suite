@@ -6,7 +6,6 @@ import { DatabaseSync } from "node:sqlite";
 import {
   settings,
   newInstallation,
-  budgetSecrets,
   configurations,
   clientSql,
   bootstrap,
@@ -23,6 +22,7 @@ const site = settings.parse({
   ),
   places: 2,
   sender: "account@family.example",
+  budgetSenderAddress: "budget@notify.family.example",
   resendKey: "synthetic-only",
   budgetMailAddress: "Example Family, 123 Example Road, Test City, NY 10001, USA",
   source: "https://github.com/example/repo/tree/" + "a".repeat(40),
@@ -39,16 +39,18 @@ test("both Budget senders use the operator's address and the same unsubscribe or
   }
   assert.equal(configs.portal.vars.BUDGET_MAIL_ADDRESS, undefined);
 });
-test("Household mail requires an explicit key and keeps it out of generated public settings", () => {
-  assert.deepEqual(budgetSecrets(site, state), { BUDGET_SECRET: state.keys.budget.BUDGET_SECRET });
-  const configured = settings.parse({ ...site, budgetResendKey: "budget-mail-synthetic" });
-  assert.deepEqual(budgetSecrets(configured, state), {
-    BUDGET_SECRET: state.keys.budget.BUDGET_SECRET,
-    RESEND_API_KEY: configured.budgetResendKey,
-    RESEND_SENDER_ADDRESS: configured.sender,
-  });
-  assert(!JSON.stringify(configurations(configured, state)).includes(configured.budgetResendKey));
-  assert(!JSON.stringify(state).includes(configured.budgetResendKey));
+test("Budget mail uses sender-restricted Cloudflare bindings, separate from identity", () => {
+  const defaults = configurations(site,state);
+  assert.equal(defaults.budget.send_email, undefined);
+  assert.throws(()=>settings.parse({...site, budgetResendKey:"obsolete"}));
+  const configs= configurations(settings.parse({...site,budgetHouseholdEmail:true}),state);
+  for (const worker of [defaults.mail, configs.mail, configs.budget]) {
+    assert.deepEqual(worker.send_email, [{name:"BUDGET_EMAIL",allowed_sender_addresses:[site.budgetSenderAddress]}]);
+    assert.equal(worker.vars.BUDGET_SENDER_ADDRESS,site.budgetSenderAddress);
+    assert(!JSON.stringify(worker).includes("RESEND"));
+  }
+  assert.deepEqual(Object.keys(state.keys.budget),["BUDGET_SECRET"]);
+  assert.equal(configs.portal.send_email,undefined);
 });
 test("the button builds the three-app Worker with all binding names and migrations", () => {
   const config = JSON.parse(readFileSync("deployment/suite/wrangler.jsonc"));

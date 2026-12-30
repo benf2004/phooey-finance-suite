@@ -192,7 +192,7 @@ describe("weekly digest", () => {
     const data = household();
     data.transactions.push(post(-500, { type: "transfer" }));
     const { text, html, attachments } = assembled(data);
-    expect(attachments?.map((a) => a.content_id)).toEqual(["phooey-logo"]);
+    expect(attachments?.map((a) => a.contentId)).toEqual(["phooey-logo"]);
     for (const body of [text, html]) {
       expect(body).toContain("No income or spending posted this week.");
       expect(body).not.toMatch(
@@ -226,7 +226,7 @@ describe("weekly digest", () => {
     const { html, attachments } = assembled(d);
     expect(attachments).toHaveLength(2);
     for (const a of attachments!) {
-      expect(html).toContain('src="cid:' + a.content_id + '"');
+      expect(html).toContain('src="cid:' + a.contentId + '"');
       expect(a).not.toHaveProperty("path");
       expect(
         (await sharp(Buffer.from(a.content, "base64")).metadata()).format,

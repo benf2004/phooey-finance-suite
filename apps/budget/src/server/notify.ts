@@ -7,7 +7,11 @@ import {
 import { z } from "zod";
 import { type Env, accessList, registry } from "./access";
 import type { JobContext } from "./jobs-common";
-import { body, check, hash } from "./helpers";
+import {
+  configuredSender,
+  sendBudgetMail,
+} from "../../../../packages/shared/budget-sender";
+import { body, check } from "./helpers";
 import { events } from "./notification-events";
 import { weeklyDigest } from "./weekly-digest";
 import {
@@ -23,8 +27,7 @@ export function enabled(env: Env) {
   return !!(
     env.CONTROL &&
     mailAddress(env.BUDGET_ORIGIN, env.BUDGET_MAIL_ADDRESS) &&
-    env.RESEND_API_KEY?.trim() &&
-    z.email().safeParse(env.RESEND_SENDER_ADDRESS?.trim()).success
+    configuredSender(env)
   );
 }
 type Digest = ReturnType<typeof weeklyDigest>;
@@ -37,7 +40,6 @@ type Message = { subject: string } & (
 export async function deliver(
   env: Env,
   to: string,
-  key: string,
   message: Message,
   consent?: string,
 ) {
@@ -54,30 +56,7 @@ export async function deliver(
     address: mailAddress(env.BUDGET_ORIGIN, env.BUDGET_MAIL_ADDRESS)!,
     token: recipient.token,
   });
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    // Workers support manual redirects. Treat any 3xx as a failed delivery
-    // without forwarding the provider key or the invitation to another URL.
-    redirect: "manual",
-    signal: AbortSignal.timeout(8000),
-    headers: {
-      Authorization: "Bearer " + env.RESEND_API_KEY!.trim(),
-      "Content-Type": "application/json",
-      "Idempotency-Key": await hash(key),
-    },
-    body: JSON.stringify({
-      from: "Phooey Budget <" + env.RESEND_SENDER_ADDRESS!.trim() + ">",
-      to: [to],
-      subject: message.subject,
-      ...mail,
-    }),
-  });
-  if (!response.ok) {
-    console.error("budget.email.rejected", response.status);
-    return false;
-  }
-  const result = await response.json<{ id?: string }>();
-  return typeof result.id === "string" && !!result.id;
+  return sendBudgetMail(env, to, message.subject, mail);
 }
 
 // Keep the stored list compatible with existing households. The API always
@@ -217,17 +196,6 @@ async function sendPending(
   if (!ids.length) return;
   const { db, householdId } = ctx;
   const { person } = user;
-  const pending = (
-    await db
-      .prepare(
-        `SELECT value FROM json_each(?)
-      WHERE NOT EXISTS (SELECT 1 FROM budget_deliveries WHERE person=? AND event=value)
-      ORDER BY value`,
-      )
-      .bind(JSON.stringify(ids), person)
-      .all<{ value: string }>()
-  ).results.map((row) => row.value);
-  if (!pending.length) return;
   // Resolve the verified recipient and recheck the live household and
   // subscription for *each* send, including after a slow reminder request.
   const addr = await registry(env)
@@ -255,20 +223,37 @@ async function sendPending(
     .first();
   if (!active) return;
 
-  if (
-    await deliver(
+  // Cloudflare has no provider idempotency key. Claim only undelivered
+  // events atomically before sending. Negative timestamps are temporary
+  // leases, reclaimed after ten minutes if a Worker is interrupted.
+  const lease = -Date.now();
+  const pending = await db
+    .prepare(
+      `INSERT OR IGNORE INTO budget_deliveries(person,event,sent)
+       SELECT ?,value,? FROM json_each(?) RETURNING event`,
+    )
+    .bind(person, lease, JSON.stringify(ids))
+    .all<{ event: string }>();
+  if (!pending.results.length) return;
+  const events = JSON.stringify(pending.results.map((row) => row.event));
+  const where =
+    " WHERE person=? AND sent=? AND event IN (SELECT value FROM json_each(?))";
+  let accepted = false;
+  try {
+    accepted = await deliver(
       env,
       addr,
-      JSON.stringify([householdId, person, pending]),
-      render(pending.length),
+      render(pending.results.length),
       consentOf(JSON.parse(user.topics)),
-    )
-  ) {
+    );
+  } finally {
     await db
       .prepare(
-        "INSERT OR IGNORE INTO budget_deliveries(person,event) SELECT ?,value FROM json_each(?)",
+        (accepted
+          ? "UPDATE budget_deliveries SET sent=unixepoch()"
+          : "DELETE FROM budget_deliveries") + where,
       )
-      .bind(person, JSON.stringify(pending))
+      .bind(person, lease, events)
       .run();
   }
 }
@@ -297,11 +282,14 @@ export async function dispatch(
   const { db, householdId } = ctx;
   await db.batch([
     db.prepare("DELETE FROM budget_events WHERE created<=unixepoch()-604800"),
+    db
+      .prepare("DELETE FROM budget_deliveries WHERE sent<0 AND sent>?")
+      .bind(600_000 - Date.now()),
     // A tag can stay due longer than a year. Retain its current delivery
     // marker until the date is changed or cleared.
     db
       .prepare(
-        `DELETE FROM budget_deliveries WHERE sent<unixepoch()-31536000
+        `DELETE FROM budget_deliveries WHERE sent>=0 AND sent<unixepoch()-31536000
        AND event NOT IN (SELECT value FROM json_each(?))`,
       )
       .bind(
