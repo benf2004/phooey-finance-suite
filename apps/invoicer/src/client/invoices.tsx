@@ -15,19 +15,25 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
-  FileText,
   Mail,
   Plus,
+  ReceiptText,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
-import { money, type Invoice, type SettingsRecord } from "../shared/model";
+import {
+  canCreateReceipt,
+  money,
+  type Invoice,
+  type SettingsRecord,
+} from "../shared/model";
 import { bindPanel } from "../suite/panel";
 import { api } from "./api";
 import { Empty } from "./components";
 import { InvoiceStatus } from "./invoice-status";
 import { invoicePath } from "./paths";
+import { ReceiptPreview } from "./receipt";
 import type { PageProps } from "./pages";
 
 const pageSize = 20;
@@ -74,17 +80,31 @@ function InvoicePreview({
   invoice,
   dismiss,
   open,
+  viewReceipt,
+  receiptOpen,
 }: {
   invoice: Invoice;
   dismiss: () => void;
   open: () => void;
+  viewReceipt: () => void;
+  receiptOpen: boolean;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
-  const latest = useRef(dismiss);
+  const binding = useRef<ReturnType<typeof bindPanel>>(null);
+  const latest = useRef({ dismiss, receiptOpen });
   useLayoutEffect(() => {
-    latest.current = dismiss;
+    latest.current = { dismiss, receiptOpen };
+    if (!receiptOpen) binding.current?.resume();
   });
-  useLayoutEffect(() => bindPanel(panel.current!, () => latest.current()), []);
+  useLayoutEffect(() => {
+    // Changing breakpoints must not bring the invoice in front of its receipt.
+    binding.current = bindPanel(
+      panel.current!,
+      () => latest.current.dismiss(),
+      () => !latest.current.receiptOpen,
+    );
+    return binding.current;
+  }, []);
   useLayoutEffect(() => {
     panel.current!.scrollTop = 0;
   }, [invoice.id]);
@@ -156,6 +176,15 @@ function InvoicePreview({
       <button className="button primary full" onClick={open}>
         Open invoice <ArrowUpRight size={16} />
       </button>
+      {canCreateReceipt(invoice) && (
+        <button
+          className="button full"
+          aria-haspopup="dialog"
+          onClick={viewReceipt}
+        >
+          <ReceiptText size={16} /> View receipt
+        </button>
+      )}
     </dialog>
   );
 }
@@ -169,6 +198,7 @@ export function Invoices({
   const { page, search, archived, status, selection } = state;
   const [query, setQuery] = useState(search);
   const [items, setItems] = useState<Invoice[]>([]);
+  const [receipt, setReceipt] = useState<Invoice>();
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -310,7 +340,7 @@ export function Invoices({
                 key === "paid"
                   ? "Overdue shows unpaid invoices past their due date. Now choose Paid to see settled invoices."
                   : key === "all"
-                    ? "Paid shows invoices with a settled balance. Choose All to return to your drafts and other invoices."
+                    ? "Choose Receipt beside a paid invoice to view or download it. Choose All to return to your other invoices."
                     : undefined
               }
               aria-label={key === "all" ? "All invoices" : undefined}
@@ -467,19 +497,36 @@ export function Invoices({
                         </span>
                         <ChevronRight className="row-chevron" size={16} />
                       </button>
-                      <a
-                        className="invoice-link"
-                        id={`number-${i.id}`}
-                        href={invoicePath(`/invoices/${i.id}`)}
-                        onClick={(e) => {
-                          if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
-                            return;
-                          e.preventDefault();
-                          openInvoice(i.id);
-                        }}
-                      >
-                        <span>{i.number || "Unnumbered draft"}</span>
-                      </a>
+                      <div className="row-documents">
+                        <a
+                          className="invoice-link"
+                          id={`number-${i.id}`}
+                          href={invoicePath(`/invoices/${i.id}`)}
+                          onClick={(e) => {
+                            if (
+                              e.metaKey ||
+                              e.ctrlKey ||
+                              e.altKey ||
+                              e.shiftKey
+                            )
+                              return;
+                            e.preventDefault();
+                            openInvoice(i.id);
+                          }}
+                        >
+                          {i.number || "Unnumbered draft"}
+                        </a>
+                        {canCreateReceipt(i) && (
+                          <button
+                            className="row-receipt"
+                            aria-label={`View receipt for ${i.number}`}
+                            aria-haspopup="dialog"
+                            onClick={() => setReceipt(i)}
+                          >
+                            <ReceiptText size={13} /> Receipt
+                          </button>
+                        )}
+                      </div>
                     </li>
                   );
                 })}
@@ -521,9 +568,18 @@ export function Invoices({
               setState({ ...state, selection: undefined });
             }}
             open={() => openInvoice(selected.id)}
+            viewReceipt={() => setReceipt(selected)}
+            receiptOpen={!!receipt}
           />
         )}
       </div>
+      {receipt && (
+        <ReceiptPreview
+          invoice={receipt}
+          onClose={() => setReceipt(undefined)}
+          openInvoice={() => openInvoice(receipt.id)}
+        />
+      )}
     </>
   );
 }

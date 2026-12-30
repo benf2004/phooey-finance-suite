@@ -5,6 +5,7 @@ import { chromium, expect } from "@playwright/test";
 import { preview } from "vite";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { PDFDocument } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const server = await preview({
@@ -200,6 +201,17 @@ try {
       });
       saved[0].document.invoiceNumber = "INV-0024";
       return respond(saved[0]);
+    }
+    if (path === "/invoices/first/payment") {
+      const invoice = saved[0];
+      const amountPaid = Math.round(Number(body.amountPaid) * 100);
+      const balanceDue = invoice.totals.total - amountPaid;
+      invoice.document.amountPaid = body.amountPaid;
+      invoice.totals = { ...invoice.totals, amountPaid, balanceDue };
+      invoice.status = balanceDue ? "issued" : "paid";
+      invoice.overdue = balanceDue > 0;
+      invoice.revision++;
+      return respond(invoice);
     }
     if (!["/invoices", "/invoices/first"].includes(path))
       return respond({}, 404);
@@ -446,6 +458,7 @@ try {
     .click();
   await expect(page.getByRole("heading", { name: "INV-0024" })).toBeVisible();
   await expect(field("Item 1 rate")).toBeDisabled();
+  await expect(button("Create receipt")).toHaveCount(0);
   await button("Dismiss notification").click();
   expect(writes.at(-1).path).toBe("/invoices/first/issue");
   expect(writes.at(-2).body.notes).toBe("Thank you!");
@@ -456,6 +469,7 @@ try {
   await expect(row.locator(".pf-avatar")).toHaveText("CC");
   const summary = page.getByRole("group", { name: "Invoice summary" });
   await expect(summary).toContainText(/USD\s*850\.00/);
+  await expect(button(/View receipt/)).toHaveCount(0);
   await row.click();
   const panel = page.getByRole("dialog", { name: "Invoice preview" });
   await expect(panel).toContainText("$850.00");
@@ -635,6 +649,101 @@ try {
   await expect(last).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(position);
   await expect(button("Overdue")).toHaveAttribute("aria-pressed", "true");
+
+  // Settle the partially paid invoice and access the same receipt from all three places.
+  const sample = await PDFDocument.create();
+  const sheet = sample.addPage([612, 792]);
+  sheet.drawText("RECEIPT INV-0024", { x: 48, y: 710 });
+  sheet.drawText("Cedar & Co.   /   USD 1,250.00 paid", {
+    x: 48,
+    y: 670,
+    size: 16,
+  });
+  const receiptBytes = Buffer.from(await sample.save());
+  const requests = [];
+  await page.route("**/api/v1/invoices/first/receipt", (route) => {
+    const request = route.request();
+    requests.push([request.method(), request.headers()["x-business-id"]]);
+    if (failure) {
+      failure = false;
+      return route.fulfill({
+        status: 503,
+        json: { error: { message: "Receipt unavailable" } },
+      });
+    }
+    return route.fulfill({
+      contentType: "application/pdf",
+      body: receiptBytes,
+    });
+  });
+  await page.getByRole("link", { name: "INV-0024" }).click();
+  await button("Record payment").click();
+  await button("Use full amount").click();
+  await expect(field("Amount paid (USD)")).toHaveValue("1250.00");
+  const beforePayment = writes.length;
+  await button("Save payment").click();
+  const createReceipt = button("Create receipt");
+  await createReceipt.click();
+  expect(writes.at(-1)).toMatchObject({
+    path: "/invoices/first/payment",
+    body: { amountPaid: "1250.00" },
+  });
+  const receipt = page.getByRole("dialog", { name: "Receipt for INV-0024" });
+  const receiptPage = receipt.locator(".pdf-page");
+  await expect(receiptPage).toContainText("RECEIPT INV-0024");
+  await expect(receiptPage).toHaveAttribute(
+    "aria-label",
+    "Receipt page 1 of 1",
+  );
+  await expect(receipt.locator(".receipt-details")).toContainText(
+    /Cedar & Co\.\s*USD\s*1,250\.00 paid/,
+  );
+  await shot("receipt");
+  const downloading = page.waitForEvent("download");
+  await button("Download receipt").click();
+  const file = await downloading;
+  expect(file.suggestedFilename()).toContain("INV-0024");
+  expect(await readFile(await file.path())).toEqual(receiptBytes);
+  expect(requests).toEqual([["GET", "default"]]);
+  await page.keyboard.press("Escape");
+  await expect(createReceipt).toBeFocused();
+
+  saved.push({
+    ...saved[0],
+    id: "zero",
+    number: "INV-0000",
+    totals: { lines: [0, 0], total: 0, amountPaid: 0, balanceDue: 0 },
+  });
+  await button("All invoices").click();
+  await button("Paid").click();
+  await expect(button(/Preview INV-0000/)).toBeVisible();
+  await expect(button("View receipt for INV-0000")).toHaveCount(0);
+  const viewReceipt = button("View receipt for INV-0024");
+  await shot("paid-list");
+  failure = true;
+  await viewReceipt.click();
+  await expect(receipt.getByRole("alert")).toContainText("Receipt unavailable");
+  await expect(button("Download receipt")).toBeDisabled();
+  await button("Retry").click();
+  await expect(receiptPage).toContainText("RECEIPT INV-0024");
+  await page.keyboard.press("Escape");
+  await expect(viewReceipt).toBeFocused();
+  await row.click();
+  await button("View receipt").click();
+  await expect(receiptPage).toContainText("RECEIPT INV-0024");
+  await checkWidth(390);
+  await shot("receipt-mobile");
+  await page.keyboard.press("Escape");
+  await expect(receipt).not.toBeVisible();
+  await expect(page.locator(".invoice-preview:modal")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  await shot("paid-list-mobile");
+  await viewReceipt.click();
+  await receipt.getByRole("button", { name: "Open invoice" }).click();
+  await expect(page.getByRole("heading", { name: "INV-0024" })).toBeVisible();
+  await checkWidth(320);
+  expect(writes).toHaveLength(beforePayment + 1);
   expect(errors).toEqual([]);
   console.log("Invoicer browser checks passed.");
 } finally {

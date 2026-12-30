@@ -14,9 +14,10 @@ The instructions below deploy Invoicer independently. See the [repository quick 
 - Classic and Modern templates, your logo, accent color, Noto Sans/Serif/Mono, editable labels, optional sections, custom fields, and A4/Letter.
 - Named branding presets with a default, reusable customers, business settings, search/status filters, and paginated invoice history.
 - Draft → issued → paid/void, manual cumulative payments, duplication, archiving and restoration. Issued details are immutable snapshots.
+- Matching receipt PDFs for fully paid invoices with a positive total. Choose **Create receipt** in the invoice or **Receipt** beside its number in the dashboard to preview and download it.
 - Bearer-authenticated REST API with OpenAPI 3.1, creation idempotency, revision checks and an entirely stateless PDF endpoint.
 
-The REST API can generate a matching receipt for a fully paid invoice. Payment processing, email delivery, reminders, freeform layout design and multiple user accounts are outside this version. Manual payment recording, multiple businesses and MCP are included. Finance provides bookkeeping and accounting reports in the combined deployment.
+Payment processing, email delivery, reminders, freeform layout design and multiple user accounts are outside this version. Manual payment recording, multiple businesses and MCP are included. Finance provides bookkeeping and accounting reports in the combined deployment.
 
 ## Local development
 
