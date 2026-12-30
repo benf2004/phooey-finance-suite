@@ -114,32 +114,44 @@
   color: var(--blue);
 }
 .notification-settings p,
-.notification-settings .digest-choice span span {
+.notification-settings .digest-choice > span {
   font-size: 13px;
 }
 .notification-settings .digest-choice {
   display: grid;
   align-items: center;
   grid-template-columns: auto 1fr auto;
-  gap: 12px;
+  gap: 3px 12px;
+  width: 100%;
+  text-align: start;
   padding: 16px;
   border-radius: 12px;
   background: var(--tint);
   color: var(--ink);
 }
+.digest-choice:enabled:hover {
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.digest-choice:disabled {
+  opacity: 1;
+}
+.digest-choice:disabled i {
+  opacity: 0.56;
+}
 .digest-choice strong {
   font-size: 16px;
   font-weight: 650;
 }
-.digest-choice span span {
-  display: block;
+.digest-choice > span {
+  grid-column: 2;
   max-width: 65ch;
-  margin-top: 3px;
   line-height: 1.5;
   color: var(--muted);
   font-weight: 400;
 }
 .digest-choice svg {
+  width: 22px;
+  height: 22px;
   color: var(--blue);
   align-self: start;
 }
@@ -167,6 +179,9 @@
   .notification-settings .digest-choice {
     grid-template-columns: 1fr auto;
     padding: 12px;
+  }
+  .digest-choice > span {
+    grid-column: 1 / -1;
   }
   .digest-choice svg {
     display: none;

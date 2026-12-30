@@ -38,7 +38,10 @@ try {
     changes = [],
     redirects = [];
   browser = await chromium.launch({ channel: "chrome" });
-  const page = await browser.newPage({ reducedMotion: "reduce" });
+  const page = await browser.newPage({
+    reducedMotion: "reduce",
+    hasTouch: true,
+  });
   page.setDefaultTimeout(5000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -97,7 +100,7 @@ try {
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const checkbox = (name) => page.getByRole("checkbox", { name, exact: true });
-  const digest = checkbox("Weekly digest by email");
+  const digest = page.getByRole("switch", { name: "Weekly digest by email" });
   const tags = checkbox("Tag reminders by email");
   const inApp = checkbox("Tag reminders in app");
   const messages = () => page.evaluate(() => window.alerts.map((a) => a.body));
@@ -105,6 +108,10 @@ try {
   await page.goto(link);
   await button("Continue with phooey! account").click();
   await expect(digest).toBeEnabled();
+  await expect(digest).toHaveAccessibleDescription(
+    /last week’s income and spending.*current spending limits.*Monday around 8 AM/,
+  );
+  await expect(digest).not.toContainText(data.settings.name);
   expect(redirects).toEqual(["notifications"]);
   expect(page.url()).toBe(link);
   await expect(digest).not.toBeChecked();
@@ -113,7 +120,7 @@ try {
     "Couldn’t save email settings",
   );
   await expect(digest).not.toBeChecked();
-  await digest.click();
+  await digest.press("Space");
   await expect(digest).toBeChecked();
   await tags.click();
   await expect(tags).toBeChecked();
@@ -177,9 +184,10 @@ try {
   await tags.click();
   await expect(tags).not.toBeChecked();
   await expect(digest).toBeChecked();
-  await digest.click();
+  await digest.tap();
   await expect(digest).not.toBeChecked();
 
+  await expect(digest).toBeDisabled();
   prefs.available = true;
   prefs.emailRevision = "3ba06bc9-4722-4841-b205-e95088b73afa";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
