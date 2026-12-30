@@ -614,6 +614,40 @@ extension FlowTests {
         capture("Invitation")
     }
 
+    func testPushSettings() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-pushDemo", "-budgetAppearance", "light"]
+        app.openHousehold()
+        settings(app)
+        tap(app.buttons["Reminders"])
+        tap(app.buttons["reminders.push"])
+        for title in ["New Transactions", "Budget Changes", "Quiet Hours"] {
+            if title == "Quiet Hours" {
+                capture("Push topics")
+                app.swipeUp()
+            }
+            let control = app.switches[title].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 6))
+            XCTAssertEqual(control.value as? String, "0")
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+            XCTAssertEqual(control.value as? String, "1")
+        }
+        capture("Push settings")
+        tap(app.buttons["Save"])
+        tap(app.buttons["reminders.push"])
+        let restored = app.switches["New Transactions"].firstMatch
+        XCTAssertTrue(restored.waitForExistence(timeout: 6))
+        XCTAssertEqual(restored.value as? String, "1")
+        XCTAssertEqual(app.switches["Quiet Hours"].firstMatch.value as? String, "1")
+        let off = app.buttons["Turn Off All Push Notifications"].firstMatch
+        if !off.isHittable { app.swipeUp() }
+        tap(off)
+        tap(app.buttons["reminders.push"])
+        XCTAssertTrue(restored.waitForExistence(timeout: 6))
+        XCTAssertEqual(restored.value as? String, "0")
+    }
+
     func testPersonalSettings() {
         let app = openSettingsDemo()
         settings(app)
@@ -623,16 +657,16 @@ extension FlowTests {
         tap(app.buttons["Display"])
         XCTAssertTrue(app.navigationBars["Display"].waitForExistence(timeout: 6))
         capture("Display")
-        tap(app.navigationBars.buttons.firstMatch)
-        tap(app.navigationBars.buttons.firstMatch)
+        goBack(in: app)
+        goBack(in: app)
         tap(app.buttons["Reminders"])
         XCTAssertTrue(app.switches["Weekly Digest"].firstMatch.waitForExistence(timeout: 6))
         capture("Reminders")
         tap(app.buttons["reminders.email"])
         XCTAssertTrue(app.switches["Upcoming Payments"].firstMatch.waitForExistence(timeout: 5))
         capture("Email")
-        tap(app.navigationBars.buttons.firstMatch)
-        tap(app.navigationBars.buttons.firstMatch)
+        goBack(in: app)
+        goBack(in: app)
         tap(app.buttons["My Account"])
         XCTAssertTrue(app.buttons["Sign-in & Security"].firstMatch.waitForExistence(timeout: 6))
         capture("MyAccount")

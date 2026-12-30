@@ -36,11 +36,20 @@ Budget shows up to 30 recent invitation and household changes from the last seve
 ## Choose how to hear about it
 
 - **In app** controls what appears on the current device or browser. On iPhone and iPad, you can also add **Reminders** in **Customize Home**. These choices do not turn on lock screen alerts.
+- **Push Notifications** on a supported hosted iPhone or iPad account can alert you while Budget is closed. Open **Settings → Reminders → Push Notifications**, select topics and tap **Save**. Allow notifications when iOS asks. The choices apply to this device and household. Use **Quiet Hours** to hold alerts until the next check after the quiet period.
 - **Browser alerts** follow the in-app choices while Budget is open. Allow notifications for Budget in the browser, then select **Enable browser alerts**. Select the alert to review the reminders.
 - **Email reminders** send a count of new reminders to your verified sign-in address. Open Budget for the details. Budget checks about once an hour and groups new reminders. A due tag or payment can stay visible after the email arrives.
 - **Weekly digest** has its own switch because it includes financial amounts and categories. Only enable it if you’re comfortable receiving those details in your inbox.
 
 Email choices apply across devices for your account in that household. Email requires a hosted account with delivery configured. The sample household and standalone installations use in-app and browser reminders. If delivery is temporarily unavailable, you can still switch off existing subscriptions.
+
+## Transaction and budget alerts on iPhone and iPad
+
+**New Transactions** covers entries added from another device, bank syncs, file imports and scheduled postings. A batch can produce one alert. Editing an existing transaction doesn’t trigger a new transaction alert.
+
+**Budget Changes** covers edits to spending limits, budget periods and plan adjustments. A purchase that reduces your remaining money doesn't change the limit itself. Direct edits on this device don’t trigger a transaction or budget change alert here.
+
+These two topics are push only. Previews hide amounts, merchants and household names. Tap a notification to open the relevant section. To stop all pushes for this household on this device, use **Turn Off All Push Notifications**. Email preferences stay the same.
 
 ## Stop Budget emails
 

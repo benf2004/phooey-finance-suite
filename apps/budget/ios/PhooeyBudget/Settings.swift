@@ -303,7 +303,7 @@ private struct HouseholdProfile: View {
     }
 }
 
-private struct HouseholdSharing: View {
+struct HouseholdSharing: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var people: [JSON] = []
@@ -558,7 +558,7 @@ func settingsDate(_ seconds: JSON) -> String {
     Date(timeIntervalSince1970: seconds.double).formatted(date: .abbreviated, time: .shortened)
 }
 
-private let reminderTopics = [
+let reminderTopics = [
     ("bills", "Upcoming Payments"),
     ("tags", "Tag Reminders"),
     ("prices", "Price Targets"),
@@ -670,6 +670,10 @@ struct ReminderPreferences: View {
                 } label: {
                     LabeledContent("In Budget", value: summary(count))
                 }.accessibilityIdentifier("reminders.inApp")
+                if store.server.isHosted {
+                    NavigationLink("Push Notifications") { PushPreferences() }
+                        .accessibilityIdentifier("reminders.push")
+                }
                 if available || !preferences["topics"].array.isEmpty {
                     NavigationLink {
                         Form {

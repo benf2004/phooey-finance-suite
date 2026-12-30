@@ -46,7 +46,13 @@ In **Accounts → Organize → Rules**, choose **Add Rule**, enter part of a pay
 
 ## Reminders and email
 
-Choose **Reminders** in the household menu for current items and recent activity. Open **Settings → Reminders** to choose in-app topics, email topics and the weekly digest. To show them on Home, turn on **Reminders** in **Customize Home**. These are in-app reminders. Budget does not request iOS notification permission.
+Choose **Reminders** in the household menu for current items and recent activity. Open **Settings → Reminders** to choose in-app topics, email topics and the weekly digest. To show them on Home, turn on **Reminders** in **Customize Home**. In-app visibility is independent of email and push notifications.
+
+For hosted accounts, open **Settings → Reminders → Push Notifications**. Select topics, optionally set Quiet Hours, and tap **Save**. Budget asks for iOS permission the first time you save a selection. If permission was denied, use **Open Settings** to allow notifications, then return to Budget and save. The switches apply to this device and household. An older sign-in may require signing in again.
+
+**New Transactions** covers new entries from other devices, bank syncs, statement imports and scheduled postings. **Budget Changes** covers spending limits, changes to the budget period and plan adjustments. A direct change on this device does not trigger a matching transaction or budget push here. New spending alone does not count as a change to your limits. The other five topics follow the regular reminder checks. Quiet Hours use the device time zone reported when registering. A held alert can arrive on the next hourly check.
+
+Previews omit amounts, names and merchants. The badge indicates new activity and clears when you open Budget. Tapping an alert opens the relevant list or budget in an accessible household. To stop pushes, tap **Turn Off All Push Notifications** in that household. See [APNs setup and testing](../../../docs/budget-apns.md) for deployment prerequisites.
 
 In **Accounts → Organize → Tags**, open a tag such as *Reimbursements* and set **Remind Household** to the date you want to review it. The reminder appears once for the tag, regardless of the number of transactions using it. To clear or reschedule it for everyone, an Owner or Editor can open **Manage Tag Reminders** and change the date or turn off the switch. Scheduled items have their own **Remind Household** switch and lead time.
 

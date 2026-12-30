@@ -91,6 +91,7 @@ enum BudgetEntry {
     var currency: String { data["settings"]["currency"].string.isEmpty ? "USD" : data["settings"]["currency"].string }
     var isOwner: Bool { household["role"].string == "owner" }
     var canEdit: Bool { isOwner || household["role"].string == "editor" }
+    var pushEligible: Bool { server.isHosted && credential?.canRenew == true && !household.id.isEmpty }
     var signedIn: Bool { authenticated }
     var queuedCount: Int {
         var count = entries.count
@@ -185,6 +186,7 @@ enum BudgetEntry {
         updated = .distantPast
     }
     private func lock() {
+        if credential?.canRenew == true { BudgetPush.shared.clear() }
         if !household.id.isEmpty { widgets?.set(false, for: scope) }
         expiry?.cancel()
         renewal?.cancel()

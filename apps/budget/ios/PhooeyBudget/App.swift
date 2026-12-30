@@ -5,6 +5,7 @@ import SwiftUI
 
 @main
 struct PhooeyBudgetApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     #if BUDGET_UI_TESTS
         @State private var store = AuthenticationFixture.makeStore()
     #else
@@ -91,6 +92,9 @@ private struct BudgetRoot: View {
                 if !store.session["userId"].string.isEmpty { await store.purchases.listen(store) }
             #endif
         }
+        .task(id: "\(phase == .active)-\(store.scope)-\(store.online)") {
+            if phase == .active && store.online { await BudgetPush.shared.resume(store) }
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             store.checkExpiry()
@@ -128,7 +132,7 @@ enum SectionTab: String, Hashable {
     }
 }
 private enum AppSheet: String, Identifiable {
-    case record, profile, queue, account, widgets, plan, reminders
+    case record, profile, queue, account, widgets, plan, reminders, bills, tags, prices, sharing
     var id: String { rawValue }
 }
 
@@ -171,7 +175,7 @@ private struct MainTabs: View {
                 }.id(widgetVisits[.home])
             }
             Tab("Transactions", systemImage: "receipt.fill", value: SectionTab.transactions) {
-                stack(register: true) { TransactionRegister() }
+                stack(register: true) { TransactionRegister() }.id(widgetVisits[.transactions])
             }
             Tab("Accounts", systemImage: "wallet.bifold.fill", value: SectionTab.accounts) {
                 stack { AccountsScreen() }.id(widgetVisits[.accounts])
@@ -193,6 +197,30 @@ private struct MainTabs: View {
         }
         .onChange(of: store.pendingRestore, initial: true) {
             if store.pendingRestore { sheet = .plan }
+        }
+        .onChange(of: BudgetPush.shared.link, initial: true) {
+            let push = BudgetPush.shared
+            guard let link = push.link, let home = push.household(for: link, in: store),
+                sheet == nil, !UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .contains(where: { $0.keyWindow?.rootViewController?.presentedViewController != nil })
+            else { return }
+            if home != store.household.id {
+                Task { await store.refresh(home) }
+                return
+            }
+            push.link = nil
+            switch link.topic {
+            case "transactions": tab = .transactions
+            case "budget": tab = .budget
+            case "tags": sheet = .tags
+            case "prices": sheet = .prices
+            case "bills": sheet = .bills
+            case "household", "invitations": sheet = .sharing
+            default: sheet = .reminders
+            }
+            store.day = store.today
+            widgetVisits[tab, default: 0] += 1
+            Task { await store.refresh() }
         }
         .onChange(of: widgetRoute, initial: true) {
             guard let route = widgetRoute else { return }
@@ -225,6 +253,10 @@ private struct MainTabs: View {
             case .widgets: modal { WidgetSettings() }
             case .queue: modal { PendingPurchases() }
             case .reminders: modal { CurrentReminders() }
+            case .bills: modal { PlannedBills() }
+            case .tags: modal { TagLibrary() }
+            case .prices: modal { PriceBook(day: store.today) }
+            case .sharing: modal { HouseholdSharing() }
             }
         }
         .confirmationDialog(

@@ -1,2 +1,5 @@
+BUDGET_PUSH_ENVIRONMENT = development
+BUDGET_PUSH_ENVIRONMENT[config=Release] = production
+
 // Optional machine-local signing team; no provisioning settings are committed.
 #include? "Signing.local.xcconfig"

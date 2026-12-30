@@ -19,6 +19,9 @@
                     token: String(repeating: "b", count: 43),
                     expires: .now.addingTimeInterval(3600), user: "owner", household: "local")
             }
+            if ProcessInfo.processInfo.arguments.contains("-pushDemo") {
+                service.saved?.device = BudgetDevice(id: "fixture", signingKey: Data())
+            }
             let widgets = WidgetPublisher(
                 file: WidgetFile(url: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
                 preferences: UserDefaults(suiteName: UUID().uuidString)!, reload: {})
@@ -33,6 +36,7 @@
         let folder = LocalLedger(folder: URL.temporaryDirectory.appending(path: newID()))
         var client: BudgetHTTP { BudgetHTTP(fetch: respond) }
         var requests: [String] = []
+        private var push: JSON = ["development": true, "production": true, "registered": false, "topics": []]
         private var syncHours: JSON = [15, 15]
         var needsHousehold = ProcessInfo.processInfo.arguments.contains("-plans")
         var trialEligible = true
@@ -305,6 +309,17 @@
                         return try response([["id": "owner", "name": "Alex Rivera", "role": "owner"],
                                              ["id": "member", "name": "Sam Rivera", "role": "editor"]])
                     case "invitations": return try response([])
+                    case "push":
+                        if request.httpMethod == "POST" {
+                            if !body["topics"].array.isEmpty && body["registration"]["token"] != "fixture" {
+                                return try response(status: 400)
+                            }
+                            push["topics"] = body["topics"]
+                            push["quiet"] = body["quiet"]
+                            push["registered"] = .bool(!body["topics"].array.isEmpty)
+                            push["route"] = push["registered"].bool ? "a857dda2-d8c9-4800-bbe2-44866706e212" : .null
+                        }
+                        return try response(push)
                     case "notifications":
                         return try response(["available": true, "topics": ["bills", "tags"], "weeklyDigest": true, "events": []])
                     case "connections": return try response(["grants": []])

@@ -93,6 +93,23 @@ private final class MemoryVault: CredentialStorage {
 }
 
 final class SyncTests: XCTestCase {
+    @MainActor func testPushLinksResolveOnlyForTheSignedInDeviceAndHousehold() async throws {
+        let service = try HouseholdService()
+        defer { service.close() }
+        service.vault.key?.device = BudgetDevice(id: "fixture", signingKey: Data())
+        let app = await service.open()
+        let push = BudgetPush()
+        let route = UUID().uuidString
+        let link = try XCTUnwrap(PushLink(["route": route, "topic": "transactions"]))
+        XCTAssertNil(PushLink(["route": "one", "topic": "transactions"]))
+        XCTAssertNil(PushLink(["route": route, "topic": "unexpected"]))
+        push.remember(["route": .string(route)], scope: app.scope)
+        defer { push.remember(.null, scope: app.scope) }
+        XCTAssertEqual(push.household(for: link, in: app), "one")
+        push.remember(.null, scope: app.scope)
+        XCTAssertNil(push.household(for: link, in: app))
+    }
+
     @MainActor func testAccountDeletionClearsOnlyTheConfirmedHostedSession() async throws {
         let service = try HouseholdService()
         defer { service.close() }
