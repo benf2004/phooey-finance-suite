@@ -113,6 +113,65 @@
   vertical-align: middle;
   color: var(--blue);
 }
+.notification-settings p,
+.notification-settings .digest-choice span span {
+  font-size: 13px;
+}
+.notification-settings .digest-choice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--ink);
+}
+.digest-choice strong {
+  font-size: 16px;
+  font-weight: 650;
+}
+.digest-choice span span {
+  display: block;
+  max-width: 65ch;
+  margin-top: 3px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-weight: 400;
+}
+.digest-choice svg {
+  color: var(--blue);
+  align-self: start;
+}
+.notification-settings input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.notification-settings .reminder-table {
+  margin: 10px 0;
+}
+.notification-settings .reminder-table :is(th, td):first-child {
+  text-align: left;
+  width: 56%;
+}
+.notification-settings a {
+  white-space: nowrap;
+}
+.notification-settings .pref-line:not(section) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+@container (max-width: 460px) {
+  .notification-settings .digest-choice {
+    grid-template-columns: 1fr auto;
+    padding: 12px;
+  }
+  .digest-choice svg {
+    display: none;
+  }
+}
 .settings-layout .device-settings .pref-line {
   padding-block: 8px;
 }

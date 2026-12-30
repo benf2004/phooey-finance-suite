@@ -273,6 +273,13 @@ try {
   const { cookie: guest } = await api("/accept", "", invite);
   assert(guest);
   await api("/accept", "", invite, 403);
+  const reminders = base + "/notifications";
+  const { value: alerts } = await api(reminders, guest);
+  assert.equal(alerts.available, false);
+  assert.equal(alerts.weeklyDigest, false);
+  assert.deepEqual(alerts.events.map((e) => e.topic), ["household", "invitations"]);
+  await api(reminders, guest, { weeklyDigest: true }, 400);
+  await api(reminders, owner, { topics: ["bills"] }, 400);
   const visit = { action: "visit" };
   const walkthrough = "/walkthrough";
   const first = (await api(walkthrough, guest, visit)).value;

@@ -6,6 +6,8 @@ For the existing Phooey Cloudflare account, start with the [three-step productio
 
 Use the [shared product runbook](shared-products-runbook.md) for new capacity and any slot with a `shared` entry. Omit the individual hostname for new managed slots. Keep every existing origin intact. Apply CONTROL migration 0019 before deploying the new Budget scheduler. The dedicated instructions below apply to unmigrated slots. A managed slot's DB descriptors are for migrations only. Keep the private resource manifest, use the existing targets for the compatibility release and never use launch preparation to rediscover an installation.
 
+For Budget emails, follow the [unsubscribe and release checks](budget.md#unsubscribe-and-release-checks). Apply CONTROL migration `0038_budget_email_recipients.sql` and coordinate the Budget Worker, private sign-in mail Worker and Account gateway.
+
 ## Product plans
 
 Each marketing origin serves its own `/pricing/` page. Each page compares its base plan with the three-app bundle. Invoicer comes with Finance. New hosted customers can try all three apps free for 30 days without a card. The signup link determines which app opens first. General signup opens Budget. A paid plan starts only after a separate purchase.

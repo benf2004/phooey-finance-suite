@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { calculate, dateInZone } from "../engine";
 import * as api from "../api";
-import type { PublicSettings } from "./identity";
+import { rememberEmailLink, type PublicSettings } from "./identity";
 import type { Session } from "../model";
 import { describeError, money, range } from "./format";
 import { Brand } from "./shared";
@@ -219,6 +219,7 @@ export function Access({
           className="stack"
           action={config.loginUrl}
           method={invite ? "post" : "get"}
+          onSubmit={rememberEmailLink}
         >
           {!invite && next && <input type="hidden" name="next" value={next} />}
           {invite && (

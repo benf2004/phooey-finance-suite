@@ -1,4 +1,4 @@
-import type { Data } from "./model";
+import type { Data, Tag } from "./model";
 import { dueDates } from "./planned-postings";
 import { addDays } from "./engine-calendar";
 import { valuation } from "./wealth";
@@ -11,14 +11,27 @@ export const topics = {
 };
 export type Topic = keyof typeof topics;
 export type Reminder = { id: string; topic: Topic; text: string };
+export function tagReminderId(tag: Tag) {
+  return "tag:" + tag.id + ":" + tag.reminder;
+}
+
 export function reminders(data: Data, today: string) {
   const list: Reminder[] = [];
-  const paid = new Set(data.transactions.map((t) => t.occurrence));
-  for (const bill of data.bills)
+  // Automatic entries are provisional. Budget can record a bill on its due
+  // date before the user has paid it or the bank has matched it.
+  // A zero-day reminder is explicit. Missing means “No reminder”.
+  const bills = data.bills.filter((b) => b.reminderDays != null);
+  const paid = new Set<string>();
+  if (bills.length) {
+    for (const t of data.transactions)
+      if (t.occurrence && (!t.id.startsWith("auto-") || t.edited))
+        paid.add(t.occurrence);
+  }
+  for (const bill of bills) {
     for (const date of dueDates(
       bill,
       today,
-      addDays(today, 1 + (bill.reminderDays ?? 0)),
+      addDays(today, 1 + bill.reminderDays!),
     )) {
       const id = bill.id + ":" + date;
       if (!paid.has(id))
@@ -28,12 +41,13 @@ export function reminders(data: Data, today: string) {
           text: bill.name + " · due " + date,
         });
     }
+  }
   for (const t of data.tags ?? [])
     if (t.reminder && t.reminder <= today)
       list.push({
-        id: "tag:" + t.id + ":" + t.reminder,
+        id: tagReminderId(t),
         topic: "tags",
-        text: t.name + " · " + t.reminder,
+        text: "Review tag “" + t.name + "” · " + t.reminder,
       });
   for (const a of data.assets ?? []) {
     if (a.alert == null) continue;

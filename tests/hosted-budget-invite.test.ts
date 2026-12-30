@@ -1,5 +1,6 @@
 import { expect, it, describe } from "vitest";
 import { fixture, app as financeApp } from "./fixtures/hosted";
+import { budgetRecipient } from "../packages/shared/budget-mail";
 import { hash, now } from "../apps/finance/src/server/util";
 import { writeFileSync } from "node:fs";
 const app = process.env.PHOOEY_TEST_ACCOUNT_HOST === "1" ? "https://account.phooey.foo" : financeApp;
@@ -127,6 +128,7 @@ function host() {
     expect(waiting.headers.get("Location")).toContain(path + "/manage?sent=1");
     expect(messages).toHaveLength(1);
     expect(messages[0].to).toBe(address);
+    expect(messages[0].unsubscribeToken).toMatch(/^[a-f0-9]{64}$/);
     return { work: cookie(done, "session"), link: messages[0].url };
   }
   async function open(link: string, work = "") {
@@ -163,7 +165,37 @@ function host() {
     setProvider: (v: "Google" | "Apple") => (provider = v),
   };
 }
+async function unsubscribe(f: ReturnType<typeof host>, address: string) {
+  const { token } = await budgetRecipient(f.env.CONTROL, address);
+  await f.env.CONTROL
+    .prepare("UPDATE budget_email_recipients SET generation='test' WHERE token=?")
+    .bind(token)
+    .run();
+  return token;
+}
 describe("optional signup invitation", () => {
+  it("suppresses sign-in invitations and retries for an opted-out address, with the ordinary failure response", async () => {
+    const f = host();
+    await unsubscribe(f, "PERSONAL@example.test");
+    const { confirm } = await f.signup();
+    const done = await confirm({ budgetSeparate: "on", budgetEmail: "personal@example.test" });
+    const work = cookie(done, "session");
+    const waiting = await f.request(app + "/cloud/signup/continue", {
+      headers: { Cookie: work },
+    });
+    const manager = path + "/manage";
+    expect(waiting.headers.get("Location")).toContain(manager + "?failed=1");
+    const update = (fields: Record<string, string>) => {
+      const row = f.db.raw.prepare("SELECT digest FROM suite_budget_invites").get()!;
+      return f.request(app + manager, post({ flow: String(row.digest), ...fields }, work));
+    };
+    expect((await update({ action: "resend" })).headers.get("Location")).toBe(manager + "?failed=1");
+    expect(f.messages).toHaveLength(0);
+    const change = await update({ action: "change", email: "different@example.test" });
+    expect(change.headers.get("Location")).toBe(manager + "?sent=1");
+    expect(f.messages).toHaveLength(1);
+    expect(f.messages[0].to).toBe("different@example.test");
+  });
   it.each([
     ["", "https://budget.example.test/auth/login"],
     ["budget", "https://budget.example.test/auth/login"],
@@ -541,12 +573,15 @@ describe("accepted Budget email change", () => {
         "INSERT INTO budget_grants(id,household,person,client,label,scopes,digest,expires) VALUES('g','mybudget',?,'agent','Tool','read','grant',?)",
       )
       .run(ids.personal, now() + 3600);
+    const oldToken = await unsubscribe(f, String(prior.email));
+    const newToken = await unsubscribe(f, "new@example.test");
     const sent = await f.request(
       app + emailPath,
       post({ email: "new@example.test", own: "1" }, work + "; " + personal),
     );
     expect(sent.status).toBe(303);
     expect(f.messages[1].to).toBe("new@example.test");
+    expect(f.messages[1].unsubscribeToken).toBe(newToken);
     expect(
       f.db.raw
         .prepare("SELECT email FROM customers WHERE id=?")
@@ -614,6 +649,8 @@ describe("accepted Budget email change", () => {
         .get(await hash(work.split("=")[1])),
     ).toBeTruthy();
     expect(f.messages[2].to).toBe(prior.email);
+    expect(f.messages[2].unsubscribeToken).toBe(oldToken);
+    expect(oldToken).not.toBe(newToken);
     expect((await f.request(f.messages[1].url)).status).toBe(410);
     expect(
       f.db.raw

@@ -294,7 +294,7 @@ export function BillForm({ bill }: { bill?: Bill }) {
         </summary>
         <div className="stack">
           <label>
-            Remind me before payment
+            Remind household
             <Select
               value={reminder}
               onChange={setReminder}

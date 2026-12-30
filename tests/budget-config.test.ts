@@ -24,6 +24,8 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
     appOrigin: "https://app.example.test",
     portalOrigin: "https://site.example.test",
     budgetOrigin: "https://budget.example.test",
+    budgetSenderAddress: undefined as string | undefined,
+    budgetMailAddress: "Example Co, 123 Example Road, Test City, NY 10001, USA",
     budgetPromoOrigin: "https://getbudget.example.test",
     budgetSourceUrl: "https://github.com/owner/suite/tree/" + "a".repeat(40),
     controlDatabaseId: randomUUID(),
@@ -43,6 +45,22 @@ it("generates one private Budget service, verifies distinct DBs, and leaves exis
     generate();
     const budget = file("budget"),
       portal = file("portal");
+    expect(budget.send_email).toBeUndefined();
+    expect(budget.vars.BUDGET_SENDER_ADDRESS).toBeUndefined();
+    manifest.budgetSenderAddress="sender@example.test";
+    generate();
+    expect(file("budget").send_email).toEqual([{name:"BUDGET_EMAIL",allowed_sender_addresses:["sender@example.test"]}]);
+    expect(file("budget").vars.BUDGET_SENDER_ADDRESS).toBe("sender@example.test");
+    expect(file("portal").send_email).toBeUndefined();
+    manifest.budgetSenderAddress="sender@example.test\nBcc: outsiders@example.com";
+    expect(generate).toThrow();
+    manifest.budgetSenderAddress=undefined;
+    expect(budget.vars.BUDGET_MAIL_ADDRESS).toBe(manifest.budgetMailAddress);
+    expect(portal.vars).not.toHaveProperty("BUDGET_MAIL_ADDRESS");
+    const address = manifest.budgetMailAddress;
+    manifest.budgetMailAddress = "Example Co\n123 Example Road";
+    expect(generate).toThrow();
+    manifest.budgetMailAddress = address;
     expect(budget.vars.LOGO_DEV_PUBLISHABLE_KEY).toBe("pk_test");
     expect(file("west").vars.LOGO_DEV_PUBLISHABLE_KEY).toBe("pk_test");
     expect(file("east-a").vars.LOGO_DEV_PUBLISHABLE_KEY).toBe("pk_test");
@@ -142,6 +160,14 @@ it("keeps the dedicated account custom domain on its private edge and retains pr
   expect(portal.services).toContainEqual({binding:"BUDGET_INVITE_MAIL",service:"phooey-budget-invite-mail"});
   expect(portal.vars.SEPARATE_SIGNINS).toBe("true");
   expect(budget.d1_databases.some((d:any)=>d.binding==="BUDGET_DB_reviewer01"&&d.database_id===slots[1].budgetDatabaseId)).toBe(true);
+  const privateMail=JSON.parse(readFileSync("deployment/budget-invite-mail/wrangler.jsonc","utf8"));
+  expect(budget.send_email).toEqual([{name:"BUDGET_EMAIL",allowed_sender_addresses:["budget@notify2.phooey.foo"]}]);
+  expect(budget.vars.BUDGET_SENDER_ADDRESS).toBe("budget@notify2.phooey.foo");
+  expect(privateMail.send_email).toEqual(budget.send_email);
+  expect(privateMail.vars.BUDGET_SENDER_ADDRESS).toBe(budget.vars.BUDGET_SENDER_ADDRESS);
+  expect(privateMail).toMatchObject({workers_dev:false,preview_urls:false,routes:[]});
   expect(budget.vars.PORTAL).toBe("https://account.phooey.foo");
+  const mail=JSON.parse(readFileSync("deployment/budget-invite-mail/wrangler.jsonc","utf8"));
+  expect(mail.vars.BUDGET_ORIGIN).toBe(budget.vars.BUDGET_ORIGIN);
  }finally{rmSync(dir,{recursive:true,force:true})}
 });

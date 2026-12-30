@@ -4,21 +4,78 @@ import * as api from "../api";
 import { describeError } from "./format";
 import { budgetPage } from "../routes";
 
+// Email links carry only a household ID and (for digests) the Monday shown.
+// Keep them out of the hosted sign-in redirect's page-name allowlist.
+function emailLink(hash: string) {
+  const match =
+    /^#(notifications|reports|plan)\?household=([a-zA-Z0-9_-]{1,64})(?:&week=(\d{4}-\d\d-\d\d))?$/.exec(
+      hash,
+    );
+  if (!match) return;
+  const [, name, household, week] = match;
+  if (week) {
+    const monday = new Date(week + "T00:00:00Z");
+    if (
+      name !== "reports" ||
+      week < "1900" ||
+      week >= "9999" ||
+      monday.getUTCDay() !== 1 ||
+      !monday.toISOString().startsWith(week)
+    )
+      return;
+  }
+  return { name, household, week };
+}
+
 export function locationState(hash: string) {
   const demo = hash === "#demo" || hash.startsWith("#demo/");
-  const name = hash.slice(demo ? 6 : 1);
+  const link = emailLink(hash);
+  const name = link?.name ?? hash.slice(demo ? 6 : 1);
   const page = budgetPage(name);
   const invite = new URLSearchParams(hash.slice(1)).get("invite") || "";
   return {
     page: page ?? "budget",
     demo,
     invite,
+    household: link?.household,
+    week: link?.week,
     signIn: !!page || hash === "#sign-in",
     next: page && !demo && !invite ? name : undefined,
   };
 }
+
+const pendingLink = "budget-email-link";
+export function rememberEmailLink() {
+  const { hash } = window.location;
+  if (emailLink(hash)) {
+    sessionStorage.setItem(
+      pendingLink,
+      JSON.stringify({ hash, time: Date.now() }),
+    );
+  }
+}
+
+function initialRoute() {
+  const current = window.location.hash;
+  const value = sessionStorage.getItem(pendingLink);
+  if (value) {
+    sessionStorage.removeItem(pendingLink);
+    try {
+      const { hash, time } = JSON.parse(value);
+      const link = emailLink(hash);
+      if (link && "#" + link.name === current && Date.now() - time < 600000) {
+        window.history.replaceState(null, "", hash);
+        return locationState(hash);
+      }
+    } catch {
+      // Ignore corrupt return state.
+    }
+  }
+  return locationState(current);
+}
+
 export function useLocation() {
-  const [route, setRoute] = useState(() => locationState(window.location.hash));
+  const [route, setRoute] = useState(initialRoute);
   useEffect(() => {
     const onHash = () => {
       setRoute(locationState(window.location.hash));

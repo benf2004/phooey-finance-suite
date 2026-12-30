@@ -3,7 +3,8 @@ import {
   vehicleValue,
   isValued,
 } from "../../../packages/shared/account-kinds";
-import { portfolio } from "./wealth";
+import { portfolio, principalOnly } from "./wealth";
+import { budgetPortion } from "./transfers";
 import { pathAt } from "./planning";
 import type {
   Account,
@@ -73,7 +74,7 @@ function select(transactions: Transaction[], filters: Filters): Transaction[] {
   return result;
 }
 
-function totals(rows: Transaction[]): Totals {
+export function totals(rows: Transaction[]): Totals {
   let income = 0,
     expenses = 0;
   for (const t of rows) {
@@ -235,19 +236,41 @@ export function balancesAt(
   return { netWorth, cash, balances };
 }
 
-export function reports(
+// The weekly email needs the same posted amounts and category allocations
+// as Reports, without calculating forecasts, balances or budget history.
+export function reportSource(data: Data, currency = data.settings.currency) {
+  const accounts = data.accounts.filter(
+    (a) => !a.excluded && a.currency === currency,
+  );
+  const accountIds = new Set(accounts.map((a) => a.id));
+  const posted = data.transactions.filter(
+    (t) => !t.pending && !t.excluded && accountIds.has(t.accountId),
+  );
+  return { accounts, accountIds, posted };
+}
+
+export function reportEntries(data: Data, posted: Transaction[]) {
+  return posted.map((row) => {
+    const t = budgetPortion(row);
+    if (t.type !== "expense") return t;
+    const principal = principalOnly(data, t.id);
+    if (!principal) return t;
+    const amount = t.amount + principal;
+    return {
+      ...t,
+      amount,
+      splits: undefined,
+      type: amount === 0 ? ("transfer" as const) : t.type,
+    };
+  });
+}
+
+export function activityReport(
   data: Data,
-  day: string,
-  period: Period,
-  posted: Transaction[],
-  accounts: Account[],
-  filters: Filters,
-): Pick<Result, "balances" | "cash" | "netWorth" | "report" | "trend"> {
-  const start = filters.start ?? period.start,
-    end = filters.end ?? addDays(period.end, -1);
-  if (daysBetween(start, end) < 0)
-    throw new RangeError("Report ends before its start");
-  const selected = select(posted, filters);
+  selected: Transaction[],
+  start: string,
+  end: string,
+): Result["report"] {
   const transactions = selected
     .filter((t) => t.date >= start && t.date <= end)
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -263,7 +286,7 @@ export function reports(
       addAmount(byCategory, split.categoryId, -split.amount);
   }
 
-  const report = {
+  return {
     ...totals(transactions),
     start,
     end,
@@ -271,6 +294,22 @@ export function reports(
     categories: flows(byCategory, names),
     payees: flows(byPayee),
   };
+}
+
+export function reports(
+  data: Data,
+  day: string,
+  period: Period,
+  posted: Transaction[],
+  accounts: Account[],
+  filters: Filters,
+): Pick<Result, "balances" | "cash" | "netWorth" | "report" | "trend"> {
+  const start = filters.start ?? period.start,
+    end = filters.end ?? addDays(period.end, -1);
+  if (daysBetween(start, end) < 0)
+    throw new RangeError("Report ends before its start");
+  const selected = select(posted, filters);
+  const report = activityReport(data, selected, start, end);
   const active = accounts.filter(
     (a) => !filters.accountId || a.id === filters.accountId,
   );

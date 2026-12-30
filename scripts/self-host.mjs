@@ -1,4 +1,5 @@
 import { bindMerchants } from "./merchant-bindings.mjs";
+import { mailAddress } from "../packages/shared/budget-mail.ts";
 // Fresh independent installations only. Never read the production launch manifest.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -56,6 +57,9 @@ export const settings = z
     places: z.number().int().min(1).max(250),
     sender: z.email(),
     resendKey: z.string().trim().min(1),
+    budgetMailAddress: z.string().trim(),
+    budgetSenderAddress: z.email().max(254),
+    budgetHouseholdEmail: z.boolean().default(false),
     source: z
       .string()
       .regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/tree\/[a-f0-9]{40}$/),
@@ -74,6 +78,12 @@ export const settings = z
       .optional(),
   })
   .strict()
+  // The private sign-in Worker sends Budget invitations even when the
+  // household reminder and digest switch is off.
+  .refine((s) => !!mailAddress("https://budget." + s.zone, s.budgetMailAddress), {
+    path: ["budgetMailAddress"],
+    message: "Enter the operator's legal name and physical postal address on one line.",
+  })
   .refine((s) => !!s.appleLoginClient === !!s.appleSecret);
 
 function init() {
@@ -91,6 +101,9 @@ function init() {
       places: 10,
       sender: "",
       resendKey: "",
+      budgetMailAddress: "",
+      budgetSenderAddress: "",
+      budgetHouseholdEmail: false,
       source: "https://github.com/benf2004/phooey-finance/tree/" + sha,
     },
     "wx",
@@ -265,12 +278,22 @@ export function configurations(site, state) {
       STRIPE_BUDGET_PRICE: site.stripe?.budget || "",
     },
   };
+  const binding = [{name:"BUDGET_EMAIL",allowed_sender_addresses:[site.budgetSenderAddress]}];
+  const budgetMail = {
+    BUDGET_ORIGIN: origins.BUDGET_ORIGIN,
+    BUDGET_MAIL_ADDRESS: site.budgetMailAddress,
+    BUDGET_SENDER_ADDRESS: site.budgetSenderAddress,
+  };
   const mail = {
     ...common,
     name: name("mail"),
+    send_email: binding,
     main: resolve("deployment/budget-invite-mail/worker.ts"),
     observability: { enabled: false },
-    vars: { ACCOUNT_ORIGIN: account, RESEND_SENDER_ADDRESS: site.sender },
+    vars: {
+      ...budgetMail,
+      ACCOUNT_ORIGIN: account,
+    },
   };
   const configs = { portal, mail };
   for (const product of products) {
@@ -298,7 +321,7 @@ export function configurations(site, state) {
             SHARDED: "true",
             PORTAL: account,
             FINANCE_ORIGIN: origins.APP_ORIGIN,
-            BUDGET_ORIGIN: origins.BUDGET_ORIGIN,
+            ...budgetMail,
             BUDGET_PROMO_ORIGIN: origins.BUDGET_PROMO_ORIGIN,
           }
         : {
@@ -310,6 +333,7 @@ export function configurations(site, state) {
             SOURCE_URL: site.source,
           },
     };
+    if (budget && site.budgetHouseholdEmail) config.send_email = binding;
     if (budget)
       config.assets.run_worker_first = [
         "/ready/*",
@@ -364,7 +388,8 @@ export function clientSql(account) {
   return sql.replace(callback, account + "/cloud/callback");
 }
 
-const roles = ["identity", "mail", "invoicer", "finance", "budget", "portal"];
+// Publish the unsubscribe endpoint before the private sign-in mail Worker.
+const roles = ["identity", "invoicer", "finance", "budget", "mail", "portal"];
 const configPath = (role) =>
   role === "identity"
     ? resolve(server, "self-host.json")
@@ -381,7 +406,7 @@ const wr = (role, args, capture = false) =>
 function deploy(role, dry = false) {
   const args = ["deploy", "--minify"];
   if (dry) args.push("--dry-run");
-  else args.push("--secrets-file", file(role + "-keys.json"));
+  else if (role !== "mail") args.push("--secrets-file", file(role + "-keys.json"));
   wr(role, args);
 }
 // A suite build replaces the gateway assets in dist/client. Refuse a mixed
@@ -454,8 +479,7 @@ function build(site, state) {
     db: { uuid: site.databases.identity },
   });
   configs.identity.account_id = site.accountId;
-  const mail = { RESEND_API_KEY: site.resendKey };
-  const keys = { ...state.keys, mail, identity: { ...mail } };
+  const keys = { ...state.keys, mail: {}, identity: { RESEND_API_KEY: site.resendKey } };
   if (site.appleSecret)
     keys.identity.APPLE_AUTH_CLIENT_SECRET = site.appleSecret;
   if (site.stripe)

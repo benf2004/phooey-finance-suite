@@ -191,12 +191,43 @@ Check UI responsiveness and keyboard access on phone and desktop. Before public 
 - [Files and recovery](budget-files.md) covers safe imports, the optional local Money converter and portable backups.
 - [Account lifecycle](suite-lifecycle.md) covers session revocation, gift redemption and permanent suite closure.
 
-Set optional Budget Worker secrets `RESEND_API_KEY` and `RESEND_SENDER_ADDRESS` for hosted email. Use a verified sender. Invitations are emailed only when the owner selects email delivery. Recipients can still use a single-use private link. Scheduled email reminders are opt-in, use the verified suite address and contain a reminder count without amounts or merchant names. Browser alerts work while Budget is open and follow personal in-app choices. Standalone installations keep in-app and browser reminders.
-
-Hosted household invitations allow five email attempts per owner and five per recipient address in an hour, across households. Each window starts with the first attempt. Provider failures count. When either limit is reached, Budget returns HTTP 429 and keeps the previous link valid. Owners can still turn off email to create a new link, which replaces the previous one for that address in that household.
-
 Budget migrations 0003–0006 preserve existing connection identities and introduce an indexed, versioned ledger. Back up every household and the separate control database before upgrading. The first authorized load copies at most 50 pages of 500 old records, with a cursor committed after each page. Retry an interrupted upgrade to resume. A large replacement stages a separate generation and verifies counts and signed totals before publishing it. Only the active generation is readable. Never change the household identity marker as part of an upgrade.
 
 Settings → Danger zone separates three actions. Clearing data keeps the household, roles and reusable classifications while removing financial history, plans, bank connections and recovery points. Deleting a household retires only its assignment. Closing the suite takes place in the shared portal and affects owned records across all three products. Keep exports in a private location before any destructive action.
 
 Dashboard layout, presentation, account defaults and spreadsheet preferences are scoped to the current user and household in this browser. Household plans and saved report pivots are shared. A named bank or brokerage balance replaced by a linked holding is counted once. The consolidated value in Accounts & assets uses dated rates and shows gaps when a price is missing. Historical estimates use posted transactions and omit accounts without balance history for that date. Currency-specific reports retain the original ledger currency. ECB observations are estimates. A manual rate or quote remains in force until removed. Price alerts use the instrument currency and a quote no older than seven days.
+
+## Budget email delivery
+
+Use the [reminders and weekly emails guide](../apps/docs/docs/budget/reminders.md) for member controls, timing and chart coverage.
+
+- [Enable Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/) on Workers Paid. Both Budget Workers use a native `BUDGET_EMAIL` binding restricted to `BUDGET_SENDER_ADDRESS`. The official Budget host uses `budget@notify2.phooey.foo`. For an independent hosted manifest, set `budgetSenderAddress` and `budgetMailAddress` to enable delivery. Remove obsolete provider credentials from `budget-secret.json` and both Workers, preserving `BUDGET_SECRET` and all unrelated secrets. Shared identity mail is separate.
+- Keep the existing Budget origin, CONTROL binding, scheduled trigger and queue consumer. Household maintenance runs about once per hour. Email requires hosted, verified identities. Standalone installs still support in-app and browser alerts.
+- Each member can opt in independently for each household. Budget resolves their current verified address and rechecks access and preferences before delivery. The digest uses the last completed Monday–Sunday in the household calendar, starting on the first Monday check at or after 08:00. It retries later that Monday. The household notification and delivery tables stay unchanged. The shared CONTROL database stores recipient preferences for unsubscribe links.
+- Reminder email contains only a count and a link. The opt-in digest sends household name, category names, dates and amounts through the provider. It omits individual payees and account names. The weekday bars and category legend are HTML. The wordmark and category donut are private inline PNGs in the Cloudflare message. No chart data is hosted or fetched. Plain text includes exact amounts. The current spending limits use Monday’s active plan, including rollover. The five lowest remaining balances appear first, including subcategories without counting their amounts twice. Household invitations are only emailed when the owner requests delivery. They retain a single-use link if the sender fails.
+- Hosted household invitations allow five email attempts per owner and five per recipient address in an hour, across households. Each window starts with the first attempt. Provider failures count. When either limit is reached, Budget returns HTTP 429 and keeps the previous link valid. Owners can still turn off email to create a new link, which replaces the previous one for that address in that household.
+- If the email option is disabled, check the binding, verified sender and operator’s postal address. If enabled but mail is missing, check the maintenance queue and the Worker logs for `budget.email.rejected` with its Cloudflare error code, `budget.reminders.failed` and `budget.digest.failed`. Check the provider’s delivery or bounce status separately. Never log messages, addresses, access links or credentials.
+
+Cloudflare’s [daily sending quota](https://developers.cloudflare.com/email-service/platform/limits/) applies across the account. Check Monday headroom and request an increase as volume grows. A send needs a message ID to count as accepted. Scheduled jobs reserve events in `budget_deliveries` while sending. Negative timestamps mark temporary reservations. Failed attempts release them, and interrupted attempts expire after ten minutes. A crash between provider acceptance and recording success can still result in a duplicate. Check delivery in Cloudflare Email Sending activity before manually repeating a request.
+
+### Unsubscribe and release checks
+
+Every Budget message includes a reason, the operator’s legal name and postal address, and an unsubscribe link in HTML and plain text. Confirming stops reminders, weekly digests, household invitations and separate sign-in invitations to that address across households. New-login verification and previous-address security notices remain available. Keep these messages limited to the stated service purpose.
+
+1. Back up CONTROL and apply migrations through `0038_budget_email_recipients.sql` before deploying any sender. Include this table in backups and preserve opt-outs through account closure, recovery and rollback.
+2. Verify the sender domain, mailbox and postal address. Only `https://budget.phooey.foo` defaults to Phooey’s published address. For independent installations, set `budgetMailAddress` to the operator’s legal name and current physical postal address on one line. The Budget Worker and [private sign-in mail Worker](../deployment/budget-invite-mail/README.md) must use the same `BUDGET_ORIGIN` and `BUDGET_MAIL_ADDRESS`. The hosted manifest configures the Budget service, while the private mail Worker has its own configuration.
+3. Release the Budget Worker with its public `/api/unsubscribe` handler first. Coordinate the private mail Worker and Account gateway in the same window, pausing separate sign-in invitations and login changes until both versions match. The updated private contract requires an independent `unsubscribeToken` for each recipient.
+4. Keep the unsubscribe endpoint available for previously delivered mail. Exclude token URLs from logs, analytics and tracking redirects. Opening a link must show a confirmation page, even without a session. Confirming by POST must stop future optional sends without affecting other recipients.
+5. During an authorized delivery test, use a controlled inbox. Check HTML and plain text, the actual From mailbox and subject, and the postal address. For recurring messages, check the received `List-Unsubscribe` and `List-Unsubscribe-Post` headers and DKIM coverage. Check that mailbox one-click and browser confirmations both work. Verify that subsequent optional deliveries stop across households.
+
+From the repository root, run the synthetic checks below. The Worker test uses the local Cloudflare email simulator, so it needs no real inbox or key.
+
+```sh
+npm test -- tests/budget-notifications.test.ts tests/budget-dispatch.test.ts tests/budget-invite-mail.test.ts tests/hosted-budget-invite.test.ts tests/budget-config.test.ts
+node --test tests/self-host-setup.mjs
+npm --prefix apps/budget test -- tests/weekly-digest.test.ts tests/reminders.test.ts
+node tests/budget-mail-worker.mjs
+# Optional Chrome previews of the simulated synthetic message
+node tests/budget-mail-worker.mjs --preview /tmp/budget-mail-preview
+node apps/budget/tests/notifications.browser.mjs
+```

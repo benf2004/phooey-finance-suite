@@ -26,7 +26,14 @@ import {
   periodCount,
   validateSchedule,
 } from "./engine-calendar";
-import { addAmount, allocations, cents, reports } from "./engine-reports";
+import {
+  addAmount,
+  allocations,
+  cents,
+  reportEntries,
+  reportSource,
+  reports,
+} from "./engine-reports";
 export {
   addDays,
   dateInZone,
@@ -718,13 +725,7 @@ export function calculate(
 ): Result {
   const period = periodAt(data, date);
   const currency = filters.currency || data.settings.currency;
-  const accounts = data.accounts.filter(
-    (a) => !a.excluded && a.currency === currency,
-  );
-  const accountIds = new Set(accounts.map((a) => a.id));
-  const posted = data.transactions.filter(
-    (t) => !t.pending && !t.excluded && accountIds.has(t.accountId),
-  );
+  const { accounts, accountIds, posted } = reportSource(data, currency);
   const cashAccounts = accounts.filter(
     (a) =>
       !a.archived &&
@@ -758,20 +759,14 @@ export function calculate(
     windows,
     planning,
   );
-  const reportEntries = posted.map((row) => {
-    const t = budgetPortion(row);
-    if (t.type !== "expense") return t;
-    const principal = principalOnly(data, t.id);
-    if (!principal) return t;
-    const amount = t.amount + principal;
-    return {
-      ...t,
-      amount,
-      splits: undefined,
-      type: amount === 0 ? ("transfer" as const) : t.type,
-    };
-  });
-  const result = reports(data, date, period, reportEntries, accounts, filters);
+  const result = reports(
+    data,
+    date,
+    period,
+    reportEntries(data, posted),
+    accounts,
+    filters,
+  );
   const dailyRate = historicalRate(
     data,
     posted.map(budgetPortion),

@@ -49,6 +49,12 @@ In **Overview**, select an asset in **Balance breakdown** to update its price or
 
 Under **Settings → Data**, download an empty CSV or Excel template. Enter expenses as negative amounts and income as positive amounts. Leave Account blank to use the import selection, or enter another active account’s name. Review the matched columns, duplicates and errors before importing.
 
+## Reminders and email
+
+Open **Settings → Notifications** to [set up reminders and the weekly digest](../docs/docs/budget/reminders.md). Each household member chooses their own reminder topics. In-app visibility and browser alerts are local. Hosted email preferences follow the signed-in member across devices. Ordinary reminders email a count only. The separate Monday digest includes amounts and category charts.
+
+See [Budget email delivery](../../docs/budget.md#budget-email-delivery) for configuration and local tests.
+
 ## Plan a household budget
 
 Open **Budget → Set up budget** after adding an account or importing transactions. Choose the period and included accounts. Select one or more categories, enter a limit for each and choose **Repeats**. Review the totals and save the limits together. Use **New limit** to add more categories later.

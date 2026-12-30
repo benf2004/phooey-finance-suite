@@ -71,6 +71,7 @@ function AccessList() {
   const refresh = useCallback(() => {
     setError("");
     reload((n) => n + 1);
+    window.dispatchEvent(new Event("budget-household-update"));
   }, []);
   useEffect(() => {
     let live = true;
@@ -670,7 +671,8 @@ function PeriodSettings() {
   );
 }
 import type { ReactNode } from "react";
-import { Personal, NotificationCenter, ClearData } from "./Personal";
+import { Personal, ClearData } from "./Personal";
+import { NotificationCenter } from "./Notifications";
 import { DataTools } from "./DataTools";
 import { contact, source } from "./Access";
 const tabs = [
@@ -703,6 +705,11 @@ export function Settings({
               ? 2
               : 0,
     );
+  useEffect(() => {
+    const show = () => set(4);
+    window.addEventListener("budget-show-reminders", show);
+    return () => window.removeEventListener("budget-show-reminders", show);
+  }, []);
   const portal =
     session.accountUrl || (session.portal || "https://finance.phooey.foo") + "/cloud/account";
   return (
@@ -779,7 +786,7 @@ export function Settings({
           <Household onRemoved={onRemoved} />
         </div>
       )}
-      {active === 4 && <NotificationCenter panel />}
+      {active === 4 && <NotificationCenter />}
       {active === 5 && <DataTools />}
       {active === 6 && (
         <div className="preferences">

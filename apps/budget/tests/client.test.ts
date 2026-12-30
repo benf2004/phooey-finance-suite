@@ -274,3 +274,35 @@ it("opens invitations directly and only allows known app routes", () => {
     signIn: false,
   });
 });
+
+it("keeps email household and week links out of the hosted redirect target", () => {
+  expect(locationState("#plan?household=shared-2")).toMatchObject({
+    next: "plan",
+    page: "plan",
+    household: "shared-2",
+    signIn: true,
+  });
+  expect(locationState("#notifications?household=shared-2")).toMatchObject({
+    next: "notifications",
+    page: "settings",
+    household: "shared-2",
+    signIn: true,
+  });
+  expect(
+    locationState("#reports?household=shared-2&week=2026-12-28"),
+  ).toMatchObject({
+    next: "reports",
+    household: "shared-2",
+    week: "2026-12-28",
+  });
+  for (const hash of [
+    "#reports?household=sample&week=2026-12-29",
+    "#reports?household=sample&week=2026-02-30",
+    "#notifications?household=sample&week=2026-12-28",
+    "#plan?household=sample&week=2026-12-28",
+    "#notifications?household=../another",
+    "#notifications?household=sample&next=evil",
+    "#data?household=sample",
+  ])
+    expect(locationState(hash).next).toBeUndefined();
+});

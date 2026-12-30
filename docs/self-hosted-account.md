@@ -10,7 +10,7 @@ Cloudflare's [deploy button](https://developers.cloudflare.com/workers/platform/
 
 1. Choose an account in the [Cloudflare dashboard](https://dash.cloudflare.com/). Use [Workers Paid](https://developers.cloudflare.com/workers/platform/limits/) and [activate R2](https://developers.cloudflare.com/r2/get-started/). Review Cloudflare and email charges before proceeding.
 2. Choose an active [Cloudflare zone](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) you control. This guide uses `example.com`. Reserve **account**, **finance**, **budget**, **invoicer**, **getfinance**, **getbudget** and **getinvoicer** as subdomains. The last three serve the public product pages. Check that none are already in use. Wrangler attaches them when you publish.
-3. [Verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and create a [sending-only API key](https://resend.com/docs/dashboard/api-keys/introduction) for it. Choose an address such as `signin@example.com` for verification, recovery and invitation emails.
+3. [Verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and create a [sending-only API key](https://resend.com/docs/dashboard/api-keys/introduction) for it. Choose an address such as `signin@example.com` for shared sign-in verification and recovery. Separately, [enable Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/) for a dedicated Budget sender such as `budget@notify.example.com`.
 4. Check that the Worker names `my-phooey-portal`, `my-phooey-identity`, `my-phooey-mail`, `my-phooey-finance`, `my-phooey-invoicer` and `my-phooey-budget` are available. Deploying over an existing name can replace that service.
 
 ## 2. Download Phooey and sign in to Cloudflare
@@ -23,6 +23,10 @@ node scripts/self-host.mjs init
 ```
 
 Open `.private/self-host/site.json` in a text editor. Set `accountId` to the same Cloudflare ID. Set `zone` to your domain without `https://` or a trailing slash. Set `sender` and `resendKey` to your Resend address and key. Keep the entire `.private` folder out of Git and screen sharing.
+
+Set `budgetMailAddress` to the operator’s legal name and current physical postal address on one line, including the country. Check that you can receive mail there and are comfortable disclosing it to recipients. Both Budget senders print this line in every message. This field is required even without weekly emails because this installation supports separate Budget sign-ins, invitations and security notices via Cloudflare Email Sending.
+
+Set `budgetSenderAddress` to your Cloudflare sender mailbox. Remove any legacy `budgetResendKey`. To enable household invitations, reminders and weekly digests, set `budgetHouseholdEmail` to `true`. The private Budget sign-in Worker always gets the restricted email binding. Only shared identity uses `resendKey`. [Budget email delivery](budget.md#budget-email-delivery) explains how unsubscribe links work.
 
 ## 3. Create storage
 
@@ -82,7 +86,7 @@ Confirm only the intended databases. This one-time command checks the empty stor
 node scripts/self-host.mjs services
 ```
 
-This publishes identity, invitation mail, Invoicer, Finance and Budget with their own bindings and secrets. Verify in **Workers & Pages** that these five Workers have no public routes or preview URLs. Each product checks its shard on a one-minute schedule.
+This publishes identity, Invoicer, Finance, Budget and invitation mail with their own bindings and secrets. Verify in **Workers & Pages** that these five Workers have no public routes or preview URLs. Each product checks its shard on a one-minute schedule.
 
 ## 6. Publish the gateway
 
@@ -127,5 +131,7 @@ This guide covers the web suite. Native apps need their own builds, registered i
 Keep encrypted backups of all five databases, the identity KV namespace, private files, `site.json`, `installation.json` and the working revision. Keep a record of pending jobs. Restore and test on isolated resources with schedules, queue delivery and outbound integrations disabled. Recover an individual workspace from an isolated copy. Restoring a whole shard rolls back everyone on it.
 
 For an update with unchanged schemas, keep the same domain, account, IDs, capacity and keys. Update `source`, reinstall dependencies and repeat `check`, `services` and `publish` from the same release. Avoid switching builds between these commands. Skip `init`, `storage` and `admin`. Recheck sign-in, membership, totals and invoices.
+
+For the Budget email update, add `budgetMailAddress` before `check`, apply CONTROL migration `0038_budget_email_recipients.sql` before upgrading the Workers and follow the [mail rollout checks](budget.md#unsubscribe-and-release-checks). Preserve the recipient table when restoring data.
 
 If schemas changed, plan the [coordinated upgrade](sharded-storage.md#coordinated-maintenance-window) before deploying. The fresh installer does not upgrade existing namespaces or import one-key data. A code rollback cannot undo database changes.
