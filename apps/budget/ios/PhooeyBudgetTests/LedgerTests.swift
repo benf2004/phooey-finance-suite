@@ -155,6 +155,29 @@ final class LedgerTests: XCTestCase {
         XCTAssertTrue(groups([]).isEmpty)
     }
 
+    func testUncategorizedExpensesRespectRegisterScope() {
+        let filter = RegisterFilter(account: "checking", category: "uncategorized", start: "2026-08-01")
+        var row: JSON = [
+            "type": "expense", "accountId": "checking", "date": "2026-08-01", "amount": -450, "pending": true
+        ]
+        XCTAssertTrue(filter.accepts(row))
+        XCTAssertEqual(filter.amount(row), -450)
+        row["categoryId"] = ""
+        XCTAssertTrue(filter.accepts(row))
+        for (key, value) in [
+            "categoryId": "food", "accountId": "savings", "date": "2026-07-31",
+            "splits": [["categoryId": "food", "amount": -450]]
+        ] as [String: JSON] {
+            var changed = row
+            changed[key] = value
+            XCTAssertFalse(filter.accepts(changed))
+        }
+        for type in ["income", "transfer", "refund"] {
+            row["type"] = .string(type)
+            XCTAssertFalse(filter.accepts(row))
+        }
+    }
+
     func testRegisterNetIncludesOnlyVisibleSplitAmounts() {
         let records: [JSON] = [
             [

@@ -141,6 +141,7 @@ struct TransactionRow: View {
     private var category: String {
         if entry.ledgerType == "transfer" { return "Transfer" }
         if !entry["splits"].array.isEmpty { return "Split" }
+        if entry.isUncategorizedExpense { return "Uncategorized" }
         return store.category(entry["categoryId"].string)["name"].string
     }
     private var title: String {
@@ -413,6 +414,12 @@ struct TransactionDetail: View {
     }
 }
 
+private extension JSON {
+    var isUncategorizedExpense: Bool {
+        self["type"].string == "expense" && self["categoryId"].string.isEmpty && self["splits"].array.isEmpty
+    }
+}
+
 struct RegisterFilter: Equatable {
     var account = "", category = "", status = "", currency = "", type = "", start = "", end = ""
     var hasFilters: Bool { self != RegisterFilter() }
@@ -440,8 +447,7 @@ struct RegisterFilter: Equatable {
     func amount(_ row: JSON) -> Int? {
         if category.isEmpty { return row["amount"].int }
         if category == "uncategorized" {
-            return row["categoryId"].isNull && row["splits"].array.isEmpty && row["type"].string == "expense"
-                ? row["amount"].int : nil
+            return row.isUncategorizedExpense ? row["amount"].int : nil
         }
         if row["splits"].array.isEmpty { return row["categoryId"].string == category ? row["amount"].int : nil }
         let selected = row["splits"].array.filter { $0["categoryId"].string == category }
@@ -558,6 +564,9 @@ struct TransactionRegister: View {
     private var activeFilters: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
+                if !filter.category.isEmpty {
+                    removeFilter(store.planCategoryLabel(filter.category), $filter.category)
+                }
                 if !filter.start.isEmpty || !filter.end.isEmpty {
                     Button {
                         filter.start = ""
@@ -571,9 +580,6 @@ struct TransactionRegister: View {
                 }
                 if !filter.account.isEmpty {
                     removeFilter(store.account(filter.account)["name"].string, $filter.account)
-                }
-                if !filter.category.isEmpty {
-                    removeFilter(store.planCategoryLabel(filter.category), $filter.category)
                 }
                 if !filter.status.isEmpty { removeFilter(filter.status, $filter.status) }
                 if !filter.type.isEmpty { removeFilter(filter.type.capitalized, $filter.type) }
@@ -639,14 +645,28 @@ struct TransactionRegister: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected.contains(row.id) ? .isSelected : [])
             } else {
-                NavigationLink {
-                    TransactionDetail(entry: row)
-                } label: {
-                    transaction
+                let editable = canCategorize(row, refunded: linked)
+                HStack(spacing: 4) {
+                    NavigationLink {
+                        TransactionDetail(entry: row)
+                    } label: {
+                        transaction
+                    }
+                    .accessibilityIdentifier("transactions.row." + row.id)
+                    if editable {
+                        Button { categorize = row } label: {
+                            Image(systemName: row.isUncategorizedExpense ? "tag.fill" : "tag")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Change category for \(row["payee"].string)")
+                        .accessibilityValue(store.planCategoryLabel(row["categoryId"].string))
+                        .accessibilityIdentifier("transactions.category." + row.id)
+                    }
                 }
-                .accessibilityIdentifier("transactions.row." + row.id)
                 .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                    if canCategorize(row, refunded: linked) {
+                    if editable {
                         Button("Category", systemImage: "tag.fill") { categorize = row }.tint(Color.accentColor)
                     }
                 }
@@ -668,9 +688,15 @@ struct TransactionRegister: View {
 
     private var noTransactions: some View {
         ContentUnavailableView {
-            Label(filtered ? "No Results" : "No Transactions", systemImage: filtered ? "magnifyingglass" : "receipt")
+            if filter.category == "uncategorized" {
+                Label("No Uncategorized Expenses", systemImage: "checkmark.circle")
+            } else {
+                Label(filtered ? "No Results" : "No Transactions", systemImage: filtered ? "magnifyingglass" : "receipt")
+            }
         } description: {
-            if filtered { Text("Try another search or clear your filters.") }
+            if filtered && filter.category != "uncategorized" {
+                Text("Try another search or clear your filters.")
+            }
         } actions: {
             if filtered {
                 if !search.isEmpty {
@@ -705,6 +731,23 @@ struct TransactionRegister: View {
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+            }
+            if filter.category.isEmpty && !selecting {
+                let count = list.count(where: { $0.isUncategorizedExpense })
+                if count > 0 {
+                    Button {
+                        filter.category = "uncategorized"
+                    } label: {
+                        HStack {
+                            Label("Uncategorized", systemImage: "tag")
+                            Spacer()
+                            Text(count, format: .number).monospacedDigit()
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("transactions.uncategorized")
+                    .listRowBackground(Color.budgetCard)
+                }
             }
             if filter.hasFilters { activeFilters }
             if list.isEmpty {

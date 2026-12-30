@@ -462,6 +462,23 @@ extension FlowTests {
         return app
     }
 
+    func testQuickCategory() {
+        let app = openFilterFixture()
+        tap(app.buttons["home.recent"])
+        tap(app.buttons["transactions.uncategorized"])
+        XCTAssertFalse(app.buttons["transactions.row.bakery"].exists)
+        tap(app.buttons["transactions.category.pending"])
+        tap(app.buttons["Dining out"])
+        tap(app.buttons["Save"])
+        XCTAssertTrue(app.buttons["transactions.row.pending"].firstMatch.waitForNonExistence(timeout: 6))
+        tap(app.buttons["Remove Uncategorized filter"])
+        let category = app.buttons["transactions.category.pending"].firstMatch
+        XCTAssertTrue(category.waitForExistence(timeout: 6))
+        XCTAssertEqual(category.value as? String, "Dining out")
+        tap(app.buttons["transactions.row.pending"])
+        XCTAssertTrue(app.navigationBars["Transaction"].waitForExistence(timeout: 6))
+    }
+
     func testBudgetPeriodAndCurrency() {
         let app = openFilterFixture()
         tap(app.buttons["home.recent"])
