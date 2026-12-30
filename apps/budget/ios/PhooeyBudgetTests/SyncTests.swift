@@ -110,6 +110,34 @@ final class SyncTests: XCTestCase {
         XCTAssertNil(push.household(for: link, in: app))
     }
 
+    @MainActor func testPushDefersHouseholdNavigationUntilTheEditorCloses() async throws {
+        let service = try HouseholdService()
+        defer { service.close() }
+        service.vault.key?.device = BudgetDevice(id: "fixture", signingKey: Data())
+        let app = await service.open()
+        let push = BudgetPush()
+        let route = UUID().uuidString
+        let link = try XCTUnwrap(PushLink(["route": route, "topic": "budget"]))
+        push.remember(["route": .string(route)], scope: "u.two")
+        defer { push.remember(.null, scope: "u.two") }
+        push.link = link
+        var checks = 0
+        let destination = await push.pendingLink(in: app) {
+            checks += 1
+            return checks == 1
+        }
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(destination?.1, "two")
+        XCTAssertEqual(push.link, link)
+        await app.refresh("two")
+        XCTAssertEqual(app.household.id, "two")
+        let ready = await push.pendingLink(in: app) { false }
+        XCTAssertEqual(ready?.0, link)
+        push.link = nil
+        let empty = await push.pendingLink(in: app) { false }
+        XCTAssertNil(empty)
+    }
+
     @MainActor func testAccountDeletionClearsOnlyTheConfirmedHostedSession() async throws {
         let service = try HouseholdService()
         defer { service.close() }

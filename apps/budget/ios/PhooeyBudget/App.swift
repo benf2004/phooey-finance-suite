@@ -198,14 +198,20 @@ private struct MainTabs: View {
         .onChange(of: store.pendingRestore, initial: true) {
             if store.pendingRestore { sheet = .plan }
         }
-        .onChange(of: BudgetPush.shared.link, initial: true) {
+        .task(id: BudgetPush.shared.link) {
             let push = BudgetPush.shared
-            guard let link = push.link, let home = push.household(for: link, in: store),
-                sheet == nil, !UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            guard let (link, home) = await push.pendingLink(in: store, blocked: {
+                sheet != nil || UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                     .contains(where: { $0.keyWindow?.rootViewController?.presentedViewController != nil })
-            else { return }
+            }) else { return }
             if home != store.household.id {
-                Task { await store.refresh(home) }
+                // Changing scope replaces MainTabs. Let the new instance consume
+                // this link without cancelling the in-flight household load.
+                Task {
+                    guard push.link == link, push.household(for: link, in: store) == home else { return }
+                    await store.refresh(home)
+                    if push.link == link && store.household.id != home { push.link = nil }
+                }
                 return
             }
             push.link = nil

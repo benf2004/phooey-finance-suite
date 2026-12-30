@@ -81,6 +81,22 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         return store.session["households"].array.first { routes[user + "." + $0.id] == link.route }?.id
     }
 
+    // A foreground refresh often starts before the notification delegate runs.
+    // Keep the tap pending while that refresh or an editor owns the screen.
+    func pendingLink(in store: BudgetStore, blocked: () -> Bool) async -> (PushLink, String)? {
+        guard let current = link else { return nil }
+        while store.busy || blocked() {
+            guard link == current, !Task.isCancelled else { return nil }
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return nil }
+        }
+        guard !Task.isCancelled, link == current else { return nil }
+        guard let home = household(for: current, in: store) else {
+            link = nil
+            return nil
+        }
+        return (current, home)
+    }
+
     func clear() {
         token = nil
         store = nil
