@@ -88,7 +88,8 @@
   }
 }
 
-.settings-layout {
+.settings-layout,
+.notification-settings {
   container-type: inline-size;
 }
 .settings-layout .tools-tabs button {
@@ -164,6 +165,12 @@
 .notification-settings .reminder-table {
   margin: 10px 0;
 }
+.reminder-table th svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
 .notification-settings .reminder-table :is(th, td):first-child {
   text-align: left;
   width: 56%;
@@ -183,7 +190,8 @@
   .digest-choice > span {
     grid-column: 1 / -1;
   }
-  .digest-choice svg {
+  .digest-choice svg,
+  .reminder-table th svg {
     display: none;
   }
 }

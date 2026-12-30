@@ -30,6 +30,7 @@ export type Page =
   | "household"
   | "connections"
   | "hub"
+  | "notifications"
   | "settings";
 export type Workspace = {
   data: Data;

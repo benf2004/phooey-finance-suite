@@ -1,6 +1,6 @@
 # Reminders and weekly emails
 
-Open **Settings → Notifications** on the web or **Household Settings → Reminders** on iPhone or iPad. If you belong to several households, choose the household first. Each member chooses their own alerts.
+Open **Reminders** in the web sidebar or tap the bell on mobile web or **Household Settings → Reminders** on iPhone or iPad. If you belong to several households, choose the household first. Each member chooses their own alerts.
 
 ## Get a weekly digest
 
@@ -53,6 +53,6 @@ These two topics are push only. Previews hide amounts, merchants and household n
 
 ## Stop Budget emails
 
-To stop one kind of email for one household, turn off that switch in Notifications. To stop **all optional Budget email** to an address, open the unsubscribe link in any Budget email and confirm once. You don’t need to sign in or enter your address.
+To stop one kind of email for one household, turn off that switch in Reminders. To stop **all optional Budget email** to an address, open the unsubscribe link in any Budget email and confirm once. You don’t need to sign in or enter your address.
 
 This stops reminders, weekly digests, household invitations and invitations to set up a separate Budget sign-in across all households. You’ll still receive necessary verification and security messages. Your membership, in-app reminders and browser alerts stay the same. To receive a reminder or digest again, turn it back on in that household. Your other email choices stay off.

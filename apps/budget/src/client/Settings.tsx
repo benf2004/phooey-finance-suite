@@ -5,7 +5,6 @@ import { WalkthroughSettings } from "../../../../packages/shared/Walkthrough";
 import { CalendarDialog, PeriodAccounts } from "./PeriodAccounts";
 import { useCallback, useEffect, useState } from "react";
 import {
-  Bell,
   CalendarDays,
   Check,
   CircleUserRound,
@@ -676,7 +675,6 @@ function PeriodSettings() {
 }
 import type { ReactNode } from "react";
 import { Personal, ClearData } from "./Personal";
-import { NotificationCenter } from "./Notifications";
 import { DataTools } from "./DataTools";
 import { contact, source } from "./Access";
 const tabs = [
@@ -684,7 +682,6 @@ const tabs = [
   ["Preferences", SlidersHorizontal, "#8851dd"],
   ["Budget", Wallet, "#089867"],
   ["Household & sharing", UsersRound, "#c93486", "Sharing"],
-  ["Notifications", Bell, "#cd7400"],
   ["Data", Database, "#6359db"],
   ["Danger zone", TriangleAlert, "var(--red)"],
 ] as const;
@@ -702,19 +699,13 @@ export function Settings({
     const tools = householdTools(location.hash);
     if (tools) {
       if (tools.household !== household.id) return 0;
-      return tools.section === "danger" ? 6 : 5;
+      return tools.section === "danger" ? 5 : 4;
     }
     if (sharing) return 3;
-    if (location.hash.includes("notifications")) return 4;
-    if (location.hash.endsWith("data")) return 5;
+    if (location.hash.endsWith("data")) return 4;
     if (location.hash.endsWith("periods")) return 2;
     return 0;
   });
-  useEffect(() => {
-    const show = () => set(4);
-    window.addEventListener("budget-show-reminders", show);
-    return () => window.removeEventListener("budget-show-reminders", show);
-  }, []);
   const portal =
     session.accountUrl || (session.portal || "https://finance.phooey.foo") + "/cloud/account";
   return (
@@ -794,9 +785,8 @@ export function Settings({
           <Household onRemoved={onRemoved} />
         </div>
       )}
-      {active === 4 && <NotificationCenter />}
-      {active === 5 && <DataTools />}
-      {active === 6 && (
+      {active === 4 && <DataTools />}
+      {active === 5 && (
         <div className="preferences">
           {owner ? (
             <>

@@ -82,6 +82,7 @@ body {
   border-radius: 10px;
 }
 .user > :is(a, button):hover,
+.shell > aside > .reminder-shortcut[aria-current="page"],
 .user [aria-current="page"] {
   background: var(--tint);
   color: var(--blue);

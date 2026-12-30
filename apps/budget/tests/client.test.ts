@@ -288,7 +288,7 @@ it("keeps email household and week links out of the hosted redirect target", () 
   });
   expect(locationState("#notifications?household=shared-2")).toMatchObject({
     next: "notifications",
-    page: "settings",
+    page: "notifications",
     household: "shared-2",
     signIn: true,
   });
