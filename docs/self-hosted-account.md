@@ -10,7 +10,7 @@ Cloudflare's [deploy button](https://developers.cloudflare.com/workers/platform/
 
 1. Choose an account in the [Cloudflare dashboard](https://dash.cloudflare.com/). Use [Workers Paid](https://developers.cloudflare.com/workers/platform/limits/) and [activate R2](https://developers.cloudflare.com/r2/get-started/). Review Cloudflare and email charges before proceeding.
 2. Choose an active [Cloudflare zone](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) you control. This guide uses `example.com`. Reserve **account**, **finance**, **budget**, **invoicer**, **getfinance**, **getbudget** and **getinvoicer** as subdomains. The last three serve the public product pages. Check that none are already in use. Wrangler attaches them when you publish.
-3. [Verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and create a [sending-only API key](https://resend.com/docs/dashboard/api-keys/introduction) for it. Choose an address such as `signin@example.com` for shared sign-in verification and recovery. Separately, [enable Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/) for a dedicated Budget sender such as `budget@notify.example.com`.
+3. [Enable Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/) and verify your domain. Choose a sender such as `hello@notify.example.com` for account and Budget email.
 4. Check that the Worker names `my-phooey-portal`, `my-phooey-identity`, `my-phooey-mail`, `my-phooey-finance`, `my-phooey-invoicer` and `my-phooey-budget` are available. Deploying over an existing name can replace that service.
 
 ## 2. Download Phooey and sign in to Cloudflare
@@ -22,11 +22,11 @@ export CLOUDFLARE_ACCOUNT_ID="YOUR_ACCOUNT_ID"
 node scripts/self-host.mjs init
 ```
 
-Open `.private/self-host/site.json` in a text editor. Set `accountId` to the same Cloudflare ID. Set `zone` to your domain without `https://` or a trailing slash. Set `sender` and `resendKey` to your Resend address and key. Keep the entire `.private` folder out of Git and screen sharing.
+Open `.private/self-host/site.json` in a text editor. Set `accountId` to the same Cloudflare ID. Set `zone` to your domain without `https://` or a trailing slash. Set `sender` to your verified Cloudflare address. Remove obsolete `resendKey` and `budgetResendKey` entries. Keep the entire `.private` folder out of Git and screen sharing.
 
 Set `budgetMailAddress` to the operator’s legal name and current physical postal address on one line, including the country. Check that you can receive mail there and are comfortable disclosing it to recipients. Both Budget senders print this line in every message. This field is required even without weekly emails because this installation supports separate Budget sign-ins, invitations and security notices via Cloudflare Email Sending.
 
-Set `budgetSenderAddress` to your Cloudflare sender mailbox. Remove any legacy `budgetResendKey`. To enable household invitations, reminders and weekly digests, set `budgetHouseholdEmail` to `true`. The private Budget sign-in Worker always gets the restricted email binding. Only shared identity uses `resendKey`. [Budget email delivery](budget.md#budget-email-delivery) explains how unsubscribe links work.
+Optionally set `budgetSenderAddress` to a separate verified mailbox. To enable household invitations, reminders and weekly digests, set `budgetHouseholdEmail` to `true`. Shared identity and the private Budget sign-in Worker always get sender-restricted email bindings. [Budget email delivery](budget.md#budget-email-delivery) explains how unsubscribe links work.
 
 ## 3. Create storage
 

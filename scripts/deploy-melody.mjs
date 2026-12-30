@@ -1,3 +1,4 @@
+import { phooeySender, senderBinding } from "../packages/shared/phooey-mail.ts";
 // Install the pinned upstream server as a private Worker for Finance.
 import { appleClientSecret } from "./apple-client.mts";
 import { execFileSync } from "node:child_process";
@@ -21,7 +22,7 @@ const run = (cmd, args, cwd, capture = false) => execFileSync(cmd, args, {
 const wr = (args, cfg, capture) => run(join(root, "node_modules/.bin/wrangler"), [...args, "--config", cfg], root, capture);
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 
-export function install(directory = dir) {
+export function prepareIdentity(directory = dir) {
   const source = join(directory, "melody-source");
   const server = join(source, "server");
   const git = (args, capture) => run("git", args, source, capture);
@@ -33,7 +34,7 @@ export function install(directory = dir) {
   const patches = [
     "verified-profile.patch", "finance-auth.patch", "finance-signup.patch",
     "finance-email.patch", "finance-reset.patch", "finance-account.patch",
-    "finance-link.patch", "finance-ux.patch", "finance-apple.patch",
+    "finance-link.patch", "finance-ux.patch", "finance-apple.patch", "cloudflare-mail.patch",
   ];
   // This is a generated upstream checkout. Restore only overlay targets before
   // applying in order so edits to an earlier patch remain repeatable.
@@ -50,6 +51,8 @@ export function install(directory = dir) {
   copyFileSync(join(overlay, "FinanceSignupView.tsx"), join(server, "src/pages/views/SignUp.tsx"));
   copyFileSync(join(overlay, "FinanceSignupView.test.tsx"), join(server, "src/pages/views/SignUp.test.tsx"));
   copyFileSync(join(overlay, "FinanceSignup.ts"), join(server, "src/FinanceSignup.ts"));
+  copyFileSync(join(root, "packages/shared/phooey-mail.ts"), join(server, "src/phooey-mail.ts"));
+  copyFileSync(join(overlay, "IdentityMail.ts"), join(server, "src/IdentityMail.ts"));
   // Bundle the portal's theme with Melody, including in standalone installations.
   writeFileSync(join(server, "src/pages/finance.css"), [
     readFileSync(join(root, "apps/finance/public/business/assets/account-theme.css"), "utf8"),
@@ -59,8 +62,8 @@ export function install(directory = dir) {
   // The 4x PNG pairs phooey.svg with the sign-in header’s DM Sans lettering.
   writeFileSync(join(server, "src/templates/financeWordmark.json"), JSON.stringify({
     filename: "phooey-finance.png",
-    content_type: "image/png",
-    content_id: "phooey-finance-wordmark",
+    type: "image/png",
+    contentId: "phooey-finance-wordmark",
     content: readFileSync(join(overlay, "wordmark.png"), "base64"),
   }));
   copyFileSync(join(overlay, "FinanceCodeEmail.tsx"), join(server, "src/templates/EmailMfa.tsx"));
@@ -70,6 +73,10 @@ export function install(directory = dir) {
   copyFileSync(join(overlay, "FinanceAccount.ts"), join(server, "src/FinanceAccount.ts"));
   copyFileSync(join(overlay, "FinanceAccount.test.ts"), join(server, "src/__tests__/FinanceAccount.test.ts"));
   copyFileSync(join(overlay, "client.sql"), join(server, "src/__tests__/client.sql"));
+  return server;
+}
+export function install(directory = dir) {
+  const server = prepareIdentity(directory);
   run("npm", ["ci", "--no-audit", "--no-fund"], server);
   run("npm", ["run", "build"], server);
 }
@@ -81,6 +88,8 @@ export function identityConfig({ server, name, issuer, app, providers, kv, db })
   const toml = createRequire(join(server, "package.json"))("toml");
   const cfg = toml.parse(readFileSync(join(server, "wrangler.toml"), "utf8"));
   Object.assign(cfg, { name, main: "src/FinanceWorker.ts", workers_dev: false, preview_urls: false, routes: [] });
+  const sender = providers.sender;
+  cfg.send_email = senderBinding("PHOOEY_EMAIL", sender);
   Object.assign(cfg.vars, {
     ENVIRONMENT: "prod", AUTH_SERVER_URL: issuer, ACCOUNT_AUTH_ORIGIN: app === issuer ? "" : app, SERVER_SESSION_EXPIRES_IN: 0,
     GOOGLE_AUTH_CLIENT_ID: providers.googleLoginClient, APPLE_AUTH_CLIENT_ID: providers.appleLoginClient,
@@ -91,7 +100,7 @@ export function identityConfig({ server, name, issuer, app, providers, kv, db })
     BLOCKED_POLICIES: [...cfg.vars.BLOCKED_POLICIES, "change_email", "change_password"],
     ALLOW_PASSKEY_ENROLLMENT: false, OTP_MFA_IS_REQUIRED: false, EMAIL_MFA_IS_REQUIRED: false, SMS_MFA_IS_REQUIRED: false,
     AUTHORIZATION_CODE_EXPIRES_IN: 600, ENABLE_MFA_REMEMBER_DEVICE: false,
-    EMAIL_PROVIDER_NAME: "resend", RESEND_SENDER_ADDRESS: providers.RESEND_SENDER_ADDRESS,
+    EMAIL_PROVIDER_NAME: "cloudflare", EMAIL_SENDER_NAME: phooeySender.name, PHOOEY_SENDER_ADDRESS: sender,
     ENABLE_EMAIL_VERIFICATION: true, ENABLE_USER_APP_CONSENT: false, ENFORCE_ONE_MFA_ENROLLMENT: [],
     COMPANY_LOGO_URL: issuer + "/business/assets/phooey.svg",
     TERMS_LINK: "https://legal.phooey.foo/terms/",
@@ -116,7 +125,7 @@ function deploy() {
   const app = resources.accountOrigin || resources.appOrigin || legacyApp;
   if (app !== legacyApp && app !== "https://account.phooey.foo") throw Error("Use the approved Phooey identity origin.");
   if (app !== legacyApp && process.env.PHOOEY_ACCOUNT_CUTOVER !== "confirmed") throw Error("Account-origin identity cutover needs explicit approval and verified provider callbacks.");
-  for (const field of ["googleLoginClient", "appleLoginClient", "APPLE_LOGIN_SECRET", "RESEND_SENDER_ADDRESS", "RESEND_API_KEY"])
+  for (const field of ["googleLoginClient", "appleLoginClient", "APPLE_LOGIN_SECRET"])
     if (!providers[field]?.trim()) throw Error("Set " + field + " in .private/launch/providers.json.");
   const appleId = providers.appleLoginClient.trim();
   const appleSecret = appleClientSecret(appleId, providers.APPLE_LOGIN_SECRET);
@@ -140,7 +149,7 @@ function deploy() {
   if (!db?.uuid || !kv?.id) throw Error("Could not resolve the Melody D1 database and KV namespace.");
 
   const cfg = identityConfig({
-    server, name, issuer: legacyApp, app, providers: { ...providers, appleLoginClient: appleId }, kv, db,
+    server, name, issuer: legacyApp, app, providers: { ...providers, appleLoginClient: appleId, sender: phooeySender.email }, kv, db,
   });
   writeFileSync(config, JSON.stringify(cfg, null, 2), { mode: 0o600 });
   wr(["d1", "migrations", "apply", "DB", "--remote"], config);
@@ -173,7 +182,7 @@ function deploy() {
       wr(["kv", "bulk", "put", keyFile, "--binding", "KV", "--remote"], config);
     }
     const secrets = join(temp, "provider.json");
-    writeFileSync(secrets, JSON.stringify({ APPLE_AUTH_CLIENT_SECRET: appleSecret, RESEND_API_KEY: providers.RESEND_API_KEY }), { mode: 0o600 });
+    writeFileSync(secrets, JSON.stringify({ APPLE_AUTH_CLIENT_SECRET: appleSecret }), { mode: 0o600 });
     wr(["deploy", "--minify", "--message", "Phooey identity " + run("git", ["rev-parse", "HEAD"], root, true).trim(), "--secrets-file", secrets], config);
   } finally {
     rmSync(temp, { recursive: true, force: true });

@@ -127,8 +127,6 @@ async function main() {
     googleLoginClient: m.googleLoginClient || "",
     appleLoginClient: m.appleLoginClient || "",
     APPLE_LOGIN_SECRET: "",
-    RESEND_API_KEY: "",
-    RESEND_SENDER_ADDRESS: "",
     stripePrice: m.stripePrice || "",
     stripeFinancePrice: m.stripeFinancePrice || "",
     ...(m.budgetOrigin ? { stripeBudgetPrice: m.stripeBudgetPrice || "" } : {}),
