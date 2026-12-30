@@ -17,10 +17,10 @@ export function businessHeaders() {
 export function setCsrf(value: string) {
   csrfToken = value;
 }
-export async function api<T>(
+async function request(
   path: string,
   options: RequestInit = {},
-): Promise<T> {
+): Promise<Response> {
   const headers = new Headers(options.headers);
   headers.set("X-Business-Id", businessId);
   if (options.body && typeof options.body === "string")
@@ -52,7 +52,19 @@ export async function api<T>(
       details || data.error?.message || `Request failed (${response.status})`,
     );
   }
-  return response.json();
+  return response;
+}
+export async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  return (await request(path, options)).json();
+}
+export async function receiptPdf(id: string, signal: AbortSignal) {
+  const response = await request(
+    `/invoices/${encodeURIComponent(id)}/receipt`,
+    { signal },
+  );
+  if (!response.headers.get("Content-Type")?.startsWith("application/pdf"))
+    throw new Error("The receipt PDF could not be loaded.");
+  return new Uint8Array(await response.arrayBuffer());
 }
 export const body = (value: unknown) => JSON.stringify(value);
 export async function allPages<T>(path: string): Promise<T[]> {

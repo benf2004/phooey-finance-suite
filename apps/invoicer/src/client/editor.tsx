@@ -4,6 +4,7 @@ import { useDraftWalkthrough } from "./InvoicerWalkthrough";
 import { PresetPicker, InvoicePicker } from "./pickers";
 import { downloadBytes } from "./local-files";
 import { InvoiceStatus } from "./invoice-status";
+import { ReceiptPreview } from "./receipt";
 import {
   DraftWriter,
   activeDraft,
@@ -36,13 +37,16 @@ import {
   Clock3,
   LoaderCircle,
   FileText,
+  ReceiptText,
   SlidersHorizontal,
   ArrowUpRight,
 } from "lucide-react";
 import { api, allPages, body, businessHeaders, assetPath } from "./api";
 import { LogoField, Field, Modal, Empty } from "./components";
 import {
+  canCreateReceipt,
   documentSchema,
+  fromMinor,
   money,
   newDocument,
   type Customer,
@@ -107,6 +111,7 @@ export function Editor({
   const [pdfBytes, setPdfBytes] = useState<Uint8Array>();
   const [pdfError, setPdfError] = useState("");
   const [payment, setPayment] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [paidValue, setPaidValue] = useState("");
   const [confirmIssue, setConfirmIssue] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
@@ -519,6 +524,16 @@ export function Editor({
             <Download size={16} />
             <span className="download-text">Download</span>
           </button>
+          {saved && canCreateReceipt(saved) && (
+            <button
+              className="button primary"
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => setReceiptOpen(true)}
+            >
+              <ReceiptText size={16} /> Create receipt
+            </button>
+          )}
           {editable && (
             <button
               className="button primary"
@@ -883,11 +898,16 @@ export function Editor({
           </div>
         </Modal>
       )}
-      {payment && (
+      {receiptOpen && saved && (
+        <ReceiptPreview invoice={saved} onClose={() => setReceiptOpen(false)} />
+      )}
+      {payment && saved && (
         <Modal title="Record a payment" onClose={() => setPayment(false)}>
           <p className="muted">
             Enter the total received so far. The invoice total is{" "}
-            {format(saved!.totals.total)}.
+            {format(saved.totals.total)}.
+            {saved.totals.total > 0 &&
+              " You can create a receipt after full payment."}
           </p>
           <form
             onSubmit={(e) => {
@@ -897,14 +917,27 @@ export function Editor({
               });
             }}
           >
-            <Field label={`Amount paid (${doc.currency})`}>
-              <input
-                autoFocus
-                inputMode="decimal"
-                value={paidValue}
-                onChange={(e) => setPaidValue(e.target.value)}
-              />
-            </Field>
+            <div className="payment-amount">
+              <Field label={`Amount paid (${doc.currency})`}>
+                <input
+                  autoFocus
+                  inputMode="decimal"
+                  value={paidValue}
+                  onChange={(e) => setPaidValue(e.target.value)}
+                />
+              </Field>
+              {saved.totals.total > 0 && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() =>
+                    setPaidValue(fromMinor(saved.totals.total, doc.currency))
+                  }
+                >
+                  Use full amount
+                </button>
+              )}
+            </div>
             <div className="modal-actions">
               <button
                 type="button"

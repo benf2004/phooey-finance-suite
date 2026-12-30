@@ -132,6 +132,10 @@ export function newDocument(settings: Settings = defaultSettings): InvoiceDocume
 }
 export type InvoiceState = 'draft' | 'issued' | 'paid' | 'void';
 export interface Invoice { id: string; status: InvoiceState; number: string; document: InvoiceDocument; totals: Totals; revision: number; archivedAt: string | null; createdAt: string; updatedAt: string; shared: boolean; overdue: boolean }
+// Zero-value invoices also have a paid status, but no payment to acknowledge.
+export function canCreateReceipt(invoice: Invoice) {
+  return invoice.status === 'paid' && invoice.totals.amountPaid > 0;
+}
 export interface Customer { id: string; party: Party; revision: number }
 export interface Preset { id: string; name: string; branding: Branding; revision: number }
 export interface SettingsRecord { settings: Settings; revision: number }

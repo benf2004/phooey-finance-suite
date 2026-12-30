@@ -401,27 +401,39 @@
   color: var(--ink);
   padding-bottom: 19px;
 }
-.invoice-link {
+.row-documents {
   position: absolute;
   left: 58px;
   bottom: 8px;
-  display: inline-flex;
-  gap: 3px;
+  display: flex;
+  gap: 9px;
   align-items: center;
-  color: var(--muted);
   font-size: 12px;
-  padding: 5px 3px 5px 0;
   line-height: 1.1;
   max-width: calc(31% - 72px);
-  min-height: 24px;
   white-space: nowrap;
 }
-.invoice-link span {
+.invoice-link {
+  padding: 5px 3px 5px 0;
+  min-height: 24px;
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .invoice-link:hover {
   color: var(--accent);
+}
+.row-receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  color: var(--accent);
+  font-weight: 650;
+}
+.row-receipt:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .row-total {
   text-align: right;
@@ -569,6 +581,9 @@
 .invoice-preview > .button {
   margin-top: 4px;
 }
+.invoice-preview > .button + .button {
+  margin-top: 10px;
+}
 @container (max-width:790px) {
   .rows-label,
   .invoice-row {
@@ -579,7 +594,7 @@
   .row-date {
     display: none;
   }
-  .invoice-link {
+  .row-documents {
     max-width: calc(35% - 78px);
   }
 }
@@ -595,7 +610,7 @@
   .row-due {
     display: none;
   }
-  .invoice-link {
+  .row-documents {
     left: 56px;
     max-width: calc(45% - 78px);
   }
@@ -634,10 +649,14 @@
   .row-chevron {
     display: none;
   }
-  .invoice-link {
+  .row-documents {
     left: 51px;
     bottom: 9px;
-    max-width: calc(58% - 71px);
+    /* The second line shares space only with the status, below the total. */
+    max-width: calc(100% - 155px);
+  }
+  .invoice-link,
+  .row-receipt {
     min-height: 26px;
   }
   .page-totals {
@@ -665,9 +684,9 @@
   .pf-avatar {
     display: none;
   }
-  .invoice-link {
+  .row-documents {
     left: 12px;
-    max-width: calc(58% - 28px);
+    max-width: calc(100% - 116px);
   }
 }
 .invoice-login {

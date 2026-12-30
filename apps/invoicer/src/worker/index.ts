@@ -3,7 +3,7 @@ import { walkthrough } from '@shared/walkthrough-server';
 import { Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { AppError, brandingSchema, decimal, partySchema, settingsSchema, toMinor, type InvoiceDocument } from '../shared/model';
+import { AppError, brandingSchema, canCreateReceipt, decimal, partySchema, settingsSchema, toMinor, type InvoiceDocument } from '../shared/model';
 import { renderPdf } from '../shared/pdf';
 import { authenticate, keyMatches, requireKey, type AppEnv, type Env } from './auth';
 import { jsonBody, readBody, sameOrigin, sha, token } from './http';
@@ -242,7 +242,7 @@ app.put('/api/v1/invoices/:id', async c => c.json(await updateDraft(c.env.DB, c.
 app.get('/api/v1/invoices/:id/pdf', async c => { const invoice = await getInvoice(c.env.DB, c.req.param('id'), c.get('businessId')); return pdfResponse(c.env, invoice.document, invoice.status); });
 app.get('/api/v1/invoices/:id/receipt', async c => {
   const invoice = await getInvoice(c.env.DB, c.req.param('id'), c.get('businessId'));
-  if (invoice.status !== 'paid' || !invoice.totals.amountPaid) {
+  if (!canCreateReceipt(invoice)) {
     throw new AppError(409, 'payment_required', 'Receipts require a payment that covers the full invoice');
   }
   return pdfResponse(c.env, invoice.document, invoice.status, 'receipt');

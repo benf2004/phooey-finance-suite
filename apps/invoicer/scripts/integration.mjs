@@ -67,6 +67,13 @@ try {
   check('invoice link sharing is unavailable', () => assert.equal(sharing.status, 404));
   for (const suffix of ['', '/info', '/pdf']) assert.equal((await request('/s/' + 'b'.repeat(64) + suffix, { auth: false })).status, 404);
   const paid = await request(`/api/v1/invoices/${invoice.id}/payment`, { method: 'POST', data: { revision: invoice.revision, amountPaid: '300' } }); invoice = paid.value; check('payment derives paid state and zero balance', () => { assert.equal(invoice.status, 'paid'); assert.equal(invoice.totals.balanceDue, 0); });
+  const receipt = await request(`/api/v1/invoices/${invoice.id}/receipt`, { auth: false, headers: { Cookie: cookie, 'X-Business-Id': 'default' } });
+  check('dashboard session can read the paid invoice receipt', () => {
+    assert.equal(receipt.status, 200);
+    assert.equal(receipt.response.headers.get('content-type'), 'application/pdf');
+    assert.match(receipt.response.headers.get('content-disposition'), /receipt-INV-0001\.pdf/);
+    assert.equal(Buffer.from(receipt.value.slice(0, 5)).toString(), '%PDF-');
+  });
   invoice = (await request(`/api/v1/invoices/${invoice.id}/archive`, { method: 'POST', data: { revision: invoice.revision } })).value;
   check('invoice can be archived', () => assert(invoice.archivedAt));
   invoice = (await request(`/api/v1/invoices/${invoice.id}/restore`, { method: 'POST', data: { revision: invoice.revision } })).value;
