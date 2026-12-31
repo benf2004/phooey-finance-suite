@@ -541,7 +541,7 @@ describe("Budget product boundaries", () => {
     const owner = await cookie("owner");
     await call(owner, "/session");
     budget.BUDGET_SENDER_ADDRESS = "noreply@example.test";
-    const mail = vi.fn(async () => ({messageId:"accepted"})).mockResolvedValueOnce({messageId:"test"}).mockRejectedValue(new Error("rejected"));
+    const mail = vi.fn(async (_message: EmailMessageBuilder | EmailMessage) => ({messageId:"accepted"})).mockResolvedValueOnce({messageId:"test"}).mockRejectedValue(new Error("rejected"));
     budget.BUDGET_EMAIL = { send: mail };
     try {
       const invite = async (email: string) =>
@@ -561,6 +561,12 @@ describe("Budget product boundaries", () => {
         to: ["guest+b2@example.test"],
         text: expect.stringContaining(sent.url),
       }));
+      const message = mail.mock.calls[0][0] as EmailMessageBuilder;
+      const [logo] = message.attachments!;
+      expect(message.html).toContain("Join a shared household");
+      expect(message.html).toContain(`src="cid:${logo.contentId}"`);
+      const artwork = await import("../packages/shared/phooey-wordmark.json");
+      expect(Buffer.from(logo.content as Uint8Array).toString("base64")).toBe(artwork.default.png);
       const fallback = await invite("guest@example.test");
       expect(fallback.delivery).toBe("failed");
       expect(mail).toHaveBeenCalledTimes(2);

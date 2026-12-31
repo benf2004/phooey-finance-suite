@@ -11,10 +11,12 @@ const cell = "1234567890abcdef";
 const bundle = await build({
   bundle: true,
   format: "esm",
+  external: ["node:buffer"],
   write: false,
   stdin: {
     resolveDir: process.cwd(),
     contents: `
+    import { Buffer } from "node:buffer";
     import { preferences, dispatch } from "./apps/budget/src/server/notify";
     import { unsubscribe } from "./apps/budget/src/server/unsubscribe";
     import { scopedDatabase } from "./packages/shards/namespace";
@@ -43,7 +45,10 @@ const bundle = await build({
         const messages=[];
         const local={...env,BUDGET_EMAIL:{async send(message){
           const result=await env.BUDGET_EMAIL.send(message);
-          if(result.messageId)messages.push(message);
+          if(result.messageId)messages.push({...message,attachments:message.attachments.map(image=>{
+            if (!(image.content instanceof Uint8Array)) throw Error("Expected PNG bytes");
+            return {...image,content:Buffer.from(image.content).toString("base64")};
+          })});
           return result;
         }}};
         await dispatch(local,ctx,data,new Date("2026-12-28T08:10:00Z"));
@@ -127,12 +132,10 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
   assert.match(messages[0].text, /1 new reminder/);
   assert.match(messages[1].html, /Daily spending/);
   const digest = messages[1];
-  assert.deepEqual(messages[0].attachments, [digest.attachments[0]]);
-  assert.match(messages[0].html, /src="cid:phooey-logo"/);
-  assert.deepEqual(
-    digest.attachments.map((a) => a.contentId),
-    ["phooey-logo", "budget-categories"],
-  );
+  const [logo] = messages[0].attachments;
+  assert.equal(logo.content, digest.attachments[0].content);
+  assert.ok(messages[0].html.includes(`src="cid:${logo.contentId}"`));
+  assert.equal(new Set([logo, ...digest.attachments].map(a => a.contentId)).size, 3);
   for (const image of digest.attachments) {
     assert.equal(image.disposition, "inline");
     assert.equal(image.type, "image/png");

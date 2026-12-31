@@ -27,5 +27,23 @@ export async function sendBudgetMail(
   const from = configuredSender(env);
   if (!from || !env.BUDGET_EMAIL || !z.email().max(254).safeParse(to).success)
     return false;
-  return sendTransactional(env.BUDGET_EMAIL, from, to, {subject, ...mail}, "budget.email.rejected");
+  // Give each inline part a globally unique MIME Content-ID (RFC 2392).
+  // Pass PNG bytes directly so the binding handles transfer encoding.
+  let html = mail.html;
+  const attachments = mail.attachments.map((image) => {
+    const contentId = crypto.randomUUID() + "@" + from.split("@")[1];
+    html = html.replaceAll(`src="cid:${image.contentId}"`, `src="cid:${contentId}"`);
+    return {
+      ...image,
+      contentId,
+      content: Uint8Array.from(atob(image.content), (char) => char.charCodeAt(0)),
+    };
+  });
+  return sendTransactional(
+    env.BUDGET_EMAIL,
+    from,
+    to,
+    { subject, ...mail, html, attachments },
+    "budget.email.rejected",
+  );
 }

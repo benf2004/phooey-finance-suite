@@ -253,12 +253,14 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   );
   expect(payload(2).text).toContain("/#reports?household=one&week=2026-12-21");
   expect(payload(2).text).toContain("/#notifications?household=one");
-  expect(payload(0).attachments).toEqual([payload(2).attachments[0]]);
-  expect(payload(0).html).toContain('src="cid:phooey-logo"');
-  expect(payload(2).attachments.map((image) => image.contentId)).toEqual([
-    "phooey-logo",
-    "budget-categories",
-  ]);
+  const [logo] = payload(0).attachments;
+  const [digestLogo, chart] = payload(2).attachments;
+  expect(logo.content).toEqual(digestLogo.content);
+  expect(logo.contentId).not.toBe(digestLogo.contentId);
+  expect(payload(0).html).toContain(`src="cid:${logo.contentId}"`);
+  for (const image of [digestLogo, chart]) {
+    expect(payload(2).html).toContain(`src="cid:${image.contentId}"`);
+  }
   for (const body of [payload(2).html, payload(2).text]) {
     expect(body).toContain("$37.50 left");
     expect(body).toContain("/#plan?household=one");
@@ -287,10 +289,20 @@ it("retries only failed mail, isolates recipients, and checks membership and con
   });
   await run();
   expect(mail).toHaveBeenCalledTimes(4);
-  expect(payload(3)).toEqual(payload(0));
+  // Retries have fresh MIME IDs, but must preserve every image and reference.
+  function normalized(index: number) {
+    const message = payload(index);
+    let html = message.html;
+    const attachments = message.attachments.map((image) => {
+      html = html.replaceAll("cid:" + image.contentId, "cid:" + image.filename);
+      return { ...image, contentId: image.filename };
+    });
+    return { ...message, html, attachments };
+  }
+  expect(normalized(3)).toEqual(normalized(0));
   await prefs({ weeklyDigest: true });
   await run();
-  expect(payload(4)).toEqual(payload(1));
+  expect(normalized(4)).toEqual(normalized(1));
   await run();
   expect(mail).toHaveBeenCalledTimes(5);
   control.raw.exec("DELETE FROM budget_members");

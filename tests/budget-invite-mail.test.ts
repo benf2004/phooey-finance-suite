@@ -13,8 +13,10 @@ describe("private transactional Budget mail",()=>{
   const result=await deliver(request(invite),{...env,BUDGET_EMAIL:{send}});
   expect(result.status).toBe(200);expect(await result.json()).toEqual({ok:true});
   const data=send.mock.calls[0][0] as EmailMessageBuilder;expect(data.to).toEqual(["fiction@example.test"]);expect(data.text).toContain(invite.url);expect(data.html).toContain(invite.url);expect(data.from).toEqual({name:"phooey!",email:"noreply@example.test"});
-  expect(data.html).toContain('src="cid:phooey-logo"');
-  expect(data.attachments).toMatchObject([{type:"image/png",disposition:"inline",contentId:"phooey-logo"}]);
+  const logo = data.attachments![0];
+  expect(logo).toMatchObject({type:"image/png",disposition:"inline",content:expect.any(Uint8Array)});
+  expect(logo.contentId).toMatch(/^[a-f0-9-]+@example\.test$/);
+  expect(data.html).toContain(`src="cid:${logo.contentId}"`);
   for (const part of [data.text, data.html]) {
     expect(part).toContain(unsubscribe);
     expect(part).toContain("AI Prompt Genius LLC");
