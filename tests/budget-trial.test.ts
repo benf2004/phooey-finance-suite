@@ -147,6 +147,19 @@ function addBudgetShard({ db, env, service }: ReturnType<typeof setup>) {
   env.SHARDED = "true";
 }
 
+it.each([
+  [null, "owner@example.test"],
+  ["", "owner@example.test"],
+  [" \t\u00a0", "owner@example.test"],
+  ["Sam", "Sam"],
+])("returns the Budget account label for display name %j", async (name, expected) => {
+  const { request, env, db } = setup();
+  db.raw.prepare("UPDATE customers SET display_name=? WHERE id='owner'").run(name);
+  const Cookie = (await issueSession(env, "owner", budget)).split(";")[0];
+  const response = await request(budget + "/api/session", { headers: { Cookie } });
+  expect(await response.json()).toMatchObject({ name: expected });
+});
+
 async function verifyHousehold(
   request: ReturnType<typeof setup>["request"],
   success: Response,

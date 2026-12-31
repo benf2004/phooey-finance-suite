@@ -265,7 +265,7 @@ export async function session(env: Env, actor: Actor): Promise<Session> {
   return {
     ownUnavailable,
     userId: actor.id,
-    name: actor.name,
+    name: actor.name.trim() ? actor.name : (actor.email ?? actor.name),
     hosted: hosted(env),
     portal: env.PORTAL,
     budgetOnly,
