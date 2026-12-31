@@ -114,7 +114,7 @@ async function schema(db: DB, dir: string) {
   for (const f of (await readdir(dir)).sort())
     await db.exec(
       (await readFile(dir + "/" + f, "utf8"))
-        .replace(/^--.*$/gm, "")
+        .replace(/^[ \t]*--.*$/gm, "")
         .replaceAll("\n", " "),
     );
 }
