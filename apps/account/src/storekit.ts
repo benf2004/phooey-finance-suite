@@ -72,6 +72,28 @@ export async function preparePurchase(
   return row;
 }
 
+// Keep Apple's diagnostics in Worker logs only. Never store raw responses,
+// signed records, request URLs, Authorization headers or customer identifiers.
+async function logAppleFailure(environment: string, response: Response | null) {
+  const body = response ? await response.json().catch(() => null) : null;
+  const fields = z.object({
+    errorCode: z.number().int().catch(0),
+    errorMessage: z.string().catch(""),
+  }).safeParse(body).data;
+  const message = fields?.errorMessage;
+  console.warn("StoreKit subscription lookup failed", {
+    environment,
+    failure: response ? "http" : "network",
+    status: response?.status ?? null,
+    errorCode: fields?.errorCode || null,
+    errorMessage: message
+      ? message.slice(0, 512)
+          .replace(/Bearer\s+\S+|\S+@\S+|[\w-]+\.[\w-]+\.[\w.-]+|[\da-f]{8}-[\da-f-]{27}|\d{6,}/gi, "[redacted]")
+          .replace(/\s+/g, " ").trim().slice(0, 300)
+      : null,
+  });
+}
+
 // Clients and notifications supply a lookup hint only. Never grant access from
 // their payloads. Read current status directly over authenticated Apple HTTPS.
 export async function syncApple(
@@ -125,6 +147,7 @@ export async function syncApple(
     "https://" + host + "/inApps/v1/subscriptions/" + original,
     { headers: { Authorization: "Bearer " + token }, redirect: "manual" },
   ).catch(() => null);
+  if (!response?.ok) await logAppleFailure(environment, response);
   assert(
     response?.ok,
     502,

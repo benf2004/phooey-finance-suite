@@ -40,7 +40,7 @@ async function setup() {
       "INSERT INTO budget_mobile_access VALUES('budget-ios:example',?,?)",
     )
     .run(await hash(raw), now() + 3600);
-  const mobile = (action: string) =>
+  const mobile = (action: string, fields: Record<string, string> = {}) =>
     request(budget + "/api/native-subscription", {
       method: "POST",
       headers: {
@@ -48,7 +48,7 @@ async function setup() {
         Origin: budget,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, ...fields }),
     });
   return { ...f, current, web, cookie, mobile };
 }
@@ -156,6 +156,114 @@ it("requires fresh portal sign-in for security settings", async () => {
     email: "owner@example.test",
   });
 });
+it("logs a production miss without letting the client select sandbox or leaking identifiers", async () => {
+  const { env, current, mobile } = await setup();
+  const key = await generateKeyPair("ES256", { extractable: true });
+  Object.assign(env, {
+    STOREKIT_ENVIRONMENT: "Production",
+    STOREKIT_PUBLIC_SALES: "true",
+    STOREKIT_SANDBOX_CUSTOMERS: "reviewer",
+    STOREKIT_KEY_ID: "test",
+    STOREKIT_ISSUER: "fixture",
+    STOREKIT_PRIVATE_KEY: await exportPKCS8(key.privateKey),
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const original = "123456789012345";
+  const lookup = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+    errorCode: 4040010,
+    errorMessage: "Transaction not found: " + original + " owner@example.test Bearer secret",
+  }, { status: 404 }));
+  const response = await mobile("sync", { original, environment: "Sandbox" });
+  expect(response.status).toBe(502);
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(lookup.mock.calls[0][0]).toBe(
+    "https://api.storekit.apple.com/inApps/v1/subscriptions/" + original,
+  );
+  expect(warn).toHaveBeenCalledWith("StoreKit subscription lookup failed", {
+    environment: "Production", failure: "http", status: 404, errorCode: 4040010,
+    errorMessage: "Transaction not found: [redacted] [redacted] [redacted]",
+  });
+  expect(current().apple_until).toBe(0);
+});
+
+it("keeps Apple failures private and retries the same purchase for an App Review account", async () => {
+  const { env, current, mobile, web, db } = await setup();
+  const key = await generateKeyPair("ES256", { extractable: true });
+  Object.assign(env, {
+    STOREKIT_ENVIRONMENT: "Production",
+    STOREKIT_PUBLIC_SALES: "false",
+    STOREKIT_SANDBOX_CUSTOMERS: "other, owner",
+    STOREKIT_KEY_ID: "test",
+    STOREKIT_ISSUER: "fixture",
+    STOREKIT_PRIVATE_KEY: await exportPKCS8(key.privateKey),
+  });
+  const productId = "foo.phooey.budget.annual";
+  const bundleId = "foo.phooey.budget";
+  const original = "123456789012345";
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const lookup = vi.spyOn(globalThis, "fetch");
+  const trial = await mobile("start");
+  expect(await trial.json()).toMatchObject({ canBuy: true, trialPlan: "bundle" });
+  const deadline = current().trial_until;
+  const prepared = await mobile("prepare", { product: productId });
+  const { token } = await prepared.json() as { token: string };
+  expect(token).toBeTruthy();
+  const sync = () => mobile("sync", { original });
+  const message = "Original transaction id not found.";
+  lookup.mockResolvedValueOnce(Response.json({
+    errorCode: 4040005, errorMessage: message, privateField: token,
+  }, { status: 404 }));
+  const failed = await sync();
+  expect(failed.status).toBe(502);
+  expect(await failed.text()).not.toContain(message);
+  expect(warn).toHaveBeenCalledWith("StoreKit subscription lookup failed", {
+    environment: "Sandbox", failure: "http", status: 404,
+    errorCode: 4040005, errorMessage: message,
+  });
+  lookup.mockResolvedValueOnce(new Response("upstream error", { status: 503 }));
+  expect((await sync()).status).toBe(502);
+  expect(warn).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
+    status: 503, errorCode: null, errorMessage: null,
+  }));
+  lookup.mockRejectedValueOnce(new Error("network " + original));
+  expect((await sync()).status).toBe(502);
+  expect(warn).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
+    failure: "network", status: null,
+  }));
+  expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
+  expect(JSON.stringify(warn.mock.calls)).not.toContain(original);
+  expect(current().apple_until).toBe(0);
+  const signedDate = Date.now();
+  const common = { bundleId, environment: "Sandbox" };
+  const compact = (o: object) =>
+    "e30." + Buffer.from(JSON.stringify(o)).toString("base64url") + ".mock";
+  lookup.mockImplementation(async () => Response.json({
+    ...common,
+    data: [{ lastTransactions: [{
+      originalTransactionId: original, status: 1,
+      signedTransactionInfo: compact({
+        ...common, productId, originalTransactionId: original,
+        appAccountToken: token, signedDate, expiresDate: signedDate + 3600000,
+        inAppOwnershipType: "PURCHASED",
+      }),
+      signedRenewalInfo: compact({
+        originalTransactionId: original, signedDate, autoRenewStatus: 1,
+      }),
+    }] }],
+  }));
+  // No server notification is needed for initial sync or restore.
+  for (let i = 0; i < 2; i++) {
+    expect(await (await sync()).json()).toMatchObject({
+      provider: "Apple", plan: "budget", canBuy: false, trialUntil: deadline,
+    });
+  }
+  expect(lookup.mock.calls.map(([url]) => url)).toEqual(Array(5).fill(
+    "https://api.storekit-sandbox.apple.com/inApps/v1/subscriptions/" + original,
+  ));
+  expect(db.raw.prepare("SELECT environment FROM apple_terms").all()).toEqual([{ environment: "Sandbox" }]);
+  expect((await web("/cloud/checkout?plan=budget")).status).toBe(409);
+});
+
 it("checks Apple's status, preserves the trial and never transfers a restore", async () => {
   const { env, current, web, db, request } = await setup();
   await startTrial(env, current(), "bundle");

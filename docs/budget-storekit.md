@@ -35,6 +35,19 @@ Budget verifies StoreKit transactions on device. Only the original transaction I
 
 A pending Apple purchase reserves checkout for 15 minutes. Test approval after that window and purchases renewed externally after a provider change. If Apple reports a charge while Stripe is still active, investigate both providers and arrange resolution before retrying. An entitlement check cannot reverse a provider charge. Never reassign another user's subscription.
 
+## Check the reviewer account before submission
+
+1. Use a dedicated hosted Phooey owner with fictional data. An ordinary card-free trial can stay active. Avoid sponsored sign-ins, admin or free grants, gifts, active subscriptions and outstanding checkouts. Keep a separate login for deletion testing.
+2. Confirm that the exact owner ID is in the live gateway's `STOREKIT_SANDBOX_CUSTOMERS`. Preserve the other test IDs. Sign in with the review credentials at [Phooey Account](https://account.phooey.foo/cloud/account?plan=budget) and look for “Test account · Use Budget on iOS for sandbox purchases.” Stop if that message is missing. A sandbox Apple ID alone does not route a Phooey account to the sandbox.
+3. With that same Phooey login on the candidate build, verify **Settings → My Account → Subscription** offers annual Budget with the correct localized price and no web checkout. Complete an Apple sandbox purchase, confirm the Apple plan appears and use Restore Purchases on another device. Verify the sandbox term is recorded. Allow the test subscription to expire and check the purchase option returns before handing the login to Apple. Never give Apple the developer's sandbox Apple ID.
+4. Put the tested Phooey credentials in App Store Connect's private sign-in fields. Ask reviewers to use that login for purchase testing even if they also test new signup. Keep the account and sandbox routing active through review. Public StoreKit sales need not be enabled.
+
+### Diagnosing a failed sync
+
+Search the Account gateway's Worker logs for `StoreKit subscription lookup failed` around the attempt time. The event includes the server-selected environment, upstream HTTP status and Apple's numeric errorCode and sanitized errorMessage when present. Network failures have no HTTP status. Missing or non-JSON bodies have no Apple fields. The client receives a generic 502. Do not log the bearer token, signed records or transaction IDs. Earlier failures cannot be reconstructed from the new logs.
+
+For a sandbox purchase logged as Production, verify the reviewer ID and routing before using **Check purchase** on the same account. Do not subscribe again. A missing transaction alone does not prove an environment mismatch. Check [Apple's error codes](https://developer.apple.com/documentation/appstoreserverapi/error-codes) and the configured In-App Purchase key if the environment is correct.
+
 ## Verification before submission
 
 - Confirm the app’s `PrivacyInfo.xcprivacy` is present at the root of the signed app bundle. Check the combined SDK privacy report against App Privacy in App Store Connect. Verify the approved [terms](https://legal.phooey.foo/terms/), [privacy policy](https://legal.phooey.foo/privacy/) and [support page](https://legal.phooey.foo/contact/) while signed out.
@@ -50,6 +63,6 @@ A pending Apple purchase reserves checkout for 15 minutes. Test approval after t
 
 ### Suggested review notes
 
-Choose **Continue with Email**, enter the supplied Phooey email and tap **Continue**. Enter the supplied password and tap **Sign In**. To subscribe, open **Household → Settings → My Account → Subscription**, choose **Budget** and confirm the annual price. The App Store bills immediately and renews yearly until canceled. An eligible new signup creates a household with a 30-day trial. The trial requires no payment method and ends without charging. Invited members join on the web and then sign in to the existing household on iOS. **Restore Purchases** requires the original Phooey account. **Manage Subscription** opens Apple's subscription sheet. Under **Settings → My Account**, select **Delete Phooey Account** or **Delete Budget Sign-In** and confirm your identity to review permanent deletion. Apple subscriptions continue until canceled separately.
+Use the supplied Phooey account for purchase testing. New signups are not configured for Apple sandbox purchases. Choose **Continue with Email**, enter the supplied Phooey email and tap **Continue**. Enter the supplied password and tap **Sign In**. To subscribe, open **Household → Settings → My Account → Subscription**, choose **Budget** and confirm the annual price. The App Store bills immediately and renews yearly until canceled. An eligible new signup creates a household with a 30-day trial. The trial requires no payment method and ends without charging. Invited members join on the web and then sign in to the existing household on iOS. **Restore Purchases** requires the original Phooey account. **Manage Subscription** opens Apple's subscription sheet. Under **Settings → My Account**, select **Delete Phooey Account** or **Delete Budget Sign-In** and confirm your identity to review permanent deletion. Apple subscriptions continue until canceled separately.
 
 On the US storefront, eligible customers may also see **Subscribe on the web** below the App Store price. It opens the Budget plan in a browser. Sandbox accounts use Apple’s sandbox and cannot start a live Stripe subscription. The SimpleFIN setup link also requires a US storefront. Existing SimpleFIN tokens work in all storefronts.
