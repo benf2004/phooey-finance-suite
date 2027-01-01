@@ -13,6 +13,17 @@ python3 -m http.server 8000 --directory apps/docs/site
 
 Open http://127.0.0.1:8000. The strict builder verifies navigation targets, internal links, anchors and assets, then generates searchable static HTML in `site/`. Source Markdown is also usable in Obsidian. The optional MkDocs configuration remains available for a standard renderer without the custom styling.
 
+After building, run `node --test apps/docs/tools/check-search.mjs` from the monorepo root to check ranking and deep links against the generated index. Search runs in the browser. It uses article sections, sidebar labels, and popular guide links. The main homepage is excluded from results. App homepages are searchable by name. The search index includes the apps each article or troubleshooting section applies to.
+
+## App directories and links
+
+- Each app’s `index.md` lists three featured tasks. The renderer adds the complete directory from `NAV` and `SHARED` in `tools/build.py`. The setup article lives in `getting-started.md`. Existing links to its headings on the old app homepage still work.
+- Keep shared articles at their original paths. The renderer adds the current app to shared links, for example `/payees-and-rules/?app=budget`. The sidebar and search use this scope only for supported apps. Without a valid app, the guide opens in the main help center.
+- When adding a section to `troubleshooting.md`, list its heading ID and applicable apps in `TROUBLESHOOTING`. The first applicable heading is the app’s default troubleshooting link.
+- To check search in a browser, try “CSV” in Due and then choose **Search all apps**. Check that task imports appear first in Due and that the broader search also returns bank transaction imports.
+
+The theme uses the standalone Phooey wordmarks, icon, and DM Sans from Finance. The Lucide sprite and its license are in `theme/` so building docs alone does not require installing Node packages.
+
 Inside `apps/docs`, edit pages under `docs/` and use relative image and article links. Add new page entries in `tools/build.py` and `mkdocs.yml`. Images use fictional data or explicitly labeled illustrations. The supported Markdown subset includes headings, paragraphs, bold/italic, inline code, links/images, numbered/bulleted lists, fenced code and pipe tables.
 
 ## Deploy

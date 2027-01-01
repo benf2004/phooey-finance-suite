@@ -22,7 +22,10 @@ To use your own image, choose **Upload icon** and save. A small square copy stay
 
 ## Save a bank name
 
-Open **Payees** in Finance or **Organize → Payees** in Budget. A transaction can have a payee name without a saved payee.
+A transaction can have a payee name without a saved payee. Start in your app’s payee list.
+
+- **Budget** — Open **Organize → Payees**.
+- **Finance** — Open **Payees**.
 
 1. Choose **Unrecognized**. Frequently used names appear first.
 2. Open a name and enter the name you prefer. Choose **Link to existing payee** to search saved names and aliases. You can also select several bank names together.
@@ -41,7 +44,10 @@ To fix one purchase, edit its payee in **Transactions**. Leave **Remember this p
 
 New aliases ignore capitalization and repeated spaces. Exact matches take priority over starts with, then contains. A longer alias wins within a match type. If a new match is still tied between two payees, use a more precise alias.
 
-Older aliases keep their original behavior until you change their match type. Budget’s **Bank prefix** checks for a word boundary. Finance’s **Bank match** compares names after removing common bank formatting.
+Older aliases keep their original behavior until you change their match type.
+
+- **Budget** — **Bank prefix** checks for a word boundary.
+- **Finance** — **Bank match** compares names after removing common bank formatting.
 
 ## When to use a rule
 

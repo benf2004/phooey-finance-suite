@@ -1,11 +1,10 @@
 # Phooey! Help
 
-Get set up, connect your accounts, and make the most of Phooey.
-
 | App | What it's for |
 | --- | --- |
-| [Budget](budget/index.md) | Personal and household finances, spending limits, and bills. |
-| [Finance](finance/index.md) | A business ledger for income, expenses, accounts, and transaction imports. |
+| [Budget](budget/index.md) | Manage spending, savings, and bills. |
+| [Due](due/index.md) | Plan coursework and track deadlines. |
+| [Finance](finance/index.md) | Track business income and expenses. |
 | [Invoicer](invoicer/index.md) | Create, issue, and download invoices. |
 
 ## Popular guides
@@ -16,6 +15,5 @@ Get set up, connect your accounts, and make the most of Phooey.
 - [Link matching transfers](budget/link-transactions.md)
 - [Import business transactions from CSV](finance/import-csv.md)
 - [Create an invoice](invoicer/create-invoice.md)
+- [Sync Canvas and Learning Suite in Due](due/sync.md)
 - [Connect an AI assistant with MCP](mcp.md)
-
-[Troubleshooting](troubleshooting.md)

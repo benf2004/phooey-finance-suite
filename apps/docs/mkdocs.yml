@@ -1,5 +1,5 @@
 site_name: Phooey! Help
-site_description: Guides for Budget, Finance, and Invoicer.
+site_description: Guides for Budget, Due, Finance, and Invoicer.
 site_url: https://docs.phooey.foo/
 docs_dir: docs
 use_directory_urls: true
@@ -16,7 +16,8 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Budget:
-      - Getting started: budget/index.md
+      - Budget help: budget/index.md
+      - Getting started: budget/getting-started.md
       - Create a budget: budget/create-a-budget.md
       - Savings envelopes: budget/savings-envelopes.md
       - Connect a bank: budget/bank-sync.md
@@ -24,14 +25,23 @@ nav:
       - Import a CSV: budget/import-csv.md
       - Reminders and weekly emails: budget/reminders.md
       - Use MCP: budget/mcp.md
+  - Due:
+      - Due help: due/index.md
+      - Getting started: due/getting-started.md
+      - Sync coursework: due/sync.md
+      - Tasks and reminders: due/tasks.md
+      - Connect AI with MCP: due/mcp.md
+      - Export and import CSV: due/csv.md
   - Finance:
-      - Getting started: finance/index.md
+      - Finance help: finance/index.md
+      - Getting started: finance/getting-started.md
       - Connect a bank: finance/bank-sync.md
       - Link transactions: finance/link-transactions.md
       - Import a CSV: finance/import-csv.md
       - Use MCP: finance/mcp.md
   - Invoicer:
-      - Getting started: invoicer/index.md
+      - Invoicer help: invoicer/index.md
+      - Getting started: invoicer/getting-started.md
       - Create an invoice: invoicer/create-invoice.md
       - Preview and download: invoicer/preview-download.md
       - Use MCP: invoicer/mcp.md

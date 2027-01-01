@@ -3,16 +3,55 @@
 from pathlib import Path
 from html import escape
 from html.parser import HTMLParser
-import argparse,json,re,shutil,sys
+import json,re,shutil
 from urllib.parse import urlsplit,unquote
 
 ROOT=Path(__file__).resolve().parents[1]; DOC=ROOT/'docs'; OUT=ROOT/'site'
-NAV=[
-('Start here',[('Home','index.md'),('SimpleFIN setup','simplefin.md'),('Payees, aliases and rules','payees-and-rules.md'),('Connect an AI assistant','mcp.md'),('Troubleshooting','troubleshooting.md')]),
-('Budget',[('Getting started','budget/index.md'),('Create a budget','budget/create-a-budget.md'),('Savings envelopes','budget/savings-envelopes.md'),('Connect a bank','budget/bank-sync.md'),('Link transactions','budget/link-transactions.md'),('Import a CSV','budget/import-csv.md'),('Reminders and weekly emails','budget/reminders.md'),('Use MCP','budget/mcp.md')]),
-('Finance',[('Getting started','finance/index.md'),('Connect a bank','finance/bank-sync.md'),('Link transactions','finance/link-transactions.md'),('Import a CSV','finance/import-csv.md'),('Use MCP','finance/mcp.md')]),
-('Invoicer',[('Getting started','invoicer/index.md'),('Create an invoice','invoicer/create-invoice.md'),('Preview and download','invoicer/preview-download.md'),('Use MCP','invoicer/mcp.md')])]
-URLS={p:('/'+p[:-8] if p.endswith('index.md') else '/'+p[:-3]+'/') for g,items in NAV for _,p in items}
+NAV = {
+    'Start here': [
+        ('Home', 'index.md'),
+        ('SimpleFIN setup', 'simplefin.md'),
+        ('Payees, aliases and rules', 'payees-and-rules.md'),
+        ('Connect an AI assistant', 'mcp.md'),
+        ('Troubleshooting', 'troubleshooting.md'),
+    ],
+    'Budget': [
+        ('Budget help', 'budget/index.md'),
+        ('Getting started', 'budget/getting-started.md'),
+        ('Create a budget', 'budget/create-a-budget.md'),
+        ('Savings envelopes', 'budget/savings-envelopes.md'),
+        ('Connect a bank', 'budget/bank-sync.md'),
+        ('Link transactions', 'budget/link-transactions.md'),
+        ('Import a CSV', 'budget/import-csv.md'),
+        ('Reminders and weekly emails', 'budget/reminders.md'),
+        ('Use MCP', 'budget/mcp.md'),
+    ],
+    'Due': [
+        ('Due help', 'due/index.md'),
+        ('Getting started', 'due/getting-started.md'),
+        ('Sync coursework', 'due/sync.md'),
+        ('Tasks and reminders', 'due/tasks.md'),
+        ('Connect AI with MCP', 'due/mcp.md'),
+        ('Export and import CSV', 'due/csv.md'),
+    ],
+    'Finance': [
+        ('Finance help', 'finance/index.md'),
+        ('Getting started', 'finance/getting-started.md'),
+        ('Connect a bank', 'finance/bank-sync.md'),
+        ('Link transactions', 'finance/link-transactions.md'),
+        ('Import a CSV', 'finance/import-csv.md'),
+        ('Use MCP', 'finance/mcp.md'),
+    ],
+    'Invoicer': [
+        ('Invoicer help', 'invoicer/index.md'),
+        ('Getting started', 'invoicer/getting-started.md'),
+        ('Create an invoice', 'invoicer/create-invoice.md'),
+        ('Preview and download', 'invoicer/preview-download.md'),
+        ('Use MCP', 'invoicer/mcp.md'),
+    ],
+}
+URLS = {p: ('/' + p[:-8] if p.endswith('index.md') else '/' + p[:-3] + '/')
+        for items in NAV.values() for _, p in items}
 assert URLS['index.md']=='/' and URLS['budget/index.md']=='/budget/'
 PAGES={str(p.relative_to(DOC)):p.read_text() for p in DOC.rglob('*.md')}
 assert set(URLS)==set(PAGES),('Missing navigation',set(PAGES)^set(URLS))
@@ -28,7 +67,7 @@ def dest(path,href):
     resolved=resource.resolve().relative_to(DOC.resolve()).as_posix()
     if resolved.endswith('.md'):
         assert resolved in PAGES,(path,href)
-        return URLS[resolved]+(('#'+u.fragment) if u.fragment else '')
+        return guide_url(resolved, GROUPS[path].lower(), u.fragment)
     assert resource.is_file(),(path,href)
     return '/'+resolved
 def inline(path,s):
@@ -66,6 +105,13 @@ def render(path,md):
             assert id and id not in seen,(path,'duplicate heading',id);seen.add(id)
             if lvl==1:assert title is None;title=t
             else:toc.append((lvl,t,id))
+            if path.endswith('index.md') and lvl == 1:
+                app = GROUPS[path] if path != 'index.md' else ''
+                mark = icon(APP_ICONS[app]) if app else ''
+                heading = e(title) if app else 'How can we help?'
+                html.append(f'<div class="welcome"><h1 id="{id}">{mark}{heading}</h1>{search_box(app)}</div>')
+                i += 1
+                continue
             html.append(f'<h{lvl} id="{id}">{inline(path,t)}</h{lvl}>')
         elif line.startswith('|'):
             flush();rows=[]
@@ -76,20 +122,23 @@ def render(path,md):
             header=''.join('<th scope="col">'+inline(path,v)+'</th>' for v in rows[0])
             body=''.join('<tr>'+''.join('<td>'+inline(path,v)+'</td>' for v in row)+'</tr>' for row in rows[2:])
             if path=='index.md':
-                cards=[]
-                for row in rows[2:]:
-                    label,href=re.fullmatch(r'\[([^\]]+)\]\(([^)]+)\)',row[0]).groups()
-                    cards.append(f'<a class="product-card card-{e(label.lower())}" href="{e(dest(path,href))}"><span class="product-icon" aria-hidden="true">{e(label[0])}</span><strong>{e(label)}</strong><span>{inline(path,row[1])}</span><small>Explore guides →</small></a>')
-                html.append('<div class="product-grid">'+''.join(cards)+'</div>')
+                products = ''.join(home_link(path, row, product=True) for row in rows[2:])
+                html.append(f'<h2>Browse by app</h2><div class="products">{products}</div>')
             else:
                 html.append('<div class="table-scroll" tabindex="0" aria-label="Table"><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></div>')
             continue
         elif re.match(r'^(\d+\. |[-*] )',line):
             flush();ordered=line[0].isdigit();tag='ol' if ordered else 'ul';pattern=r'^\d+\. ' if ordered else r'^[-*] ';items=[]
             while i<len(lines) and re.match(pattern,lines[i].strip()):
-                items.append('<li>'+inline(path,re.sub(pattern,'',lines[i].strip()))+'</li>');i+=1
+                item = re.sub(pattern, '', lines[i].strip())
+                items.append(home_link(path, [item]) if path.endswith('index.md') else '<li>'+inline(path,item)+'</li>')
+                i += 1
             start=re.match(r'^(\d+)\.',line)
-            html.append('<'+tag+(f' start="{start[1]}"' if ordered and start and start[1]!='1' else '')+'>'+''.join(items)+'</'+tag+'>');continue
+            attrs = ' class="featured"' if path in HOMES.values() else ''
+            if ordered and start and start[1] != '1':
+                attrs += f' start="{start[1]}"'
+            html.append(f'<{tag}{attrs}>{"".join(items)}</{tag}>')
+            continue
         elif line.startswith('!['):
             flush();html.append('<figure>'+inline(path,line)+'</figure>')
         elif line.startswith('**Where to click:**'):
@@ -97,36 +146,263 @@ def render(path,md):
         else:paragraph.append(line)
         i+=1
     flush();assert title,path
+    if path in HOMES.values():
+        html.append(directory(GROUPS[path]))
     return title,''.join(html),toc
 
-def sidebar(path):
-    sections=[]
-    for group,items in NAV:
-        links=[]
-        for label,p in items:
-            current=' aria-current="page"' if path==p else ''
-            links.append(f'<a href="{URLS[p]}"{current}>{e(label)}</a>')
-        sections.append(f'<section class="nav-group"><h2>{e(group)}</h2>{"".join(links)}</section>')
-    return ''.join(sections)
+APP_ICONS = {'Budget': 'wallet', 'Due': 'calendar-check', 'Finance': 'chart-pie', 'Invoicer': 'receipt-text'}
+GUIDE_ICONS = {
+    'index': 'house', 'getting-started': 'book-open', 'bank-sync': 'landmark',
+    'simplefin': 'landmark', 'payees-and-rules': 'tags', 'mcp': 'bot',
+    'troubleshooting': 'life-buoy', 'link-transactions': 'link-2', 'import-csv': 'file-spreadsheet',
+    'create-a-budget': 'wallet', 'create-invoice': 'receipt-text', 'sync': 'cloud-sync',
+    'savings-envelopes': 'piggy-bank', 'reminders': 'bell', 'tasks': 'list-todo',
+    'csv': 'arrow-left-right', 'preview-download': 'file-down', 'create-a-receipt': 'file-check',
+}
+GROUPS = {path: group for group, items in NAV.items() for _, path in items}
+LABELS = {path: label for items in NAV.values() for label, path in items}
+HOMES = {app: NAV[app][0][1] for app in APP_ICONS}
+POPULAR = {href: label for label, href in re.findall(r'^- \[([^\]]+)\]\(([^)]+)\)', PAGES['index.md'], re.M)}
 
-def template(path,title,body,toc):
-    g=next((group for group,items in NAV for _,p in items if p==path),'Start here')
-    breadcrumb='<a href="/">Help center</a>'+ (f'<span aria-hidden="true">/</span><a href="/{g.lower()}/">{g}</a>' if g in ('Budget','Finance','Invoicer') else '')
-    toclinks=''.join(f'<a class="indent-{level}" href="#{id}">{e(t)}</a>' for level,t,id in toc)
-    guide_links=''
-    if path!='index.md':
-        items=next(items for group,items in NAV if group==g)
-        index=[p for label,p in items].index(path)
-        if index<len(items)-1:
-            label,p=items[index+1];guide_links=f'<a class="next-guide" href="{URLS[p]}"><span>Next guide</span><strong>{e(label)} →</strong></a>'
+# One source of truth for directories, shared article navigation and the search index.
+MONEY_APPS = ('budget', 'finance')
+ALL_APPS = tuple(app.lower() for app in APP_ICONS)
+SHARED = {
+    'simplefin.md': MONEY_APPS,
+    'payees-and-rules.md': MONEY_APPS,
+    'mcp.md': ALL_APPS,
+    'troubleshooting.md': ALL_APPS,
+}
+TROUBLESHOOTING = {
+    'due-assignments-and-tasks': ('due',),
+    'bank-sync': MONEY_APPS,
+    'csv-import': MONEY_APPS,
+    'transfer-matching': MONEY_APPS,
+    'invoice-pdf': ('invoicer',),
+    'subscription-invoices-and-receipts': (*MONEY_APPS, 'invoicer'),
+    'subscription-and-privacy': MONEY_APPS,
+}
+
+
+def icon(name):
+    return f'<svg class="icon {name}" aria-hidden="true"><use href="/assets/icons.svg#{name}"/></svg>'
+
+
+def guide_icon(path, anchor=''):
+    return icon(GUIDE_ICONS.get(anchor) or GUIDE_ICONS.get(Path(path).stem, 'file-text'))
+
+
+def guide_url(path, app='', anchor=''):
+    url = URLS[path]
+    if app in SHARED.get(path, ()):
+        url += '?app=' + app
+        if path == 'troubleshooting.md' and not anchor:
+            anchor = next(key for key, apps in TROUBLESHOOTING.items() if app in apps)
+    return url + ('#' + anchor if anchor else '')
+
+
+def app_guides(app):
+    own = [(label, p) for label, p in NAV[app] if p != HOMES[app]]
+    shared = [(LABELS[p], p) for p, apps in SHARED.items() if app.lower() in apps]
+    return own, shared
+
+
+def directory(app):
+    own, shared = app_guides(app)
+    def links(items):
+        return ''.join(f'<li><a href="{guide_url(p, app.lower())}">{guide_icon(p)}'
+                       f'<span>{e(label)}</span>{icon("chevron-right")}</a></li>' for label, p in items)
+    return f'''<h2>All guides</h2><ul>{links(own)}</ul>
+        <h2>Shared guides</h2><ul>{links(shared)}</ul>'''
+
+
+def home_link(path, row, product=False):
+    label, href = re.fullmatch(r'\[([^\]]+)\]\(([^)]+)\)', row[0]).groups()
+    url = dest(path, href)
+    if product:
+        return f'''<a class="product {e(label.lower())}" href="{e(url)}">
+            <span class="product-icon">{icon(APP_ICONS[label])}</span>
+            <span><strong>{e(label)}</strong>{inline(path, row[1])}</span>
+            {icon('arrow-right')}</a>'''
+    target = urlsplit(href)
+    return f'''<li><a href="{e(url)}">{guide_icon(target.path, target.fragment)}
+        <span>{e(label)}</span>{icon('chevron-right')}</a></li>'''
+
+
+def switcher(app):
+    # A disclosure of navigable links, so destinations can also open in a new tab.
+    destinations = ''.join(
+        f'<a class="{name.lower()}" href="{URLS[p]}">{icon(APP_ICONS[name])}{name}'
+        f'{icon("check") if name == app else ""}</a>' for name, p in HOMES.items())
+    return f'''<details class="switcher">
+        <summary><span class="sr-only">Switch app, current app </span>{icon(APP_ICONS[app])}{app}{icon('chevrons-up-down')}</summary>
+        <div>{destinations}<a href="/">{icon('house')}All apps</a></div>
+    </details>'''
+
+
+def contact_url(app):
+    return 'https://getdue.phooey.foo/support' if app == 'Due' else 'https://legal.phooey.foo/contact/'
+
+
+def sidebar(path, app):
+    def link(label, target):
+        current = ' aria-current="page"' if path == target else ''
+        return f'<a href="{guide_url(target, app.lower())}"{current}>{guide_icon(target)}{e(label)}</a>'
+
+    if app:
+        own, shared = app_guides(app)
+        guides = f'''{switcher(app)}{link(app + ' help', HOMES[app])}
+            <h2>Guides</h2>{''.join(link(*item) for item in own)}
+            <h2>Shared guides</h2>{''.join(link(*item) for item in shared)}'''
+    else:
+        apps = ''.join(f'<a class="{name.lower()}" href="{URLS[p]}">{icon(APP_ICONS[name])}'
+                       f'{name}{icon("chevron-right")}</a>' for name, p in HOMES.items())
+        guides = f'''{link('Home', 'index.md')}<h2>Apps</h2>{apps}
+            <h2>General guides</h2>{''.join(link(*item) for item in NAV['Start here'][1:])}'''
+    return f'''<nav aria-label="Guides">{guides}</nav>
+        <a class="support" href="{contact_url(app)}">
+            {icon('message-circle-question-mark')}Contact support{icon('arrow-up-right')}</a>'''
+
+
+def search_box(app=''):
+    label = f'Search {app or "all"} guides'
+    return f'''<form class="search" action="/search/" role="search">
+        <label class="sr-only" for="query">{label}</label>
+        <input type="hidden" name="app" value="{app.lower()}"{'' if app else ' disabled'}>
+        <div class="field">
+            <button aria-label="Search" type="submit">{icon('search')}</button>
+            <input id="query" name="q" type="search" placeholder="{label}…"
+                maxlength="120" autocomplete="off" enterkeyhint="search" spellcheck="false">
+            <kbd aria-hidden="true">/</kbd>
+        </div>
+        <div class="suggestions" hidden>
+            <div id="options" role="listbox" aria-label="Suggested guides"></div>
+            <div id="suggestion-status" role="status"></div>
+            <button type="submit" id="view-all" hidden></button>
+            <a class="all-apps" href="/search/" hidden>Search all apps {icon('arrow-right')}</a>
+        </div>
+    </form>'''
+
+
+def guide_nav(path, app):
+    if not path or path.endswith('index.md'):
+        return ''
+    if app:
+        own, shared = app_guides(app)
+        items = own + shared
+    else:
+        items = NAV['Start here'][1:]
+    index = next(i for i, (_, p) in enumerate(items) if p == path)
+    links = []
+    for i, direction, arrow in [(index-1, 'Previous', 'left'), (index+1, 'Next', 'right')]:
+        if 0 <= i < len(items):
+            label, p = items[i]
+            links.append(f'''<a class="{direction.lower()}" href="{guide_url(p, app.lower())}">
+                <span>{icon('arrow-'+arrow)}{direction} guide</span>{e(label)}</a>''')
+    return '<nav class="guide-nav" aria-label="Related guides">' + ''.join(links) + '</nav>'
+
+
+def breadcrumbs(app):
+    trail = '<a href="/">Help center</a>'
+    if app:
+        trail += icon('chevron-right') + f'<a href="/{app.lower()}/">{app}</a>'
+    return f'<nav aria-label="Breadcrumb" class="breadcrumbs">{trail}</nav>'
+
+
+def template(path, title, body, toc, *, search=False):
+    group = GROUPS.get(path)
+    app = group if group in APP_ICONS else ''
+    home = bool(path and path.endswith('index.md'))
+    # Shared articles and the search page have a global fallback. Only include
+    # navigation for apps that can actually use this page. Never duplicate the article.
+    scopes = ALL_APPS if search else SHARED.get(path, ())
+    variants = ''.join(
+        f'<template data-app="{name.lower()}">{sidebar(path, name)}'
+        f'{breadcrumbs(name)}{guide_nav(path, name)}</template>'
+        for name in APP_ICONS if name.lower() in scopes)
+    contents = ''
+    if toc and not home:
+        links = ''.join(f'<a class="level-{level}" href="#{id}">{e(t)}</a>' for level, t, id in toc)
+        contents = f'<nav class="toc" aria-label="On this page"><strong>{icon("list-checks")}On this page</strong>{links}</nav>'
+    legacy = ''
+    if app and home:
+        headings = re.findall(r'^#{1,4} (.+)$', PAGES[app.lower()+'/getting-started.md'], re.M)
+        legacy = ' data-legacy="' + ' '.join(map(slug, headings)) + '"'
     return f'''<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Learn how to use Phooey Budget, Finance, and Invoicer."><meta name="theme-color" content="#fbfaf8"><title>{e(title)} · Phooey! Help</title><link rel="stylesheet" href="/assets/help.css"><script defer src="/assets/help.js"></script></head>
-<body data-section="{e(g.lower())}"><a class="skip" href="#main">Skip to content</a>
-<header class="topbar"><div class="header-inner"><div class="brand"><a href="https://phooey.foo/" aria-label="Phooey home"><img src="/assets/phooey.svg" width="96" height="33" alt="phooey!"></a><small><a href="/">help</a></small></div><button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="sidebar">☰ <span>Menu</span></button><form class="search" action="/search/" role="search"><label class="sr-only" for="query">Search guides</label><input id="query" name="q" type="search" placeholder="Search guides…" autocomplete="off"><button type="submit">Search</button></form><a class="back" href="https://phooey.foo/">phooey.foo ↗</a></div></header>
-<div class="layout"><aside id="sidebar" class="sidebar" aria-label="Documentation navigation"><nav>{sidebar(path)}</nav></aside>
-<main id="main"><nav aria-label="Breadcrumb" class="breadcrumbs">{breadcrumb}</nav><article>{body}</article>{guide_links}<footer>© <a href="https://phooey.foo/"><img src="/assets/phooey.svg" width="59" height="20" alt="phooey!"></a> · <a href="/troubleshooting/">Troubleshooting</a> · <a href="https://legal.phooey.foo/contact/">Contact</a> · <a href="https://legal.phooey.foo/privacy/">Privacy policy</a> · <a href="https://legal.phooey.foo/terms/">Terms of service</a></footer></main>
-<aside class="toc" aria-label="On this page">{'<p>On this page</p>'+toclinks if toclinks and path!='index.md' else ''}</aside></div>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Learn how to use Phooey Budget, Due, Finance, and Invoicer.">
+<title>{'' if path == 'index.md' else e(title) + ' · '}Phooey! Help</title>
+<link rel="icon" href="/assets/icon.svg">
+<link rel="preload" href="/assets/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/assets/preferences.js"{legacy}></script>
+<link rel="stylesheet" href="/assets/help.css">
+<script type="module" src="/assets/help.js"></script></head>
+<body class="{'home' if home else 'guide'}" data-section="{app.lower()}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar"><div class="header-inner">
+    <button id="menu-toggle" aria-controls="sidebar" aria-label="Toggle sidebar">{icon('panel-left')}{icon('menu')}{icon('x')}</button>
+    <a class="brand" href="/" aria-label="Phooey! Help center">
+        <img class="light" src="/assets/phooey.svg" alt="phooey!" width="106" height="36">
+        <img class="dark" src="/assets/phooey-dark.svg" alt="phooey!" width="106" height="36">help</a>
+    {'' if home else search_box(app)}
+    <a class="back" href="https://phooey.foo/">phooey.foo {icon('arrow-up-right')}</a>
+    <button id="theme-toggle" aria-label="Toggle dark mode">{icon('moon')}{icon('sun')}</button>
+</div></header>
+<div class="layout">
+    <aside id="sidebar" aria-label="Documentation navigation">{sidebar(path, app)}</aside>
+    <div class="scrim" aria-hidden="true"></div>
+    <main id="main" tabindex="-1">
+        <div class="reading">
+            <div class="content">{'' if home else breadcrumbs(app)}<article>{body}</article>{guide_nav(path, app)}</div>
+            {contents}
+        </div>
+        <footer><a href="https://phooey.foo/">© Phooey!</a>
+            <a class="trouble" href="{guide_url('troubleshooting.md', app.lower())}">Troubleshooting</a>
+            <a class="contact" href="{contact_url(app)}">Contact</a>
+            <a href="https://legal.phooey.foo/privacy/">Privacy policy</a>
+            <a href="https://legal.phooey.foo/terms/">Terms of service</a></footer>
+    </main>
+</div>
+{variants}
 </body></html>'''
+
+
+class SearchSections(HTMLParser):
+    """Index visible article text by heading, without Markdown paths or image URLs."""
+    def __init__(self, html):
+        super().__init__()
+        self.sections = []
+        self.heading = False
+        self.skip = None
+        self.feed(html)
+        for section in self.sections:
+            section['text'] = ' '.join(section['text'].split())
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'th' or (tag == 'p' and dict(attrs).get('class') == 'click-guide'):
+            self.skip = tag
+        elif tag in ('h1', 'h2', 'h3', 'h4'):
+            self.heading = True
+            self.sections.append({'anchor': '' if tag == 'h1' else dict(attrs)['id'],
+                                  'heading': '', 'text': ''})
+
+    def handle_endtag(self, tag):
+        if tag in ('h1', 'h2', 'h3', 'h4'):
+            self.heading = False
+        elif tag == self.skip:
+            self.skip = None
+        elif tag == 'td':
+            self.sections[-1]['text'] += ' — '
+        elif tag == 'tr':
+            self.sections[-1]['text'] = self.sections[-1]['text'].removesuffix(' — ') + ' '
+        elif tag in ('p', 'li', 'pre'):
+            self.sections[-1]['text'] += ' '
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.sections[-1]['heading' if self.heading else 'text'] += data
+
 
 class Validator(HTMLParser):
     def __init__(self):super().__init__();self.ids=set();self.refs=[]
@@ -136,7 +412,7 @@ class Validator(HTMLParser):
             assert attrs['id'] not in self.ids,attrs['id'];self.ids.add(attrs['id'])
         for ref in ('href','src','action'):
             if ref in attrs:self.refs.append(attrs[ref])
-        if tag=='img':assert attrs.get('alt'),'missing alt'
+        if tag=='img':assert attrs.get('alt'), 'missing alt'
 
 def build():
     stage=ROOT/'site-build-tmp'
@@ -144,20 +420,44 @@ def build():
     stage.mkdir();(stage/'assets').mkdir()
     for f in (DOC/'assets').iterdir():shutil.copy2(f,stage/'assets'/f.name)
     for f in (ROOT/'theme').iterdir():shutil.copy2(f,stage/'assets'/f.name)
-    shutil.copy2(ROOT.parent/'finance/public/business/assets/phooey.svg',stage/'assets/phooey.svg')
+    brand = ROOT.parent/'finance/public/business'
+    for asset in ('assets/phooey.svg', 'assets/phooey-dark.svg', 'assets/icon.svg',
+                  'fonts/dm-sans-latin.woff2', 'fonts/DM-Sans-OFL.txt'):
+        shutil.copy2(brand/asset, stage/'assets')
     index=[];parsed={}
-    for p,md in PAGES.items():
+    for p,md in sorted(PAGES.items()):
         title,body,toc=render(p,md);page=stage/URLS[p].lstrip('/')/'index.html';page.parent.mkdir(parents=True,exist_ok=True)
         page.write_text(template(p,title,body,toc))
-        index.append({'title':title,'url':URLS[p],'section':next(g for g,items in NAV if any(name==p for _,name in items)),'text':re.sub(r'[\[\]#*|]',' ',md)})
+        if p != 'index.md':
+            aliases = [LABELS[p], POPULAR.get(p, '')]
+            if not p.endswith('index.md'):
+                aliases.append(Path(p).stem.replace('-', ' '))
+            if p == 'budget/create-a-budget.md':
+                aliases.append('Set up a budget')
+            if p in HOMES.values():
+                # Find the app by name without indexing directory links as answers.
+                parts = [{'anchor': '', 'heading': title, 'text': ''}]
+            else:
+                parts = SearchSections(body).sections
+            if p == 'troubleshooting.md':
+                assert {part['anchor'] for part in parts[1:]} == set(TROUBLESHOOTING)
+                for part in parts[1:]:
+                    part['apps'] = TROUBLESHOOTING[part['anchor']]
+            index.append({'title': title, 'url': URLS[p], 'section': GROUPS[p],
+                          'aliases': list(filter(None, aliases)),
+                          'apps': SHARED.get(p, [GROUPS[p].lower()]), 'parts': parts})
     search=stage/'search/index.html';search.parent.mkdir()
-    search.write_text(template('index.md','Search guides','<h1 id="search-guides">Search guides</h1><p id="search-status" role="status">Enter a term in the search box.</p><div id="results"></div><noscript>Search needs JavaScript. Browse guides in the navigation.</noscript>',[]))
+    search_body = f'''<h1 id="search-guides">Search guides</h1>
+        <p id="search-status" role="status">Enter a term in the search box.</p>
+        <a class="all-apps" href="/search/" hidden>Search all apps {icon('arrow-right')}</a>
+        <div id="results"></div><noscript>Search needs JavaScript. Browse guides in the navigation.</noscript>'''
+    search.write_text(template(None, 'Search guides', search_body, [], search=True))
     (stage/'assets/search-index.json').write_text(json.dumps(index,ensure_ascii=False))
-    (stage/'404.html').write_text(template('index.md','Page not found','<h1 id="not-found">Page not found</h1><p>Return to the <a href="/">help center</a> or search for a guide.</p>',[]))
+    (stage/'404.html').write_text(template(None,'Page not found','<h1 id="not-found">Page not found</h1><p>Return to the <a href="/">help center</a> or search for a guide.</p>',[]))
     (stage/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join('<url><loc>https://docs.phooey.foo'+e(url)+'</loc></url>' for url in URLS.values())+'</urlset>')
     (stage/'robots.txt').write_text('User-agent: *\nDisallow: /search/\nSitemap: https://docs.phooey.foo/sitemap.xml\n')
     (stage/'_headers').write_text('/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n  Content-Security-Policy: default-src \'self\'; img-src \'self\'; style-src \'self\'; script-src \'self\'; object-src \'none\'; base-uri \'none\'; frame-ancestors \'none\'\n')
-    for f in stage.rglob('*.html'):
+    for f in [stage/'assets/icons.svg', *stage.rglob('*.html')]:
         v=Validator();v.feed(f.read_text());parsed[f]=v
     count=0
     for f,v in parsed.items():

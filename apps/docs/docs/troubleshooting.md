@@ -1,6 +1,12 @@
 # Troubleshooting
 
+## Due assignments and tasks
+
+If coursework is missing, [check Canvas and Learning Suite sync](due/sync.md#if-something-is-missing). For a missing alert, [check reminder permissions](due/tasks.md#set-a-reminder). For assistant access, [review your Due connections](due/mcp.md#test-and-review-access).
+
 ## Bank sync
+
+**Budget and Finance**
 
 | Problem | What to try |
 | --- | --- |
@@ -15,13 +21,19 @@ SimpleFIN normally refreshes data on a daily basis; a new bank transaction may n
 
 ## CSV import
 
+**Budget and Finance**
+
 If amounts are wrong, review the debit/credit signs, date format, and column mappings in the preview. Correct the file or mappings before confirming. If the import overlaps an earlier import or bank sync, review duplicates. See [Budget](budget/import-csv.md) or [Finance](finance/import-csv.md).
 
 ## Transfer matching
 
+**Budget and Finance**
+
 Check for a posted matching entry in another account. Confirm the amount and direction, and remove a split or save unrelated edits before attempting to link. Read the [Budget](budget/link-transactions.md) and [Finance](finance/link-transactions.md) guides.
 
 ## Invoice PDF
+
+**Invoicer**
 
 Preview the final document before sending it. If it contains a demo watermark, use the signed-in workspace rather than the public demo. Check that the invoice is saved or issued before returning to it later.
 
