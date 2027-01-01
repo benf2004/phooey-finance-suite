@@ -51,7 +51,7 @@ for (const file of [
     if (file === "privacy/index.html" || file === "terms/index.html") {
       assert.ok(
         html.includes(
-          'Last revised <time datetime="2026-12-30">December 30, 2026',
+          'Last revised <time datetime="2027-01-01">January 1, 2027',
         ),
       );
       assert.doesNotMatch(html, /Draft for review|Not yet in effect/i);
@@ -65,6 +65,36 @@ for (const file of [
     }
   });
 }
+
+test("Auth is listed and has a linked section in both policies", async () => {
+  for (const path of [
+    "index.html",
+    "contact/index.html",
+    "privacy/index.html",
+    "terms/index.html",
+  ]) {
+    const html = await readFile(new URL(path, dist), "utf8");
+    assert.match(html, /Phooey Auth/);
+    if (!/^(privacy|terms)\//.test(path)) continue;
+    assert.match(html, /<section id="auth">\s*<h2>Phooey Auth<\/h2>/);
+    assert.match(html, /href="#auth">Phooey Auth<\/a>/);
+    assert.match(html, /request deletion.*href="\/contact\/"/);
+    assert.match(html, /Never send Auth setup keys/);
+  }
+});
+
+test("Auth distinguishes local storage, sync and financial account benefits", async () => {
+  const privacy = await readFile(new URL("privacy/index.html", dist), "utf8");
+  assert.match(privacy, /without creating an account or sending the vault/);
+  assert.match(privacy, /encrypts the vault before uploading/);
+  assert.match(privacy, /AutoFill suggestions/);
+  assert.match(privacy, /Chrome and Firefox extensions/);
+  assert.match(privacy, /Brandfetch/);
+  const terms = await readFile(new URL("terms/index.html", dist), "utf8");
+  assert.match(terms, /save and activate an Auth recovery code/);
+  assert.match(terms, /does not start a trial or subscription/);
+  assert.match(terms, /href="\/privacy\/#auth"/);
+});
 
 test("the Terms direct readers to checkout without quoting fixed prices", async () => {
   const html = await readFile(new URL("terms/index.html", dist), "utf8");

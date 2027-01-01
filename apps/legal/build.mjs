@@ -12,7 +12,7 @@ const pages = [
   [
     "terms",
     "Terms of Service",
-    "Review membership, billing, automatic renewal, cancellation and refunds.",
+    "Review Auth recovery and backups, financial app subscriptions, cancellation and refunds.",
   ],
   [
     "contact",
@@ -22,13 +22,15 @@ const pages = [
 ];
 const address = `<address>AI Prompt Genius LLC<br>788 N 700 E Apt 2<br>Provo, UT 84606<br>United States</address>`;
 const email = '<a href="mailto:support@phooey.foo">support@phooey.foo</a>';
-const contact = `<p>Email ${email} for help with Phooey Budget, Finance, Invoicer or your account.</p>
+const authWarning =
+  "Never send Auth setup keys, QR codes, recovery files, backups or screenshots of your vault.";
+const contact = `<p>Email ${email} for help with Phooey Auth, Budget, Finance, Invoicer or your account.</p>
 <section>
   <h2>What to include</h2>
   <p><strong>Product support.</strong> Tell us which app you’re using, what you tried and what happened. You can also check the <a href="https://docs.phooey.foo/">help center</a>.</p>
   <p><strong>Billing and refunds.</strong> For a web purchase, include your billing email and the date of the charge. For App Store purchases, <a href="https://reportaproblem.apple.com/">request a refund from Apple</a>.</p>
   <p><strong>Privacy requests.</strong> Tell us which product and account your request concerns and what you’d like to access, correct or delete.</p>
-  <p>Leave out passwords, verification codes, bank details, access keys and financial files. Cover personal and financial information in screenshots.</p>
+  <p>Leave out passwords, verification codes, bank details, access keys and financial files. ${authWarning} Cover personal and financial information in other screenshots.</p>
 </section>
 <section><h2>Mailing address</h2>${address}</section>`;
 
@@ -43,7 +45,7 @@ function navigation(active) {
 
 async function render(path, title, body, policy = false) {
   const slug = path.split("/")[0];
-  const revised = { privacy: "30", terms: "30" }[slug];
+  const revised = { privacy: "2027-01-01", terms: "2027-01-01" }[slug];
   const sections = [
     ...body.matchAll(/<section id="([^"]+)">\s*<h2>([^<]+)<\/h2>/g),
   ];
@@ -76,7 +78,7 @@ async function render(path, title, body, policy = false) {
     ${toc}
     <article>
       <h1>${title}</h1>
-      ${policy ? '<p class="effective">Last revised <time datetime="2026-12-' + revised + '">December ' + revised + ', 2026</time> (UTC)</p>' : ""}
+      ${policy ? `<p class="effective">Last revised <time datetime="${revised}">${new Date(revised).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" })}</time> (UTC)</p>` : ""}
       ${body}
     </article>
   </main>
@@ -96,7 +98,7 @@ async function render(path, title, body, policy = false) {
 await render(
   "",
   "Legal and contact",
-  `<p>Find the policies and support details for Phooey Budget, Finance and Invoicer, operated by AI Prompt Genius LLC.</p>
+  `<p>Find the policies and support details for Phooey Auth, Budget, Finance and Invoicer, operated by AI Prompt Genius LLC.</p>
   ${pages.map(([slug, label, summary]) => `<section><h2><a href="/${slug}/">${label} <span aria-hidden="true">→</span></a></h2><p>${summary}</p></section>`).join("\n")}`,
 );
 await render("contact/", "Contact Phooey", contact);
@@ -109,7 +111,7 @@ for (const [slug, title] of pages) {
     content +
       `<section id="contact">
     <h2>Contact us</h2>
-    <p>Email ${email} or write to us at the address below. Please leave out passwords, verification codes, bank credentials and financial attachments.</p>
+    <p>Email ${email} or write to us at the address below. Please leave out passwords, verification codes, bank credentials and financial attachments. ${authWarning}</p>
     ${address}
     <p><a href="#main">Back to top ↑</a></p>
   </section>`,
