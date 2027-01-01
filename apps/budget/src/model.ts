@@ -187,12 +187,15 @@ export type Target = {
 export type Override = { categoryId: string; period: string; amount: number };
 export type Bill = {
   id: string;
+  // The original name is the ledger payee (or a transfer label).
   name: string;
+  title?: string;
   accountId: string;
   categoryId?: string;
   amount: number;
   due: string;
   repeat?: Schedule;
+  variableAmount?: boolean;
   from: string;
   mode: "spread" | "due" | "scheduled";
   toAccountId?: string;

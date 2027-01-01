@@ -37,8 +37,11 @@ struct PlannedBills: View {
                         BillDetails(id: bill.id)
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            PlanValue(bill.planName, bill["projected"].int, account["currency"].string)
-                            Text("\(account.planName) · \(status(bill))\(bill["autoPost"].bool ? " · Automatic" : "")")
+                            PlanValue(bill.billTitle, bill["projected"].int, account["currency"].string)
+                            if bill.billTitle != bill.planName {
+                                Text(bill.planName).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Text("\(account.planName) · \(status(bill))\(bill["variableAmount"].bool ? " · Amount varies" : "")\(bill["autoPost"].bool ? " · Automatic" : "")")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
@@ -60,9 +63,13 @@ struct PlannedBills: View {
                         Button {
                             editing = bill
                         } label: {
-                            PlanValue(
-                                bill.planName, bill["amount"].int,
-                                store.account(bill["accountId"].string)["currency"].string)
+                            let account = store.account(bill["accountId"].string)
+                            VStack(alignment: .leading, spacing: 5) {
+                                PlanValue(bill.billTitle, bill["amount"].int, account["currency"].string)
+                                let cadence = PlanCadence(bill["repeat"], bill["due"].string)
+                                Text("\(cadence.label)\(bill["variableAmount"].bool ? " · Amount varies" : "") · \(account.planName) · Due \(dayLabel(bill["due"].string))")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }.disabled(!store.planWritable)
                     }
                 }
@@ -78,12 +85,14 @@ private struct BillEditor: View {
     @State private var account: String
     @State private var destination: String
     @State private var name: String
+    @State private var title: String
     @State private var category: String
     @State private var type: String
     @State private var amount: String
     @State private var mode: String
     @State private var from: String
     @State private var due: String
+    @State private var variable: Bool
     @State private var repeated: Bool
     @State private var cadence: PlanCadence
     @State private var reminder: Bool
@@ -100,6 +109,7 @@ private struct BillEditor: View {
         _account = State(initialValue: account)
         _destination = State(initialValue: bill["toAccountId"].string)
         _name = State(initialValue: bill.planName)
+        _title = State(initialValue: bill["title"].string)
         _category = State(initialValue: bill["categoryId"].string)
         _type = State(
             initialValue: !bill["toAccountId"].isNull ? "transfer" : bill["amount"].int > 0 ? "income" : "expense")
@@ -107,6 +117,7 @@ private struct BillEditor: View {
         _mode = State(initialValue: bill.planText("mode", or: "scheduled"))
         _from = State(initialValue: bill.planText("from", or: store.today))
         _due = State(initialValue: day)
+        _variable = State(initialValue: bill["variableAmount"].bool)
         _repeated = State(initialValue: !bill["repeat"].isNull)
         _cadence = State(initialValue: PlanCadence(bill["repeat"], day))
         _reminder = State(initialValue: !bill["reminderDays"].isNull)
@@ -115,11 +126,12 @@ private struct BillEditor: View {
         _endDate = State(initialValue: bill["ends"].string)
     }
     private var currency: String { store.account(account)["currency"].string }
+    private var varies: Bool { repeated && type != "transfer" && variable }
     private var canPlan: Bool { type == "expense" && store.account(account).budgetAccount && currency == store.currency }
 
     private func action() throws -> JSON {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw BudgetFailure("Enter a name.")
+            throw BudgetFailure(type == "transfer" ? "Enter a transfer name." : "Enter a payee.")
         }
         guard !account.isEmpty else { throw BudgetFailure("Choose an account.") }
         if type == "transfer" && (destination.isEmpty || account == destination) {
@@ -128,7 +140,8 @@ private struct BillEditor: View {
         if repeated && !endDate.isEmpty && endDate <= due { throw BudgetFailure("Set the end date after the first payment.") }
         var value = original
         value["id"] = .string(original.id.isEmpty ? newID() : original.id)
-        value["name"] = .string(name)
+        value["name"] = .string(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        value.planSet("title", title.trimmingCharacters(in: .whitespacesAndNewlines))
         value["amount"] = .int((type == "income" ? 1 : -1) * (try planAmount(amount, currency)))
         value["accountId"] = .string(account)
         value.planSet("toAccountId", type == "transfer" ? destination : nil)
@@ -138,6 +151,7 @@ private struct BillEditor: View {
         value["from"] = .string(canPlan && mode == "spread" ? from : due)
         if repeated { value["repeat"] = cadence.value(due) } else { value.remove("repeat") }
         value.planSet("ends", repeated && !endDate.isEmpty ? endDate : nil)
+        if varies { value["variableAmount"] = .bool(true) } else { value.remove("variableAmount") }
         value["autoPost"] = .bool(automatic)
         value.planSet("autoStart", automatic ? original.planText("autoStart", or: store.today) : nil)
         if reminder { value["reminderDays"] = .int(days) } else { value.remove("reminderDays") }
@@ -146,18 +160,25 @@ private struct BillEditor: View {
 
     var body: some View {
         let draft: JSON = [
-            .strings(account, destination, name, category, type, amount, mode, from, due, endDate),
-            .bool(repeated), cadence.value(), .bool(reminder), .int(days), .bool(automatic),
+            .strings(account, destination, name, title, category, type, amount, mode, from, due, endDate),
+            .bool(repeated), .bool(variable), cadence.value(), .bool(reminder), .int(days), .bool(automatic),
         ]
         PlanForm(original.id.isEmpty ? "New Scheduled Item" : "Edit Schedule", draft: draft, action: action) {
             Section {
-                TextField("Name", text: $name)
+                let label = type == "transfer" ? "Transfer name" : "Payee"
+                LabeledContent(label) {
+                    TextField(label, text: $name).multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Title") {
+                    TextField("Optional", text: $title).multilineTextAlignment(.trailing)
+                        .accessibilityLabel("Title (optional)")
+                }
                 Picker("Type", selection: $type) {
                     Text("Expense").tag("expense")
                     Text("Income").tag("income")
                     Text("Transfer").tag("transfer")
                 }
-                PlanMoney("Amount", $amount, currency)
+                PlanMoney(varies ? "Estimated amount" : "Amount", $amount, currency)
                 Picker("Account", selection: $account) {
                     ForEach(store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool || $0.id == account }) {
                         Text("\($0.planName) · \($0["currency"].string)").tag($0.id)
@@ -188,6 +209,13 @@ private struct BillEditor: View {
                 PlanDate("Due", $due)
                 Toggle("Repeats", isOn: $repeated)
                 if repeated {
+                    if type != "transfer" {
+                        Toggle("Amount varies", isOn: $variable)
+                        if varies {
+                            Text("Budget matches imports from this payee on this account within \(store.result["variablePercent"].int)% of the estimate and 3 days of the due date. The ledger keeps the actual amount.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     PlanCadenceFields(schedule: $cadence, showDate: false)
                     OptionalDay(title: "Stop before", value: $endDate, fallback: shifted(due, by: 366))
                 }
@@ -257,6 +285,9 @@ private struct BillDetails: View {
                     if !bill["toAccountId"].isNull {
                         LabeledContent("To", value: store.account(bill["toAccountId"].string).planName)
                     }
+                    if bill.billTitle != bill.planName {
+                        LabeledContent(bill["toAccountId"].isNull ? "Payee" : "Transfer name", value: bill.planName)
+                    }
                     LabeledContent("First due", value: dayLabel(bill["due"].string))
                     LabeledContent("Posting", value: bill["autoPost"].bool ? "Automatic" : "Manual")
                 }
@@ -270,7 +301,7 @@ private struct BillDetails: View {
                         PlanCommand(
                             "Delete Schedule", "trash", ["kind": "delete", "entity": "bill", "id": bill["id"]],
                             message:
-                                "Delete \(bill.planName) and recalculate limits? Recorded transactions remain.",
+                                "Delete \(bill.billTitle) and recalculate limits? Recorded transactions remain.",
                             destructive: true, close: true)
                     }.disabled(!store.planWritable)
                 }
@@ -281,7 +312,7 @@ private struct BillDetails: View {
                 }
             }
         }
-        .navigationTitle(item?.planName ?? "Schedule")
+        .navigationTitle(item?.billTitle ?? "Schedule")
         .sheet(isPresented: $editing) { if let item { BillEditor(store: store, bill: item) } }
         .sheet(item: $selected) { choice in
             if let item {
@@ -322,7 +353,7 @@ private struct BillDetails: View {
                     }
                     PlanCommand(
                         "Skip Payment", "forward.end", skippedPayment(bill, day),
-                        message: "Skip \(dayLabel(day)) for \(bill.planName)?")
+                        message: "Skip \(dayLabel(day)) for \(bill.billTitle)?")
                 }
             }
         } label: {
@@ -375,9 +406,11 @@ private struct OccurrenceEditor: View {
     }
 
     private var compatible: [JSON] {
-        store.data["transactions"].array.filter {
+        let tolerance = bill["variableAmount"].bool
+            ? (try? store.evaluate("amountTolerance", [.int(choice.amount)]).int) ?? 0 : 0
+        return store.data["transactions"].array.filter {
             $0["accountId"] == bill["accountId"] && $0["occurrence"].isNull && $0["type"] != "transfer"
-                && $0["amount"].int == choice.amount && !$0["pending"].bool
+                && abs($0["amount"].int - choice.amount) <= tolerance && !$0["pending"].bool
         }.sorted { $0["date"].string > $1["date"].string }
     }
 
@@ -422,12 +455,12 @@ private struct OccurrenceEditor: View {
     var body: some View {
         PlanForm(choice.record ? "Record Payment" : "Change Amount",
                  draft: .strings(existing, date, amount), action: action) {
-            LabeledContent(bill.planName, value: dayLabel(choice.day))
+            LabeledContent(bill.billTitle, value: dayLabel(choice.day))
             if choice.record && bill["toAccountId"].isNull && !compatible.isEmpty {
                 Picker("Match", selection: $existing) {
                     Text("New transaction").tag("")
                     ForEach(compatible) { entry in
-                        Text("\(entry["payee"].string) · \(dayLabel(entry["date"].string))").tag(entry.id)
+                        Text("\(entry["payee"].string) · \(store.money(entry["amount"].int, currency)) · \(dayLabel(entry["date"].string))").tag(entry.id)
                     }
                 }
             }

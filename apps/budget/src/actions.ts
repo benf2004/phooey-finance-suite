@@ -38,6 +38,12 @@ export const settings = z.object({
 });
 export const bill = z.object({
   id: key,
+  title: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((s) => s || undefined),
   name: z.string().trim().min(1).max(120),
   accountId: key,
   toAccountId: key.optional(),
@@ -45,6 +51,7 @@ export const bill = z.object({
   amount: minor.refine((x) => x !== 0),
   due: day,
   repeat: schedule.optional(),
+  variableAmount: z.boolean().optional(),
   autoPost: z.boolean().optional(),
   autoStart: day.optional(),
   reminderDays: z.number().int().min(0).max(365).optional(),
@@ -541,6 +548,8 @@ function applyList(data: Data, list: Action[], allowMatching: boolean) {
           )
         )
           throw Error("Each occurrence must keep its payment direction.");
+        if (b.variableAmount && (!b.repeat || b.toAccountId))
+          throw Error("Only repeating payments can have a variable amount.");
         if (b.repeat) b.repeat.anchor = b.due;
         if (b.autoPost && !b.autoStart)
           b.autoStart = dateInZone(data.settings.timeZone);

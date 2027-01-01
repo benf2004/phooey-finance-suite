@@ -79,6 +79,7 @@ it("uses recorded transactions only once, even if a bill was paid early, and res
 });
 it("carries upcoming bills into later months, with skips and the revised amount in the editor", () => {
   const data = example();
+  data.bills[0].title = "Family plan";
   const result = budgetCalendar(
     data,
     data.accounts,
@@ -88,6 +89,8 @@ it("carries upcoming bills into later months, with skips and the revised amount 
   expect(result.days[0].balance).toBe(18000);
   expect(result.days[4].items[0]).toMatchObject({
     scheduled: true,
+    label: "Family plan",
+    payee: "Phone",
     amount: -1800,
     schedule: { bill: { amount: -1800 } },
   });

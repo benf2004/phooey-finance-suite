@@ -4,6 +4,8 @@ import {
   canBudget,
 } from "../../../../packages/shared/account-kinds";
 import {
+  billTitle,
+  variablePercent,
   plannedAmount,
   repeatSuggestions,
   skipped,
@@ -39,6 +41,7 @@ import "./accounts-dialog.css";
 
 export function BillForm({ bill }: { bill?: Bill }) {
   const { data, today, close, save } = useBudget();
+  const [title, setTitle] = useState(bill?.title ?? "");
   const [name, setName] = useState(bill?.name ?? "");
   const [type, setType] = useState(
     bill?.toAccountId
@@ -63,6 +66,7 @@ export function BillForm({ bill }: { bill?: Bill }) {
   );
   const [due, setDue] = useState(bill?.due ?? today);
   const [from, setFrom] = useState(bill?.from ?? today);
+  const [variable, setVariable] = useState(!!bill?.variableAmount);
   const [repeats, setRepeats] = useState(!!bill?.repeat);
   const [repeat, setRepeat] = useState<Schedule>(
     bill?.repeat ?? { unit: "month", interval: 1, anchor: due },
@@ -78,6 +82,7 @@ export function BillForm({ bill }: { bill?: Bill }) {
     data.accounts.some((a) => a.id === account && canBudget(a)) &&
     type === "expense" &&
     currency === data.settings.currency;
+  const varies = repeats && type !== "transfer" && variable;
   const planning = canPlan ? mode : "scheduled";
   const spreading = planning === "spread";
   const count =
@@ -92,8 +97,8 @@ export function BillForm({ bill }: { bill?: Bill }) {
         onSave={() => save({ kind: "delete", entity: "bill", id: bill.id })}
       >
         <p>
-          Remove {bill.name} and recalculate its targets? Recorded transactions
-          stay in the ledger.
+          Remove {billTitle(bill)} and recalculate its targets? Recorded
+          transactions stay in the ledger.
         </p>
       </Dialog>
     );
@@ -112,6 +117,8 @@ export function BillForm({ bill }: { bill?: Bill }) {
             autoStart: auto ? (bill?.autoStart ?? today) : undefined,
             reminderDays: reminder !== "" ? Number(reminder) : undefined,
             name: name.trim(),
+            title: title.trim() || undefined,
+            variableAmount: varies || undefined,
             accountId: account,
             toAccountId: type === "transfer" ? to : undefined,
             categoryId: type === "expense" && category ? category : undefined,
@@ -125,14 +132,26 @@ export function BillForm({ bill }: { bill?: Bill }) {
       }
     >
       <label>
-        Name
+        {type === "transfer" ? "Transfer name" : "Payee"}
         <PayeePicker
-          label="Name"
+          label={type === "transfer" ? "Transfer name" : "Payee"}
           required
           data-focus
           maxLength={120}
           value={name}
           onChange={setName}
+        />
+      </label>
+      <label>
+        Title (optional)
+        <input
+          maxLength={120}
+          value={title}
+          placeholder={
+            name.trim() ||
+            (type === "transfer" ? "Transfer name" : "Defaults to payee")
+          }
+          onChange={(e) => setTitle(e.target.value)}
         />
       </label>
       <div className="pair">
@@ -149,7 +168,7 @@ export function BillForm({ bill }: { bill?: Bill }) {
           />
         </label>
         <label>
-          Amount ({currency})
+          {varies ? "Estimated amount" : "Amount"} ({currency})
           <input
             required
             inputMode="decimal"
@@ -273,6 +292,23 @@ export function BillForm({ bill }: { bill?: Bill }) {
       </div>
       {repeats && (
         <>
+          {type !== "transfer" && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={variable}
+                onChange={(e) => setVariable(e.target.checked)}
+              />
+              Amount varies
+            </label>
+          )}
+          {varies && (
+            <small>
+              Budget matches imports from this payee on this account within{" "}
+              {variablePercent}% of the estimate and 3 days of the due date. The
+              ledger keeps the actual amount.
+            </small>
+          )}
           <ScheduleFields
             hideAnchor
             value={{ ...repeat, anchor: due }}
@@ -428,7 +464,8 @@ function Occurrences({ bill, date }: { bill: Bill; date: string }) {
         }}
       >
         <p>
-          {bill.name} · {calendarDate(change === "pause" ? today : day, true)}
+          {billTitle(bill)} ·{" "}
+          {calendarDate(change === "pause" ? today : day, true)}
         </p>
         {(change === "once" || change === "future") && (
           <label>
@@ -465,7 +502,7 @@ function Occurrences({ bill, date }: { bill: Bill; date: string }) {
       </Dialog>
     );
   return (
-    <Dialog title={bill.name} close={close}>
+    <Dialog title={billTitle(bill)} close={close}>
       {edit && (
         <div className="plan-inline">
           <button
@@ -587,7 +624,7 @@ export function Scheduled() {
       t.occurrence && !t.pending ? [t.occurrence] : [],
     ),
   );
-  const candidates = repeatSuggestions(data);
+  const candidates = edit ? repeatSuggestions(data, today) : [];
   const rows = data.bills
     .map((bill) => ({ bill, date: nextDate(bill, today, paid) }))
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -653,14 +690,16 @@ export function Scheduled() {
                           className="link"
                           onClick={() => open(<BillForm bill={bill} />)}
                         >
-                          {bill.name}
+                          {billTitle(bill)}
                         </button>
                       ) : (
-                        bill.name
+                        billTitle(bill)
                       )}
                       <small>
+                        {billTitle(bill) !== bill.name && bill.name + " · "}
                         {account?.name} ·{" "}
                         {bill.repeat ? frequency(bill.repeat) : "Once"}
+                        {bill.variableAmount && " · Amount varies"}
                       </small>
                       {bill.autoPost && <small>Automatic</small>}
                     </div>
@@ -722,7 +761,9 @@ export function Scheduled() {
                       <button
                         className="quiet"
                         title="Payment history and controls"
-                        aria-label={bill.name + " payment history and controls"}
+                        aria-label={
+                          billTitle(bill) + " payment history and controls"
+                        }
                         onClick={() =>
                           open(<Occurrences bill={bill} date={date} />)
                         }
@@ -740,24 +781,30 @@ export function Scheduled() {
       {edit && !!candidates.length && (
         <details className="plan-options">
           <summary>Possible recurring payments ({candidates.length})</summary>
-          {candidates.map((bill, i) => (
-            <button
-              key={i}
-              className="line"
-              onClick={() => open(<BillForm bill={bill} />)}
-            >
-              <PayeeIcon lookup={false} data={data} name={bill.name} />
-              <strong>
-                {bill.name}
-                <small>{frequency(bill.repeat)}</small>
-              </strong>
-              {money(
-                bill.amount,
-                data.accounts.find((a) => a.id === bill.accountId)?.currency ??
-                  data.settings.currency,
-              )}
-            </button>
-          ))}
+          {candidates.map((bill, i) => {
+            const account = data.accounts.find((a) => a.id === bill.accountId);
+            return (
+              <button
+                key={i}
+                className="line"
+                onClick={() => open(<BillForm bill={bill} />)}
+              >
+                <PayeeIcon lookup={false} data={data} name={bill.name} />
+                <strong>
+                  {billTitle(bill)}
+                  <small>
+                    {frequency(bill.repeat)}
+                    {bill.variableAmount && " · Amount varies"} ·{" "}
+                    {account?.name} · Due {calendarDate(bill.due, true)}
+                  </small>
+                </strong>
+                {money(
+                  bill.amount,
+                  account?.currency ?? data.settings.currency,
+                )}
+              </button>
+            );
+          })}
         </details>
       )}
       <PlanningPanels />

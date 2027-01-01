@@ -48,6 +48,7 @@ extension JSON {
     var planLimitID: String { self["budgetId"].string }
     var freeToMove: Int { max(0, self["remaining"].int - self["reserved"].int) }
     var planName: String { self["name"].string }
+    var billTitle: String { planText("title", or: planName) }
     func planText(_ key: String, or fallback: String) -> String {
         self[key].string.isEmpty ? fallback : self[key].string
     }
@@ -164,6 +165,12 @@ struct PlanCadence {
         self.date = base.planText("anchor", or: date)
         self.unit = base.planText("unit", or: "month")
         self.interval = max(base["interval"].int, 1)
+    }
+
+    var label: String {
+        if unit == "twice-monthly" { return "Twice a month" }
+        if interval > 1 { return "Every \(interval) \(unit)s" }
+        return unit == "day" ? "Daily" : unit.capitalized + "ly"
     }
 
     func value(_ anchor: String? = nil) -> JSON {

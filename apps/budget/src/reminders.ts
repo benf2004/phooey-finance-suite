@@ -1,5 +1,5 @@
 import type { Data, Tag } from "./model";
-import { dueDates } from "./planned-postings";
+import { billTitle, dueDates } from "./planned-postings";
 import { addDays } from "./engine-calendar";
 import { valuation } from "./wealth";
 export const topics = {
@@ -61,7 +61,7 @@ export function reminders(data: Data, today: string) {
     )) {
       const id = bill.id + ":" + date;
       if (!paid.has(id))
-        list.push(reminder("bill:" + id, "bills", bill.name, date));
+        list.push(reminder("bill:" + id, "bills", billTitle(bill), date));
     }
   }
   for (const t of data.tags ?? [])

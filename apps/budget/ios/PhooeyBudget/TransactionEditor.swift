@@ -785,7 +785,7 @@ struct TransactionEditor: View {
                 title: "Scheduled payment", selection: $draft.ledgerString("occurrence"),
                 choices: matches.map {
                     LedgerOption(
-                        $0["occurrence"].string, $0["bill"]["name"].string, dayLabel($0["date"].string))
+                        $0["occurrence"].string, $0["bill"].billTitle, dayLabel($0["date"].string))
                 },
                 empty: "Unlinked")
         }

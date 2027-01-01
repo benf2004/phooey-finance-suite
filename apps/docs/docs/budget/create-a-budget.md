@@ -28,3 +28,15 @@ Review posted spending as you go. If your budget allows balance rollover, choose
 Scheduled bills help you plan ahead; scheduled entries aren't the same as money already spent.
 
 To save for a purchase over several budget periods, [set up a savings envelope](savings-envelopes.md).
+
+## Schedule a recurring payment
+
+Open **Scheduled** and choose **Add scheduled item** or review **Possible recurring payments**. Enter the **Payee** as it appears in your transactions. Use **Title** to distinguish services from that payee. For example, a schedule titled **Apple Music** shows up under that title in your forecast and reminders, while the transaction still lists **Apple** as the payee. Leave the title blank to use the payee everywhere.
+
+Budget looks for at least three posted payments on the same account. It allows small shifts in posting dates and can recognize a price change. Check the amount, next due date and repeat interval before saving. Suggestions alone never schedule or post a payment.
+
+### When the amount varies
+
+For rent that includes utilities, turn on **Amount varies** in the repeating schedule. Budget can suggest this setting after three regular payments if the largest is within 5% of the smallest. For example, $550, $565 and $560 give an estimated payment of $560. You can edit that estimate before saving.
+
+Budget matches a posted import when the payee and account agree, the date is within three days of the due date and the amount is within 5% of the estimate. If the match is ambiguous, review it manually. A matched payment keeps the actual amount and leaves the estimate for future months unchanged.

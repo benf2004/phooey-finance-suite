@@ -79,7 +79,7 @@ import { ledgerIndex } from "./ledger-amount";
 import { TransferPicker } from "./TransferPicker";
 
 import { annotate } from "../server/categorization";
-import { plannedAmount } from "../planned-postings";
+import { billTitle, plannedAmount } from "../planned-postings";
 import { CategoryIcon } from "./CategoryIcon";
 import { TagField, tone } from "./LedgerFields";
 
@@ -537,7 +537,7 @@ export function TransactionForm({
           const amount = Math.abs(plannedAmount(bill, date));
           return {
             value: occurrence,
-            label: bill.name,
+            label: billTitle(bill),
             detail: money(amount, currency),
             subtitle: [
               calendarDate(date, true),
@@ -548,9 +548,12 @@ export function TransactionForm({
                     ? "Income"
                     : "Expense"),
             ].join(" · "),
-            keywords: [date, source?.name, inputFor(amount, currency)].join(
-              " ",
-            ),
+            keywords: [
+              bill.name,
+              date,
+              source?.name,
+              inputFor(amount, currency),
+            ].join(" "),
             icon: category ? (
               <CategoryIcon
                 category={category}

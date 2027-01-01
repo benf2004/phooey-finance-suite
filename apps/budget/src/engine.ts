@@ -3,7 +3,7 @@ import { budgetPortion } from "./transfers";
 import { limitLookup, purchaseAssignment } from "./named";
 import { principalOnly } from "./wealth";
 import { displayCoverage, planAccounts, splitCarry } from "./planning";
-import { plannedAmount, skipped } from "./planned-postings";
+import { billTitle, plannedAmount, skipped } from "./planned-postings";
 import type {
   Account,
   Bill,
@@ -200,7 +200,7 @@ function makeWindows(
             occurrence,
             billId: bill.id,
             date: due,
-            name: bill.name,
+            name: billTitle(bill),
             amount: sourceCash ? payment : -payment,
           });
         if (bill.amount < 0 && !bill.toAccountId) {

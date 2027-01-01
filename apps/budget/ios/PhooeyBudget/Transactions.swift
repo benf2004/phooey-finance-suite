@@ -334,7 +334,7 @@ struct TransactionDetail: View {
                         ]
                         let billID = row[key].string.components(separatedBy: ":").first
                         let bill = store.data["bills"].array.first { $0.id == billID }
-                        let value = key == "occurrence" ? bill?["name"].string ?? "Matched" : row[key].string
+                        let value = key == "occurrence" ? bill?.billTitle ?? "Matched" : row[key].string
                         detailField(labels[key] ?? key.capitalized, value: value).textSelection(.enabled)
                     }
                     if let link { Link(link.absoluteString, destination: link) }

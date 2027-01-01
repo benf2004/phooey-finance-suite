@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { applyActions } from "../src/actions";
+import { backupEnvelope } from "../src/backup";
+import { reminders } from "../src/reminders";
 import { calculate } from "../src/engine";
 import { initial, starterCategories } from "../src/initial";
 import type { Data, Bill, Target, Transaction } from "../src/model";
@@ -396,6 +398,255 @@ describe("dated targets and transfers", () => {
 });
 
 describe("scheduled payments and trackers", () => {
+  it("keeps a schedule title separate from the payee through backup, posting and matching", () => {
+    const d = household();
+    applyActions(d, {
+      kind: "bill",
+      value: {
+        ...bill,
+        name: "Apple",
+        title: " Apple Music ",
+        reminderDays: 0,
+      },
+    });
+    expect(backupEnvelope(d).data.bills[0]).toMatchObject({
+      name: "Apple",
+      title: "Apple Music",
+    });
+    expect(result(d).forecast.events[0].name).toBe("Apple Music");
+    expect(reminders(d, jan)[0].title).toBe("Apple Music");
+    expect(runScheduled(d, jan)).toBe(1);
+    expect(d.transactions[0].payee).toBe("Apple");
+    d.transactions.push(
+      purchase("food", 6000, {
+        date: jan,
+        source: "csv",
+        payee: "Apple Music",
+      }),
+    );
+    expect(matchScheduled(d)).toBe(0);
+    d.transactions.push(
+      purchase("food", 6000, { date: jan, source: "csv", payee: "Apple" }),
+    );
+    expect(matchScheduled(d)).toBe(1);
+    expect(d.transactions.find((t) => t.occurrence)?.payee).toBe("Apple");
+    applyActions(d, { kind: "bill", value: { ...d.bills[0], title: "  " } });
+    expect(d.bills[0].title).toBeUndefined();
+    expect(reminders(d, feb)[0].title).toBe("Apple");
+  });
+
+  it("keeps separate subscriptions at one payee, even at the same price on different dates", () => {
+    const d = household();
+    d.transactions = [jan, feb, mar]
+      .flatMap((date) => [
+        purchase("food", 1099, { date, payee: "Apple" }),
+        purchase("food", 1099, {
+          date: date.slice(0, 8) + "15",
+          payee: "APPLE",
+        }),
+        purchase("food", 299, { date, payee: "Apple" }),
+      ])
+      .reverse();
+    const options = repeatSuggestions(d, "2027-03-25");
+    expect(options.map((b) => [b.due, b.amount]).sort()).toEqual(
+      [
+        ["2027-04-01", -1099],
+        ["2027-04-01", -299],
+        ["2027-04-15", -1099],
+      ].sort(),
+    );
+    const music = options.find(
+      (o) => o.due === "2027-04-01" && o.amount === -1099,
+    )!;
+    applyActions(d, {
+      kind: "bill",
+      value: { ...music, id: "music", title: "Apple Music" },
+    });
+    expect(repeatSuggestions(d, "2027-03-25")).toEqual(
+      options.filter((o) => o !== music),
+    );
+  });
+
+  it.each([
+    [["2027-01-31", "2027-02-28", "2027-03-31"], "2027-04-30", "month", 1],
+    [["2027-01-09", "2027-02-11", "2027-03-09"], "2027-04-09", "month", 1],
+    [["2027-01-04", "2027-01-12", "2027-01-18"], "2027-01-25", "week", 1],
+    [["2027-01-04", "2027-01-17", "2027-02-01"], "2027-02-15", "week", 2],
+    [["2027-01-01", "2027-04-02", "2027-07-01"], "2027-10-01", "month", 3],
+    [["2025-05-10", "2026-05-11", "2027-05-10"], "2028-05-10", "year", 1],
+  ] as const)(
+    "infers the next calendar date from %j",
+    (dates, expected, unit, interval) => {
+      const d = household();
+      d.transactions = dates.map((date) => purchase("food", 1000, { date }));
+      expect(repeatSuggestions(d, dates[2])).toMatchObject([
+        { due: expected, repeat: { unit, interval, anchor: expected } },
+      ]);
+    },
+  );
+
+  it("tolerates one extra purchase or a modest price change without duplicating the old price", () => {
+    const d = household();
+    d.transactions = [jan, feb, "2027-02-12", mar].map((date) =>
+      purchase("food", 1000, { date }),
+    );
+    expect(repeatSuggestions(d, mar)).toMatchObject([{ due: "2027-04-01" }]);
+    d.transactions.push(purchase("food", 1100, { date: "2027-04-01" }));
+    d.transactions.splice(2, 1);
+    expect(repeatSuggestions(d, "2027-04-01")).toMatchObject([
+      { due: "2027-05-01", amount: -1100 },
+    ]);
+  });
+
+  it("suggests variable rent at the median and matches the actual bank amount once", () => {
+    const d = household();
+    d.transactions = [jan, "2027-02-02", mar].map((date, i) =>
+      purchase("home", [55000, 56000, 56500][i], { date, payee: "Landlord" }),
+    );
+    const options = repeatSuggestions(d, mar);
+    expect(options).toMatchObject([
+      {
+        name: "Landlord",
+        amount: -56000,
+        variableAmount: true,
+        due: "2027-04-01",
+        repeat: { unit: "month", interval: 1 },
+      },
+    ]);
+    const rent = {
+      ...options[0],
+      id: "rent",
+      title: "Rent",
+      autoPost: true,
+      autoStart: "2027-04-01",
+    };
+    applyActions(d, { kind: "bill", value: rent });
+    expect(backupEnvelope(d).data.bills[0].variableAmount).toBe(true);
+    expect(repeatSuggestions(d, mar)).toEqual([]);
+    expect(runScheduled(d, rent.due)).toBe(1);
+    d.transactions.push(
+      purchase("home", 55234, {
+        date: "2027-04-03",
+        payee: "LANDLORD",
+        source: "simplefin",
+        providerId: "bank-posting",
+      }),
+    );
+    expect(runScheduled(d, "2027-04-03")).toBe(1);
+    expect(d.transactions).toHaveLength(4);
+    expect(d.transactions.at(-1)).toMatchObject({
+      occurrence: "rent:2027-04-01",
+      amount: -55234,
+      providerId: "bank-posting",
+    });
+    expect(plannedAmount(d.bills[0], "2027-05-01")).toBe(-56000);
+  });
+
+  it.each([
+    [55000, 56000, 56500, true],
+    [55000, 56000, 55000, true],
+    [1000, 1050, 1025, true],
+    [1000, 1051, 1025, false],
+    [1000, 1000, 1200, false],
+    [1200, 1000, 1000, false],
+    [1000, 1100, 1200, false],
+    [1000, 1040, 1080, false],
+  ] as const)(
+    "checks the full relative range of %i, %i, %i",
+    (a, b, c, detected) => {
+      const d = household();
+      d.transactions = [jan, feb, mar].map((date, i) =>
+        purchase("food", [a, b, c][i], { date, payee: "Starbucks" }),
+      );
+      const suggestions = repeatSuggestions(d, mar);
+      if (detected)
+        expect(suggestions).toMatchObject([{ variableAmount: true }]);
+      else expect(suggestions).toEqual([]);
+    },
+  );
+
+  it("allows an unrelated fee without combining two separate recurring prices", () => {
+    const d = household();
+    d.transactions = [jan, feb, mar].map((date, i) =>
+      purchase("home", [55000, 56000, 56500][i], { date }),
+    );
+    d.transactions.push(purchase("home", 2500, { date: "2027-02-15" }));
+    expect(repeatSuggestions(d, mar)).toMatchObject([
+      { variableAmount: true, amount: -56000 },
+    ]);
+    d.transactions = [jan, feb, mar].flatMap((date) => [
+      purchase("home", 55000, { date }),
+      purchase("home", 56000, { date: date.slice(0, 8) + "15" }),
+    ]);
+    const options = repeatSuggestions(d, "2027-03-20");
+    expect(options.map((b) => b.amount)).toEqual([-55000, -56000]);
+    expect(options.every((b) => !b.variableAmount)).toBe(true);
+
+    d.transactions = [
+      jan,
+      feb,
+      mar,
+      "2027-04-01",
+      "2027-05-01",
+      "2027-06-01",
+    ].map((date, i) => purchase("home", i % 2 ? 56000 : 55000, { date }));
+    expect(repeatSuggestions(d, "2027-06-01")).toMatchObject([
+      { variableAmount: true, due: "2027-07-01" },
+    ]);
+  });
+
+  it("keeps the 5% import tolerance opt-in and requires an unambiguous match", () => {
+    const d = household();
+    const payment = (amount: number) =>
+      purchase("home", amount, { date: jan, source: "csv" });
+    d.bills = [{ ...bill, amount: -55000 }];
+    d.transactions = [payment(56000)];
+    expect(matchScheduled(d)).toBe(0);
+    d.bills[0].variableAmount = true;
+    d.transactions.push(payment(55500));
+    expect(matchScheduled(d)).toBe(0);
+    for (const t of [
+      payment(57751),
+      payment(52249),
+      { ...payment(56000), date: "2027-01-05" },
+      { ...payment(56000), payee: "Other" },
+      { ...payment(56000), accountId: "card" },
+    ]) {
+      d.transactions = [t];
+      expect(matchScheduled(d)).toBe(0);
+    }
+    d.transactions = [payment(57750)];
+    expect(matchScheduled(d)).toBe(1);
+    d.transactions.push({
+      ...payment(56000),
+      source: "simplefin",
+      providerId: "other",
+    });
+    expect(matchScheduled(d)).toBe(0);
+    expect(d.transactions).toHaveLength(2);
+  });
+
+  it("ignores stale patterns and requires three distinct eligible posting dates", () => {
+    const d = household();
+    d.transactions = [jan, feb, mar].map((date) =>
+      purchase("food", 1000, { date }),
+    );
+    expect(repeatSuggestions(d, "2027-05-01")).toEqual([]);
+    for (const change of [
+      { pending: true },
+      { excluded: true },
+      { refundOf: "a" },
+      { occurrence: "x:" + mar },
+      { type: "transfer" as const },
+      { accountId: "card" },
+      { date: feb },
+      { date: "2027-03-15" },
+    ]) {
+      d.transactions[2] = purchase("food", 1000, { date: mar, ...change });
+      expect(repeatSuggestions(d, "2027-03-20")).toEqual([]);
+    }
+  });
+
   it("posts once, reconciles CSV then bank import and permits reversal without reposting", () => {
     const d = household();
     d.bills = [{ ...bill }];

@@ -42,6 +42,8 @@ import { activeTargets, planAccounts } from "../../src/planning";
 import { projectSummary, goalScenario } from "../../src/trackers";
 import {
   dueDates,
+  amountTolerance,
+  variablePercent,
   plannedAmount,
   repeatSuggestions,
 } from "../../src/planned-postings";
@@ -232,7 +234,8 @@ function summary(data, day, today) {
           .map((date) => ({ date, amount: plannedAmount(b, date) })),
       ]),
     ),
-    suggestions: repeatSuggestions(data),
+    suggestions: repeatSuggestions(data, today),
+    variablePercent,
     currentPeriod: periodAt(data, today),
     thisMonth: reportDates(today, "month"),
     lastMonth: reportDates(today, "lastMonth"),
@@ -407,6 +410,7 @@ const methods = {
   savedPayees,
   unrecognizedPayees,
   paymentMatches,
+  amountTolerance,
   previewPaste,
   cellText,
   rowFromDraft,

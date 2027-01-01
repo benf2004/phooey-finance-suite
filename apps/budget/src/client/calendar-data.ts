@@ -76,7 +76,7 @@ export function budgetCalendar(
           id: occurrence + ":" + account.id,
           date,
           amount: value,
-          label,
+          label: bill.title || label,
           payee: bill.name,
           account: account.name,
           scheduled: true,

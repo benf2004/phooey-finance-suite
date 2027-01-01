@@ -10,7 +10,7 @@ import { addAmount, allocations, balancesAt, cents } from "./engine-reports";
 import { billReserves } from "./engine";
 import { purchaseAssignment } from "./named";
 import { planAccounts } from "./planning";
-import { dueDates, plannedAmount } from "./planned-postings";
+import { billTitle, dueDates, plannedAmount } from "./planned-postings";
 import { principalOnly } from "./wealth";
 import { envelopeFor } from "./envelope-schema";
 import { goalScenario } from "./trackers";
@@ -241,7 +241,7 @@ export function fundingCash(data: Data, today: string) {
     try {
       dates = dueDates(bill, bill.due, end);
     } catch {
-      issues.add("Review the payment history for " + bill.name + ".");
+      issues.add("Review the payment history for " + billTitle(bill) + ".");
       continue;
     }
     for (const date of dates) {
@@ -260,15 +260,19 @@ export function fundingCash(data: Data, today: string) {
         );
       if (suspected)
         issues.add(
-          "Check whether " + bill.name + " on " + date + " has already posted.",
+          "Check whether " +
+            billTitle(bill) +
+            " on " +
+            date +
+            " has already posted.",
         );
       if (date < today)
-        issues.add("Review overdue payment for " + bill.name + ".");
+        issues.add("Review overdue payment for " + billTitle(bill) + ".");
       const uncovered = Math.max(0, amount - (reserves.get(occurrence) ?? 0));
       if (uncovered)
         payments.push({
           kind: bill.toAccountId ? "transfer" : "bill",
-          name: bill.name,
+          name: billTitle(bill),
           date,
           amount: uncovered,
           occurrence,
@@ -284,7 +288,7 @@ export function fundingCash(data: Data, today: string) {
     if (bill && activeCash.has(bill.accountId))
       payments.push({
         kind: "reserve",
-        name: bill.name,
+        name: billTitle(bill),
         date,
         amount,
         occurrence,
