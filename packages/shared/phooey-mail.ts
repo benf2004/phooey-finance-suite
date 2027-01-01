@@ -7,17 +7,35 @@ export function senderBinding(name: string, email: string) {
   return [{name, allowed_sender_addresses: [email]}];
 }
 
+// Budget and Finance templates store inline images as base64 with placeholder IDs.
+type TemplateImage = Extract<EmailAttachment, { disposition: "inline" }> & { content: string };
+
 export async function sendTransactional(
   binding: SendEmail | undefined,
   address: string | undefined,
   recipient: string,
-  content: Pick<EmailMessageBuilder, "subject" | "html" | "text" | "headers" | "attachments">,
+  content: Pick<EmailMessageBuilder, "subject" | "html" | "text" | "headers"> & {
+    attachments?: TemplateImage[];
+  },
   logPrefix: string,
 ) {
   if (!binding || !address || !recipient || /[\r\n]/.test(recipient)) return false;
   try {
+    // Give each part a unique Content-ID and let the binding encode the PNG bytes.
+    let html = content.html;
+    const attachments = content.attachments?.map((image) => {
+      const contentId = crypto.randomUUID() + "@" + address.split("@")[1];
+      html = html?.replaceAll(`src="cid:${image.contentId}"`, `src="cid:${contentId}"`);
+      return {
+        ...image,
+        contentId,
+        content: Uint8Array.from(atob(image.content), (char) => char.charCodeAt(0)),
+      };
+    });
     const result = await binding.send({
       ...content,
+      html,
+      attachments,
       from: {name: phooeySender.name, email: address},
       to: [recipient],
     });

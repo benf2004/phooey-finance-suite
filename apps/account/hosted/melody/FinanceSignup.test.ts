@@ -198,7 +198,10 @@ describe('Finance email signup', () => {
     expect(message.attachments).toHaveLength(1)
     const [wordmark] = message.attachments!
     expect(wordmark.type).toBe('image/png')
-    expect(wordmark.content).toMatch(/^iVBORw0KGgo/)
+    expect(wordmark.disposition).toBe('inline')
+    expect(wordmark.contentId).toMatch(/^[a-f0-9-]+@example\.test$/)
+    expect(wordmark.content).toBeInstanceOf(Uint8Array)
+    expect(Array.from((wordmark.content as Uint8Array).slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
     expect(message.html).toContain(`<img src="cid:${wordmark.contentId}"`)
     expect(message.html).toContain('alt="phooey! finance"')
     expect(message.html).not.toMatch(/melody|powered by|\bMFA\b/i)
