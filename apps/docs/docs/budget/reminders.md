@@ -2,6 +2,8 @@
 
 Open **Reminders** in the web sidebar or tap the bell on mobile web or **Household Settings → Reminders** on iPhone or iPad. If you belong to several households, choose the household first. Each member chooses their own alerts.
 
+On the web, reminders appear together by date. Choose **Dismiss** to hide one reminder for yourself in this browser. Open **Dismissed** and choose **Restore** to bring it back while it’s still due. Dismissing a reminder leaves the household’s records and email preferences unchanged. A new due date creates a new reminder.
+
 ## Get a weekly digest
 
 Turn on **Weekly digest** to receive a summary of the previous Monday through Sunday. Budget checks for delivery on Monday starting at 8 AM in the household’s time zone. You can turn it off in the same place or follow **Email preferences** in the email.
@@ -20,7 +22,7 @@ A tag reminder is a date for everyone in the household to review a tag. For exam
 2. Choose or create a tag, set a reminder date and save.
 3. When you finish reviewing it, clear the date and save. To follow up later, choose a new date.
 
-An Owner or Editor can change the date for everyone. Turn off **Tag reminders** in your own settings to hide them just for you. A due tag stays in the list until someone changes or clears its date.
+An Owner or Editor can change the date for everyone. Turn off **Tag reminders** in your own settings to hide them just for you. Dismissing a tag reminder on the web hides it for you. Changing or clearing its date updates it for everyone.
 
 ## Other reminders
 
@@ -28,7 +30,7 @@ An Owner or Editor can change the date for everyone. Turn off **Tag reminders** 
 | --- | --- |
 | Upcoming payments | Open a scheduled item and choose **Remind household**. Pick the due date or the number of days in advance. A skipped or matched payment leaves the list. Automatic posting records an entry and you still need to make the payment. |
 | Price targets | Enter an alert threshold on an asset or watchlist item. A price recorded within the last seven days must reach or exceed the threshold. |
-| Invitation activity | Someone creates, cancels or declines a household invitation. |
+| Household invitations | Someone creates, cancels or declines a household invitation. When someone accepts, you’ll see a new member under Household changes. |
 | Household changes | Someone joins, leaves, is removed or changes role. |
 
 Budget shows up to 30 recent invitation and household changes from the last seven days.
@@ -38,7 +40,7 @@ Budget shows up to 30 recent invitation and household changes from the last seve
 - **In app** controls what appears on the current device or browser. On iPhone and iPad, you can also add **Reminders** in **Customize Home**. These choices do not turn on lock screen alerts.
 - **Push Notifications** on a supported hosted iPhone or iPad account can alert you while Budget is closed. Open **Settings → Reminders → Push Notifications**, select topics and tap **Save**. Allow notifications when iOS asks. The choices apply to this device and household. Use **Quiet Hours** to hold alerts until the next check after the quiet period.
 - **Browser alerts** follow the in-app choices while Budget is open. Allow notifications for Budget in the browser, then select **Enable browser alerts**. Select the alert to review the reminders.
-- **Email reminders** send a count of new reminders to your verified sign-in address. Open Budget for the details. Budget checks about once an hour and groups new reminders. A due tag or payment can stay visible after the email arrives.
+- **Email reminders** list new items for your selected topics at your verified sign-in address. They include dates, payment names, tag names, asset names and household activity. They leave out amounts, member names and invitation addresses. Budget checks about once an hour and groups new reminders. A due tag or payment can stay visible after the email arrives.
 - **Weekly digest** has its own switch because it includes financial amounts and categories. Only enable it if you’re comfortable receiving those details in your inbox.
 
 Email choices apply across devices for your account in that household. Email requires a hosted account with delivery configured. The sample household and standalone installations use in-app and browser reminders. If delivery is temporarily unavailable, you can still switch off existing subscriptions.

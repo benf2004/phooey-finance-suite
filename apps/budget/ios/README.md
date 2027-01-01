@@ -56,7 +56,7 @@ Previews omit amounts, names and merchants. The badge indicates new activity and
 
 In **Accounts → Organize → Tags**, open a tag such as *Reimbursements* and set **Remind Household** to the date you want to review it. The reminder appears once for the tag, regardless of the number of transactions using it. To clear or reschedule it for everyone, an Owner or Editor can open **Manage Tag Reminders** and change the date or turn off the switch. Scheduled items have their own **Remind Household** switch and lead time.
 
-If hosted email is available, choose which reminder counts to receive by email. **Weekly Digest** is a separate opt-in for this household. It includes amounts and category names for the previous Monday through Sunday and arrives around 8 AM Monday in the household’s time zone. Your email preferences apply across devices.
+If hosted email is available, choose which reminder topics to receive by email. Messages include reminder names and dates without amounts. **Weekly Digest** is a separate opt-in for this household. It includes amounts and category names for the previous Monday through Sunday and arrives around 8 AM Monday in the household’s time zone. Your email preferences apply across devices.
 
 ## Limits and transfers
 

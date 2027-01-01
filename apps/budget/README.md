@@ -51,7 +51,7 @@ Under **Settings → Data**, download an empty CSV or Excel template. Enter expe
 
 ## Reminders and email
 
-Open **Settings → Notifications** to [set up reminders and the weekly digest](../docs/docs/budget/reminders.md). Each household member chooses their own reminder topics. In-app visibility and browser alerts are local. Hosted email preferences follow the signed-in member across devices. Ordinary reminders email a count only. The separate Monday digest includes amounts and category charts.
+Open **Reminders** to [set up reminders and the weekly digest](../docs/docs/budget/reminders.md). Each household member chooses their own reminder topics. In-app visibility and browser alerts are local. Hosted email preferences follow the signed-in member across devices. Reminder emails list names and dates without amounts. Dismiss and restore individual reminders in the current browser. The separate Monday digest includes amounts and category charts.
 
 See [Budget email delivery](../../docs/budget.md#budget-email-delivery) for configuration and local tests.
 

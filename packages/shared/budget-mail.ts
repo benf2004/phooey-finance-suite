@@ -96,7 +96,7 @@ type MailContent = {
   kind: "signin" | "verify" | "security" | "household" | "reminders" | "digest";
   url?: string;
   role?: "editor" | "viewer";
-  count?: number;
+  items?: { title: string; detail: string }[];
   digest?: {
     html: string;
     text: string;
@@ -109,7 +109,7 @@ type MailContent = {
 };
 
 function content(message: MailContent) {
-  const { kind, role, count, url, digest } = message;
+  const { kind, role, items, url, digest } = message;
   if (kind === "digest" && digest)
     return {
       ...digest,
@@ -120,12 +120,29 @@ function content(message: MailContent) {
     summary: string,
     detail: string,
     reason: string,
-    action = "";
+    action = "",
+    list = "";
   switch (kind) {
     case "reminders":
-      title =
-        "You have " + count + " new reminder" + (count === 1 ? "" : "s") + ".";
-      summary = "Open Budget to see what needs your attention.";
+      if (!items?.length) throw new Error("Missing reminders.");
+      if (items.length === 1) {
+        title = items[0].title;
+        summary = items[0].detail;
+      } else {
+        title = "Your Budget reminders";
+        summary = items
+          .map((item) => item.title + "\n" + item.detail)
+          .join("\n\n");
+        list = items
+          .map(
+            (item, index) =>
+              `<p style="margin:0;padding:12px 0;${index ? "border-top:1px solid #ccd9ef" : ""}">
+             <strong style="font-size:17px;line-height:24px">${escape(item.title)}</strong><br>
+             <span style="font-size:15px;line-height:22px;color:#263e68">${escape(item.detail)}</span>
+           </p>`,
+          )
+          .join("");
+      }
       detail =
         "You can change which reminders arrive by email in Budget’s notification settings.";
       reason = "You turned on reminder emails for this household.";
@@ -174,16 +191,19 @@ function content(message: MailContent) {
   return {
     household: "",
     reason,
-    preview: summary,
+    preview:
+      kind === "reminders"
+        ? "Your latest reminders from Phooey Budget."
+        : summary,
     text: [
       title,
       summary,
       ...(action ? [action + "\n" + url] : []),
       detail,
     ].join("\n\n"),
-    html: `<tr><td class="pad" bgcolor="#eef4ff" style="padding:24px 32px 26px">
+    html: `<tr><td class="pad" bgcolor="#eef4ff" style="padding:24px 32px 26px;overflow-wrap:anywhere;word-break:break-word">
         <h1 style="font-size:26px;line-height:32px;letter-spacing:-.7px;margin:0 0 10px">${escape(title)}</h1>
-        <p style="font-size:16px;line-height:24px;margin:0;color:#263e68">${escape(summary)}</p>
+        ${list || `<p style="font-size:16px;line-height:24px;margin:0;color:#263e68">${escape(summary)}</p>`}
         ${action ? `<p style="margin:21px 0 0"><a href="${escape(url!)}" style="display:inline-block;padding:12px 19px;font-size:15px;line-height:21px;background:#2056d9;color:#fff;border-radius:4px;font-weight:600;text-decoration:none">${escape(action)}</a></p>` : ""}
       </td></tr>
       <tr><td class="pad" style="padding:22px 32px;font-size:15px;line-height:23px">${escape(detail)}</td></tr>`,

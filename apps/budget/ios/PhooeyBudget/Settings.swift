@@ -685,7 +685,7 @@ struct ReminderPreferences: View {
                                         .disabled(busy || !store.online || (!available && !setting.wrappedValue))
                                 }
                             } footer: {
-                                Text("Reminder emails include counts only.")
+                                Text("Reminder emails include names and dates, without amounts.")
                             }
                         }.navigationTitle("Email")
                     } label: {

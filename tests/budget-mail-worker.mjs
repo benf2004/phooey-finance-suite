@@ -129,7 +129,10 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
     });
   }
   assert.equal(messages.length, 2);
-  assert.match(messages[0].text, /1 new reminder/);
+  for (const part of [messages[0].text, messages[0].html]) {
+    assert.match(part, /Review tag “Private tag”/);
+    assert.match(part, /Dec 21, 2026/);
+  }
   assert.match(messages[1].html, /Daily spending/);
   const digest = messages[1];
   const [logo] = messages[0].attachments;
@@ -172,7 +175,8 @@ INSERT INTO budget_entitlements VALUES('one','owner',0,1,0);`);
     const { preview } = await import("./budget-mail-preview.mjs");
     await preview(digest, process.argv[3]);
   }
-  assert(!JSON.stringify(messages).includes("Private"));
+  assert.doesNotMatch(JSON.stringify(messages[0]), /Private account|Private payee/);
+  assert(!JSON.stringify(digest).includes("Private"));
   const url = messages[1].headers["List-Unsubscribe"].slice(1, -1);
   assert.equal((await mf.dispatchFetch(url)).status, 200);
   const response = await mf.dispatchFetch(url, {

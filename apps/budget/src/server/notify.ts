@@ -12,9 +12,14 @@ import {
   sendBudgetMail,
 } from "../../../../packages/shared/budget-sender";
 import { body, check } from "./helpers";
-import { events } from "./notification-events";
+import {
+  activityReminder,
+  events,
+  type ActivityRow,
+} from "./notification-events";
 import { weeklyDigest } from "./weekly-digest";
 import {
+  byReminderDate,
   reminders,
   tagReminderId,
   type Topic,
@@ -33,7 +38,11 @@ export function enabled(env: Env) {
 type Digest = ReturnType<typeof weeklyDigest>;
 type Message = { subject: string } & (
   | { kind: "household"; role: "editor" | "viewer"; url: string }
-  | { kind: "reminders"; count: number; url: string }
+  | {
+      kind: "reminders";
+      items: { title: string; detail: string }[];
+      url: string;
+    }
   | { kind: "digest"; digest: Digest }
 );
 
@@ -60,7 +69,7 @@ export async function deliver(
 }
 
 // Keep the stored list compatible with existing households. The API always
-// separates the financial digest from the five count-only topics.
+// separates the financial digest from the five reminder topics.
 const weekly = "weeklyDigest";
 const changes = z
   .strictObject({
@@ -191,7 +200,7 @@ async function sendPending(
   ctx: JobContext,
   user: Subscription,
   ids: string[],
-  render: (count: number) => Message,
+  render: (claimed: ReadonlySet<string>) => Message,
 ) {
   if (!ids.length) return;
   const { db, householdId } = ctx;
@@ -235,7 +244,7 @@ async function sendPending(
     .bind(person, lease, JSON.stringify(ids))
     .all<{ event: string }>();
   if (!pending.results.length) return;
-  const events = JSON.stringify(pending.results.map((row) => row.event));
+  const claimed = pending.results.map((row) => row.event);
   const where =
     " WHERE person=? AND sent=? AND event IN (SELECT value FROM json_each(?))";
   let accepted = false;
@@ -243,7 +252,7 @@ async function sendPending(
     accepted = await deliver(
       env,
       addr,
-      render(pending.results.length),
+      render(new Set(claimed)),
       consentOf(JSON.parse(user.topics)),
     );
   } finally {
@@ -253,7 +262,7 @@ async function sendPending(
           ? "UPDATE budget_deliveries SET sent=unixepoch()"
           : "DELETE FROM budget_deliveries") + where,
       )
-      .bind(person, lease, events)
+      .bind(person, lease, JSON.stringify(claimed))
       .run();
   }
 }
@@ -272,6 +281,11 @@ function digestDue(today: string, zone: string, now: Date) {
     ) >= 8
   );
 }
+
+const mailDate = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
 
 export async function dispatch(
   env: Env,
@@ -315,26 +329,40 @@ export async function dispatch(
     if (wanted.some((t) => t !== weekly && !t.startsWith(marker))) {
       try {
         list ??= reminders(data, today);
-        const ids = list
-          .filter((r) => wanted.includes(r.topic))
-          .map((r) => r.id);
+        const selected = list.filter((r) => wanted.includes(r.topic));
         if (wanted.includes("household") || wanted.includes("invitations")) {
-          // The in-app feed is capped at 30. Email must count *all* new
-          // events before that cap, including retries of earlier failures.
+          // Email includes pending events beyond the 30-row in-app feed.
           const activity = await db
             .prepare(
-              "SELECT id FROM budget_events WHERE created>=? AND topic IN (SELECT value FROM json_each(?))",
+              `SELECT id,topic,created FROM budget_events WHERE created>=?
+               AND topic IN (SELECT value FROM json_each(?))
+               ORDER BY created DESC,rowid DESC`,
             )
             .bind(user.enabled_at, user.topics)
-            .all<{ id: string }>();
-          ids.push(...activity.results.map((row) => row.id));
+            .all<ActivityRow>();
+          for (const row of activity.results)
+            selected.push(activityReminder(row, zone));
         }
-        await sendPending(env, ctx, user, ids, (count) => ({
-          subject: "phooey! budget reminders",
-          kind: "reminders",
-          count,
-          url: settings,
-        }));
+        await sendPending(
+          env,
+          ctx,
+          user,
+          selected.map((r) => r.id),
+          (claimed) => ({
+            subject: "phooey! budget reminders",
+            kind: "reminders",
+            items: selected
+              .filter((r) => claimed.has(r.id))
+              .sort((a, b) => byReminderDate(a, b, today))
+              .map(({ title, date, topic }) => ({
+                title: title.replace(/[\r\n]+/g, " "),
+                detail:
+                  (topic === "bills" ? "Payment due " : "") +
+                  mailDate.format(new Date(date)),
+              })),
+            url: settings,
+          }),
+        );
       } catch {
         console.error("budget.reminders.failed");
       }

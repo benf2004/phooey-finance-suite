@@ -167,7 +167,7 @@ it("keeps the digest private, independently opt-in, and removable during a sende
   expect(mail).not.toHaveBeenCalled();
 });
 
-it("sends a separate count and one chart digest per local Monday via hosted maintenance", async () => {
+it("sends detailed reminders and one chart digest per local Monday via hosted maintenance", async () => {
   const { prefs, env, db, mail, messages, payload, data } = await setup();
   db.raw
     .prepare("INSERT INTO budget_settings VALUES(1,1,?)")
@@ -240,9 +240,12 @@ it("sends a separate count and one chart digest per local Monday via hosted main
     email: "budget@example.test",
   });
   expect(payload(0).to).not.toEqual(payload(1).to);
-  expect(payload(0).text).toContain("1 new reminder.");
+  for (const part of [payload(0).text, payload(0).html]) {
+    expect(part).toContain("Review tag “Private receipt”");
+    expect(part).toContain("Dec 21, 2026");
+    expect(part).not.toMatch(/Hidden|\$12\.50|1 new reminder/);
+  }
   expect(payload(0).text).toContain(origin + "/#notifications?household=one");
-  expect(payload(0).text).not.toContain("Private receipt");
   expect(payload(0).html).toContain("Review reminders");
   await tick(monday);
   await tick("2026-12-29T01:00:00Z");
@@ -270,6 +273,55 @@ it("sends a separate count and one chart digest per local Monday via hosted main
   await tick("2027-01-04T17:00:00Z");
   expect(mail).toHaveBeenCalledTimes(4);
   expect(payload(3).text).not.toBe(payload(2).text);
+});
+
+it("lists only newly claimed details per recipient and escapes names without including amounts", async () => {
+  const { prefs, data, run, payload, mail } = await setup();
+  await prefs({ topics: ["tags", "bills", "prices"] });
+  await prefs({ topics: ["tags"] }, "guest");
+  await run();
+  data.bills.push({
+    id: "rent",
+    name: "Rent · <b>A&B</b>",
+    amount: -12345,
+    accountId: "bank",
+    mode: "scheduled",
+    due: "2026-12-29",
+    from: "2026-12-01",
+    reminderDays: 1,
+  });
+  data.assets = [
+    {
+      id: "watch",
+      kind: "watch",
+      name: "Sample stock",
+      currency: "USD",
+      date: "2026-12-01",
+      cost: 0,
+      alert: 6789,
+    },
+  ];
+  data.prices = [
+    {
+      id: "price",
+      assetId: "watch",
+      amount: 7000,
+      date: "2026-12-27",
+      source: "manual",
+    },
+  ];
+  await run();
+  await run();
+  expect(mail).toHaveBeenCalledTimes(3);
+  expect(payload(2).to).toEqual(["owner@example.test"]);
+  expect(payload(2).text).toContain("Rent · <b>A&B</b>");
+  expect(payload(2).html).toContain("Rent · &lt;b&gt;A&amp;B&lt;/b&gt;");
+  for (const part of [payload(2).text, payload(2).html]) {
+    expect(part).toContain("Payment due Dec 29, 2026");
+    expect(part).toContain("Sample stock · price target reached");
+    expect(part).toContain("Dec 27, 2026");
+    expect(part).not.toMatch(/Private receipt|-12345|123\.45|67\.89|70\.00/);
+  }
 });
 
 it("retries only failed mail, isolates recipients, and checks membership and consent again before the digest", async () => {
@@ -316,7 +368,7 @@ it("retries only failed mail, isolates recipients, and checks membership and con
   expect(mail).toHaveBeenCalledTimes(6);
 });
 
-it("counts only activity since each topic was enabled, even across preference edits and more than 30 events", async () => {
+it("emails only activity since each topic was enabled, even across preference edits and more than 30 events", async () => {
   const { prefs, mail, ctx, run, payload } = await setup();
   await note(ctx.db, "invited");
   await prefs({ topics: ["invitations"] });
@@ -328,7 +380,56 @@ it("counts only activity since each topic was enabled, even across preference ed
   await run();
   await run();
   expect(mail).toHaveBeenCalledTimes(1);
-  expect(payload(0).text).toContain("32 new reminders.");
+  for (const part of [payload(0).text, payload(0).html]) {
+    expect(part.match(/A member’s role changed/g)).toHaveLength(31);
+    expect(part).toContain("Household invitation canceled");
+    expect(part).not.toMatch(/invitation created|member joined|guest@example/);
+  }
+});
+
+it("uses the same household date for activity in the feed and email across UTC midnight", async () => {
+  const { db, prefs, data, run, payload } = await setup();
+  db.raw
+    .prepare("INSERT INTO budget_settings VALUES(1,1,?)")
+    .run(JSON.stringify(data.settings));
+  await prefs({ topics: ["household"] });
+  // Use the database clock for the activity window independently of the fake job time.
+  const midnight = new Date();
+  midnight.setTime(
+    Number(db.raw.prepare("SELECT unixepoch() AS now").get()?.now) * 1000,
+  );
+  midnight.setUTCHours(1, 0, 0, 0);
+  db.raw
+    .prepare("UPDATE budget_notifications SET enabled_at=?")
+    .run(midnight.getTime() / 1000 - 1);
+  db.raw
+    .prepare(
+      "INSERT INTO budget_events(id,topic,created) VALUES('joined:one','household',?)",
+    )
+    .run(midnight.getTime() / 1000);
+  const previous = new Date(midnight.getTime() - 86400000);
+  const date = previous.toISOString().slice(0, 10);
+  expect((await prefs()).events[0].text).toBe(
+    "A member joined the household · " + date,
+  );
+  await run();
+  expect(payload(0).text).toContain(
+    previous.toLocaleDateString("en-US", {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    }),
+  );
+});
+
+it("identifies legacy invitation events as creations", async () => {
+  const { ctx, prefs } = await setup();
+  await ctx.db
+    .prepare("INSERT INTO budget_events(id,topic) VALUES(?, 'invitations')")
+    .bind(crypto.randomUUID())
+    .run();
+  expect((await prefs()).events[0].text).toMatch(
+    /^Household invitation created · /,
+  );
 });
 
 it("reports invite and membership changes without disclosing recipients and forgets removed members", async () => {
@@ -458,7 +559,8 @@ it("keeps personalized links out of cached reports and stops all households imme
     "Family &lt;script&gt; &amp; &quot;friends&quot;",
   );
   expect(payload(2).html).not.toContain(link);
-  expect(payload(0).html).not.toContain("Private receipt");
+  expect(payload(0).html).toContain("Private receipt");
+  expect(payload(2).html).not.toContain("Private receipt");
   const other = sqlite("apps/budget/migrations");
   close.push(() => other.raw.close());
   env.BUDGET_DB_two = other as unknown as D1Database;
@@ -473,10 +575,15 @@ it("keeps personalized links out of cached reports and stops all households imme
   expect(scan.headers.get("Cache-Control")).toContain("no-store");
   expect(scan.headers.get("Referrer-Policy")).toBe("no-referrer");
   const html = await scan.text();
-  const logo = readFileSync("apps/budget/src/client/assets/phooey.svg", "utf8").trim();
+  const logo = readFileSync(
+    "apps/budget/src/client/assets/phooey.svg",
+    "utf8",
+  ).trim();
   expect(html).toContain(logo);
   expect(html).not.toMatch(/<img|<script|<link/i);
-  expect(scan.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+  expect(scan.headers.get("Content-Security-Policy")).toContain(
+    "default-src 'none'",
+  );
   expect(html).toContain('form method="post"');
   expect(html).not.toContain("owner@example.test");
   expect((await prefs()).weeklyDigest).toBe(true);

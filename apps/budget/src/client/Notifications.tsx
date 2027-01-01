@@ -7,11 +7,29 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Bell, BellOff, ChartColumn, Mail, Monitor } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  CalendarClock,
+  ChartColumn,
+  CircleCheck,
+  Mail,
+  Monitor,
+  Tag,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import "./settings.css";
 import { request } from "../api";
-import { reminders, topics, type Reminder, type Topic } from "../reminders";
-import { describeError } from "./format";
+import { addDays } from "../engine-calendar";
+import {
+  byReminderDate,
+  reminders,
+  topics,
+  type Reminder,
+  type Topic,
+} from "../reminders";
+import { describeError, ledgerDate } from "./format";
 import { useBudget } from "./workspace";
 
 type Delivery = {
@@ -55,6 +73,10 @@ function useReminders(panel: boolean) {
   const [hidden, setHidden] = useState(() => storedList<Topic>(key + "-hide"));
   const seenKey = key + "-seen";
   const [seen, setSeen] = useState(() => new Set(storedList(seenKey)));
+  const dismissedKey = key + "-dismissed";
+  const [dismissed, setDismissed] = useState(
+    () => new Set(storedList(dismissedKey)),
+  );
   const [browserMessage, browserStatus] = useState("");
   const [prefs, update] = useState<Delivery | undefined>(
     demo ? unavailable : undefined,
@@ -72,6 +94,8 @@ function useReminders(panel: boolean) {
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
+      if (!event.key || event.key === dismissedKey)
+        setDismissed(new Set(storedList(dismissedKey)));
       if (!event.key || event.key === seenKey)
         setSeen(new Set(storedList(seenKey)));
       if (!event.key || event.key === key || event.key === key + "-hide") {
@@ -81,7 +105,7 @@ function useReminders(panel: boolean) {
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, [key, seenKey]);
+  }, [key, seenKey, dismissedKey]);
 
   useEffect(() => {
     if (demo || !active) return;
@@ -122,13 +146,34 @@ function useReminders(panel: boolean) {
   }, [demo, active, household.id, version]);
 
   const due = useMemo(() => reminders(data, today), [data, today]);
-  const list = useMemo(
+  const remindersForMember = useMemo(
     () =>
-      [...due, ...(prefs?.events ?? [])].filter(
-        (item) => !hidden.includes(item.topic),
-      ),
-    [due, prefs, hidden],
+      [...due, ...(prefs?.events ?? [])]
+        .filter((item) => !hidden.includes(item.topic))
+        .sort((a, b) => byReminderDate(a, b, today)),
+    [due, prefs, hidden, today],
   );
+  const list = useMemo(
+    () => remindersForMember.filter((item) => !dismissed.has(item.id)),
+    [remindersForMember, dismissed],
+  );
+  const archived = remindersForMember.filter((item) => dismissed.has(item.id));
+
+  function changeDismissal(id: string, dismiss: boolean) {
+    const next = new Set(dismissed);
+    if (dismiss) next.add(id);
+    else next.delete(id);
+    // Keep current occurrences even if the household has a long history.
+    const activeIds = new Set(remindersForMember.map((item) => item.id));
+    const history = [...next].filter((item) => !activeIds.has(item));
+    for (const old of history.slice(0, -1000)) next.delete(old);
+    setDismissed(next);
+    try {
+      localStorage.setItem(dismissedKey, JSON.stringify([...next]));
+    } catch {
+      // Dismissals still work for this session when browser storage is full.
+    }
+  }
 
   const unread = list.filter((item) => !seen.has(item.id)).length;
   useEffect(() => {
@@ -242,6 +287,8 @@ function useReminders(panel: boolean) {
   return {
     panel,
     unread,
+    archived,
+    changeDismissal,
     prefs,
     list,
     error,
@@ -294,11 +341,143 @@ export function ReminderShortcut({ open }: { open: () => void }) {
   );
 }
 
+const topicView = {
+  bills: { icon: CalendarClock, page: "scheduled" },
+  tags: { icon: Tag, page: "tags" },
+  prices: { icon: TrendingUp, page: "assets" },
+  household: { icon: Users, page: "household" },
+  invitations: { icon: Mail, page: "household" },
+} as const;
+
+function ReminderList({
+  items,
+  dismissed = false,
+}: {
+  items: Reminder[];
+  dismissed?: boolean;
+}) {
+  const { today, go } = useBudget();
+  const { changeDismissal } = useContext(Notifications)!;
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  function move(item: Reminder) {
+    const index = items.indexOf(item);
+    const neighbor = items[index + 1] ?? items[index - 1];
+    const inbox = buttons.current.get(item.id)?.closest(".reminder-inbox");
+    changeDismissal(item.id, !dismissed);
+    // The activated button disappears. Keep keyboard focus in this list.
+    requestAnimationFrame(() => {
+      const next = neighbor && buttons.current.get(neighbor.id);
+      const fallback = dismissed ? ".change-dismissal" : "summary";
+      (next ?? inbox?.querySelector<HTMLElement>(fallback))?.focus();
+    });
+  }
+  const groups = new Map<string, Reminder[]>();
+  for (const item of items) {
+    const group = groups.get(item.date);
+    if (group) group.push(item);
+    else groups.set(item.date, [item]);
+  }
+  const tomorrow = addDays(today, 1);
+  const yesterday = addDays(today, -1);
+  return [...groups].map(([date, group]) => {
+    const relative =
+      date === today
+        ? "Today"
+        : date === tomorrow
+          ? "Tomorrow"
+          : date === yesterday
+            ? "Yesterday"
+            : "";
+    return (
+      <div className="reminder-day" key={date ?? "undated"}>
+        {date && (
+          <h3>
+            {relative && <span>{relative}</span>}
+            <time dateTime={date}>{ledgerDate(date)}</time>
+          </h3>
+        )}
+        <ul>
+          {group.map((item) => {
+            const { icon: Icon, page } = topicView[item.topic];
+            const action = dismissed ? "Restore" : "Dismiss";
+            return (
+              <li className="reminder-row" key={item.id}>
+                <Icon aria-hidden className={"reminder-icon " + item.topic} />
+                <strong>
+                  {item.title ?? item.text}
+                  {item.topic === "bills" && <small>Payment due</small>}
+                </strong>
+                <div className="reminder-actions">
+                  {!dismissed && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      aria-label={
+                        item.topic === "tags"
+                          ? item.text
+                          : "Review " + item.text
+                      }
+                      onClick={() => go(page)}
+                    >
+                      Review
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="quiet change-dismissal"
+                    aria-label={action + " " + item.text}
+                    ref={(node) => {
+                      if (node) buttons.current.set(item.id, node);
+                      else buttons.current.delete(item.id);
+                    }}
+                    onClick={() => move(item)}
+                  >
+                    {action}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  });
+}
+
+function ReminderInbox() {
+  const { list, archived, prefs, error } = useContext(Notifications)!;
+  return (
+    <div className="preferences reminder-inbox">
+      <h2>In-app reminders</h2>
+      {list.length ? (
+        <ReminderList items={list} />
+      ) : !prefs ? (
+        <p className="muted" role="status">
+          {error ? "Couldn’t load household activity." : "Loading reminders…"}
+        </p>
+      ) : (
+        <div className="reminder-empty" role="status">
+          <CircleCheck aria-hidden />
+          <strong>
+            {archived.length ? "You’re all caught up." : "No reminders today."}
+          </strong>
+        </div>
+      )}
+      {archived.length > 0 && (
+        <details className="dismissed-reminders">
+          <summary>Dismissed ({archived.length})</summary>
+          <p className="muted">Hidden for you in this browser only.</p>
+          <ReminderList items={archived} dismissed />
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function NotificationCenter() {
-  const { data, go, demo, session } = useBudget();
+  const { data, demo, session } = useBudget();
   const {
     prefs,
-    list,
     error,
     busy,
     email,
@@ -314,151 +493,125 @@ export function NotificationCenter() {
   const disabled = (checked: boolean) =>
     busy || !prefs || (!prefs.available && !checked);
   return (
-    <div className="preferences notification-settings">
-      <section>
-        <h2>In-app reminders</h2>
-        {list.length ? (
-          list.map((item) => (
-            <div className="pref-line" key={item.id}>
-              {item.text}
-              <button
-                className="quiet"
-                aria-label={"Review " + item.text}
-                onClick={() =>
-                  go(
-                    item.topic === "bills"
-                      ? "scheduled"
-                      : item.topic === "tags"
-                        ? "tags"
-                        : item.topic === "prices"
-                          ? "assets"
-                          : "household",
-                  )
-                }
-              >
-                Review
-              </button>
-            </div>
-          ))
-        ) : (
-          <p className="muted">No reminders today.</p>
-        )}
-      </section>
-      <section>
-        {prefs?.emailRevision && (
+    <div className="notification-center">
+      <ReminderInbox />
+      <div className="preferences notification-settings">
+        <section>
+          <h2>Reminder preferences</h2>
           <p className="muted">
-            You unsubscribed from Budget email. Only the items you turn back on
-            here will be sent for this household.
+            In-app choices apply to this browser. Emails include reminder names
+            and dates, without amounts.
           </p>
-        )}
-        <button
-          type="button"
-          className="digest-choice"
-          role="switch"
-          aria-checked={weekly}
-          aria-label="Weekly digest by email"
-          aria-describedby="digest-description"
-          disabled={disabled(weekly)}
-          onClick={() => void email({ weeklyDigest: !weekly })}
-        >
-          <ChartColumn aria-hidden />
-          <strong>Weekly digest</strong>
-          <i aria-hidden />
-          <span id="digest-description">
-            Get a recap of last week’s income and spending, with charts and your
-            current spending limits. Emailed every Monday around 8 AM (
-            {data.settings.timeZone}).
-          </span>
-        </button>
-        {error ? (
-          <p className="error" role="alert">
-            {error} <button onClick={retry}>Reload settings</button>
-          </p>
-        ) : !prefs ? (
-          <p className="muted" role="status">
-            Loading email settings…
-          </p>
-        ) : (
-          !prefs.available && (
+          {prefs?.emailRevision && (
             <p className="muted">
-              {demo
-                ? "Email is off in the sample household."
-                : session.hosted
-                  ? "Email delivery is unavailable. You can still turn off existing subscriptions."
-                  : "Email requires a hosted Budget account."}
+              You unsubscribed from Budget email. Only the items you turn back
+              on here will be sent for this household.
             </p>
-          )
-        )}
-      </section>
-      <section>
-        <h2>Reminder preferences</h2>
-        <p className="muted">
-          In-app choices apply to this browser. Reminder emails include counts
-          only.
-        </p>
-        <table className="reminder-table" aria-label="Reminder preferences">
-          <thead>
-            <tr>
-              <th scope="col">Topic</th>
-              <th scope="col">
-                <Monitor aria-hidden />
-                In app
-              </th>
-              <th scope="col">
-                <Mail aria-hidden />
-                Email
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {(Object.keys(topics) as Topic[]).map((t) => (
-              <tr key={t}>
-                <td>{topics[t]}</td>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={topics[t] + " in app"}
-                    checked={!hidden.includes(t)}
-                    onChange={(e) => inApp(t, e.target.checked)}
-                  />
-                </td>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={topics[t] + " by email"}
-                    disabled={disabled(selected.includes(t))}
-                    checked={selected.includes(t)}
-                    onChange={(e) =>
-                      void email({
-                        topics: e.target.checked
-                          ? [...selected, t]
-                          : selected.filter((topic) => topic !== t),
-                      })
-                    }
-                  />
-                </td>
+          )}
+          {error ? (
+            <p className="error" role="alert">
+              {error} <button onClick={retry}>Reload settings</button>
+            </p>
+          ) : !prefs ? (
+            <p className="muted" role="status">
+              Loading email settings…
+            </p>
+          ) : (
+            !prefs.available && (
+              <p className="muted">
+                {demo
+                  ? "Email is off in the sample household."
+                  : session.hosted
+                    ? "Email delivery is unavailable. You can still turn off existing subscriptions."
+                    : "Email requires a hosted Budget account."}
+              </p>
+            )
+          )}
+          <table className="reminder-table" aria-label="Reminder preferences">
+            <thead>
+              <tr>
+                <th scope="col">Topic</th>
+                <th scope="col">
+                  <Monitor aria-hidden />
+                  In app
+                </th>
+                <th scope="col">
+                  <Mail aria-hidden />
+                  Email
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="muted">
-          Need to follow up on a reimbursement? Set or clear a reminder date for
-          a tag in <a href={demo ? "#demo/tags" : "#tags"}>Organize → Tags</a>.
-        </p>
-      </section>
-      <section className="pref-line">
-        <div>
-          <h2>Browser alerts</h2>
+            </thead>
+            <tbody>
+              {(Object.keys(topics) as Topic[]).map((t) => (
+                <tr key={t}>
+                  <td>{topics[t]}</td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={topics[t] + " in app"}
+                      checked={!hidden.includes(t)}
+                      onChange={(e) => inApp(t, e.target.checked)}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={topics[t] + " by email"}
+                      disabled={disabled(selected.includes(t))}
+                      checked={selected.includes(t)}
+                      onChange={(e) =>
+                        void email({
+                          topics: e.target.checked
+                            ? [...selected, t]
+                            : selected.filter((topic) => topic !== t),
+                        })
+                      }
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           <p className="muted">
-            Get alerts for in-app reminders while Budget is open.
+            Set reminder dates in{" "}
+            <a href={demo ? "#demo/tags" : "#tags"}>Organize → Tags</a>.
           </p>
-          {browserMessage && <p role="status">{browserMessage}</p>}
-        </div>
-        <button className="secondary" onClick={toggleBrowser}>
-          {enabled ? <BellOff aria-hidden /> : <Bell aria-hidden />}
-          {enabled ? "Turn off browser alerts" : "Enable browser alerts"}
-        </button>
-      </section>
+        </section>
+        <section>
+          <button
+            type="button"
+            className="digest-choice"
+            role="switch"
+            aria-checked={weekly}
+            aria-label="Weekly digest by email"
+            aria-describedby="digest-description"
+            disabled={disabled(weekly)}
+            onClick={() => void email({ weeklyDigest: !weekly })}
+          >
+            <ChartColumn aria-hidden />
+            <strong>Weekly digest</strong>
+            <i aria-hidden />
+            <span id="digest-description">
+              Get a recap of last week’s income and spending, with charts and
+              your current spending limits. Emailed every Monday around 8 AM (
+              {data.settings.timeZone}).
+            </span>
+          </button>
+        </section>
+        <section className="pref-line">
+          <div>
+            <h2>Browser alerts</h2>
+            <p className="muted">
+              Get alerts for in-app reminders while Budget is open.
+            </p>
+            {browserMessage && <p role="status">{browserMessage}</p>}
+          </div>
+          <button className="secondary" onClick={toggleBrowser}>
+            {enabled ? <BellOff aria-hidden /> : <Bell aria-hidden />}
+            {enabled ? "Turn off browser alerts" : "Enable browser alerts"}
+          </button>
+        </section>
+      </div>
     </div>
   );
 }

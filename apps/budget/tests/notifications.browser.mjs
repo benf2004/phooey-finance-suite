@@ -127,14 +127,41 @@ try {
   expect(changes).toEqual([{ weeklyDigest: true }, { topics: ["tags"] }]);
   await expect(digest).toBeChecked();
 
+  const { addDays, dateInZone } = await server.ssrLoadModule(
+    "/src/engine-calendar.ts",
+  );
+  const { reminder } = await server.ssrLoadModule("/src/reminders.ts");
+  const today = dateInZone(data.settings.timeZone);
+  const yesterday = addDays(today, -1);
+  prefs.events.push(
+    reminder("joined", "household", "A member joined the household", today),
+    reminder("invite", "invitations", "Household invitation created", today),
+    reminder("removed", "household", "A member was removed", yesterday),
+  );
+  data.tags[1].reminder = today;
+  await page.reload();
+  await expect(page.locator(".reminder-day")).toHaveCount(2);
+  await expect(page.locator(".reminder-day").first().locator("li")).toHaveCount(
+    3,
+  );
+  await expect(page.locator(".reminder-day time").first()).toHaveAttribute(
+    "datetime",
+    today,
+  );
+
   for (const width of [1280, 320, 390]) {
     await page.setViewportSize({ width, height: 890 });
     await expect(button("Reminders")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Reminders", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Reminders", exact: true }),
+    ).toBeVisible();
     const position = await button("Reminders").boundingBox();
     await page.goto(origin + "/#settings");
     await button("Preferences").click();
-    await expect(button("Reminders")).not.toHaveAttribute("aria-current", "page");
+    await expect(button("Reminders")).not.toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     expect(await button("Reminders").boundingBox()).toEqual(position);
     await expect(page.locator(".reminder-shortcut b")).toHaveCount(0);
     await button("Reminders").click();
@@ -150,6 +177,32 @@ try {
         fullPage: true,
       });
   }
+  await page.setViewportSize({ width: 1280, height: 920 });
+  await button("Switch to dark mode").click();
+  await page
+    .getByRole("button", { name: /^Dismiss A member joined/ })
+    .press("Enter");
+  await expect(
+    page.getByRole("button", { name: /^Dismiss Household invitation/ }),
+  ).toBeFocused();
+  await page.getByText("Dismissed (1)").click();
+  if (process.env.PHOOEY_REVIEW)
+    await page.screenshot({
+      path: process.env.PHOOEY_REVIEW + "/dismissed-dark.png",
+      fullPage: true,
+    });
+  await page.getByRole("button", { name: /^Restore A member joined/ }).click();
+  await button("Switch to light mode").click();
+  prefs.events.length = 0;
+  await page
+    .getByRole("button", { name: /^Dismiss Review tag/ })
+    .press("Enter");
+  data.tags[1].reminder = "2025-02-15";
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: /^Dismiss Review tag/ }),
+  ).toBeVisible();
+  await expect(page.locator(".dismissed-reminders")).toHaveCount(0);
   await page.goto(origin + "/#settings");
   await button("Preferences").click();
   prefs.events.push({
@@ -161,6 +214,20 @@ try {
   await expect(button("1 new reminder")).toBeVisible();
   await button("1 new reminder").click();
   await expect(button("Review New member")).toBeVisible();
+  await button("Dismiss New member").click();
+  const tagDismiss = page.getByRole("button", { name: /^Dismiss Review tag/ });
+  await tagDismiss.click();
+  await expect(page.getByText("You’re all caught up.")).toBeVisible();
+  await expect(page.locator(".dismissed-reminders summary")).toBeFocused();
+  expect(data.tags[1].reminder).toBe("2025-02-15");
+  await page.reload();
+  await expect(page.getByText("Dismissed (2)")).toBeVisible();
+  await expect(button("Review New member")).toHaveCount(0);
+  await page.getByText("Dismissed (2)").click();
+  await button("Restore New member").click();
+  await page.getByRole("button", { name: /^Restore Review tag/ }).click();
+  await expect(tagDismiss).toBeVisible();
+  await expect(page.locator(".dismissed-reminders")).toHaveCount(0);
   await page.goto(origin + "/#reports?household=shared");
   await page.reload();
   await expect(button("Reminders")).toBeVisible();

@@ -1,5 +1,5 @@
 import { dateInZone } from "../engine-calendar";
-import { topics } from "../reminders";
+import { reminder, topics } from "../reminders";
 import { type Env, getDatabase, registry } from "./access";
 import { verify } from "./storage";
 
@@ -56,21 +56,27 @@ export async function events(db: D1Database) {
        FROM budget_events WHERE created>unixepoch()-604800
        ORDER BY created DESC,rowid DESC LIMIT 30`,
     )
-    .all<{
-      id: string;
-      topic: "household" | "invitations";
-      created: number;
-      zone: string | null;
-    }>();
-  return list.results.map((e) => {
-    const action = e.id.split(":")[0] as Action;
-    // Legacy events have UUIDs with no action prefix.
-    const label = activity[action]?.[1] ?? topics[e.topic];
-    return {
-      id: e.id,
-      topic: e.topic,
-      text:
-        label + " · " + dateInZone(e.zone || "UTC", new Date(e.created * 1000)),
-    };
-  });
+    .all<ActivityRow & { zone: string | null }>();
+  return list.results.map((e) => activityReminder(e, e.zone || "UTC"));
+}
+
+export type ActivityRow = {
+  id: string;
+  topic: "household" | "invitations";
+  created: number;
+};
+
+export function activityReminder(e: ActivityRow, zone: string) {
+  const action = e.id.split(":")[0] as Action;
+  // Before action prefixes, only creation wrote an invitation event.
+  const legacyInvite = e.topic === "invitations" && !e.id.includes(":");
+  const label = legacyInvite
+    ? activity.invited[1]
+    : (activity[action]?.[1] ?? topics[e.topic]);
+  return reminder(
+    e.id,
+    e.topic,
+    label,
+    dateInZone(zone, new Date(e.created * 1000)),
+  );
 }

@@ -6,11 +6,37 @@ export const topics = {
   bills: "Upcoming payments",
   tags: "Tag reminders",
   prices: "Price targets",
-  invitations: "Invitation activity",
+  invitations: "Household invitations",
   household: "Household changes",
 };
 export type Topic = keyof typeof topics;
-export type Reminder = { id: string; topic: Topic; text: string };
+export type Reminder = {
+  id: string;
+  topic: Topic;
+  title: string;
+  date: string;
+  text: string;
+};
+
+// Keep the single-line text for native clients. Render web and email from
+// structured fields so a separator in a user-entered name is unambiguous.
+export function reminder(
+  id: string,
+  topic: Topic,
+  title: string,
+  date: string,
+): Reminder {
+  const text = title + " · " + (topic === "bills" ? "due " : "") + date;
+  return { id, topic, title, date, text };
+}
+
+export function byReminderDate(a: Reminder, b: Reminder, today: string) {
+  if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
+  if (a.date < today && b.date < today) return b.date.localeCompare(a.date);
+  if (a.date < today || b.date < today) return a.date < today ? 1 : -1;
+  return a.date.localeCompare(b.date);
+}
+
 export function tagReminderId(tag: Tag) {
   return "tag:" + tag.id + ":" + tag.reminder;
 }
@@ -35,29 +61,31 @@ export function reminders(data: Data, today: string) {
     )) {
       const id = bill.id + ":" + date;
       if (!paid.has(id))
-        list.push({
-          id: "bill:" + id,
-          topic: "bills",
-          text: bill.name + " · due " + date,
-        });
+        list.push(reminder("bill:" + id, "bills", bill.name, date));
     }
   }
   for (const t of data.tags ?? [])
     if (t.reminder && t.reminder <= today)
-      list.push({
-        id: tagReminderId(t),
-        topic: "tags",
-        text: "Review tag “" + t.name + "” · " + t.reminder,
-      });
+      list.push(
+        reminder(
+          tagReminderId(t),
+          "tags",
+          "Review tag “" + t.name + "”",
+          t.reminder,
+        ),
+      );
   for (const a of data.assets ?? []) {
     if (a.alert == null) continue;
     const v = valuation(data, a, today);
     if (v.alert && v.price)
-      list.push({
-        id: "price:" + a.id + ":" + v.price.id,
-        topic: "prices",
-        text: a.name + " · price target reached",
-      });
+      list.push(
+        reminder(
+          "price:" + a.id + ":" + v.price.id,
+          "prices",
+          a.name + " · price target reached",
+          v.price.date,
+        ),
+      );
   }
   return list;
 }

@@ -178,9 +178,144 @@
 .notification-settings a {
   white-space: nowrap;
 }
-.notification-settings .pref-line:not(section) {
+.notification-center {
   display: grid;
-  grid-template-columns: 1fr auto;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 18px;
+  max-width: 1230px;
+  container: notifications / inline-size;
+}
+.notification-center .preferences {
+  grid-column: 1 / -1;
+  max-width: none;
+}
+@container notifications (min-width: 890px) {
+  .notification-center .reminder-inbox {
+    grid-column: 1;
+  }
+  .notification-center .notification-settings {
+    grid-column: 2;
+    width: clamp(360px, 36cqi, 420px);
+    margin-left: 22px;
+  }
+}
+.reminder-inbox {
+  container-type: inline-size;
+}
+.reminder-day h3 {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  margin: 20px 0 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.reminder-day h3 span {
+  color: var(--blue);
+  font-size: 14px;
+}
+.reminder-day ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.reminder-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  padding: 9px 0;
+}
+.reminder-row + .reminder-row {
+  border-top: 1px solid var(--line);
+}
+.reminder-icon {
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  border-radius: 50%;
+  color: var(--blue);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.reminder-icon.tags {
+  color: light-dark(#7647c2, #c2a1ff);
+}
+.reminder-icon.prices {
+  color: var(--positive);
+}
+.reminder-icon.invitations {
+  color: light-dark(#a45112, #ffbc84);
+}
+.reminder-icon.household {
+  color: var(--muted);
+}
+.reminder-row strong {
+  font-size: 15px;
+  letter-spacing: -0.015em;
+  font-weight: 550;
+}
+.reminder-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.reminder-actions {
+  display: flex;
+  gap: 18px;
+}
+.reminder-actions button {
+  min-height: 40px;
+}
+.reminder-inbox .reminder-actions .quiet {
+  color: var(--blue);
+}
+.reminder-inbox .reminder-actions .change-dismissal {
+  color: var(--muted);
+}
+.reminder-inbox :is(.quiet, summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.dismissed-reminders {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 6px;
+}
+.dismissed-reminders summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 550;
+  padding-block: 10px;
+}
+.dismissed-reminders summary:hover {
+  color: var(--blue);
+}
+.reminder-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0 10px;
+}
+.reminder-empty svg {
+  color: var(--positive);
+}
+@container (max-width: 430px) {
+  .reminder-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 12px 0 2px;
+  }
+  .reminder-actions {
+    grid-column: 2;
+    gap: 24px;
+  }
+  .reminder-actions button {
+    min-height: 44px;
+  }
 }
 @container (max-width: 460px) {
   .notification-settings .digest-choice {
