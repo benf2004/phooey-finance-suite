@@ -112,7 +112,9 @@ const getKeys = async (env: HostedEnv, owner: string) =>
       .all<KeyRow>()
   ).results;
 
-export async function securityRoute(req: Request, env: HostedEnv) {
+export async function securityRoute(req: Request, env: HostedEnv,
+  device?: { account: Customer; session: string },
+) {
   const url = new URL(req.url);
   const path = url.pathname.slice("/cloud/security".length);
   const reauth = url.searchParams.get("next") === "/cloud/security";
@@ -134,8 +136,8 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   const connect=/^\/budget-link\/(apple|google)\/(options|finish)$/.exec(path);
   if(connect && isPost && env.BUDGET_ORIGIN){
     const start=connect[2]==="options";
-    const result=await budgetProvider(env,req,connect[1]==="apple"?"apple":"google",start,true);
-    return start?result:browserResult(result);
+    const result=await budgetProvider(env,req,connect[1]==="apple"?"apple":"google",start,true,device);
+    return start || device ? result : browserResult(result);
   }
   if (path === "/budget/signup" && isPost && env.BUDGET_ORIGIN)
     return browserResult(await finishBudgetSignup(env, req));
@@ -359,7 +361,7 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   // exchange it for a suite session or use it for identity linking.
   const scoped = isPost && ["/register/options","/register/finish","/remove-key","/rename-key","/setup-code","/confirm-code","/remove-code"].includes(path)
     && !readCookie(req,"session") && !!readCookie(req,"budget_portal");
-  const c = await customer(env, req, scoped?"budget_portal":"session");
+  const c = device?.account ?? await customer(env, req, scoped?"budget_portal":"session");
   if (scoped) assert(c && subscriptionPilot(env, c.id), 403, "Unavailable.");
   const setupNext = path === "/setup" ? url.searchParams.get("next") : null;
   const resumeSetup = setupNext
@@ -378,8 +380,8 @@ export async function securityRoute(req: Request, env: HostedEnv) {
   )
     .bind(c.id)
     .first();
-  const session = await hash(readCookie(req, scoped?"budget_portal":"session"));
-  const fresh = await freshSession(env, session);
+  const session = device?.session ?? await hash(readCookie(req, scoped?"budget_portal":"session"));
+  const fresh = !!device || await freshSession(env, session);
   if (!isPost && path === "/setup") {
     const next = setupReturnDestination(setupNext ?? "/cloud/account");
     if (otp || keys.some((key) => key.role === "second")) return redirect(next);
@@ -517,7 +519,7 @@ export async function securityRoute(req: Request, env: HostedEnv) {
       409,
       "Your sign-in methods changed. Refresh and try again.",
     );
-    return socialChangeResult(env, c, provider, "unlinked");
+    return socialChangeResult(env, c, provider, "unlinked", !!device);
   }
   const values = (await readJSON(req, 65536)) as Record<string, unknown>;
   if (path === "/setup-code") {
@@ -681,6 +683,7 @@ export async function securityRoute(req: Request, env: HostedEnv) {
       "An authenticator is no longer enrolled. Refresh your security settings.",
     );
   } else return new Response("Not found", { status: 404 });
+  if (device) return json({ saved: true });
   // Security triggers revoke every old session. Keep this freshly authenticated
   // browser signed in with a new token after its successful security change.
   return browserResult(

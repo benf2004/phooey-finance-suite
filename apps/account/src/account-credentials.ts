@@ -172,12 +172,13 @@ export async function changeCredential(
   env: HostedEnv,
   c: Customer,
   input: unknown,
+  deviceSession?: string,
 ) {
   assert(env.MELODY, 403, "Manage sign-in with your identity provider.");
   const parsed = command.safeParse(input);
   assert(parsed.success, 400, "Check your entry and try again.");
   const data = parsed.data;
-  const session = await hash(readCookie(req, "session"));
+  const session = deviceSession ?? await hash(readCookie(req, "session"));
   const audience = "account:" + session;
   if (data.action === "email" || data.action === "password") {
     const login = await passwordLogin(env, c);
@@ -319,7 +320,7 @@ export async function changeCredential(
   );
 
   // The existing security_version trigger revokes all sessions and pending
-  // factors. Only this browser gets a new token, as for 2FA changes.
+  // factors. The native route rotates the device registration separately.
   const [updated] = await env.CONTROL.batch([
     env.CONTROL.prepare(
       `UPDATE customers SET email=COALESCE(?,email), security_version=security_version+1,
@@ -334,6 +335,7 @@ export async function changeCredential(
     recordLoginEmail(env, prefix + authId, email, c.id),
   ]);
   assert(updated.results.length, 403, "Sign in again to see your changes.");
+  if (deviceSession) return accountJson({ saved: "password" });
   const fresh = await finishSession(
     env,
     c.id,

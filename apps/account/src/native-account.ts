@@ -5,7 +5,10 @@ import { checkOrigin, rateLimit } from "../../finance/src/server/auth";
 import { customer, hasAccess, readCookie, type HostedEnv, type Customer } from "./control";
 import { freshSession, socialLogins } from "./identities";
 import { budgetLoginFor } from "./suite-identities";
-import { accountJson, passwordLogin } from "./account-credentials";
+import { replacementDevice, verifyLoginCommand } from "./budget-device";
+import { accountUpdate } from "./account";
+import { securityRoute } from "./security";
+import { accountJson, passwordLogin, changeCredential } from "./account-credentials";
 import { reconcile, refreshCheckout, webBudgetPriceUSD } from "./billing";
 import { stripe } from "./stripe-call";
 import { configured, preparePurchase, syncApple } from "./storekit";
@@ -225,6 +228,10 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
       closureOnly: true,
     });
   }
+  return securityProfile(env, c, session, personal);
+}
+
+async function securityProfile(env: HostedEnv, c: Customer, session: string, personal: boolean) {
   const keys = await env.CONTROL.prepare(
     "SELECT id,label,role FROM login_keys WHERE customer=?",
   )
@@ -274,4 +281,89 @@ export async function nativeProfile(req: Request, env: HostedEnv) {
       })),
     ),
   });
+}
+
+// Only the commands below can use the device principal. No general Account
+// session is minted, and browser settings keep requiring a fresh portal login.
+export async function nativeLoginMethods(req: Request, env: HostedEnv) {
+  const { account, session, command, key } = await verifyLoginCommand(req, env);
+  async function afterChange(response: Response) {
+    if (!response.ok) return response;
+    const result = await response.clone().json<{ saved?: boolean | string }>();
+    if (!result.saved) return response;
+    return accountJson({
+      saved: result.saved,
+      device: await replacementDevice(env, account, key),
+    });
+  }
+  const { path, body, ceremony } = command;
+  await rateLimit(env.CONTROL, "login-methods:" + account.id, 60, 300);
+  if (path === "native/profile") {
+    const keys = await env.CONTROL.prepare(
+      "SELECT id,label,role FROM login_keys WHERE customer=?",
+    )
+      .bind(account.id)
+      .all();
+    const login = env.MELODY ? await passwordLogin(env, account) : null;
+    return accountJson({
+      id: account.id,
+      email: login?.email ?? account.email,
+      hasPassword: !!login?.authId,
+      keys: keys.results,
+      providers: (await socialLogins(env, account.id)).map(
+        ({ provider, key, email }) => ({ provider, id: key, email }),
+      ),
+    });
+  }
+  if (path === "native/settings") {
+    return securityProfile(env, account, session, false);
+  }
+  if (path === "sessions/revoke") {
+    const { id } = z.object({ id: z.string().min(1).max(128) }).strict().parse(body);
+    const other = await env.CONTROL.prepare(
+      "SELECT digest FROM sessions WHERE customer=? AND digest<>? AND expires>?",
+    ).bind(account.id, session, now()).all<{ digest: string }>();
+    for (const row of other.results) {
+      if (await hash("revoke:" + row.digest) !== id) continue;
+      await env.CONTROL.prepare(
+        "DELETE FROM sessions WHERE customer=? AND digest=? AND digest<>?",
+      ).bind(account.id, row.digest, session).run();
+      return accountJson({ revoked: true });
+    }
+    assert(false, 404, "That session is no longer available.");
+  }
+  if (path === "account/credentials") {
+    assert(
+      ["email", "password", "verify", "resend", "save"].includes(String(body.action)),
+      403,
+      "Use login settings.",
+    );
+    const result = await changeCredential(req, env, account, body, session);
+    return body.action === "save" ? afterChange(result) : result;
+  }
+  const contact = ["account/name", "account/backup-email", "account/backup-phone"].includes(path);
+  assert(
+    contact || /^security\/(budget-link\/(apple|google)\/(options|finish)|register\/(options|finish)|remove-key|setup-code|confirm-code|remove-code|unlink\?provider=(google|apple)&identity=[a-zA-Z0-9_-]+)$/.test(
+      path,
+    ),
+    403,
+    "This action requires a fresh Account sign-in.",
+  );
+  const origin = new URL(req.url).origin;
+  const request = new Request(origin + "/cloud/" + path, {
+    method: "POST",
+    headers: {
+      Origin: origin,
+      "Content-Type": "application/json",
+      ...(ceremony ? { Cookie: "__Host-phooey_ceremony=" + ceremony } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  if (contact) {
+    // These settings do not invalidate sessions. Reserve "saved" for key rotation.
+    await accountUpdate(request, env, account);
+    return accountJson({ updated: true });
+  }
+  const result = await securityRoute(request, env, { account, session });
+  return path.endsWith("/options") || path === "security/setup-code" ? result : afterChange(result);
 }

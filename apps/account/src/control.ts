@@ -753,8 +753,9 @@ export async function socialChangeResult(
   owner: Customer,
   provider: Provider,
   change: "linked" | "unlinked",
+  device = false,
 ) {
-  const response = await finishSession(
+  const response = device ? Response.json({ saved: true }, { headers: { "Cache-Control": "no-store" } }) : await finishSession(
     env,
     owner.id,
     owner.security_version + 1,
@@ -777,6 +778,7 @@ export async function socialChangeResult(
     }
     if (!sent) console.warn("Sign-in method notification failed");
   }
+  if (device) return response;
   response.headers.set(
     "Location",
     "/cloud/account?" + change + "=" + provider + "#social-accounts",

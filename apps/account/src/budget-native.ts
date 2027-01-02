@@ -19,6 +19,7 @@ import {
   readCookie,
   signupProfile,
   type HostedEnv,
+  type Customer,
 } from "./control";
 import { beginNativeBudget } from "./budget-domain";
 import {
@@ -46,6 +47,7 @@ export async function budgetProvider(
   provider: Provider,
   start: boolean,
   linking = false,
+  device?: { account: Customer; session: string },
 ) {
   const { issuer, name } = socialAccounts[provider];
   const google = provider === "google";
@@ -64,11 +66,11 @@ export async function budgetProvider(
     40,
     900,
   );
-  const owner = linking ? await customer(env, req) : null;
-  const session = await hash(readCookie(req, "session"));
+  const owner = device?.account ?? (linking ? await customer(env, req) : null);
+  const session = device?.session ?? await hash(readCookie(req, "session"));
   if (linking)
     assert(
-      owner && (await freshSession(env, session)),
+      owner && (device || (await freshSession(env, session))),
       403,
       "Confirm your identity again.",
     );
@@ -156,7 +158,7 @@ export async function budgetProvider(
       String(claims.email),
       provider,
     );
-    return socialChangeResult(env, owner, provider, "linked");
+    return socialChangeResult(env, owner, provider, "linked", !!device);
   }
   const account = await linkedAccount(env, subject);
   if (account) {

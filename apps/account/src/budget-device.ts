@@ -8,7 +8,7 @@ import {
   randomToken,
   readJSON,
 } from "../../finance/src/server/util";
-import { challenge, consume, cookie, portal, type HostedEnv } from "./control";
+import { challenge, consume, cookie, portal, type Customer, type HostedEnv } from "./control";
 import { freshSession } from "./identities";
 import { budgetLoginFor, dedicatedBudgetEnabled } from "./suite-identities";
 
@@ -141,4 +141,107 @@ export async function budgetDevice(req: Request, env: HostedEnv, url: URL) {
     { expires, userId: session.customer },
     { headers: { ...headers, "Set-Cookie": value } },
   );
+}
+
+// A device proves possession for one exact login-methods command. A renewal
+// signature, portal cookie, or standalone Budget bearer cannot authorize it.
+export async function verifyLoginCommand(req: Request, env: HostedEnv) {
+  checkOrigin(req);
+  const origin = env.BUDGET_ORIGIN;
+  assert(
+    origin && new URL(req.url).origin === portal(env),
+    403,
+    "Use the Account service.",
+  );
+  await rateLimit(
+    env.CONTROL,
+    "device-methods:" + (req.headers.get("CF-Connecting-IP") || "local"),
+    90,
+    300,
+  );
+  const input = z
+    .object({
+      device: id,
+      key: deviceKey,
+      nonce: id,
+      payload: z.string().max(65536),
+      signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+    })
+    .strict()
+    .parse(await readJSON(req, 98304));
+  const { device, key, nonce, payload, signature } = input;
+  const session = await deviceDigest(device, key);
+  const valid = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" },
+    await publicKey(key),
+    new Uint8Array(base64url.decode(signature)),
+    new TextEncoder().encode(
+      "budget-ios:" +
+        origin +
+        ":" +
+        device +
+        ":login-methods:" +
+        portal(env) +
+        ":" +
+        nonce +
+        ":" +
+        payload,
+    ),
+  );
+  assert(valid, 401, "Invalid device proof.");
+  await consume(env, "budget-refresh:" + origin + ":" + session, nonce);
+  const account = await env.CONTROL.prepare(
+    "SELECT c.* FROM sessions s JOIN hosted_accounts c ON c.id=s.customer " +
+      "JOIN budget_mobile_access a ON a.device=s.digest WHERE s.digest=? AND s.audience=? AND s.expires>? AND a.expires>?",
+  )
+    .bind(session, origin, now(), now())
+    .first<Customer>();
+  assert(account, 401, "Sign in to Budget again.");
+  assert(
+    !(await budgetLoginFor(env, account.id, "personal")),
+    403,
+    "Use your separate Budget sign-in.",
+  );
+  const command = z
+    .object({
+      path: z.string().max(512),
+      body: z.record(z.string(), z.unknown()),
+      ceremony: z.union([z.literal(""), id]),
+    })
+    .strict()
+    .parse(
+      await readJSON(
+        new Request(req.url, {
+          method: "POST",
+          body: payload,
+          headers: { "Content-Type": "application/json" },
+        }),
+        65536,
+      ),
+    );
+  return { account, session, command, key };
+}
+
+// Security changes invalidate all old registrations. Only the signing key
+// can activate this new Budget-only ID via a separate renewal challenge.
+export async function replacementDevice(
+  env: HostedEnv,
+  account: Customer,
+  key: string,
+) {
+  const device = randomToken();
+  const registered = await env.CONTROL.prepare(
+    `INSERT INTO sessions(digest,customer,audience,expires)
+     SELECT ?,id,?,253402300799 FROM hosted_accounts
+     WHERE id=? AND security_version=? RETURNING digest`,
+  )
+    .bind(
+      await deviceDigest(device, key),
+      env.BUDGET_ORIGIN,
+      account.id,
+      account.security_version + 1,
+    )
+    .first();
+  assert(registered, 403, "Sign in to Budget again.");
+  return device;
 }

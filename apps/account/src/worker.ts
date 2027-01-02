@@ -61,7 +61,7 @@ import {budgetDomain, budgetHandoff} from "./budget-domain";
 import { invoiceAlias, invoiceDomain, invoiceEntry, invoiceHandoff, invoiceOrigin } from "./invoicer-domain";
 import { forwardInvoice, publicInvoiceRead } from "./invoicer";
 import { socialProviders, startSocial, finishSocial } from "./social";
-import { nativeAccount, nativeProfile } from "./native-account";
+import { nativeAccount, nativeProfile, nativeLoginMethods } from "./native-account";
 import { appleNotice,refreshApple } from "./storekit";
 import { startTrial } from "./trials";
 import { runTrialUpgrades, trialUpgradeCron } from "./trial-upgrades";
@@ -359,6 +359,7 @@ async function route(req: Request, env: HostedEnv, ctx: ExecutionContext) {
   }
   if(isApp&&p==="/cloud/closure/status"&&read)return closureStatus(req,env);
   if(isApp && req.method==="POST" && p==="/cloud/storekit/notifications")return appleNotice(req,env);
+  if(isApp && env.MELODY && req.method==="POST" && p==="/cloud/native/login-methods")return nativeLoginMethods(req,env);
   if(isApp && req.method==="POST" && p==="/cloud/native/profile")return nativeProfile(req,env);
   if (isApp && p.startsWith("/cloud/native/personal/") && req.method==="POST") {
     checkOrigin(req);

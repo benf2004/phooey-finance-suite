@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { budgetDevice } from "./fixtures/budget-device";
 import { describe, expect, it, vi } from "vitest";
 import { sqlite, fixture, app } from "./fixtures/hosted";
@@ -774,8 +775,15 @@ describe("Budget product boundaries", () => {
       db.raw.prepare("SELECT expires FROM sessions WHERE audience=? AND customer='guest'").get(app),
     ).toEqual(portal);
   });
-  async function registeredDevice() {
+  async function registeredDevice(seedKeys: 0 | 1 | 2 = 0) {
     const ctx = hosting();
+    for (const name of ["first", "second"].slice(0, seedKeys)) {
+      ctx.db.raw
+        .prepare(
+          "INSERT INTO login_keys VALUES (?, 'owner', 'primary', 'fixture', 0, ?)",
+        )
+        .run(name, name);
+    }
     const { key, sign } = await budgetDevice(origin);
     const exchange = await nativeGrant(ctx, "owner");
     const accepted = await exchange(undefined, origin, key);
@@ -793,8 +801,178 @@ describe("Budget product boundaries", () => {
       const { nonce } = await res.json<{ nonce: string }>();
       return { nonce, signature: await sign(device, nonce) };
     };
-    return { ctx, device, cookie, post, proof, sign };
+    ctx.env.MELODY = {
+      fetch: async () => Response.json({ sent: true }),
+    } as unknown as Fetcher;
+    const send = (body: object, origin = app) =>
+      ctx.request(app + "/cloud/native/login-methods", {
+        method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const command = async (path: string, body: object = {}, ceremony = "") => {
+      const { nonce } = await (await post("challenge")).json<{ nonce: string }>();
+      const payload = JSON.stringify({ path, body, ceremony });
+      const signature = await sign(
+        device,
+        "login-methods:" + app + ":" + nonce + ":" + payload,
+      );
+      return { device, key, nonce, payload, signature };
+    };
+    return { ctx, device, key, cookie, post, proof, sign, send, command };
   }
+  it("protects the last login method even with a registered device", async () => {
+    const { ctx, send, command } = await registeredDevice(1);
+    const result = await send(
+      await command("security/remove-key", { id: "first" }),
+    );
+    expect(result.status).toBe(409);
+    expect(ctx.db.raw.prepare("SELECT id FROM login_keys").all()).toEqual([
+      { id: "first" },
+    ]);
+  });
+  it("keeps web reauthentication and rotates only the signing device after changing a passkey", async () => {
+    const { ctx, cookie, post, proof, sign, send, command } =
+      await registeredDevice(2);
+    const browser = await ctx.cookie("owner", app);
+    ctx.db.raw
+      .prepare("UPDATE sessions SET expires=unixepoch()+1200 WHERE audience=?")
+      .run(app);
+    const stale = await ctx.request(app + "/cloud/security/remove-key", {
+      method: "POST",
+      headers: {
+        Cookie: browser,
+        Origin: app,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ id: "first" }),
+    });
+    expect(stale.status).toBe(403);
+    const result = await send(
+      await command("security/remove-key", { id: "first" }),
+    );
+    expect(result.status).toBe(200);
+    expect(result.headers.getSetCookie()).toEqual([]);
+    const { device, saved } = await result.json<{
+      device: string;
+      saved: boolean;
+    }>();
+    expect(saved).toBe(true);
+    expect(device).toHaveLength(43);
+    expect(ctx.db.raw.prepare("SELECT id FROM login_keys").all()).toEqual([
+      { id: "second" },
+    ]);
+    expect((await ctx.call(cookie, "/session")).status).toBe(401);
+    expect((await post("refresh", await proof())).status).toBe(401);
+    const { nonce } = await (
+      await post("challenge", { device })
+    ).json<{ nonce: string }>();
+    const renewed = await post("refresh", {
+      device,
+      nonce,
+      signature: await sign(device, nonce),
+    });
+    expect(renewed.status).toBe(200);
+    const next = renewed.headers.getSetCookie()[0].split(";")[0];
+    expect((await ctx.call(next, "/session")).status).toBe(200);
+  });
+  it("binds iOS login methods to a live device, its account and a single signed command", async () => {
+    const { ctx, device, cookie, post, proof, sign, send, command } =
+      await registeredDevice();
+    const read = await command("native/profile");
+    expect((await send(read, origin)).status).toBe(403);
+    expect((await send({ ...read, payload: read.payload + " " })).status).toBe(
+      401,
+    );
+    expect((await send({ ...read, ...(await proof()) })).status).toBe(401);
+    expect((await post("refresh", read)).status).toBe(401);
+    const result = await send(read);
+    expect(result.status).toBe(200);
+    expect(result.headers.getSetCookie()).toEqual([]);
+    expect(await result.json()).toEqual({
+      id: "owner",
+      email: expect.any(String),
+      hasPassword: expect.any(Boolean),
+      keys: [],
+      providers: expect.any(Array),
+    });
+    expect((await send(read)).status).toBe(400);
+    for (const path of [
+      "native/closure",
+      "native/closure/confirm",
+      "sessions",
+      "account/delete",
+      "account/backup-email/../credentials",
+      "security/setup-code?next=/cloud/account",
+    ]) {
+      expect((await send(await command(path))).status).toBe(403);
+    }
+    expect(
+      (await send(await command("account/credentials", { action: "delete" })))
+        .status,
+    ).toBe(403);
+    const options = await send(
+      await command("security/register/options", {
+        label: "iPhone",
+        role: "primary",
+      }),
+    );
+    expect(options.status).toBe(200);
+    expect(options.headers.getSetCookie()).toHaveLength(1);
+    expect(
+      options.headers
+        .getSetCookie()
+        .every((s) => s.startsWith("__Host-phooey_ceremony=")),
+    ).toBe(true);
+    const old = await command("native/profile");
+    expect((await ctx.call(cookie, "/session")).status).toBe(200);
+    await post("revoke", { signature: await sign(device, "revoke") });
+    expect((await send(old)).status).toBe(401);
+  });
+
+  it("manages only the signed-in device owner’s recovery contacts, sessions and authenticator", async () => {
+    const { send, command, ctx, cookie } = await registeredDevice();
+    for (const [field, body] of [
+      ["name", { displayName: "River" }],
+      ["backup-phone", { value: "+1 555 010 1000" }],
+      ["backup-email", { value: "backup@example.com" }],
+    ] as const) {
+      expect(await (await send(await command("account/" + field, body))).json()).toEqual({ updated: true });
+    }
+    const profile = await send(await command("native/settings"));
+    expect(profile.headers.getSetCookie()).toEqual([]);
+    const data = await profile.json<{ sessions: { current: boolean; id: string }[] }>();
+    expect(data).toMatchObject({ id: "owner", name: "River", backupPhone: "+1 555 010 1000", backupEmail: "backup@example.com", otp: false });
+    const self = data.sessions.find(s => s.current)!;
+    expect((await send(await command("sessions/revoke", { id: self.id }))).status).toBe(404);
+    const other = data.sessions.find(s => !s.current)!;
+    expect((await send(await command("sessions/revoke", { id: other.id }))).status).toBe(200);
+    ctx.env.ENCRYPTION_KEY = Buffer.alloc(32, 45).toString("base64");
+    const setup = await send(await command("security/setup-code"));
+    expect(setup.status).toBe(200);
+    const ticket = setup.headers.getSetCookie()[0].split(";")[0].split("=")[1];
+    expect((await send(await command("security/confirm-code", { code: "000000" }))).status).toBe(400);
+    expect((await send(await command("security/confirm-code", { code: "invalid" }, ticket))).status).toBe(400);
+    const { secret } = await setup.json<{ secret: string }>();
+    const bits = Array.from(secret, (c) =>
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+        .indexOf(c)
+        .toString(2)
+        .padStart(5, "0"),
+    ).join("");
+    const raw = Buffer.from(bits.match(/.{8}/g)!.map((x) => parseInt(x, 2)));
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+    const signed = createHmac("sha1", raw).update(counter).digest();
+    const code = String(
+      (signed.readUInt32BE(signed[19] & 15) & 0x7fffffff) % 1000000,
+    ).padStart(6, "0");
+    const confirmed = await send(await command("security/confirm-code", { code }, ticket));
+    expect(await confirmed.json()).toMatchObject({ saved: true, device: expect.any(String) });
+    expect(confirmed.headers.getSetCookie()).toEqual([]);
+    expect((await ctx.call(cookie, "/session")).status).toBe(401);
+  });
+
   it("renews only Budget after the portal and access cookie expire, with a single-use device proof", async () => {
     const { ctx, cookie, device, post, proof } = await registeredDevice();
     const { call, db } = ctx;
