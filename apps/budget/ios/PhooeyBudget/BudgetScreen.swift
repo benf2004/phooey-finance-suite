@@ -245,7 +245,8 @@ struct BudgetScreen: View {
                             NavigationLink {
                                 SubcategoryDetail(ownerID: owner, categoryID: category)
                             } label: {
-                                PlanLine(row: line, marker: marker, child: true, nested: nested)
+                                PlanLine(row: line, marker: marker, child: true, nested: nested,
+                                         explanation: store.limitExplanation(line, limits: group.lines, owner: group.name))
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
                             .accessibilityIdentifier("budget.child." + category)

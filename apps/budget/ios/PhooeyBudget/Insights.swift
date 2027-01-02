@@ -501,7 +501,7 @@ private struct SpendingReport: View {
                             NavigationLink {
                                 SubcategoryDetail(ownerID: row.planLimitID, categoryID: child["categoryId"].string)
                             } label: {
-                                LimitLine(item: child, nested: true)
+                                LimitLine(item: child, nested: true, owner: row)
                             }
                         }
                     }

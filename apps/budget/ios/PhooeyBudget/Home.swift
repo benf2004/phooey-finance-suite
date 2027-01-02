@@ -125,7 +125,7 @@ private struct HomePeriodSheet: View {
     let selected: JSON
     let choose: (JSON) -> Void
     private let periods = [("month", "This month"), ("last3", "Last 3 months"), ("last6", "Last 6 months"),
-                           ("last12", "Last 12 months"), ("year", "This year"), ("previousYear", "Last year")]
+                           ("last12", "Last 12 months"), ("year", "Year to date"), ("previousYear", "Last year")]
 
     static func label(_ dates: JSON) -> String {
         let start = dayDate(dates["start"].string)
@@ -927,9 +927,17 @@ private struct CardSettings: View {
             Form {
                 Toggle("Show on Home", isOn: $part.visible).listRowBackground(Color.budgetCard)
                 if part.visible && !["balances", "trend", "assets", "pace", "worth", "flow", "savingRate"].contains(part.id) {
-                    Picker("Items", selection: $part.size) {
-                        ForEach([2, 4, 8, 12], id: \.self) { Text(String($0)) }
-                    }.pickerStyle(.segmented).listRowBackground(Color.budgetCard)
+                    let recent = part.id == "recent"
+                    let label = recent ? "Transactions to show" : "Items to show"
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(label).font(.subheadline.weight(.medium)).accessibilityHidden(true)
+                        Picker(label, selection: $part.size) {
+                            ForEach([2, 4, 8, 12], id: \.self) { count in
+                                Text(String(count))
+                                    .accessibilityLabel(recent ? "\(count) transactions" : "\(count) items")
+                            }
+                        }.pickerStyle(.segmented).accessibilityLabel(label)
+                    }.listRowBackground(Color.budgetCard)
                 }
             }
             .tint(.accentColor)

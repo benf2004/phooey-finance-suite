@@ -34,6 +34,17 @@ final class LimitDraftTests: XCTestCase {
         try XCTUnwrap(draft.choices.first { $0.id == id })
     }
 
+    func testGroupedLimitDoesNotChangeTheEditableDecimal() throws {
+        var draft = try draft(household(), category: "food")
+        draft.amounts["food"] = "12345.6"
+        let grouped = Decimal(1234560) / 100
+        XCTAssertEqual(draft.displayInput("food", editing: false), grouped.formatted(.number.precision(.fractionLength(2))))
+        XCTAssertEqual(draft.displayInput("food", editing: true), "12345.6")
+        XCTAssertEqual(draft.input("food"), "12345.6")
+        draft.amounts["food"] = "1.234"
+        XCTAssertEqual(draft.displayInput("food", editing: false), "1.234")
+    }
+
     func testOverlappingAssignmentsPreviewAndApply() throws {
         var data = try household()
         data["targets"] = [

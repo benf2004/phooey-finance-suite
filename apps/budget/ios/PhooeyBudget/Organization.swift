@@ -355,9 +355,11 @@ struct PayeeLibrary: View {
                 records = directory.map { row in
                     let item = row["saved"]
                     let defaults = store.category(item["categoryId"].string)["name"].string
+                    let last = row["last"].string
                     return PayeeRecord(
                         id: row["key"].string, name: row["name"].string, aliases: item["aliases"].array.map(\.string),
-                        defaults: defaults, tags: item["tags"].array.map(\.string), uses: row["uses"].int, last: row["last"].string,
+                        defaults: defaults, tags: item["tags"].array.map(\.string), uses: row["uses"].int,
+                        lastUsedLabel: last.isEmpty ? "" : "Last used " + dayLabel(last),
                         saved: !item.isNull, ignored: row["ignored"].bool,
                         transactionNames: row["names"].array.map(\.string), transactionIDs: row["history"].array.map(\.string),
                         transferOnly: row["transferOnly"].bool)
@@ -749,8 +751,15 @@ private struct RuleLibrary: View {
                                 LedgerSymbol(icon: rule["paused"].bool ? "pause.fill" : "wand.and.stars",
                                              color: rule["paused"].bool ? .budgetMuted : .accentColor)
                                 VStack(alignment: .leading, spacing: 5) {
-                                    if rule["paused"].bool { Label("Paused", systemImage: "pause.circle").font(.caption) }
-                                    Text(summary(rule)).fontWeight(.medium)
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        Text(summary(rule)).fontWeight(.medium)
+                                        if rule["paused"].bool {
+                                            Text("Paused").font(.caption.weight(.semibold)).foregroundStyle(Color.budgetMuted)
+                                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                                .background(Color.budgetMuted.opacity(0.1), in: Capsule())
+                                                .fixedSize()
+                                        }
+                                    }
                                     let effect = effects(rule)
                                     if !effect.isEmpty {
                                         Label(effect, systemImage: "arrow.turn.down.right").font(.subheadline)

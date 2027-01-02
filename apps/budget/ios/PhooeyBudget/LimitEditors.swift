@@ -5,6 +5,7 @@ struct LimitEditor: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
     @State private var draft: LimitDraft
+    @FocusState private var focusedLimit: String?
     @State private var showOptions: Bool
     @State private var recurring: String
     @State private var cadence: PlanCadence
@@ -26,11 +27,11 @@ struct LimitEditor: View {
         let action: JSON
         let rows: [JSON]
         func total(_ field: String) -> Int { rows.reduce(0) { $0 + $1[field].int } }
-        func balance(for category: String) -> JSON? {
+        func balance(for category: String) -> (line: JSON, owner: JSON)? {
             for row in rows {
-                if row["categories"][0].string == category { return row }
+                if row["categories"][0].string == category { return (row, .null) }
                 if let child = row["limits"].array.first(where: { $0["categoryId"].string == category }) {
-                    return child
+                    return (child, row)
                 }
             }
             return nil
@@ -195,6 +196,9 @@ struct LimitEditor: View {
             !draft.editing && !draft.selection["existing"][option.id].isNull
             ? draft.selection["existing"][option.id].planText("strategy", or: "fixed") : settings["strategy"].string
         let target = parent.isEmpty && strategyForRow != "fixed"
+        let editing = focusedLimit == option.id
+        let raw = draft.input(option.id)
+        let display = draft.displayInput(option.id, editing: editing)
         let stacked = size >= .xxLarge || draft.input(option.id).count > 9
         let layout =
             stacked
@@ -207,7 +211,7 @@ struct LimitEditor: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.name).fontWeight(parent.isEmpty ? .medium : .regular)
                     if let balance = current?.balance(for: option.id) {
-                        balanceLabel(balance, parent: parent)
+                        balanceLabel(balance.line, owner: balance.owner, parent: parent)
                     } else if !parent.isEmpty {
                         Text("Within \(parentName(parent))")
                             .font(.footnote).foregroundStyle(Color("SupportingText"))
@@ -222,10 +226,24 @@ struct LimitEditor: View {
                     set: { draft.amounts[option.id] = $0 }
                 )
             )
-            .textFieldStyle(.roundedBorder)
+            .focused($focusedLimit, equals: option.id)
+            .textFieldStyle(.plain)
+            // Never feed a grouping separator into the editable decimal.
+            .foregroundStyle(display == raw ? Color.budgetInk : Color.clear)
+            .overlay(alignment: stacked ? .leading : .trailing) {
+                if display != raw {
+                    Text(display).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                }
+            }
+            .accessibilityValue(display)
             .font(.body.weight(.semibold)).monospacedDigit()
             .keyboardType(.decimalPad).multilineTextAlignment(stacked ? .leading : .trailing)
+            .padding(.horizontal, 9)
             .frame(maxWidth: stacked ? .infinity : 120, minHeight: 44)
+            .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+            .onTapGesture { focusedLimit = option.id }
             .accessibilityLabel(option.label + (target ? " target balance" : " limit"))
             .accessibilityIdentifier("limit.amount.\(option.id)")
         }
@@ -236,14 +254,14 @@ struct LimitEditor: View {
         draft.choices.first { $0.id == id }?.name ?? store.planName(id)
     }
 
-    private func balanceLabel(_ balance: JSON, parent: String) -> some View {
+    private func balanceLabel(_ balance: JSON, owner: JSON, parent: String) -> some View {
         let remaining = balance["remaining"].int
         let carry = balance["carry"].int
-        let constrained = !parent.isEmpty && remaining < balance["amount"].int + carry - balance["spent"].int
+        let explanation = store.limitExplanation(balance, limits: owner["limits"].array, owner: owner.planName)
         let status = remaining < 0 ? "\(store.money(-remaining)) over" : "\(store.money(remaining)) left"
-        let context = constrained || (size.isAccessibilitySize && !parent.isEmpty) ? " in \(parentName(parent))" : ""
+        let context = size.isAccessibilitySize && !parent.isEmpty ? " in \(parentName(parent))" : ""
         let rollover = carry == 0 ? "" : " · \(store.money(carry)) rollover"
-        return Text(status + context + rollover)
+        return Text((explanation ?? status + context) + rollover)
             .font(.footnote).monospacedDigit()
             .foregroundStyle(remaining < 0 ? Color("OverBudget") : Color("SupportingText"))
     }

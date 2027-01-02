@@ -61,6 +61,7 @@ private struct BudgetRoot: View {
                                 Button("Try Again") { Task { await store.refresh() } }
                                     .buttonStyle(.borderedProminent).controlSize(.large)
                                 Button("Sign Out") { Task { await store.signOut() } }
+                                    .buttonStyle(.bordered).controlSize(.large)
                             }
                         } else {
                             ContentUnavailableView {

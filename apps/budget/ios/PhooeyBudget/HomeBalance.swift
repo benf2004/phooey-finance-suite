@@ -52,6 +52,9 @@ struct BalanceChart: View {
     var customize: (() -> Void)? = nil
     var customRange = false
     var breakdown: [String: JSON] = [:]
+    private var line: Color { breakdown.isEmpty ? .accentColor : .budgetInk }
+    private let strokeWidth: CGFloat = 2
+    private let pointSize: CGFloat = 85
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -94,6 +97,17 @@ struct BalanceChart: View {
                     }
                 }
                 if points.count > 1 {
+                    if identifier == "worth" {
+                        HStack(spacing: 7) {
+                            Capsule().frame(width: 25, height: strokeWidth)
+                                .overlay(alignment: .trailing) {
+                                    let diameter = 2 * sqrt(pointSize / .pi)
+                                    Circle().frame(width: diameter, height: diameter)
+                                }
+                                .accessibilityHidden(true)
+                            Text("Net worth").font(.caption.weight(.medium))
+                        }.foregroundStyle(line)
+                    }
                     chart(selected: picked)
                     if let row = breakdown[current.id] {
                         LabeledContent("Assets", value: store.money(row["assets"].int, currency)).foregroundStyle(Color.budgetPositive)
@@ -140,7 +154,6 @@ struct BalanceChart: View {
         let space = max(1, (high - low) * 0.12)
         let base = low - space
         let point = selected ?? (points.count - 1)
-        let line = breakdown.isEmpty ? Color.accentColor : Color.budgetInk
         return VStack(spacing: 6) {
             Chart {
                 ForEach(points.indices, id: \.self) { i in
@@ -166,7 +179,7 @@ struct BalanceChart: View {
                             .accessibilityHidden(true)
                     }
                     LineMark(x: .value("Day", x), y: .value("Balance", y))
-                        .interpolationMethod(.monotone).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .interpolationMethod(.monotone).lineStyle(StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
                         .foregroundStyle(line)
                         .accessibilityLabel(dayLabel(points[i].id))
                         .accessibilityValue(store.money(points[i].amount, currency))
@@ -186,7 +199,7 @@ struct BalanceChart: View {
                         .accessibilityHidden(true)
                 }
                 PointMark(x: .value("Day", Double(point)), y: .value("Balance", heights[point]))
-                    .foregroundStyle(line).symbolSize(85).accessibilityHidden(true)
+                    .foregroundStyle(line).symbolSize(pointSize).accessibilityHidden(true)
             }
             .chartYScale(domain: base...(high + space))
             .chartXAxis(.hidden)

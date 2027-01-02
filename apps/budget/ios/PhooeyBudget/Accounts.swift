@@ -16,14 +16,16 @@ struct FirstAccountPrompt: View {
                 if !store.online {
                     Text("Reconnect to add an account.").foregroundStyle(Color.budgetMuted)
                 }
+                let canSync = offerSync && store.isOwner
                 Button(action: add) {
-                    BudgetActionLabel(title: "Add Account", systemImage: "plus")
+                    BudgetActionLabel(title: canSync ? "Add manually" : "Add Account", systemImage: "plus")
                         .font(.headline).frame(minHeight: 24)
                 }
                 .controlSize(.large).buttonStyle(.borderedProminent)
                 .disabled(!store.planWritable)
+                .accessibilityLabel(canSync ? "Add account manually" : "Add Account")
                 .accessibilityIdentifier("account.first")
-                if offerSync && store.isOwner {
+                if canSync {
                     NavigationLink {
                         BankConnections()
                     } label: {

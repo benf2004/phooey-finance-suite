@@ -841,7 +841,7 @@ struct ReminderPreferences: View {
                     NavigationLink { PushPreferences() } label: { Label("Push Notifications", systemImage: "bell.fill") }
                         .accessibilityIdentifier("reminders.push")
                 }
-                if available || !preferences["topics"].array.isEmpty {
+                if available || digest || !preferences["topics"].array.isEmpty {
                     NavigationLink {
                         Form {
                             if let message { Text(message).foregroundStyle(.secondary) }
@@ -854,9 +854,21 @@ struct ReminderPreferences: View {
                             } footer: {
                                 Text("Reminder emails include names and dates, without amounts.")
                             }
+                            if !preferences["weeklyDigest"].isNull && (store.server.isHosted || digest) {
+                                Section {
+                                    Toggle("Weekly Digest", systemImage: "calendar.badge.clock", isOn: Binding(
+                                        get: { digest },
+                                        set: { enabled in Task { await update(weeklyDigest: enabled) } }
+                                    )).disabled(busy || !store.online || (!available && !digest))
+                                } footer: {
+                                    Text("Monday email with amounts, spending charts and limits.")
+                                }
+                            }
                         }.budgetPanel().navigationTitle("Email")
                     } label: {
-                        LabeledContent { Text(summary(preferences["topics"].array.count)) } label: {
+                        LabeledContent {
+                            Text(digest && preferences["topics"].array.isEmpty ? "Weekly Digest" : summary(preferences["topics"].array.count))
+                        } label: {
                             Label("Email", systemImage: "envelope.fill")
                         }
                     }.accessibilityIdentifier("reminders.email")
@@ -873,16 +885,6 @@ struct ReminderPreferences: View {
             if let message {
                 Text(message).foregroundStyle(.secondary)
                 Button("Try Again") { Task { await update() } }.disabled(!store.online || busy)
-            }
-            if !preferences["weeklyDigest"].isNull && (store.server.isHosted || digest) {
-                Section {
-                    Toggle("Weekly Digest", systemImage: "calendar.badge.clock", isOn: Binding(
-                        get: { digest },
-                        set: { enabled in Task { await update(weeklyDigest: enabled) } }
-                    )).disabled(busy || !store.online || (!available && !digest))
-                } footer: {
-                    Text("Monday email with amounts, spending charts and limits.")
-                }
             }
         }
         .budgetPanel().navigationTitle("Notification settings")
@@ -1005,6 +1007,15 @@ struct WidgetSettings: View {
     @State private var enabled = false
     @State private var metric: BudgetMetric = .available
 
+    private static var sample: WidgetSnapshot {
+        let now = Date.now
+        return WidgetSnapshot(updated: now, expires: now.addingTimeInterval(3600), offline: false, pending: false,
+            totals: .init(currency: "USD", digits: 2, month: Calendar(identifier: .gregorian).component(.month, from: now),
+                          spending: 62400, income: 320000, daily: [12000, 18400, 9000, 23000],
+                          cash: 245000, worth: 510000, history: [200000, 215000, 205000, 245000],
+                          budget: .init(remaining: 87600, spent: 62400, capacity: 150000)))
+    }
+
     var body: some View {
         Form {
             Section {
@@ -1023,28 +1034,44 @@ struct WidgetSettings: View {
                     Text("Widget sharing is unavailable in this installation.")
                 }
             }
-            if enabled {
-                Section {
-                    Picker("Preview", selection: $metric) {
-                        Text("Budget").tag(BudgetMetric.available)
-                        Text("Spending").tag(BudgetMetric.spending)
-                        Text("Cash").tag(BudgetMetric.balances)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("widgets.preview")
-                    if let snapshot = store.widgetPreview {
-                        BudgetPanel(metric: metric, family: .systemMedium, snapshot: snapshot, date: .now)
-                            .frame(maxWidth: 346, minHeight: 132)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    } else {
-                        Label("Refresh Budget to update widgets.", systemImage: "arrow.clockwise")
-                    }
-                } header: { Text("Preview") } footer: {
-                    DisclosureGroup("How to add a widget") {
-                        Text("Touch and hold the Home Screen, then choose Edit → Add Widget and search for Budget.")
-                    }.font(.subheadline)
+            Section {
+                Picker("Preview", selection: $metric) {
+                    Text("Budget").tag(BudgetMetric.available)
+                    Text("Spending").tag(BudgetMetric.spending)
+                    Text("Cash").tag(BudgetMetric.balances)
                 }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("widgets.preview")
+                if enabled {
+                    let sample = Self.sample
+                    BudgetPanel(metric: metric, family: .systemMedium, snapshot: sample, date: sample.updated)
+                        .frame(maxWidth: 346, minHeight: 132)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(metric.title, systemImage: metric.symbol).font(.subheadline.weight(.semibold))
+                        let labels = metric == .available ? ["Available", "Spent"]
+                            : metric == .spending ? ["Spent", "Income"] : ["Cash", "Net worth"]
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(labels, id: \.self) { label in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(label).font(.caption).foregroundStyle(.secondary)
+                                    Text("••••••").font(.title2.bold()).minimumScaleFactor(0.6)
+                                        .lineLimit(1).accessibilityLabel("Hidden")
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        Label("Amounts hidden", systemImage: "lock.fill").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: 346, minHeight: 132, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                }
+            } header: { Text("Sample widget") } footer: {
+                DisclosureGroup("How to add a widget") {
+                    Text("Touch and hold the Home Screen, then choose Edit → Add Widget and search for Budget.")
+                }.font(.subheadline)
             }
         }
         .budgetPanel().navigationTitle("Widgets")

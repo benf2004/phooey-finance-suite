@@ -129,7 +129,8 @@ extension FlowTests {
         tap(expand)
         XCTAssertEqual(app.buttons.matching(identifier: "payee.suggestion").count, 3)
         payee.typeText("Market H")
-        let match = app.buttons.matching(NSPredicate(format: "label == %@", "Market House")).firstMatch
+        let match = app.buttons.matching(identifier: "payee.suggestion")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Market House")).firstMatch
         tap(match)
         XCTAssertEqual(payee.value as? String, "Market House")
         tap(app.navigationBars.buttons["Cancel"])
@@ -224,8 +225,12 @@ extension FlowTests {
         XCTAssertTrue(note.exists)
         reveal(note, in: app)
         note.tap()
-        XCTAssertTrue(app.textFields["transaction.note"].firstMatch.exists ||
-                      app.textViews["transaction.note"].firstMatch.exists)
+        let field = app.textViews["transaction.note"].firstMatch
+        let editor = field.exists ? field : app.textFields["transaction.note"].firstMatch
+        XCTAssertTrue(editor.exists)
+        editor.typeText("Dinner with friends")
+        XCTAssertEqual(editor.value as? String, "Dinner with friends")
+        capture("NoteExpanded")
     }
 
     func testEditTagsAndSaveWithLargeText() {
@@ -1119,10 +1124,12 @@ extension FlowTests {
         capture("Defaults")
         goBack(in: app)
         tap(app.buttons["settings.notifications"])
-        XCTAssertTrue(app.switches["Weekly Digest"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["reminders.email"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.switches["Weekly Digest"].firstMatch.exists)
         capture("Reminders")
         tap(app.buttons["reminders.email"])
         XCTAssertTrue(app.switches["Upcoming Payments"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["Weekly Digest"].firstMatch.exists)
         capture("Email")
         goBack(in: app)
         goBack(in: app)

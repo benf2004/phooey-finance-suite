@@ -55,9 +55,9 @@ In **Accounts → Organize → Rules**, choose **Add Rule**, enter part of a pay
 
 ## Reminders and email
 
-Choose **Notifications** in Account for current items and recent activity. Open **Account → Reminders** to choose in-app topics, email topics and the weekly digest. To show them on Home, turn on **Reminders** in **Customize Home**. In-app visibility is independent of email and push notifications.
+Choose **Notifications** in Account for current items and recent activity. Open **Account → Notification settings** to choose in-app topics. Choose **Email** there to manage email topics and **Weekly Digest**. To show them on Home, turn on **Reminders** in **Customize Home**. In-app visibility is independent of email and push notifications.
 
-For hosted accounts, open **Account → Reminders → Push Notifications**. Select topics, optionally set Quiet Hours, and tap **Save**. Budget asks for iOS permission the first time you save a selection. If permission was denied, use **Open Settings** to allow notifications, then return to Budget and save. The switches apply to this device and household. An older sign-in may require signing in again.
+For hosted accounts, open **Account → Notification settings → Push Notifications**. Select topics, optionally set Quiet Hours, and tap **Save**. Budget asks for iOS permission the first time you save a selection. If permission was denied, use **Open Settings** to allow notifications, then return to Budget and save. The switches apply to this device and household. An older sign-in may require signing in again.
 
 **New Transactions** covers new entries from other devices, bank syncs, statement imports and scheduled postings. **Budget Changes** covers spending limits, changes to the budget period and plan adjustments. A direct change on this device does not trigger a matching transaction or budget push here. New spending alone does not count as a change to your limits. The other five topics follow the regular reminder checks. Quiet Hours use the device time zone reported when registering. A held alert can arrive on the next hourly check.
 
@@ -116,7 +116,7 @@ Release the account gateway first, then the Melody identity service, then the up
 
 After a successful new signup, Budget checks eligibility and creates the household automatically. The 30-day bundle trial starts with household creation and ends on the same date for all three apps. No payment method is required and the trial ends without a charge. Returning users, including those without a household, keep their current access. Household owners can still send and revoke invitations from Settings. Recipients complete signup and accept invitations on the web. Signing in to that account on iOS opens the shared household without starting a personal trial.
 
-To subscribe during a trial, choose **Account → Plan & billing**. In the last three days, household owners who can subscribe also see a link on Home. During sandbox testing, only designated accounts can complete a purchase or restore. Use **Restore Purchases** with the original Phooey account. Eligible signed-in accounts without a household can also start a trial on the plans screen. The account icon at the upper left opens **Profile and Security**. **Account → Plan & billing** shows access, the annual Budget plan and purchase restoration. Apple subscribers can manage their subscription in the system sheet. Stripe subscribers can open **Manage plan on the web** to manage their existing subscription. A separate Budget sign-in manages only its own identity. See the [App Store configuration and review checklist](../../../docs/budget-storekit.md).
+To subscribe during a trial, choose **Account → Plan & billing**. In the last three days, household owners who can subscribe also see a link on Home. During sandbox testing, only designated accounts can complete a purchase or restore. Use **Restore Purchases** with the original Phooey account. Eligible signed-in accounts without a household can also start a trial on the plans screen. The account icon at the upper left opens **Profile and Security**. **Account → Plan & billing** shows access, the annual Budget plan and purchase restoration. Apple subscribers can manage their subscription in the system sheet. Stripe subscribers can open **Manage plan on Stripe** to manage their existing subscription. A separate Budget sign-in manages only its own identity. See the [App Store configuration and review checklist](../../../docs/budget-storekit.md).
 
 On the US App Store, **Subscribe on the web** appears below the Apple offer when the same annual Budget plan costs less through Stripe. Sign in with the same Phooey account in your browser and check the plan and price before paying. Return to Budget to refresh access. The link stays hidden for sandbox accounts and while a purchase is pending.
 
@@ -159,7 +159,7 @@ Find **Budget settings** in Plan. Set funding accounts through **Savings & Envel
 
 ## Home Screen widgets
 
-In **Account → Widgets**, turn on **Show amounts in widgets** for the current household. Review the preview, then touch and hold the Home Screen and choose **Edit → Add Widget**. Search for Budget. Each widget supports small, medium and large sizes on iPhone and iPad.
+In **Account → Widgets**, turn on **Show amounts in widgets** for the current household. The preview uses sample data and hides amounts while the switch is off. Touch and hold the Home Screen and choose **Edit → Add Widget**. Search for Budget. Each widget supports small, medium and large sizes on iPhone and iPad.
 
 | Widget | Opens |
 | --- | --- |

@@ -30,6 +30,25 @@ extension BudgetStore {
         return path.isEmpty ? "Uncategorized" : path.joined(separator: " › ")
     }
 
+    func limitExplanation(_ line: JSON, limits: [JSON], owner: String?) -> String? {
+        let left = line["remaining"].int
+        guard !line["amount"].isNull, left < line["amount"].int + line["carry"].int - line["spent"].int else { return nil }
+        // A nested limit may itself be capped by a higher ancestor.
+        var name = owner
+        var id = line["categoryId"].string
+        var seen = Set<String>()
+        while !id.isEmpty, seen.insert(id).inserted {
+            id = category(id).planParent(planStart)
+            if let parent = limits.first(where: { $0["categoryId"].string == id }),
+               parent["amount"].int + parent["carry"].int - parent["spent"].int <= left {
+                name = parent.planName
+                break
+            }
+        }
+        guard let name, !name.isEmpty else { return nil }
+        return left > 0 ? "Limited to \(money(left)) by \(name)" : "\(name) has no funds left"
+    }
+
     func planName(_ id: String) -> String {
         let group = data["budgets"].array + data["envelopes"].array
         return group.first { $0.id == id }?["name"].string ?? planCategoryLabel(id)

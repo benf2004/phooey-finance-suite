@@ -133,13 +133,15 @@ struct TransactionRow: View {
     var preview = false
     var summarizeTransfer = false
 
-    private var route: String? {
+    private var endpoints: (from: String, to: String)? {
         guard preview, entry.ledgerType == "transfer", let peer = store.transferPeer(entry) else { return nil }
         let outgoing = entry["amount"].int < 0
         let from = store.account((outgoing ? entry : peer)["accountId"].string)["name"].string
         let to = store.account((outgoing ? peer : entry)["accountId"].string)["name"].string
-        return from.isEmpty || to.isEmpty ? nil : from + " → " + to
+        return from.isEmpty || to.isEmpty ? nil : (from, to)
     }
+
+    private var route: String? { endpoints.map { $0.from + " → " + $0.to } }
 
     private var statuses: [(label: String, icon: String)] {
         var items: [(String, String)] = []
@@ -172,9 +174,20 @@ struct TransactionRow: View {
         if !name.isEmpty { return name }
         return category.isEmpty ? entry.ledgerType.capitalized : category
     }
-    private func description(_ account: String) -> some View {
-        let metadata = (summarizeTransfer ? route : nil) ?? [category == title ? "" : category, account].filter { !$0.isEmpty }.joined(separator: " · ")
-        return VStack(alignment: .leading, spacing: 3) {
+    @ViewBuilder private func description(_ account: String) -> some View {
+        if summarizeTransfer, let endpoints {
+            ViewThatFits(in: .horizontal) {
+                details(category, metadata: endpoints.from + " → " + endpoints.to).fixedSize()
+                details("To " + endpoints.to, metadata: "From " + endpoints.from, wrap: true)
+            }
+        } else {
+            let metadata = [category == title ? "" : category, account].filter { !$0.isEmpty }.joined(separator: " · ")
+            details(title, metadata: metadata, hasAccount: !account.isEmpty)
+        }
+    }
+
+    private func details(_ title: String, metadata: String, hasAccount: Bool = true, wrap: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Text(title)
                     .font(.body.weight(preview ? .medium : .semibold)).layoutPriority(1)
@@ -191,7 +204,7 @@ struct TransactionRow: View {
                 }
             }
                 .foregroundStyle(Color.budgetInk)
-                .lineLimit(textSize >= .xxLarge ? nil : preview ? 1 : 2)
+                .lineLimit(wrap || textSize >= .xxLarge ? nil : preview ? 1 : 2)
                 .fixedSize(horizontal: false, vertical: true)
             if showOriginal, !entry["rawPayee"].string.isEmpty, entry["rawPayee"] != entry["payee"] {
                 Text("Original · \(entry["rawPayee"].string)")
@@ -200,9 +213,11 @@ struct TransactionRow: View {
             }
             if !metadata.isEmpty {
                 Group {
-                    if preview && textSize < .xxLarge {
+                    if wrap {
+                        Text(metadata).fixedSize(horizontal: false, vertical: true)
+                    } else if preview && textSize < .xxLarge {
                         Text(metadata).lineLimit(1)
-                    } else if textSize.isAccessibilitySize || account.isEmpty || entry.ledgerType == "transfer"
+                    } else if textSize.isAccessibilitySize || !hasAccount || entry.ledgerType == "transfer"
                         || !entry["splits"].array.isEmpty {
                         Text(metadata)
                     } else {
@@ -220,13 +235,12 @@ struct TransactionRow: View {
                 Text(status).font(.footnote.weight(.medium)).foregroundStyle(Color.budgetMuted)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var body: some View {
         let account = store.account(entry["accountId"].string)
         let amount = summarizeTransfer && route != nil ? abs(entry["amount"].int) : visibleAmount ?? entry["amount"].int
-        if compact && !showOriginal {
+        if compact && !showOriginal && !(summarizeTransfer && route != nil) {
             compactRow(account: account, amount: amount)
         } else {
             regularRow(account: account, amount: amount)
@@ -298,7 +312,7 @@ struct TransactionRow: View {
                 symbol(account, size: preview ? iconSize * 0.91 : iconSize)
             }
             layout {
-                description(account["name"].string)
+                description(account["name"].string).frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: stacked ? .leading : .trailing, spacing: 3) {
                     SignedAmount(
                         amount: amount, currency: account["currency"].string,
@@ -821,7 +835,7 @@ struct TransactionRegister: View {
     private var activeFilters: some View {
         FilterRows {
             if filter.categories.count > 1 { clearGroup("categories", $filter.categories) }
-            if filter.accounts.count > 1 { clearGroup("accounts", $filter.accounts) }
+            if filter.accounts.count > 1 { accountChip }
             clearGroup("tags", $filter.tags)
             clearGroup("payees", $filter.payees)
             clearGroup("groups", $filter.groups)
@@ -857,6 +871,22 @@ struct TransactionRegister: View {
             if !filter.currency.isEmpty { removeFilter(filter.currency, $filter.currency) }
         }.buttonStyle(.bordered).controlSize(.regular).font(.subheadline.weight(.medium))
             .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+    }
+
+    private var accountChip: some View {
+        let names = store.data["accounts"].array.filter { filter.accounts.contains($0.id) }
+            .map { $0["name"].string }.filter { !$0.isEmpty }
+        let count = "\(filter.accounts.count) accounts"
+        return Button { filter.accounts = [] } label: {
+            ViewThatFits(in: .horizontal) {
+                if filter.accounts.count == 2 && names.count == 2 {
+                    Text(names.joined(separator: " + ") + " ×").fixedSize()
+                }
+                Text(count + " ×")
+            }
+        }
+        .accessibilityLabel("Clear " + (names.count == filter.accounts.count ? names.joined(separator: ", ") : count))
+        .accessibilityIdentifier("register.accounts")
     }
 
     @ViewBuilder private func clearGroup(_ label: String, _ selection: Binding<Set<String>>) -> some View {
@@ -1003,7 +1033,9 @@ struct TransactionRegister: View {
                 Label(filtered ? "No Results" : "No Transactions", systemImage: filtered ? "magnifyingglass" : "receipt")
             }
         } description: {
-            if filtered && filter.category != "uncategorized" {
+            if !search.isEmpty && !filter.hasFilters {
+                Text("No matches for “\(search)”. Try fewer words.")
+            } else if filtered && filter.category != "uncategorized" {
                 Text("Try another search or clear your filters.")
             }
         } actions: {

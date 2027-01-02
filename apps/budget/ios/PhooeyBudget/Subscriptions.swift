@@ -315,7 +315,7 @@ struct PhooeyAccount: View {
                 if provider == "Apple" { Button("Manage Subscription") { manage = true } }
                 if provider == "Stripe" {
                     Link(destination: URL(string: BudgetServer.hostedAccountOrigin + "/cloud/account#workspace-title")!) {
-                        Label("Manage plan on the web", systemImage: "arrow.up.right.square")
+                        Label("Manage plan on Stripe", systemImage: "arrow.up.right.square")
                             .frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.bordered).accessibilityIdentifier("subscription.manageWeb")

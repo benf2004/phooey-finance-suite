@@ -396,7 +396,12 @@ struct AccountSecurity: View {
                 row(.backup, info["backupEmail"].string, empty: "Add")
                 row(.phone, info["backupPhone"].string, empty: "Add")
             } header: { Text("Backup contacts").foregroundStyle(Color.budgetMuted) } footer: {
-                Text("Backup contacts are unverified.").foregroundStyle(Color.budgetMuted)
+                if info["backupEmail"].string.isEmpty && info["backupPhone"].string.isEmpty {
+                    Text("Add an email or phone number as a backup if you lose access to your account.")
+                        .foregroundStyle(Color.budgetMuted)
+                } else {
+                    Text("Backup contacts are unverified.").foregroundStyle(Color.budgetMuted)
+                }
             }
             if destination == nil && info["canClose"] != false {
                 row(.delete)
@@ -660,10 +665,10 @@ struct AccountSecurity: View {
         let registered = info["keys"].array
         Text("Manage how you sign in to your account.").font(.subheadline).foregroundStyle(Color.budgetMuted)
             .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-        ForEach([BudgetProvider.google, .apple], id: \.rawValue) { method in
-            let items = linked.filter { $0["provider"].string == method.rawValue }
-            let icon = method == .apple ? "apple.logo" : "google"
-            Section {
+        Section {
+            ForEach([BudgetProvider.google, .apple], id: \.rawValue) { method in
+                let items = linked.filter { $0["provider"].string == method.rawValue }
+                let icon = method == .apple ? "apple.logo" : "google"
                 if items.isEmpty {
                     loginRow(method.rawValue.capitalized, "Not connected", icon: icon, action: "Connect") {
                         perform { try await link(method) }
@@ -751,7 +756,9 @@ struct AccountSecurity: View {
     }
 
     @ViewBuilder private var secondFactor: some View {
-        introduction(.factor, "Add a second step to confirm it’s you when you sign in.")
+        if info["otp"].bool || !secret.isEmpty {
+            introduction(.factor, "Add a second step to confirm it’s you when you sign in.")
+        }
         if !secondKeys.isEmpty {
             Section("Second-factor passkeys") {
                 ForEach(secondKeys) { key in Label(key["label"].string, systemImage: "key") }
@@ -766,12 +773,11 @@ struct AccountSecurity: View {
                 }
             }
         } else if secret.isEmpty {
+            introduction(.factor, "Have an authenticator app ready. You’ll use its six-digit codes when you sign in.")
             Section {
                 primary("Set Up Authenticator") {
                     perform { secret = try await call("security/setup-code")["secret"].string }
                 }
-            } footer: {
-                Text("You’ll need an authenticator app that generates six-digit codes.").foregroundStyle(Color.budgetMuted)
             }
         } else {
             Section {

@@ -42,6 +42,7 @@ final class ComponentTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Bank Connections"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.secureTextFields["SimpleFIN Setup Token"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["Connect SimpleFIN"].isEnabled)
+        XCTAssertTrue(app.descendants(matching: .any)["bank.tokenHelp"].firstMatch.isHittable)
         record(app, "FirstConnection")
     }
 
@@ -79,6 +80,10 @@ final class ComponentTests: XCTestCase {
         let refresh = app.buttons["Try Again"].firstMatch
         XCTAssertTrue(refresh.waitForExistence(timeout: 9))
         XCTAssertFalse(app.alerts.firstMatch.exists)
+        let signOut = app.buttons["Sign Out"].firstMatch
+        XCTAssertTrue(signOut.isHittable)
+        XCTAssertGreaterThanOrEqual(signOut.frame.height, 44)
+        XCTAssertFalse(signOut.frame.intersects(refresh.frame))
         record(app, "Retry")
         refresh.tap()
         XCTAssertTrue(app.buttons["Household"].firstMatch.waitForExistence(timeout: 8))

@@ -188,7 +188,13 @@ private struct SimpleFINConnection: View {
             Label("SimpleFIN", systemImage: "building.columns")
         } footer: {
             if !current.isNull && !current["connected"].bool && store.isOwner {
-                Text("SimpleFIN bills separately. Choose which accounts to sync after connecting.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SimpleFIN bills separately. Choose which accounts to sync after connecting.")
+                    Link(destination: URL(string: "https://docs.phooey.foo/simplefin/#3-create-a-setup-token")!) {
+                        Label("How to get a setup token", systemImage: "arrow.up.right.square")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.accessibilityIdentifier("bank.tokenHelp")
+                }
             }
         }
         .disabled(busy || !store.online)
@@ -492,12 +498,19 @@ struct BankSyncScreen: View {
                 ?? ["id": id, "name": "Bank account"]
         }
     }
-    private var missingAccounts: Bool {
-        connection["syncResults"].array.contains { $0["status"] == "missing" }
+    private var results: [JSON] { connection["syncResults"].array }
+    private var missing: [JSON] { results.filter { $0["status"] == "missing" } }
+
+    private func providerID(_ account: JSON) -> String {
+        account["providerId"].string.isEmpty ? account.id : account["providerId"].string
     }
     private var title: String {
         if running { return "Syncing with SimpleFIN" }
-        if missingAccounts { return "Some accounts failed to sync" }
+        if let first = missing.first {
+            if missing.count > 1 { return "\(missing.count) accounts didn’t sync" }
+            let name = accounts.first { providerID($0) == first.id }?["name"].string ?? ""
+            return name.isEmpty ? "1 account didn’t sync" : "\(name) didn’t sync"
+        }
         if !problem.isEmpty { return "Sync needs attention" }
         if !connection["connected"].bool { return "Connect SimpleFIN" }
         if accounts.isEmpty { return "Choose accounts to sync" }
@@ -507,15 +520,21 @@ struct BankSyncScreen: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                let tint: Color = running ? .accentColor : problem.isEmpty ? .budgetPositive : .orange
-                Image(systemName: running ? "arrow.triangle.2.circlepath" : !problem.isEmpty ? "exclamationmark.icloud" :
+                let warning = !problem.isEmpty || !missing.isEmpty
+                let tint: Color = running ? .accentColor : warning ? .orange : .budgetPositive
+                Image(systemName: running ? "arrow.triangle.2.circlepath" : warning ? "exclamationmark.icloud" :
                         connection["connected"].bool ? "checkmark.icloud" : "icloud")
                     .font(.title2).foregroundStyle(tint)
                     .frame(width: 48, height: 48).background(tint.opacity(0.12), in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.headline)
+                    if !running && !results.isEmpty {
+                        let count = results.filter { $0["status"] == "synced" }.count
+                        Text("\(count) of \(results.count) \(results.count == 1 ? "account" : "accounts") synced")
+                            .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    }
                     if let last = lastSync {
-                        Text("Last successful sync \(last, style: .relative) ago")
+                        Text("Last successful sync \(last.formatted(.relative(presentation: .numeric)))")
                             .font(.footnote).foregroundStyle(Color.budgetMuted)
                     } else if !connection.isNull && !connection["connected"].bool {
                         Text("Import bank transactions into Budget.").font(.footnote).foregroundStyle(Color.budgetMuted)
@@ -532,15 +551,15 @@ struct BankSyncScreen: View {
                     Text("\(done) of \(total) \(batches ? "batches" : "records")").font(.footnote)
                 } else { ProgressView().frame(maxWidth: .infinity) }
             }
-            if !problem.isEmpty && (issue != nil || (!missingAccounts && !running)) {
+            if !problem.isEmpty && (issue != nil || (missing.isEmpty && !running)) {
                 Text(problem).font(.subheadline).foregroundStyle(Color.budgetNegative)
             }
         }.budgetSurface()
     }
 
     private func syncRow(_ item: JSON) -> some View {
-        let id = item["providerId"].string.isEmpty ? item.id : item["providerId"].string
-        let result = connection["syncResults"].array.first { $0.id == id } ?? .null
+        let id = providerID(item)
+        let result = results.first { $0.id == id } ?? .null
         let missing = result["status"] == "missing"
         return HStack(spacing: 12) {
             Image(systemName: "building.columns.fill").foregroundStyle(.tint)

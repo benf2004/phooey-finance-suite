@@ -32,6 +32,7 @@ final class NavigationTests: XCTestCase {
         let original = picker.label
         picker.tap()
         XCTAssertTrue(app.navigationBars["Period"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["period.year"].firstMatch.label.contains("Year to date"))
         capture(app, "Period")
         app.buttons["period.last3"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Period"].waitForNonExistence(timeout: 7))
@@ -285,6 +286,8 @@ extension NavigationTests {
         XCTAssertTrue(heading.waitForExistence(timeout: 5))
         let rent = app.descendants(matching: .any)["budget.child.rent"].firstMatch
         XCTAssertTrue(rent.waitForExistence(timeout: 4))
+        let constrained = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Housing has no funds left"))
+        XCTAssertGreaterThanOrEqual(constrained.count, 2)
         capture(app, "GroupedBudget")
         heading.tap()
         XCTAssertTrue(rent.waitForNonExistence(timeout: 4))
@@ -325,6 +328,16 @@ extension NavigationTests {
         let save = app.buttons["Save Limits"].firstMatch
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 6))
         capture(app, "Limits")
+        let amount = app.textFields["limit.amount.cat0"].firstMatch
+        let raw = Decimal(1540).formatted(.number.grouping(.never).precision(.fractionLength(2)))
+        let grouped = Decimal(1540).formatted(.number.precision(.fractionLength(2)))
+        XCTAssertEqual(amount.value as? String, grouped)
+        // Check the padded edge of the 44-point control, outside the text glyphs.
+        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: 20)).tap()
+        let editing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", raw), object: amount)
+        capture(app, "FocusedLimit")
+        XCTAssertEqual(XCTWaiter.wait(for: [editing], timeout: 4), .completed, "Field shows \(amount.value ?? "nil")")
         save.tap()
         XCTAssertTrue(categories.waitForNonExistence(timeout: 6))
         let housingRow = app.buttons["budget.limit.cat0"].firstMatch
@@ -358,6 +371,7 @@ extension NavigationTests {
         search.typeText("no-such-payee\n")
         let clear = app.buttons["register.clear"].firstMatch
         XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No matches for “no-such-payee”. Try fewer words."].exists)
         capture(app, "NoResults")
         clear.tap()
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
@@ -369,7 +383,14 @@ extension NavigationTests {
         for kind in ["Expense", "Income", "Transfer"] { XCTAssertTrue(app.segmentedControls.buttons[kind].firstMatch.exists) }
         let field = app.textFields["transaction.payee"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 7))
+        let time = app.buttons["Time"].firstMatch
+        XCTAssertTrue(time.isHittable)
+        XCTAssertGreaterThanOrEqual(time.frame.height, 44 - 0.001)
+        XCTAssertFalse(time.frame.intersects(app.datePickers.firstMatch.frame))
         capture(app, "Edit")
+        time.tap()
+        XCTAssertTrue(time.waitForNonExistence(timeout: 4))
+        XCTAssertGreaterThanOrEqual(app.datePickers.count, 2)
         field.tap()
         field.typeText(" West")
         app.buttons["Save"].firstMatch.tap()
@@ -419,6 +440,9 @@ extension NavigationTests {
             capture(app, title)
         }
         check("Home", "Customize Home")
+        let transfer = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                                     "Everyday card", "Everyday checking")).firstMatch
+        XCTAssertTrue(transfer.exists)
         app.buttons["Wallet"].firstMatch.tap()
         check("Wallet", "Accounts")
         app.buttons["Accounts"].firstMatch.tap()
@@ -498,10 +522,12 @@ extension NavigationTests {
         app.navigationBars.buttons.firstMatch.tap()
         capture(app, "Narrow")
         app.buttons["Apply"].tap()
-        XCTAssertTrue(app.buttons["2 accounts ×"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["register.accounts"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["register.accounts"].label.contains("Everyday checking"))
+        XCTAssertTrue(app.buttons["register.accounts"].label.contains("Savings"))
         capture(app, "Filtered")
-        app.buttons["2 accounts ×"].tap()
-        XCTAssertTrue(app.buttons["2 accounts ×"].waitForNonExistence(timeout: 5))
+        app.buttons["register.accounts"].tap()
+        XCTAssertTrue(app.buttons["register.accounts"].waitForNonExistence(timeout: 5))
     }
 }
 
@@ -516,7 +542,8 @@ extension NavigationTests {
         bank.tap()
         let sync = app.buttons["Sync now"].firstMatch
         XCTAssertTrue(sync.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        XCTAssertTrue(app.staticTexts["Some accounts failed to sync"].exists)
+        XCTAssertTrue(app.staticTexts["Savings didn’t sync"].exists)
+        XCTAssertTrue(app.staticTexts["2 of 3 accounts synced"].exists)
         capture(app, "BankSync")
         sync.tap()
         XCTAssertTrue(app.staticTexts["SimpleFIN connected"].waitForExistence(timeout: 8))

@@ -17,8 +17,15 @@ final class WidgetLinkTests: XCTestCase {
         let toggle = app.switches["widgets.enable"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 6))
         XCTAssertEqual(toggle.value as? String, "0")
+        let hidden = app.staticTexts["Amounts hidden"].firstMatch
+        XCTAssertTrue(hidden.exists)
+        let masked = XCTAttachment(screenshot: app.screenshot())
+        masked.name = "MaskedWidget"
+        masked.lifetime = .keepAlways
+        add(masked)
         XCTAssertTrue(toggle.wait(for: \.isHittable, toEqual: true, timeout: 6))
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(hidden.waitForNonExistence(timeout: 5))
         let preview = app.segmentedControls.firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 6))
         preview.buttons["Spending"].tap()

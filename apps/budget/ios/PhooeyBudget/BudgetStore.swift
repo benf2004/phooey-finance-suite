@@ -25,10 +25,6 @@ enum BudgetEntry {
     }
     @ObservationIgnored private let widgets: WidgetPublisher?
     var widgetsAvailable: Bool { widgets != nil }
-    var widgetPreview: WidgetSnapshot? {
-        guard authenticated, widgetsEnabled, !data.isNull else { return nil }
-        return widgets?.last
-    }
     var widgetsEnabled: Bool { widgets?.enabled(scope) == true }
     func enableWidgets(_ enabled: Bool) {
         guard authenticated, !data.isNull else { return }

@@ -70,6 +70,12 @@ struct LimitDraft {
         return moneyText(units, currency)
     }
 
+    func displayInput(_ category: String, editing: Bool) -> String {
+        let raw = input(category)
+        guard !editing, let amount = minorUnits(raw, currency) else { return raw }
+        return units(amount, currency).formatted(.number.grouping(.automatic).precision(.fractionLength(currencyScale(currency))))
+    }
+
     typealias Evaluate = (String, [JSON]) throws -> JSON
 
     @MainActor mutating func load(_ store: BudgetStore) throws {

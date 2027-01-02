@@ -15,6 +15,7 @@ struct TransactionEditor: View {
     var receiptSource: ReceiptSource? = nil
     @State private var reading: ReceiptSource?
     @FocusState private var editingPayee: Bool
+    @FocusState private var editingNote: Bool
     @FocusState private var editingAmount: Bool
     private var compactTransfer: Bool { editingAmount && newTransfer && !textSize.isAccessibilitySize }
     @State private var draft: JSON = [:]
@@ -491,15 +492,23 @@ struct TransactionEditor: View {
                         .accessibilityIdentifier("transaction.split")
                 }
             }
-            let dateLayout = textSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            let dateLayout = textSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
             dateLayout {
                 DatePicker(selection: $draft.ledgerDate("date", fallback: store.today), displayedComponents: .date) {
                     LedgerFieldLabel(title: "Date", symbol: "calendar")
                 }.disabled(locked || matchingExisting)
                 if !newTransfer && !matchingExisting {
                     if draft["time"].string.isEmpty {
-                        Button("Time", systemImage: "clock") { entryTime.wrappedValue = .now }
-                            .font(.subheadline).buttonStyle(.bordered).tint(Color.budgetInk)
+                        Button { entryTime.wrappedValue = .now } label: {
+                            BudgetActionLabel(title: "Time", systemImage: "clock")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetInk)
+                                .padding(.horizontal, 12).frame(minHeight: 44)
+                                .background(Color.budgetMuted.opacity(0.1), in: Capsule())
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel("Time")
                     } else {
                         DatePicker("Time", selection: entryTime, displayedComponents: .hourAndMinute).labelsHidden()
                     }
@@ -531,8 +540,7 @@ struct TransactionEditor: View {
                 LedgerField("Payment type", $draft.ledgerString("method"), hint: "Optional", symbol: "creditcard")
                     .accessibilityLabel("Payment method")
                     .accessibilityIdentifier("transaction.method")
-                TextField("Note", text: $draft.ledgerString("note"), axis: .vertical)
-                    .lineLimit(2...5).frame(minHeight: 48).accessibilityIdentifier("transaction.note")
+                noteField
             }.listRowBackground(Color.budgetCard)
         }
         if newTransfer || canMatch {
@@ -716,6 +724,23 @@ struct TransactionEditor: View {
     private var canAddPayee: Bool {
         store.online && !newTransfer && !matchingExisting && !draft["payee"].string.ledgerTrim.isEmpty &&
             (savedPayee == nil || rememberAlias != nil)
+    }
+
+    private var noteField: some View {
+        let expanded = editingNote || !draft["note"].string.isEmpty || textSize >= .xxLarge
+        let layout = expanded ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        return layout {
+            LedgerFieldLabel(title: "Note", symbol: "note.text").accessibilityHidden(true)
+            TextField("Note", text: $draft.ledgerString("note"), prompt: Text("Add note").foregroundStyle(Color.accentColor),
+                      axis: .vertical)
+                .focused($editingNote)
+                .multilineTextAlignment(expanded ? .leading : .trailing)
+                .lineLimit(expanded ? 2...5 : 1...1)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("transaction.note")
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { editingNote = true }
     }
 
     private var payeeFields: some View {

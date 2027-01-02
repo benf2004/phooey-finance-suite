@@ -138,6 +138,7 @@ struct PlanLine: View {
     let marker: CGFloat?
     var child = false
     var nested = false
+    var explanation: String?
     var body: some View {
         let spent = row["spent"].int, left = row["remaining"].int
         let assigned = row[child ? "amount" : "target"].int
@@ -159,8 +160,8 @@ struct PlanLine: View {
             (Text(usage).fontWeight(.semibold).foregroundStyle(Color.budgetInk)
              + Text(" · \(store.money(abs(spent))) of \(store.money(capacity))").foregroundStyle(Color.budgetMuted))
                 .font(.footnote)
-            if child && left < capacity - spent {
-                Text("Limited by parent budget").font(.caption).foregroundStyle(Color.budgetMuted)
+            if let explanation {
+                Text(explanation).font(.caption).foregroundStyle(Color.budgetMuted)
             }
         }
         .padding(.leading, nested ? 16 : 0).padding(.vertical, compact ? 7 : 12)

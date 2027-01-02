@@ -276,6 +276,7 @@ struct PayeeRecord: Identifiable {
     var tags = [String]()
     var uses = 0
     var last = ""
+    var lastUsedLabel = ""
     var saved = false
     var ignored = false
     var transactionNames: [String] = []
@@ -379,6 +380,9 @@ struct PayeeDirectory<Header: View, Icon: View>: View {
                                 let detail = showsTransactions && filter == .all && row.saved
                                     ? ["Saved", row.detail].filter { !$0.isEmpty }.joined(separator: " · ") : row.detail
                                 if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                                if !row.lastUsedLabel.isEmpty {
+                                    Text(row.lastUsedLabel).font(.footnote).foregroundStyle(.secondary)
+                                }
                                 if !row.defaults.isEmpty { Text(row.defaults).font(.footnote).foregroundStyle(.secondary) }
                                 TagChips(names: row.tags)
                             }

@@ -47,27 +47,21 @@ struct LimitLine: View {
     var detail = false
 
     private var parentName: String {
-        let id = item["categoryId"].string
-        let parent = store.category(id).planParent(store.planStart)
-        let row =
-            owner
-            ?? store.planRows.first { row in
-                row["limits"].array.contains { $0["categoryId"].string == id }
-            }
-        return row?["limits"].array.first { $0["categoryId"].string == parent }?.planName
-            ?? row?.planName ?? store.planCategoryLabel(parent)
+        let parent = store.category(item["categoryId"].string).planParent(store.planStart)
+        return owner?["limits"].array.first { $0["categoryId"].string == parent }?.planName
+            ?? owner?.planName ?? store.planCategoryLabel(parent)
     }
 
     var body: some View {
         let left = item["remaining"].int
         let cap = item["amount"].isNull ? item["available"].int : item["amount"].int + item["carry"].int
         let used = item["spent"].int
-        let constrained = !item["amount"].isNull && left < cap - used
+        let explanation = store.limitExplanation(item, limits: owner?["limits"].array ?? [], owner: owner?.planName)
         VStack(alignment: .leading, spacing: detail ? 12 : 7) {
             LimitUsage(name: detail ? nil : item.planName, spent: used, capacity: cap, remaining: left,
-                       showProgress: !constrained)
-            if constrained {
-                Label("\(parentName) has \(store.money(left)) left", systemImage: "arrow.turn.up.left")
+                       showProgress: explanation == nil)
+            if let explanation {
+                Label(explanation, systemImage: "arrow.turn.up.left")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetInk)
             } else if detail {
                 Text("Within \(parentName)").font(.footnote).foregroundStyle(Color.budgetMuted)
