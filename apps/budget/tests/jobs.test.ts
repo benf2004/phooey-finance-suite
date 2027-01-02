@@ -1145,6 +1145,32 @@ describe("SimpleFIN Bridge", () => {
     expect(after.transactions).toHaveLength(1);
     expect(after.transactions[0].amount).toBe(-100);
   });
+  it("reports missing selected accounts only to the owner for the latest full sync", async () => {
+    const f = await fixture();
+    const { raw } = bank();
+    const first = await f.call("/connection", setup);
+    await f.call("/connection/select", {
+      generation: first.data.generation,
+      accountIds: ["checking", "private"],
+      start: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10),
+    });
+    const missing = raw.accounts.pop()!;
+    await f.drain();
+    expect((await f.call("/connection")).data.syncResults).toEqual([
+      { id: "checking", status: "synced", at: expect.any(Number) },
+      { id: "private", status: "missing", at: expect.any(Number) },
+    ]);
+    expect(
+      (await f.call("/connection", undefined, "e")).data.syncResults,
+    ).toBeUndefined();
+    raw.accounts.push(missing);
+    await f.call("/connection/refresh", {});
+    expect((await f.call("/connection")).data.syncResults).toBeUndefined();
+    await f.drain();
+    expect((await f.call("/connection")).data.syncResults[1].status).toBe(
+      "synced",
+    );
+  });
   it("distinguishes pending from posted data and retries a partial feed without exposing its errors", async () => {
     const f = await fixture(),
       { raw } = bank();
@@ -1166,6 +1192,7 @@ describe("SimpleFIN Bridge", () => {
       status: "attention",
     });
     expect(status.data.error).not.toContain("private data");
+    expect(status.data.syncResults[0].status).toBe("unknown");
   });
   it("preserves the earlier balance after failed refresh attempts and allows recovery", async () => {
     const f = await fixture(),

@@ -115,6 +115,9 @@ type SyncPayload = {
   completedBatches?: number;
   offset?: number;
   warning?: boolean;
+  // Positions in this generation's immutable selection, never raw bank errors.
+  missingIndexes?: number[];
+  providerWarning?: boolean;
   stageId?: string;
 };
 
@@ -143,6 +146,33 @@ export async function connection(ctx: JobContext) {
     .prepare("SELECT * FROM budget_connection WHERE singleton=1")
     .first<Connection>();
 }
+async function syncResults(ctx: JobContext, connection: Connection) {
+  if (!["attention", "connected"].includes(connection.status)) return;
+  const job = await ctx.db
+    .prepare(
+      `SELECT payload,status,updated FROM budget_jobs WHERE kind='sync' AND generation=?
+     ORDER BY updated DESC,rowid DESC LIMIT 1`,
+    )
+    .bind(connection.generation)
+    .first<{ payload: string; status: string; updated: number }>();
+  if (job?.status !== "complete") return;
+  const payload: SyncPayload = JSON.parse(job.payload);
+  // Never attribute a provider-wide error to a specific account, or show a
+  // bounded historical import as a successful current refresh.
+  const missing = payload.missingIndexes;
+  if (payload.through || !missing) return;
+  const selected: string[] = JSON.parse(connection.selected);
+  return selected.map((id, index) => ({
+    id,
+    status: missing.includes(index)
+      ? "missing"
+      : payload.providerWarning
+        ? "unknown"
+        : "synced",
+    at: job.updated,
+  }));
+}
+
 export async function bankStatus(ctx: JobContext) {
   const c = await connection(ctx);
   if (!c)
@@ -160,6 +190,7 @@ export async function bankStatus(ctx: JobContext) {
     ...(ctx.role === "owner"
       ? {
           generation: c.generation,
+          syncResults: await syncResults(ctx, c),
           firstDay: c.first_day ?? undefined,
           syncHoursUtc: JSON.parse(c.sync_hours) as number[],
           mappings: JSON.parse(c.mappings) as Record<string, string>,
@@ -469,6 +500,7 @@ async function syncJob(
   const first = Math.floor(Date.parse(initial) / 1000);
   check(first < end + 86400 && first > 0, "Choose a valid start date");
   const payload: SyncPayload = {
+    missingIndexes: [],
     start: initial,
     through,
     includePending,
@@ -959,10 +991,14 @@ export async function syncBatch(ctx: JobContext, job: Job) {
         payload.warning = true;
       }
     }
-    payload.warning ||=
-      !!statement.errors?.length ||
-      !!statement.errlist?.length ||
-      [...selected].some((id) => !accounts.some((a) => a.id === id));
+    const missing = [...selected].flatMap((id, index) =>
+      accounts.some((a) => a.id === id) ? [] : [index],
+    );
+    if (payload.missingIndexes) {
+      payload.missingIndexes = [...new Set([...payload.missingIndexes, ...missing])];
+    }
+    payload.providerWarning ||= !!statement.errors?.length || !!statement.errlist?.length;
+    payload.warning ||= payload.providerWarning || missing.length > 0;
     // A pre-upgrade job may already have a 45-day page on disk. For any
     // newly fetched statement remember the exact width before staging.
     payload.windowSeconds ??= batchWidth(payload);
