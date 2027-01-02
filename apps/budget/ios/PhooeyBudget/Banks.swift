@@ -190,7 +190,7 @@ private struct SimpleFINConnection: View {
             if !current.isNull && !current["connected"].bool && store.isOwner {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("SimpleFIN bills separately. Choose which accounts to sync after connecting.")
-                    Link(destination: URL(string: "https://docs.phooey.foo/simplefin/#3-create-a-setup-token")!) {
+                    Link(destination: URL(string: "https://docs.phooey.foo/simplefin/")!) {
                         Label("How to get a setup token", systemImage: "arrow.up.right.square")
                             .font(.subheadline).frame(minHeight: 44)
                     }.accessibilityIdentifier("bank.tokenHelp")
