@@ -78,8 +78,8 @@ struct TransactionTemplates: View {
                 Section(template["name"].string) {
                     TransactionRow(entry: template["entry"])
                     if store.canEdit {
-                        Button("Use Template") { editing = template["entry"] }
-                        Button("Remove", role: .destructive) { remove = template }.disabled(!store.online)
+                        Button("Use Template", systemImage: "doc.on.doc") { editing = template["entry"] }
+                        Button("Remove", systemImage: "trash", role: .destructive) { remove = template }.disabled(!store.online)
                     }
                 }
             }
@@ -99,13 +99,17 @@ struct TransactionTemplates: View {
                     if store.canEdit && store.online
                         && store.data["accounts"].array.contains(where: { !$0.valuedAccount && !$0["archived"].bool })
                     {
-                        Button("Add Transaction", systemImage: "plus") { adding = true }
-                            .buttonStyle(.borderedProminent).controlSize(.large)
+                        Button {
+                            adding = true
+                        } label: {
+                            BudgetActionLabel(title: "Add Transaction", systemImage: "plus")
+                        }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
                     }
                 }
             }
         }
-        .navigationTitle("Templates")
+        .budgetPanel().navigationTitle("Templates")
         .sheet(isPresented: $adding) { TransactionEditor() }
         .sheet(item: $editing) { TransactionEditor(prefill: $0) }
         .confirmationDialog(
@@ -141,9 +145,15 @@ struct TransactionTrash: View {
             }
         }
         .overlay {
-            if store.data["trash"].array.isEmpty { ContentUnavailableView("Trash Is Empty", systemImage: "trash") }
+            if store.data["trash"].array.isEmpty {
+                ContentUnavailableView {
+                    Label("Trash Is Empty", systemImage: "trash")
+                } description: {
+                    Text("Deleted transactions appear here until you restore or permanently delete them.")
+                }
+            }
         }
-        .navigationTitle("Trash")
+        .budgetPanel().navigationTitle("Trash")
         .confirmationDialog(
             "Delete permanently?", isPresented: Binding(get: { purge != nil }, set: { if !$0 { purge = nil } }),
             titleVisibility: .visible, presenting: purge
@@ -160,56 +170,6 @@ struct TransactionTrash: View {
                 self.error = error.localizedDescription
             }
         }
-    }
-}
-
-struct EditHistory: View {
-    @Environment(BudgetStore.self) private var store
-    @State private var error: String?
-    var body: some View {
-        List {
-            ForEach(store.data["edits"].array.reversed()) { batch in
-                let redo = batch["undone"].bool
-                Section {
-                    DisclosureGroup(batch["name"].string) {
-                        ForEach(["before", "after"], id: \.self) { field in
-                            Text(field.capitalized).font(.headline)
-                            ForEach(batch[field].array) { TransactionRow(entry: $0) }
-                        }
-                    }
-                    if store.online && store.canEdit {
-                        Button(
-                            redo ? "Redo" : "Undo", systemImage: redo ? "arrow.uturn.forward" : "arrow.uturn.backward"
-                        ) {
-                            Task {
-                                do {
-                                    try await store.save([
-                                        "kind": redo ? "redoRows" : "undoRows", "id": .string(batch.id),
-                                    ])
-                                } catch { self.error = error.localizedDescription }
-                            }
-                        }.disabled(store.busy)
-                    }
-                }
-            }
-        }
-        .overlay {
-            if store.data["edits"].array.isEmpty {
-                ContentUnavailableView {
-                    Label("No Recent Changes", systemImage: "clock.arrow.circlepath")
-                } description: {
-                    Text("History includes bulk edits, spreadsheet changes and rules.")
-                } actions: {
-                    NavigationLink {
-                        TransferMatchesScreen()
-                    } label: {
-                        Label("Transfer Matches", systemImage: "arrow.left.arrow.right")
-                    }
-                }
-            }
-        }
-        .navigationTitle("Edit History")
-        .ledgerError($error)
     }
 }
 
@@ -260,74 +220,83 @@ struct LedgerMatch: Identifiable {
 
 struct MatchReview: View {
     @Environment(BudgetStore.self) private var store
-    @State private var wide = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showingDuplicates: Bool?
     @State private var pending: JSON?
     @State private var review: LedgerMatch?
     @State private var error: String?
     @State private var candidates = [LedgerMatch]()
     private var rows: [JSON] { store.data["transactions"].array }
-    private var pendingRows: [JSON] { rows.filter { $0["pending"].bool && $0["transferId"].isNull } }
+    private var pendingRows: [JSON] {
+        rows.filter { $0["pending"].bool && $0["transferId"].isNull }
+            .sorted { $0["date"].string > $1["date"].string }
+    }
     private var editable: Bool { store.canEdit && store.online }
+
     var body: some View {
+        let holds = pendingRows
+        let duplicates = showingDuplicates ?? (holds.isEmpty && !candidates.isEmpty)
         List {
             Section {
-                NavigationLink {
-                    TransferMatchesScreen()
-                } label: {
-                    Label("Transfer Matches", systemImage: "arrow.left.arrow.right")
+                let picker = Picker("Review", selection: Binding(get: { duplicates }, set: { showingDuplicates = $0 })) {
+                    Text("Pending (\(holds.count))").tag(false)
+                    Text("Duplicates (\(candidates.count)\(candidates.count == 100 ? "+" : ""))").tag(true)
+                }
+                if typeSize >= .xxLarge {
+                    picker.pickerStyle(.menu)
+                } else {
+                    picker.pickerStyle(.segmented)
                 }
             }
-            if !pendingRows.isEmpty {
-                Section("Pending") {
-                    ForEach(pendingRows) { row in
-                        NavigationLink {
-                            TransactionDetail(entry: row)
-                        } label: {
-                            TransactionRow(entry: row)
-                        }
-                        if editable { Button("Mark as Posted") { pending = row } }
-                    }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            if duplicates && !candidates.isEmpty {
+                ForEach(candidates) { pair in
+                    duplicateCard(pair)
                 }
-            }
-            ForEach(candidates) { pair in
+            } else if !duplicates && !holds.isEmpty {
                 Section {
-                    if wide {
-                        HStack(spacing: 16) {
-                            TransactionRow(entry: pair.first)
-                            Divider()
-                            TransactionRow(entry: pair.second)
+                    ForEach(holds) { row in
+                        TransactionLink(entry: row) {
+                            TransactionRow(entry: row, showPending: false)
                         }
-                    } else {
-                        TransactionRow(entry: pair.first)
-                        TransactionRow(entry: pair.second)
-                    }
-                    if editable {
-                        MatchActions(title: "Possible duplicate") {
-                            Button("Dismiss") {
-                                save(["kind": "dismissMatch", "left": pair.first["id"], "right": pair.second["id"]])
-                            }.buttonStyle(.bordered)
-                            Button("Review") { review = pair }.buttonStyle(.borderedProminent)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if editable {
+                                Button("Post", systemImage: "checkmark.circle") { pending = row }
+                                    .tint(Color.budgetAction).disabled(store.busy)
+                            }
                         }
-                        .controlSize(.large)
-                        .disabled(store.busy)
+                        if editable {
+                            Button { pending = row } label: {
+                                Label("Mark as Posted", systemImage: "checkmark.circle")
+                                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                            }
+                            .buttonStyle(.borderless).disabled(store.busy)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                            .accessibilityIdentifier("pending.post." + row.id)
+                        }
                     }
-                } header: {
-                    if !editable { Text("Possible duplicate") }
+                } footer: {
+                    Text("Pending transactions count toward your balance and spending once they post.")
                 }
-            }
-            if candidates.isEmpty && pendingRows.isEmpty {
-                ContentUnavailableView("Nothing to Review", systemImage: "checkmark.circle")
+            } else {
+                ContentUnavailableView {
+                    Label(duplicates ? "No Possible Duplicates" : "Nothing Pending", systemImage: "checkmark.circle")
+                } description: {
+                    Text(duplicates ? "Transactions with matching amounts and nearby dates appear here."
+                         : "Transactions waiting to post will appear here.")
+                }
+                .listRowBackground(Color.clear)
             }
         }
-        .onGeometryChange(for: Bool.self) {
-            $0.size.width >= 750 && !typeSize.isAccessibilitySize
-        } action: {
-            wide = $0
+        .budgetPanel().navigationTitle("Pending & Duplicates")
+        .toolbar {
+            NavigationLink {
+                TransferMatchesScreen()
+            } label: {
+                Label("Transfer Matches", systemImage: "arrow.left.arrow.right")
+            }
         }
-        .listSectionSpacing(16)
-        .navigationTitle("Pending & Duplicates")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: store.data["revision"]) {
             candidates = LedgerMatch.duplicates(rows)
         }
@@ -337,27 +306,146 @@ struct MatchReview: View {
         ) { row in
             Button("Mark as Posted") { save(["kind": "resolvePending", "id": row["id"]]) }
         } message: { row in
-            Text("Include \(row["payee"].string) in your balance and spending.")
+            if !row["paymentId"].isNull {
+                Text("This posts all contributions to the shared payment.")
+            } else {
+                Text("Include \(row["payee"].string) in your balance and reports.")
+            }
         }
         .sheet(item: $review) { pair in
-            LedgerForm(title: "Merge Duplicates", label: "Merge", action: { try await store.save(pair.action) }) {
-                Section("Keep") { TransactionRow(entry: pair.first) }
+            let date = dayLabel(pair.first["date"].string)
+            LedgerForm(title: "Merge Duplicates", label: "Merge into \(date)", bottomConfirmation: true,
+                       action: { try await store.save(pair.action) }) {
                 Section {
-                    TransactionRow(entry: pair.second)
-                } header: {
-                    Text("Merge and remove")
+                    DuplicateComparison(pair: pair, reviewing: true)
                 } footer: {
-                    Text("Keeps notes, tags and categories where possible.")
+                    Text("The entry you keep will include notes, tags and categories from the removed entry where possible.")
                 }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .ledgerError($error)
     }
+    private func duplicateCard(_ pair: LedgerMatch) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                DuplicateComparison(pair: pair)
+                if editable {
+                    let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        if typeSize < .xxLarge { Spacer() }
+                        Button {
+                            save(["kind": "dismissMatch", "left": pair.first["id"], "right": pair.second["id"]])
+                        } label: {
+                            Text("Keep Both")
+                        }.buttonStyle(.bordered)
+                        Button {
+                            review = pair
+                        } label: {
+                            Text("Review")
+                        }.buttonStyle(.borderedProminent).tint(Color.budgetAction)
+                    }.font(.subheadline.weight(.medium)).controlSize(.regular).frame(minHeight: 44).disabled(store.busy)
+                }
+            }
+            .padding(.vertical, 4)
+            .listRowBackground(Color.budgetCard)
+        }
+    }
+
     private func save(_ action: JSON) {
         Task {
             do { try await store.save(action) } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct DuplicateComparison: View {
+    @Environment(BudgetStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var size
+    let pair: LedgerMatch
+    var reviewing = false
+
+    private func payee(_ row: JSON) -> String {
+        row["payee"].string.isEmpty ? row.ledgerType.capitalized : row["payee"].string
+    }
+
+    private func details(_ row: JSON) -> [(label: String, value: String)] {
+        let source = row.bankEntry ? "Bank sync" : !row["occurrence"].isNull ? "Scheduled"
+            : row["source"] == "csv" ? "Import" : "Manual"
+        let unit = store.account(row["accountId"].string)["currency"].string
+        let parts = row["splits"].array.map { part in
+            let amount = store.money(part["amount"].int, unit)
+            let category = store.planCategoryLabel(part["categoryId"].string)
+            return (["\(category) \(amount)", part["note"].string] + part["tags"].array.map(\.string))
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        let category = parts.isEmpty ? store.planCategoryLabel(row["categoryId"].string) : parts.joined(separator: ", ")
+        let original = row["originalAmount"].isNull ? "" : store.money(row["originalAmount"].int, row["originalCurrency"].string)
+        return [
+            ("Payee", payee(row)), ("Source", source), ("Category", category),
+            ("Status", row["pending"].bool ? "Pending" : "Posted"),
+            ("Review", row["review"].bool ? "Needs review" : "Reviewed"),
+            ("Reports", row["excluded"].bool ? "Excluded" : "Included"),
+            ("Note", row["note"].string), ("Tags", row["tags"].array.map(\.string).joined(separator: ", ")),
+            ("Time", row["time"].string), ("Method", row["method"].string), ("Location", row["location"].string),
+            ("URL", row["url"].string), ("Reference", row["reference"].string),
+            ("Original amount", original), ("Original payee", row["rawPayee"].string)
+        ]
+    }
+
+    private func column(_ row: JSON, label: String, values: [String]) -> some View {
+        let color: Color = row.id == pair.first.id ? .budgetPositive : .budgetNegative
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(reviewing ? color : Color.budgetMuted)
+            Text(dayLabel(row["date"].string)).font(.headline)
+            ForEach(values.indices, id: \.self) { index in
+                Text(values[index]).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        let account = store.account(pair.first["accountId"].string)
+        let samePayee = payee(pair.first) == payee(pair.second)
+        let fields = zip(details(pair.first), details(pair.second))
+        let differences = fields.filter { $0.value != $1.value }
+        let shared = fields.compactMap { a, b -> String? in
+            guard a.value == b.value, !a.value.isEmpty else { return nil }
+            switch (a.label, a.value) {
+            case ("Payee", _), ("Status", "Posted"), ("Review", "Reviewed"), ("Reports", "Included"): return nil
+            default: return a.value
+            }
+        }
+        let reverse = !reviewing && pair.first["date"].string > pair.second["date"].string
+        let same = pair.first["date"] == pair.second["date"]
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent {
+                SignedAmount(amount: pair.first["amount"].int, currency: account["currency"].string)
+            } label: {
+                Text(samePayee ? payee(pair.first) : account["name"].string)
+            }.font(.headline)
+            let labels = (samePayee ? [account["name"].string] : []) + shared
+            if !labels.isEmpty {
+                Text(labels.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.budgetMuted)
+            }
+            let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
+                ForEach(0..<2, id: \.self) { index in
+                    let first = (index == 0) != reverse
+                    let label = reviewing ? (first ? "Keep" : "Remove") :
+                        same ? "Entry \(index + 1)" : (index == 0 ? "Earlier" : "Later")
+                    column(first ? pair.first : pair.second, label: label, values: differences.map { a, b in
+                        let field = first ? a : b
+                        return "\(field.label) · \(field.value.isEmpty ? "None" : field.value)"
+                    })
+                }
+            }
+            .padding(12)
+            .background(Color.budgetMuted.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
         }
     }
 }

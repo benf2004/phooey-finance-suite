@@ -142,15 +142,15 @@ final class LedgerEngine {
     }
 }
 
-private func scale(_ currency: String) -> Int {
+func currencyScale(_ currency: String) -> Int {
     var digits: Int32 = 2
     var round: Double = 0
     if CFNumberFormatterGetDecimalInfoForCurrencyCode(currency as CFString, &digits, &round) { return Int(digits) }
     return 2
 }
-func units(_ amount: Int, _ currency: String) -> Decimal { Decimal(amount) / pow(10 as Decimal, scale(currency)) }
+func units(_ amount: Int, _ currency: String) -> Decimal { Decimal(amount) / pow(10 as Decimal, currencyScale(currency)) }
 func moneyText(_ amount: Int, _ currency: String) -> String {
-    units(amount, currency).formatted(.number.grouping(.never).precision(.fractionLength(scale(currency))))
+    units(amount, currency).formatted(.number.grouping(.never).precision(.fractionLength(currencyScale(currency))))
 }
 func minorUnits(_ text: String, _ currency: String) -> Int? {
     var value = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "−", with: "-")
@@ -158,7 +158,7 @@ func minorUnits(_ text: String, _ currency: String) -> Int? {
     guard value.range(of: #"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$"#, options: .regularExpression) != nil,
         value.count <= 32, let parsed = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
     else { return nil }
-    let scaled = parsed * pow(10 as Decimal, scale(currency))
+    let scaled = parsed * pow(10 as Decimal, currencyScale(currency))
     guard abs(scaled) <= 1_000_000_000_000 else { return nil }
     let raw = NSDecimalNumber(decimal: scaled).intValue
     return Decimal(raw) == scaled ? raw : nil

@@ -13,19 +13,20 @@ struct MyAccount: View {
         let personal = store.session["budgetOnly"].bool
         List {
             Section {
-                Label(store.session["name"].string, systemImage: "person.crop.circle.fill")
-                    .font(.headline)
-                if !personal || status["canManageProfile"].bool {
+                HStack(spacing: 12) {
+                    let name = store.session["name"].string
+                    LedgerSymbol(icon: "person.fill", color: .accentColor, initials: String(name.prefix(1)).uppercased())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name).font(.headline)
+                        if !store.session["email"].string.isEmpty {
+                            Text(store.session["email"].string).font(.subheadline).foregroundStyle(Color.budgetMuted)
+                        }
+                    }
+                }.padding(.vertical, 6)
+                if personal && status["canManageProfile"].bool {
                     Button("Sign-in & Security", systemImage: "lock") {
                         deleting = false
                         security = true
-                    }
-                }
-                if !personal && !status["sponsored"].bool {
-                    NavigationLink {
-                        PhooeyAccount(subscriptionOnly: true)
-                    } label: {
-                        Label("Subscription", systemImage: "creditcard")
                     }
                 }
             } footer: {
@@ -42,10 +43,10 @@ struct MyAccount: View {
                 }
             }
         }
-        .navigationTitle("My Account")
+        .budgetPanel().navigationTitle("My Account")
         .task(id: store.online) { await load() }
         .sheet(isPresented: $security) {
-            AccountSecurity(cancelStripe: false, deletionOnly: deleting)
+            AccountSecurity(deletionOnly: deleting)
         }
     }
 
@@ -56,11 +57,80 @@ struct MyAccount: View {
     }
 }
 
-// A fresh, in-memory portal session is confined to this sheet and this origin.
-// Never use a Budget device credential for portal operations.
+struct DeviceSecurity: View {
+    @Environment(BudgetStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    enum Destination: String, Identifiable {
+        case methods = "Login methods", devices = "Active sessions", factor = "Two-factor authentication"
+        case profile = "Profile & recovery", danger = "Delete account"
+        var id: Self { self }
+    }
+    @State private var destination: Destination?
+    @State private var legacy = false
+
+    private func link(_ target: Destination, _ icon: String) -> some View {
+        Button { destination = target } label: {
+            HStack {
+                Label {
+                    Text(target.rawValue).foregroundStyle(target == .danger ? Color.budgetNegative : Color.budgetInk)
+                } icon: {
+                    Image(systemName: icon).symbolRenderingMode(.monochrome)
+                        .foregroundStyle(target == .danger ? Color.budgetNegative : Color.accentColor)
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
+            }.contentShape(Rectangle()).frame(minHeight: 36)
+        }.buttonStyle(.plain).accessibilityIdentifier("security." + String(describing: target))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if store.supportsDeviceMethods {
+                    Section {
+                        link(.methods, "key.fill")
+                        link(.factor, "lock.fill")
+                        link(.profile, "person.crop.circle.fill")
+                        link(.devices, "laptopcomputer.and.iphone")
+                    } header: { Text("Account") }
+                    .disabled(!store.online)
+                } else if store.server.isHosted && !store.session["budgetOnly"].bool {
+                    Section {
+                        Button("Sign-in & Security", systemImage: "key.fill") { legacy = true }
+                            .disabled(!store.online)
+                    }
+                }
+                AppLockPreference()
+                if store.supportsDeviceMethods {
+                    Section { link(.danger, "trash") }.disabled(!store.online)
+                }
+            }
+            .budgetPanel()
+            .sheet(isPresented: $legacy) { AccountSecurity() }
+            .accessibilityHidden(destination != nil)
+            .navigationTitle("Security").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }.buttonStyle(.borderedProminent)
+                }
+            }
+            .sheet(item: $destination) { target in
+                AccountSecurity(deletionOnly: target == .danger,
+                                destination: target)
+            }
+        }
+    }
+}
+
+// Device commands are scoped to settings. Deletion requires a freshly authenticated portal session.
 struct AccountSecurity: View {
-    let cancelStripe: Bool
     var deletionOnly = false
+    var destination: DeviceSecurity.Destination?
+    private var deviceMethods: Bool { destination == .methods }
+    private var signedSettings: Bool { destination != nil && !deletionOnly }
+    private var settingsTitle: String { destination?.rawValue ?? "Sign-in & Security" }
+    @State private var deviceFailure: String?
+    @State private var retry = 0
     @Environment(BudgetStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authorizationController) private var controller
@@ -71,73 +141,159 @@ struct AccountSecurity: View {
     @State private var review: JSON = .null
     @State private var confirmation = ""
     @State private var confirmRetirement = false
-    @State private var name = ""
+    @State private var profileDraft = ""
     @State private var email = ""
-    @State private var phone = ""
-    @State private var backup = ""
     @State private var pass = ""
     @State private var code = ""
     @State private var secret = ""
+    @State private var otpCode = ""
     @State private var label = "iCloud Keychain"
     @State private var manage = false
     @State private var busy = false
     @State private var notice: String?
     @State private var issue: String?
     @State private var remove: JSON = .null
-    @State private var cancelDone = false
+
+    private enum Page: String, Hashable {
+        case name = "Display Name", backup = "Backup Email", phone = "Backup Phone"
+        case email = "Sign-in email", login = "Budget Sign-In", credentials = "Email & Password", providers = "Login methods"
+        case keys = "Passkeys", factor = "Two-Factor Authentication", devices = "Devices"
+        case delete = "Delete Account"
+
+        var profileKey: String? {
+            switch self {
+            case .name: "name"
+            case .backup: "backupEmail"
+            case .phone: "backupPhone"
+            default: nil
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .name: "person.crop.circle"
+            case .backup: "envelope"
+            case .phone: "phone"
+            case .email: "envelope"
+            case .login, .credentials: "lock"
+            case .providers: "link"
+            case .keys: "person.badge.key.fill"
+            case .factor: "checkmark.shield"
+            case .devices: "laptopcomputer.and.iphone"
+            case .delete: "trash"
+            }
+        }
+    }
+
+    @State private var path: [Page] = []
+    @State private var signingOut: JSON = .null
+    @State private var changingEmail = false
+    @State private var addingKey = false
+    @FocusState private var codeFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .title2) private var avatarSize = 50.0
+
+    private var closing: Bool { deletionOnly || info["closureOnly"].bool }
+    private var secondKeys: [JSON] { info["keys"].array.filter { $0["role"] == "second" } }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
-                if info.isNull {
+                if signedSettings && info.isNull {
+                    Group {
+                        if let deviceFailure {
+                            ContentUnavailableView {
+                                Label(settingsTitle + " unavailable", systemImage: "lock")
+                            } description: { Text(deviceFailure) } actions: {
+                                Button("Try again") { retry += 1 }
+                                let page = destination == .profile ? "/cloud/account"
+                                    : deviceMethods ? "/cloud/account#social-accounts" : "/cloud/security"
+                                if let url = URL(string: BudgetServer.hostedAccountOrigin + page) {
+                                    Link(destination: url) {
+                                        Label("Open account on the web", systemImage: "arrow.up.right.square")
+                                    }
+                                }
+                            }
+                        } else { ProgressView("Loading settings") }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.budgetCanvas)
+                    .task(id: retry) {
+                        deviceFailure = nil
+                        do { try await reload() }
+                        catch { if !Task.isCancelled { deviceFailure = error.localizedDescription } }
+                    }
+                } else if info.isNull {
                     Welcome(
                         confirmAccount: { cookie in
                             session = cookie
                             try await reload()
                         })
                 } else {
-                    Form {
-                        if let notice { Text(notice) }
-                        if cancelStripe {
-                            Section("Subscription") {
-                                if !cancelDone {
-                                    Button("Confirm Turn Off Renewal", role: .destructive) {
-                                        perform {
-                                            let reply = try await call("native/profile", ["action": "cancel-stripe"])
-                                            notice = "Renewal is off. Access ends " + planDate(reply["end"]) + "."
-                                            cancelDone = true
-                                        }
-                                    }
-                                }
-                            }
-                        } else if deletionOnly || info["closureOnly"].bool {
+                    securityForm {
+                        if deviceMethods {
+                            providers
+                        } else if destination == .devices && !closing {
+                            devices
+                        } else if destination == .factor && !closing {
+                            secondFactor
+                        } else if closing {
                             if info["canClose"] != false { deletion }
                             else { Text("Account deletion is unavailable for this account.") }
                         } else {
-                            profile
-                            Section {
-                                NavigationLink(info["personal"].bool ? "Budget Sign-In" : "Email & Password") {
-                                    securityForm("Sign-In") {
-                                        if info["personal"].bool { separateLogin } else { credentials }
-                                    }
-                                }
-                                if !info["personal"].bool {
-                                    NavigationLink("Sign-in Methods") { securityForm("Sign-in Methods") { providers } }
-                                }
-                                NavigationLink("Passkeys") { securityForm("Passkeys") { keys } }
-                                NavigationLink("Two-Factor Authentication") { securityForm("Two-Factor Authentication") { secondFactor } }
-                                NavigationLink("Devices") { securityForm("Devices") { devices } }
-                            }
-                            if info["canClose"] != false {
-                                NavigationLink("Delete Account") { securityForm("Delete Account") { deletion } }
-                            }
+                            overview
                         }
-                    }.disabled(busy)
+                    }
                 }
             }
-            .navigationTitle(info.isNull ? "Confirm Your Identity" : (deletionOnly ? "Delete Account" : cancelStripe ? "Subscription" : "Sign-in & Security"))
+            .navigationTitle(signedSettings ? settingsTitle : info.isNull ? "Confirm Your Identity" : (closing ? "Delete Account" : settingsTitle))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    if signedSettings {
+                        Button("Done", systemImage: "checkmark") { dismiss() }.buttonStyle(.borderedProminent).disabled(busy)
+                    } else { Button("Done") { dismiss() }.disabled(busy) }
+                }
+            }
+            .navigationDestination(for: Page.self) { page in
+                securityForm {
+                    switch page {
+                    case .name, .backup, .phone: profileEditor(page)
+                    case .email, .credentials, .login: credentials
+                    case .providers: providers
+                    case .keys: keys
+                    case .factor: secondFactor
+                    case .devices: devices
+                    case .delete: deletion
+                    }
+                }
+                .navigationTitle(page == .credentials ? "Password" : page.rawValue)
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .onChange(of: path) {
+            resetCredentials()
+            profileDraft = path.last?.profileKey.map { info[$0].string } ?? ""
+            label = "iCloud Keychain"
+            addingKey = false
+            secret = ""
+            otpCode = ""
+            cancelDeletion()
+        }
+        .confirmationDialog(
+            "Sign out of this session?",
+            isPresented: Binding(get: { !signingOut.isNull }, set: { if !$0 { signingOut = .null } }),
+            presenting: signingOut
+        ) { device in
+            Button("Sign Out", role: .destructive) {
+                perform {
+                    if signedSettings { _ = try await call("sessions/revoke", ["id": device["id"]]) }
+                    else { _ = try await call("sessions", form: "revoke=" + device.id) }
+                    try await reload()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { device in
+            Text("Signing out of \(device["audience"].string) may sign you out on this device.")
         }
         .id(info.id)
         .overlay { if busy { ProgressView() } }
@@ -162,7 +318,7 @@ struct AccountSecurity: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("You’ll need to sign in again.")
+            Text(signedSettings ? "Your other devices and browsers will be signed out." : "You’ll need to sign in again.")
         }
         .manageSubscriptionsSheet(isPresented: $manage)
         .task(id: session) {
@@ -173,115 +329,283 @@ struct AccountSecurity: View {
         }
     }
 
-    private func securityForm<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func securityForm<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         Form {
-            if let notice { Text(notice) }
+            if let notice {
+                Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(Color.budgetPositive)
+            }
             content()
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.budgetCanvas)
+        .listSectionSpacing(deviceMethods ? 10 : 16)
+        .contentMargins(.top, deviceMethods ? 4 : 16, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
         .disabled(busy)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var profile: some View {
-        Section {
-            NavigationLink {
-                securityForm("Display Name") {
-                    TextField("Display name", text: $name)
-                    Button("Save") {
-                        perform {
-                            _ = try await call("account/name", ["displayName": .string(name)])
-                            try await reload()
-                            notice = "Name saved."
+    private var overview: some View {
+        let displayName = info["name"].string.ledgerTrim
+        let address = info["email"].string
+        let methods = info["providers"].array.map { $0["provider"].string.capitalized }
+        let keyCount = info["keys"].array.count
+        let sessions = info["sessions"].array.count
+        let protected = info["otp"].bool || !secondKeys.isEmpty
+        return Group {
+            Section {
+                NavigationLink(value: Page.name) {
+                    HStack(spacing: 14) {
+                        if !typeSize.isAccessibilitySize {
+                            let initials = displayName.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
+                            ZStack {
+                                Circle().fill(Color.budgetAction)
+                                if initials.isEmpty { Image(systemName: "person.fill") }
+                                else { Text(String(initials).uppercased()).lineLimit(1).minimumScaleFactor(0.6) }
+                            }
+                            .foregroundStyle(.white).font(.title3.weight(.semibold))
+                            .frame(width: avatarSize, height: avatarSize)
+                            .accessibilityHidden(true)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(displayName.isEmpty ? "Set Display Name" : displayName)
+                                .font(.title3.weight(.semibold)).foregroundStyle(Color.budgetInk)
+                            if !address.isEmpty { detail(address) }
                         }
                     }
+                    .padding(.vertical, 6)
                 }
-            } label: { LabeledContent("Name", value: info["name"].string) }
-            contact("Backup Email", "backup-email", "backupEmail", $backup, .emailAddress)
-            contact("Backup Phone", "backup-phone", "backupPhone", $phone, .phonePad)
-        }
-    }
-
-    private func contact(_ title: String, _ field: String, _ key: String, _ value: Binding<String>, _ keyboard: UIKeyboardType) -> some View {
-        NavigationLink {
-            securityForm(title) {
+                .accessibilityLabel("Display Name")
+                .accessibilityValue([displayName, address].filter { !$0.isEmpty }.joined(separator: ", "))
+            }
+            if destination == .profile {
+                Section { row(.email, address) }
+            } else {
                 Section {
-                    TextField(title, text: value).keyboardType(keyboard).textInputAutocapitalization(.never)
-                    Button("Save") {
-                        perform {
-                            _ = try await call("account/" + field, ["value": .string(value.wrappedValue)])
-                            try await reload()
-                            notice = "Saved."
-                        }
+                    if info["personal"].bool {
+                        row(.login)
+                        row(.keys, keyCount == 0 ? "Set Up" : String(keyCount))
+                    } else {
+                        row(.email, address)
+                        row(.providers, methods.isEmpty ? "None linked" : methods.joined(separator: ", "))
                     }
-                } footer: { Text("Backup contacts are unverified.") }
+                    row(.factor, protected ? "On" : "Off")
+                    row(.devices, sessions == 1 ? "1 session" : "\(sessions) sessions")
+                } header: { Text("Sign-in").foregroundStyle(Color.budgetMuted) }
             }
-        } label: {
-            LabeledContent(title, value: info[key].string.isEmpty ? "Add" : info[key].string)
-        }
-    }
-
-    private var separateLogin: some View {
-        Section("Separate Budget sign-in") {
-            Text(info["email"].string)
-            Text("The sponsor manages billing separately. Only you can change this sign-in.")
-            if info["emailChange"].isNull {
-                DisclosureGroup("Change Email") {
-                    TextField("New email", text: $email).keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Send Verification") {
-                        perform {
-                            let address = email.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-                            _ = try await call("signup/budget-email", form: "email=" + address + "&own=1")
-                            try await reload()
-                            notice = "Open the link in your email to verify the new address."
-                        }
-                    }.disabled(email.isEmpty)
-                }
-            } else {
-                Text("Pending verification: " + info["emailChange"]["new_email"].string)
-                Button("Cancel Email Change") {
-                    perform {
-                        _ = try await call(
-                            "signup/budget-email",
-                            form: "action=cancel&flow=" + info["emailChange"]["digest"].string)
-                        try await reload()
-                    }
-                }
+            Section {
+                row(.backup, info["backupEmail"].string, empty: "Add")
+                row(.phone, info["backupPhone"].string, empty: "Add")
+            } header: { Text("Backup contacts").foregroundStyle(Color.budgetMuted) } footer: {
+                Text("Backup contacts are unverified.").foregroundStyle(Color.budgetMuted)
+            }
+            if destination == nil && info["canClose"] != false {
+                row(.delete)
             }
         }
     }
 
-    private var credentials: some View {
-        Section("Email and password") {
-            LabeledContent("Current email", value: info["email"].string)
-            if pending.isNull {
-                DisclosureGroup("Change Email") {
-                    TextField("New email", text: $email).keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Send Verification") { credential("email") }.disabled(email.isEmpty)
-                }
-                Button("Set or Change Password") { credential("password") }
-            } else {
-                if pending["step"].string == "password" {
-                    SecureField("New password", text: $pass).textContentType(.newPassword)
-                    Text("Use at least 8 characters, uppercase and lowercase letters, a number and a symbol.")
-                    Button("Save Password") { credential("save") }
+    private func row(_ page: Page, _ value: String = "", empty: String = "") -> some View {
+        let summary = value.isEmpty ? empty : value
+        let destructive = page == .delete
+        return NavigationLink(value: page) {
+            Label {
+                let title = Text(page.rawValue).foregroundStyle(destructive ? Color.budgetNegative : Color.budgetInk)
+                if summary.isEmpty {
+                    title
                 } else {
-                    Text("Enter the code sent to " + pending["email"].string)
-                    TextField("Six-digit code", text: $code).textContentType(.oneTimeCode).keyboardType(
-                        .numberPad)
-                    Button("Verify") { credential("verify") }
-                    Button("Resend Code") { credential("resend") }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            title.fixedSize()
+                            Spacer(minLength: 0)
+                            detail(summary).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            title
+                            detail(summary)
+                        }
+                    }
                 }
-                Button("Cancel", role: .cancel) {
-                    pending = .null
-                    code = ""
-                    pass = ""
+            } icon: {
+                Image(systemName: page.symbol)
+                    .foregroundStyle(destructive ? Color.budgetNegative : Color.accentColor)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel(page.rawValue)
+        .accessibilityValue(summary)
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(verbatim: text).font(.subheadline).foregroundStyle(Color.budgetMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func introduction(_ page: Page, _ text: String) -> some View {
+        VStack(spacing: 12) {
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: page.symbol).font(.largeTitle.weight(.medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(page == .delete ? Color.budgetNegative : Color.accentColor)
+                    .accessibilityHidden(true)
+            }
+            Text(verbatim: text).foregroundStyle(Color.budgetInk)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 4)
+        .listRowBackground(Color.clear)
+    }
+
+    private func primary(_ title: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
+        }
+        .buttonStyle(.borderedProminent).controlSize(.large).tint(Color.budgetAction)
+        .disabled(!enabled)
+        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder private func profileEditor(_ page: Page) -> some View {
+        let isName = page == .name
+        let isPhone = page == .phone
+        let original = page.profileKey.map { info[$0].string } ?? ""
+        let trimmed = profileDraft.ledgerTrim
+        let hint = isName ? "Your name" : isPhone ? "Phone number" : "name@example.com"
+        let issue = profileIssue(page, trimmed)
+        let removing = trimmed.isEmpty && !original.isEmpty
+        introduction(page, isName ? "Choose the name other members of your household see."
+                     : isPhone ? "Include the country code for an international number."
+                     : "Choose an address other than the one you sign in with.")
+        Section {
+            TextField(page.rawValue, text: $profileDraft, prompt: Text(hint).foregroundColor(.budgetMuted))
+                .accessibilityLabel(page.rawValue)
+                .accessibilityIdentifier("security.profile")
+                .keyboardType(isName ? .default : isPhone ? .phonePad : .emailAddress)
+                .textContentType(isName ? .name : isPhone ? .telephoneNumber : .emailAddress)
+                .textInputAutocapitalization(isName ? .words : .never).autocorrectionDisabled()
+                .frame(minHeight: 44)
+        } header: { Text(page.rawValue).foregroundStyle(Color.budgetMuted) } footer: {
+            if let issue { Label(issue, systemImage: "exclamationmark.circle").foregroundStyle(Color.budgetNegative) }
+            else if !isName { Text("Phooey doesn’t verify backup contacts.").foregroundStyle(Color.budgetMuted) }
+        }
+        Section {
+            primary(removing ? "Remove " + page.rawValue : "Save " + page.rawValue,
+                    enabled: issue == nil && trimmed != original) {
+                perform {
+                    let field = isName ? "name" : isPhone ? "backup-phone" : "backup-email"
+                    _ = try await call("account/" + field, [isName ? "displayName" : "value": .string(trimmed)])
+                    try await reload()
+                    if path.last == page { path.removeLast() }
                 }
             }
         }
     }
+
+    private func profileIssue(_ page: Page, _ value: String) -> String? {
+        guard !value.isEmpty else { return nil }
+        if page == .name {
+            return HostedSignIn.displayName(value) == nil ? "Use one line with up to 80 characters." : nil
+        }
+        if page == .phone {
+            let digits = value.filter { $0.isASCII && $0.isNumber }
+            return (7...15).contains(digits.count) && value.wholeMatch(of: #/^\+?[0-9 ().-]{7,32}$/#) != nil
+                ? nil : "Enter a phone number with 7 to 15 digits."
+        }
+        if value.lowercased() == info["email"].string.lowercased() {
+            return "Enter a different email address."
+        }
+        return value.utf8.count <= 254 && value.wholeMatch(of: #/^[^\s@]+@[^\s@]+\.[^\s@]+$/#) != nil ? nil : "Enter a complete email address."
+    }
+
+    private func resetCredentials() {
+        pending = .null
+        notice = nil
+        email = ""
+        pass = ""
+        code = ""
+        changingEmail = false
+    }
+
+    private func verificationField(_ digits: Binding<String>) -> some View {
+        VerificationCodeField(code: digits, focused: codeFocused) { codeFocused = false }
+            .focused($codeFocused)
+            .onTapGesture { codeFocused = true }
+            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder private var credentials: some View {
+        let personal = info["personal"].bool
+        if !pending.isNull {
+            if pending["step"] == "password" {
+                introduction(.credentials, "Choose a new password for \(pending["email"].string).")
+                Section {
+                    SecretInput(value: $pass, title: "New password", id: "accountPassword", type: .newPassword)
+                } header: { Text("New password") } footer: {
+                    Text("Use at least 8 characters with uppercase and lowercase letters, a number and a symbol.")
+                        .foregroundStyle(Color.budgetMuted)
+                }
+                Section { primary("Save Password", enabled: pass.count >= 8) { credential("save") } }
+            } else {
+                introduction(.backup, "Enter the six-digit code sent to \(pending["email"].string).")
+                Section { verificationField($code) }
+                Section { primary("Verify Code", enabled: code.count == 6) { credential("verify") } }
+                Button("Resend Code") { credential("resend") }
+            }
+            Button("Cancel", role: .cancel) { resetCredentials() }
+        } else {
+            introduction(personal ? .login : .credentials,
+                         personal ? "Only you can change your Budget sign-in. Your sponsor manages billing."
+                                  : "We’ll send a code to your current email before you change your sign-in.")
+            Section("Sign-in email") {
+                Text(verbatim: info["email"].string).textSelection(.enabled)
+                if personal && !info["emailChange"].isNull {
+                    Label("Waiting for verification", systemImage: "clock")
+                    detail(info["emailChange"]["new_email"].string)
+                    Button("Cancel Email Change", role: .destructive) {
+                        perform {
+                            _ = try await call("signup/budget-email",
+                                form: "action=cancel&flow=" + info["emailChange"]["digest"].string)
+                            try await reload()
+                        }
+                    }
+                } else if !deviceMethods && !changingEmail && path.last != .credentials {
+                    Button("Change Email", systemImage: "envelope") { changingEmail = true }
+                }
+            }
+            if changingEmail {
+                let address = email.ledgerTrim
+                let issue = profileIssue(.credentials, address)
+                Section {
+                    TextField("New email", text: $email, prompt: Text("name@example.com").foregroundColor(.budgetMuted))
+                        .accessibilityLabel("New email")
+                        .textContentType(.emailAddress).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .frame(minHeight: 44)
+                } header: { Text("New email") } footer: {
+                    if let issue { Label(issue, systemImage: "exclamationmark.circle").foregroundStyle(Color.budgetNegative) }
+                    else if !personal { Text("You’ll verify both addresses before your email changes.").foregroundStyle(Color.budgetMuted) }
+                }
+                Section {
+                    primary(personal ? "Send Verification Link" : "Send Verification Code",
+                            enabled: !address.isEmpty && issue == nil) {
+                        if personal {
+                            perform {
+                                let encoded = address.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+                                _ = try await call("signup/budget-email", form: "email=" + encoded + "&own=1")
+                                try await reload()
+                                notice = "Open the link in your email to verify the new address."
+                            }
+                        } else { credential("email") }
+                    }
+                }
+                Button("Cancel", role: .cancel) { resetCredentials() }
+            } else if !personal && path.last != .email {
+                Section("Password") {
+                    Button("Set or Change Password", systemImage: "key") { credential("password") }
+                }
+            }
+        }
+    }
+
     private func credential(_ action: String) {
         perform {
             let data: JSON = [
@@ -291,59 +615,176 @@ struct AccountSecurity: View {
             let reply = try await call("account/credentials", data)
             code = ""
             pass = ""
-            if !reply["saved"].isNull { await changed() } else { pending = reply }
+            if !reply["saved"].isNull {
+                await changed()
+            } else {
+                pending = reply
+                if action == "resend" { notice = "A new code is on its way." }
+            }
         }
     }
 
-    @State private var otpCode = ""
-    private var providers: some View {
-        Section("Sign-in methods") {
-            ForEach(info["providers"].array) { item in
-                Button("Unlink " + item["provider"].string.capitalized, role: .destructive) {
-                    remove = [
-                        "path": .string(
-                            "security/unlink?provider=" + item["provider"].string + "&identity=" + item.id)
-                    ]
+    @ViewBuilder private func loginIcon(_ symbol: String) -> some View {
+        Group {
+            if symbol == "google" {
+                Image("GoogleMark").resizable().scaledToFit().frame(width: 20, height: 20)
+            } else {
+                Image(systemName: symbol).font(.headline)
+            }
+        }.foregroundStyle(Color.budgetInk)
+            .frame(width: 38, height: 38).background(Color.budgetMuted.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+            .accessibilityHidden(true)
+    }
+
+    private func loginRow(_ title: String, _ detail: String, icon: String, action: String,
+                          performAction: @escaping () -> Void) -> some View {
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return layout {
+            HStack(spacing: 12) {
+                loginIcon(icon)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.semibold))
+                    Text(detail).font(.caption).foregroundStyle(Color.budgetMuted)
                 }
             }
-            ForEach([BudgetProvider.apple, .google], id: \.self) { method in
-                if !info["providers"].array.contains(where: { $0["provider"].string == method.rawValue }) {
-                    Button("Link " + method.rawValue.capitalized) { perform { try await link(method) } }
+            if typeSize < .xxLarge { Spacer(minLength: 2) }
+            Button(action, action: performAction)
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(Color.budgetInk)
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityLabel(action == "Add passkey" ? action : action + " " + title)
+        }
+    }
+
+    @ViewBuilder private var providers: some View {
+        let linked = info["providers"].array
+        let registered = info["keys"].array
+        Text("Manage how you sign in to your account.").font(.subheadline).foregroundStyle(Color.budgetMuted)
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        ForEach([BudgetProvider.google, .apple], id: \.rawValue) { method in
+            let items = linked.filter { $0["provider"].string == method.rawValue }
+            let icon = method == .apple ? "apple.logo" : "google"
+            Section {
+                if items.isEmpty {
+                    loginRow(method.rawValue.capitalized, "Not connected", icon: icon, action: "Connect") {
+                        perform { try await link(method) }
+                    }
+                } else {
+                    ForEach(items) { item in
+                        loginRow(method.rawValue.capitalized, items.count > 1 ? item["email"].string : "Connected",
+                                 icon: icon, action: "Disconnect") {
+                            remove = ["path": .string("security/unlink?provider=" + item["provider"].string + "&identity=" + item.id)]
+                        }
+                    }
+                }
+            }
+        }
+        Section {
+            NavigationLink(value: Page.credentials) {
+                HStack(spacing: 12) {
+                    loginIcon("lock")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Password").fontWeight(.semibold)
+                        if !info["hasPassword"].isNull {
+                            Text(info["hasPassword"].bool ? "Password is set" : "Not set")
+                                .font(.caption).foregroundStyle(Color.budgetMuted)
+                        }
+                    }
+                    Spacer()
+                    Text("Manage").font(.subheadline).foregroundStyle(Color.budgetMuted)
+                }
+            }.accessibilityLabel("Password")
+        }
+        Section {
+            loginRow("Passkeys", registered.count == 1 ? "1 passkey registered" : "\(registered.count) passkeys registered",
+                     icon: "key", action: "Add passkey") {
+                path.append(.keys)
+            }
+            ForEach(registered) { key in
+                HStack {
+                    Image(systemName: "person.badge.key").foregroundStyle(Color.budgetMuted)
+                    VStack(alignment: .leading) {
+                        Text(key["label"].string).fontWeight(.medium)
+                        detail(key["role"] == "primary" ? "Sign-in" : "Second factor")
+                    }
+                    Spacer()
+                    Menu("Manage passkey", systemImage: "ellipsis") {
+                        Button("Remove passkey", role: .destructive) {
+                            remove = ["path": "security/remove-key", "id": key["id"]]
+                        }
+                    }.labelStyle(.iconOnly).frame(width: 44, height: 44)
                 }
             }
         }
     }
-    private var keys: some View {
-        Section {
-            ForEach(info["keys"].array) { key in
-                LabeledContent(
-                    key["label"].string, value: key["role"].string == "primary" ? "Sign-in" : "Second factor")
-                Button("Remove " + key["label"].string, role: .destructive) {
-                    remove = ["path": "security/remove-key", "id": key["id"]]
+
+    @ViewBuilder private var keys: some View {
+        let registered = info["keys"].array
+        introduction(.keys, secondKeys.isEmpty
+                     ? "Sign in with Face ID, Touch ID or your device passcode."
+                     : "Use a passkey as a second step when you sign in.")
+        if info["personal"].bool && !registered.isEmpty {
+            Section("Your passkeys") {
+                ForEach(registered) { key in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(key["label"].string).font(.headline)
+                        detail(key["role"] == "primary" ? "Sign-in" : "Second factor")
+                    }
+                    Button("Remove " + key["label"].string, role: .destructive) {
+                        remove = ["path": "security/remove-key", "id": key["id"]]
+                    }
                 }
             }
-            DisclosureGroup("Add Passkey") {
-                TextField("Passkey name", text: $label)
-                Button("Continue") { perform { try await register() } }.disabled(label.isEmpty)
+        }
+        if !info["personal"].bool || addingKey || registered.isEmpty {
+            Section {
+                TextField("Passkey name", text: $label).accessibilityLabel("Passkey name")
+                    .autocorrectionDisabled().frame(minHeight: 44)
+            } header: { Text("Passkey name") } footer: {
+                Text("Choose a name you’ll recognize later.").foregroundStyle(Color.budgetMuted)
             }
+            Section {
+                primary("Add Passkey", enabled: !label.ledgerTrim.isEmpty) { perform { try await register() } }
+            }
+        } else {
+            Section { primary("Add Passkey") { addingKey = true } }
         }
     }
-    private var secondFactor: some View {
-        Section {
-            if info["otp"].bool {
+
+    @ViewBuilder private var secondFactor: some View {
+        introduction(.factor, "Add a second step to confirm it’s you when you sign in.")
+        if !secondKeys.isEmpty {
+            Section("Second-factor passkeys") {
+                ForEach(secondKeys) { key in Label(key["label"].string, systemImage: "key") }
+            }
+        }
+        if info["otp"].bool {
+            Section {
+                Label("Authenticator is on", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Color.budgetPositive)
                 Button("Remove Authenticator", role: .destructive) {
                     remove = ["path": "security/remove-code"]
                 }
-            } else if secret.isEmpty {
-                Button("Set Up Authenticator") {
+            }
+        } else if secret.isEmpty {
+            Section {
+                primary("Set Up Authenticator") {
                     perform { secret = try await call("security/setup-code")["secret"].string }
                 }
-            } else {
-                Text("Enter this setup key in your authenticator app.")
-                Text(secret).monospaced().textSelection(.enabled)
-                TextField("Six-digit code", text: $otpCode).keyboardType(.numberPad).textContentType(
-                    .oneTimeCode)
-                Button("Enable Authenticator") {
+            } footer: {
+                Text("You’ll need an authenticator app that generates six-digit codes.").foregroundStyle(Color.budgetMuted)
+            }
+        } else {
+            Section {
+                Text(verbatim: secret)
+                    .font(.subheadline.monospaced()).foregroundStyle(Color.budgetInk)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .textSelection(.enabled).privacySensitive()
+            } header: { Text("Enter this key in your authenticator app").foregroundStyle(Color.budgetMuted) }
+            Section {
+                verificationField($otpCode)
+            } header: { Text("Enter the six-digit code from the app").foregroundStyle(Color.budgetMuted) }
+            Section {
+                primary("Enable Authenticator", enabled: otpCode.count == 6) {
                     perform {
                         _ = try await call("security/confirm-code", ["code": .string(otpCode)])
                         await changed()
@@ -353,65 +794,88 @@ struct AccountSecurity: View {
         }
     }
 
-    private var devices: some View {
+    @ViewBuilder private var devices: some View {
+        introduction(.devices, "Each Phooey app has its own session. Signing out of Budget may also sign you out on this device.")
         Section("Active sessions") {
+            if info["sessions"].array.isEmpty { Text("No active sessions.") }
             ForEach(info["sessions"].array) { device in
-                VStack(alignment: .leading) {
-                    Text(device["audience"].string)
-                    if device["current"].bool {
-                        Text("Current account session").font(.caption)
-                    } else {
-                        Button("Sign Out", role: .destructive) {
-                            perform {
-                                _ = try await call("sessions", form: "revoke=" + device.id)
-                                try await reload()
-                            }
-                        }
+                let current = device["current"].bool
+                let layout = typeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(device["audience"].string).font(.headline)
+                        if current { detail("Current account session") }
+                        if device["expires"].int > 0 && device["expires"].int < 253402300799 { detail("Expires " + planDate(device["expires"])) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    if !current {
+                        Button("Sign Out", role: .destructive) { signingOut = device }
+                            .buttonStyle(.borderless).frame(minHeight: 44).fixedSize()
+                            .accessibilityLabel("Sign out of " + device["audience"].string)
                     }
-                }
+                }.padding(.vertical, 4)
             }
-            Text(
-                "Each product has its own session. Signing out a Budget session may also sign out this device."
-            ).font(.footnote)
         }
     }
-    private var deletion: some View {
-        Section("Delete account") {
-            if review.isNull {
+
+    private func cancelDeletion() {
+        review = .null
+        confirmation = ""
+        confirmRetirement = false
+    }
+
+    @ViewBuilder private var deletion: some View {
+        if review.isNull {
+            introduction(.delete, "Review which data and households you’ll lose before you decide. Deletion is permanent.")
+            Section {
                 Button("Review Account Deletion", role: .destructive) {
                     perform { review = try await call("native/closure", get: true) }
                 }
-            } else {
-                Text(
-                    review["personal"].bool
-                        ? "This permanently deletes your Budget sign-in and owned household. The sponsor’s account and billing stay unchanged."
-                        : "This permanently deletes your Phooey account and owned data in Budget, Finance and Invoicer. Save a copy first."
-                )
-                if !review["household"].isNull {
-                    Text(
-                        "Household: " + review["household"].string + " · " + String(review["people"].int)
+            }
+        } else {
+            let retiring = review["retiring"].array.map(\.string)
+            introduction(.delete, review["personal"].bool
+                ? "This permanently deletes your Budget sign-in and owned household. The sponsor’s account and billing stay unchanged."
+                : "This permanently deletes your Phooey account and owned data in Budget, Finance and Invoicer. Save a copy first.")
+            if !review["household"].isNull || !retiring.isEmpty || review["others"].int > 0 {
+                Section("Households") {
+                    if !review["household"].isNull {
+                        Text("Household: " + review["household"].string + " · " + String(review["people"].int)
                             + " other members lose access.")
+                    }
+                    if !retiring.isEmpty {
+                        Text("You’re the last member of these households. Closing your account permanently deletes their financial history and files.")
+                        Text(verbatim: retiring.joined(separator: "\n")).fontWeight(.medium)
+                        Toggle("Permanently delete these households", isOn: $confirmRetirement)
+                    }
+                    if review["others"].int > 0 {
+                        Text("You’ll also leave \(review["others"].int) other households. Their data stays intact.")
+                    }
                 }
-                let retiring = review["retiring"].array.map(\.string)
-                if !retiring.isEmpty {
-                    Text("You’re the last member of these households. Closing your account permanently deletes their financial history and files.")
-                    Text(verbatim: retiring.joined(separator: "\n")).fontWeight(.medium)
-                    Toggle("Permanently delete these households", isOn: $confirmRetirement)
-                }
-                if review["others"].int > 0 {
-                    Text("You’ll also leave \(review["others"].int) other households. Their data stays intact.")
-                }
-                Text("You’ll be signed out immediately. Phooey will finish deleting your data in the background.")
-                if review["apple"].bool {
+            }
+            if review["apple"].bool {
+                Section("Apple subscription") {
                     Text("Deleting your account won’t cancel your Apple subscription. Cancel it separately with Apple. You can’t restore purchases to another Phooey account.")
                     Button("Manage Apple Subscription") { manage = true }
                 }
-                if info["providers"].array.contains(where: { $0["provider"].string == "apple" }) {
+            }
+            if info["providers"].array.contains(where: { $0["provider"].string == "apple" }) {
+                Section("Sign in with Apple") {
                     Text("After deletion, remove Phooey from Sign in with Apple in Settings under your name.")
                     Link("How to remove Sign in with Apple", destination: URL(string: "https://support.apple.com/102571")!)
                 }
-                TextField("Type CLOSE MY ACCOUNT", text: $confirmation).autocorrectionDisabled()
-                    .textInputAutocapitalization(.characters)
+            }
+            Section {
+                TextField("Confirmation", text: $confirmation, prompt: Text("Confirmation").foregroundColor(.budgetMuted))
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("Type CLOSE MY ACCOUNT to confirm")
+                    .textInputAutocapitalization(.characters).frame(minHeight: 44)
+            } header: { Text("Type CLOSE MY ACCOUNT to confirm").textCase(nil).foregroundStyle(Color.budgetInk) } footer: {
+                Text("You’ll be signed out immediately. Phooey will finish deleting your data in the background.")
+                    .foregroundStyle(Color.budgetMuted)
+            }
+            Section {
                 Button("Permanently Delete Account", role: .destructive) {
                     perform {
                         let retire = confirmRetirement && !retiring.isEmpty ? "&retire=yes" : ""
@@ -426,24 +890,19 @@ struct AccountSecurity: View {
                         dismiss()
                     }
                 }.disabled(confirmation != "CLOSE MY ACCOUNT" || (!retiring.isEmpty && !confirmRetirement))
-                Button("Cancel", role: .cancel) {
-                    review = .null
-                    confirmation = ""
-                    confirmRetirement = false
-                }
+                Button("Cancel", role: .cancel) { cancelDeletion() }
             }
         }
     }
+
     private func reload() async throws {
-        let next = try await call("native/profile", ["action": "profile"])
+        let next = try await call(signedSettings && !deviceMethods ? "native/settings" : "native/profile", ["action": "profile"])
         guard !next.id.isEmpty, next.id == store.session["userId"].string else {
             session = ""
             throw BudgetFailure("Confirm with the same Phooey account you use in Budget.")
         }
         info = next
-        name = next["name"].string
-        backup = next["backupEmail"].string
-        phone = next["backupPhone"].string
+        if !next["emailChange"].isNull { changingEmail = false }
     }
     private func perform(_ work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
@@ -462,6 +921,19 @@ struct AccountSecurity: View {
     private func call(_ path: String, _ body: JSON = [:], form: String? = nil, get: Bool = false)
         async throws -> JSON
     {
+        if signedSettings {
+            let result = try await store.loginMethods(path, body: body, ceremony: ceremony)
+            if let next = try? result.cookie("__Host-phooey_ceremony") { ceremony = next.value }
+            guard (200..<300).contains(result.status) else {
+                if !result.json["ticket"].isNull { pending["ticket"] = result.json["ticket"] }
+                if (300..<400).contains(result.status) || (result.status == 404 && info.isNull) {
+                    throw BudgetFailure("The Account service doesn’t support these iOS settings yet.")
+                }
+                let reason = [result.json["error"].string, result.json["error"]["message"].string].first { !$0.isEmpty }
+                throw BudgetFailure(reason ?? "Account couldn’t load these settings (HTTP \(result.status)).")
+            }
+            return result.json
+        }
         guard !session.isEmpty else { throw BudgetFailure("Confirm your identity again.") }
         let extra = ceremony.isEmpty ? "" : "; __Host-phooey_ceremony=" + ceremony
         let data: Data? = get ? nil : try (form.map { Data($0.utf8) } ?? body.encoded())
@@ -486,6 +958,7 @@ struct AccountSecurity: View {
             if !result.json["ticket"].isNull { pending["ticket"] = result.json["ticket"] }
             if result.status == 401 {
                 session = ""
+                self.path = []
                 info = .null
             }
             let reason = result.json["error"].string

@@ -18,14 +18,14 @@ extension BudgetStore {
         }
     }
 
-    func planCategoryLabel(_ id: String) -> String {
+    func planCategoryLabel(_ id: String, on date: String? = nil) -> String {
         var path: [String] = []
         var key = id
         while !key.isEmpty && path.count < 3 {
             let c = category(key)
             if c.id.isEmpty { break }
             path.insert(c["name"].string, at: 0)
-            key = c.planParent(planStart)
+            key = c.planParent(date ?? planStart)
         }
         return path.isEmpty ? "Uncategorized" : path.joined(separator: " › ")
     }
@@ -179,18 +179,29 @@ struct PlanCadence {
 }
 
 struct PlanCadenceFields: View {
+    @Environment(\.dynamicTypeSize) private var size
     @Binding var schedule: PlanCadence
     var showDate = true
     var body: some View {
         if showDate { PlanDate("First date", $schedule.date) }
-        Picker("Frequency", selection: $schedule.unit) {
-            Text("Daily").tag("day")
-            Text("Weekly").tag("week")
-            Text("Twice monthly").tag("twice-monthly")
-            Text("Monthly").tag("month")
-            Text("Yearly").tag("year")
+        let plural = schedule.interval != 1
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+            HStack(spacing: 4) {
+                Text("Every \(schedule.interval)").monospacedDigit()
+                Picker("Frequency", selection: $schedule.unit) {
+                    Text(plural ? "days" : "day").tag("day")
+                    Text(plural ? "weeks" : "week").tag("week")
+                    Text(plural ? "half-months" : "half-month").tag("twice-monthly")
+                    Text(plural ? "months" : "month").tag("month")
+                    Text(plural ? "years" : "year").tag("year")
+                }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("plan.cadenceUnit")
+            }
+            if !size.isAccessibilitySize { Spacer(minLength: 0) }
+            Stepper("Interval", value: $schedule.interval, in: 1...366)
+                .labelsHidden().fixedSize().accessibilityValue(String(schedule.interval))
+                .accessibilityIdentifier("plan.cadenceInterval")
         }
-        Stepper("Interval × \(schedule.interval)", value: $schedule.interval, in: 1...366)
     }
 }
 
@@ -206,6 +217,7 @@ struct PlanForm<Fields: View>: View {
     let draft: JSON?
     let pushed: Bool
     let reviewable: Bool
+    let reordering: Bool
     private var modified: Bool { baseline != nil && draft != baseline }
     let title: String
     let saveLabel: String
@@ -215,12 +227,14 @@ struct PlanForm<Fields: View>: View {
 
     init(
         _ title: String, saveLabel: String = "Save", saveDisabled: Bool = false, draft: JSON? = nil,
-        pushed: Bool = false, reviewable: Bool = false, action: @escaping () throws -> JSON, @ViewBuilder fields: () -> Fields
+        pushed: Bool = false, reviewable: Bool = false, reordering: Bool = false,
+        action: @escaping () throws -> JSON, @ViewBuilder fields: () -> Fields
     ) {
         self.title = title
         self.draft = draft
         self.pushed = pushed
         self.reviewable = reviewable
+        self.reordering = reordering
         self.saveLabel = saveLabel
         self.saveDisabled = saveDisabled
         self.action = action
@@ -266,6 +280,9 @@ struct PlanForm<Fields: View>: View {
             }
             fields
         }.disabled(saving).scrollContentBackground(.hidden).background(Color.budgetCanvas).listSectionSpacing(16)
+            .transformEnvironment(\.editMode) { mode in
+                if reordering { mode = .constant(.active) }
+            }
             .scrollDismissesKeyboard(.interactively).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -415,7 +432,7 @@ struct PlanCategories: View {
                         }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
-                .navigationTitle("Categories")
+                .budgetPanel().navigationTitle("Categories")
             } label: {
                 LabeledContent("Categories", value: selected.isEmpty ? "Choose" : "\(selected.count) selected")
             }

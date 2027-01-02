@@ -22,23 +22,36 @@ final class ComponentTests: XCTestCase {
         let menu = app.buttons["Household"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 12))
         menu.tap()
-        app.buttons["Settings"].firstMatch.tap()
-        let prefs = app.buttons["Preferences"].firstMatch
+        let prefs = app.buttons["Appearance"].firstMatch
         XCTAssertTrue(prefs.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["River household"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Region"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "· Owner")).firstMatch.exists)
         record(app, "Settings")
         prefs.tap()
-        XCTAssertTrue(app.navigationBars["Preferences"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
         record(app, "Preferences")
+    }
+
+    @MainActor func testFirstAccountBankSetup() {
+        let app = start(["-emptyLedger", "-settingsDemo"])
+        let sync = app.buttons["home.simplefin"].firstMatch
+        XCTAssertTrue(sync.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["account.first"].isHittable)
+        record(app, "EmptyHome")
+        sync.tap()
+        XCTAssertTrue(app.navigationBars["Bank Connections"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.secureTextFields["SimpleFIN Setup Token"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Connect SimpleFIN"].isEnabled)
+        record(app, "FirstConnection")
     }
 
     @MainActor func testFirstAccount() {
         let app = start(["-emptyLedger"])
         let add = app.buttons["account.first"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 12))
-        record(app, "EmptyHome")
-        app.buttons["Accounts"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["home.simplefin"].exists)
+        record(app, "EmptyEditorHome")
+        app.navigate(to: "accounts")
         XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 6))
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertTrue(add.isHittable)
@@ -73,12 +86,8 @@ final class ComponentTests: XCTestCase {
 
     @MainActor func testReselectScheduledPayment() {
         let app = start(["-scheduledEntry"])
-        let accounts = app.buttons["Accounts"].firstMatch
-        XCTAssertTrue(accounts.waitForExistence(timeout: 12))
-        accounts.tap()
-        app.buttons["Transactions"].firstMatch.tap()
+        app.navigate(to: "transactions")
         app.buttons["transactions.row.recent0"].firstMatch.tap()
-        app.buttons["transaction.edit"].firstMatch.tap()
         let payment = app.buttons["Scheduled payment"].firstMatch
         // Dismissing the nested chooser can change the visible part of the
         // editor sheet on iPad. Scroll the form before checking the last row.
@@ -119,7 +128,7 @@ final class ComponentTests: XCTestCase {
         record(app, "Chart")
         XCTAssertEqual(chart.frame.minY, initialChartY, accuracy: 1)
         clear.tap()
-        app.buttons["Budget"].firstMatch.tap()
+        app.navigate(to: "budget")
         let housing = app.buttons["budget.limit.cat0"].firstMatch
         XCTAssertTrue(housing.waitForExistence(timeout: 8))
         housing.tap()
@@ -129,8 +138,18 @@ final class ComponentTests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
         amount.tap()
         XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6))
+        let field = app.textFields["budget.limitAmount"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
         record(app, "ChangeAmount")
+        field.tap()
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        let entered = field.value as? String
+        XCTAssertFalse(entered?.contains("$") ?? true)
+        app.buttons["This and future periods"].firstMatch.tap()
+        field.tap()
+        XCTAssertEqual(field.value as? String, entered)
         app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Discard Changes"].firstMatch.tap()
         XCTAssertTrue(amount.waitForExistence(timeout: 6))
     }
 }

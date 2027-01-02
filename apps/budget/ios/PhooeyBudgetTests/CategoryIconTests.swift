@@ -4,6 +4,27 @@ import XCTest
 @testable import PhooeyBudget
 
 final class CategoryIconTests: XCTestCase {
+    func testCategoryDisclosureFollowsMovesAndFindsHiddenChildren() {
+        let items: [JSON] = [
+            ["id": "home", "name": "Home", "position": 1],
+            ["id": "bills", "name": "Utilities", "position": 0],
+            ["id": "rent", "name": "Rent", "parentId": "home"],
+            ["id": "power", "name": "Power", "moves": [
+                ["from": "2025-01-01", "parentId": "home"], ["from": "2026-01-01", "parentId": "bills"],
+            ]],
+            ["id": "solar", "name": "Sólár", "parentId": "power", "archived": true],
+        ]
+        func rows(_ expanded: Set<String>, search: String = "", date: String = "2026-01-01") -> [String] {
+            CategoryTree(categories: items, date: date, expanded: expanded, search: search).rows.map(\.id)
+        }
+        XCTAssertEqual(rows([]), ["bills", "home"])
+        XCTAssertEqual(rows(["home"]), ["bills", "home", "rent"])
+        XCTAssertEqual(rows(["bills", "power"]), ["bills", "power", "solar", "home"])
+        XCTAssertEqual(rows([], search: "solar"), ["bills", "power", "solar"])
+        XCTAssertEqual(rows([], search: "solar", date: "2025-10-01"), ["home", "power", "solar"])
+        XCTAssertTrue(rows([], search: "nowhere").isEmpty)
+    }
+
     func testCatalogAndFont() throws {
         let options = CategoryIcons.options
         XCTAssertEqual(Set(options.map(\.id)).count, 2834)

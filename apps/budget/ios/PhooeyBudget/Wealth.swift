@@ -100,11 +100,6 @@ struct WealthScreen: View {
                 } label: {
                     Label("Prices & Exchange Rates", systemImage: "arrow.left.arrow.right.circle")
                 }
-                NavigationLink {
-                    WealthProjection(day: day, total: current["total"])
-                } label: {
-                    Label("Growth & Retirement", systemImage: "chart.line.uptrend.xyaxis")
-                }.disabled(history.isEmpty)
             }
             if !history.isEmpty {
                 if current["rows"].array.isEmpty {
@@ -146,8 +141,7 @@ struct WealthScreen: View {
                 }
             }
         }
-        .listSectionSpacing(16)
-        .navigationTitle("Assets & Debt")
+        .budgetPanel().navigationTitle("Assets & Debt")
         .toolbar {
             if store.canEdit {
                 ToolbarItem(placement: .topBarTrailing) {

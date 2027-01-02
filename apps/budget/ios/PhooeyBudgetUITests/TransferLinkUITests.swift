@@ -50,17 +50,70 @@ final class TransferLinkUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 8))
     }
 
+    @MainActor func testSplitNewTransferRequiresRemainderConfirmation() {
+        let app = authenticated(["-destination", "record"])
+        ready(app.segmentedControls.buttons["Transfer"].firstMatch).tap()
+        let amount = ready(app.textFields["transaction.amount"].firstMatch)
+        amount.tap()
+        amount.typeText("100")
+        let done = app.buttons["Done"].firstMatch
+        if done.wait(for: \.isHittable, toEqual: true, timeout: 4) {
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        }
+        ready(app.buttons["transfers.split"].firstMatch, in: app).tap()
+        ready(app.buttons["allocation.choose"].firstMatch, in: app).tap()
+        XCTAssertTrue(app.navigationBars["Choose Deposits"].waitForExistence(timeout: 6))
+        let doneSelecting = app.buttons["allocation.done"].firstMatch
+        XCTAssertFalse(doneSelecting.isEnabled)
+        capture(app, "ChooseDeposits")
+        search("Transfer from checking", in: app)
+        ready(app.buttons["allocation.choice.savings-in-1"].firstMatch, in: app).tap()
+        XCTAssertTrue(doneSelecting.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        ready(app.buttons["allocation.done"].firstMatch).tap()
+        let link = ready(app.buttons["Link"].firstMatch)
+        XCTAssertFalse(link.isEnabled)
+        let keep = ready(app.switches["allocation.keep"].firstMatch, in: app)
+        keep.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(link.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        capture(app, "SplitRemainder")
+        link.tap()
+        XCTAssertTrue(link.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(amount.waitForNonExistence(timeout: 8))
+    }
+
+    @MainActor func testSplitAndUnlinkFromTransaction() {
+        let app = authenticated(["-destination", "transactions"])
+        search("Savings deposit", in: app)
+        ready(app.buttons["transactions.row.savings-out-1"].firstMatch, in: app).tap()
+        ready(app.buttons["transfers.split"].firstMatch, in: app).tap()
+        ready(app.buttons["allocation.choose"].firstMatch, in: app).tap()
+        ready(app.buttons["allocation.choice.savings-in-1"].firstMatch, in: app).tap()
+        ready(app.buttons["allocation.done"].firstMatch).tap()
+        let link = ready(app.buttons["Link"].firstMatch)
+        XCTAssertTrue(link.isEnabled)
+        capture(app, "SplitAndLink")
+        link.tap()
+        ready(app.buttons["transactions.row.savings-out-1"].firstMatch, in: app).tap()
+        let unlink = ready(app.buttons["allocation.unlink"].firstMatch, in: app)
+        capture(app, "SplitLinked")
+        unlink.tap()
+        ready(app.buttons.matching(NSPredicate(format: "label == 'Unlink All' AND identifier != 'allocation.unlink'")).firstMatch).tap()
+        XCTAssertTrue(unlink.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["transfers.split"].firstMatch.waitForExistence(timeout: 6))
+    }
+
     @MainActor func testLinkChangeAndUnlinkFromTransaction() {
-        let app = authenticated(["-destination", "accounts"])
-        ready(app.buttons["Transactions"].firstMatch).tap()
+        let app = authenticated(["-destination", "transactions"])
         search("Savings deposit", in: app)
         ready(app.buttons["transactions.row.savings-out-1"].firstMatch, in: app).tap()
         let edit = app.buttons["transaction.edit"].firstMatch
-        ready(edit).tap()
         XCTAssertTrue(app.navigationBars["Edit Transaction"].waitForExistence(timeout: 6))
+        ready(app.segmentedControls.buttons["Transfer"].firstMatch).tap()
         ready(app.buttons["transfers.find"].firstMatch, in: app).tap()
         selectAndSave(app)
 
+        ready(app.buttons["transactions.row.savings-out-1"].firstMatch, in: app).tap()
         // Both deposits have the same payee and amount. Verify the exact partner.
         let original = app.buttons["transfers.counterpart.savings-in-1"].firstMatch
         let replacement = app.buttons["transfers.counterpart.savings-in-2"].firstMatch
@@ -74,7 +127,8 @@ final class TransferLinkUITests: XCTestCase {
         choice.tap()
         let confirm = ready(app.alerts.buttons["Change"].firstMatch)
         XCTAssertEqual(confirm.label, "Change")
-        confirm.tap()
+        confirm.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 6))
         XCTAssertTrue(replacement.waitForExistence(timeout: 8))
         XCTAssertFalse(original.exists)
 
@@ -119,6 +173,14 @@ final class TransferLinkUITests: XCTestCase {
         capture(app, "TransferEditor")
         ready(amount).tap()
         amount.typeText("75")
+        let split = app.buttons["transfers.split"].firstMatch
+        XCTAssertTrue(split.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["transfers.find"].firstMatch.isHittable)
+        let keypad = app.keyboards.firstMatch
+        if keypad.waitForExistence(timeout: 2) {
+            XCTAssertLessThanOrEqual(split.frame.maxY, keypad.frame.minY)
+        }
+        capture(app, "TransferAmount")
         let done = app.buttons["Done"].firstMatch
         if done.exists && done.isHittable { done.tap() }
         let find = ready(app.buttons["transfers.find"].firstMatch, in: app)

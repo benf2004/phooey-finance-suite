@@ -27,17 +27,14 @@ struct BankConnections: View {
                 SimpleFINConnection(statusVersion: revision)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.budgetCanvas)
-        .listSectionSpacing(16)
-        .navigationTitle("Bank Connections")
-        .navigationBarTitleDisplayMode(.inline)
+        .budgetPanel().navigationTitle("Bank Connections")
         .refreshable { revision += 1 }
     }
 }
 
 private struct ProviderHistory: View {
     @Environment(BudgetStore.self) private var store
+    let status: String
     let connectionError: String
     let revision: Int
     let updateStatus: () async -> Void
@@ -48,7 +45,11 @@ private struct ProviderHistory: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let latest = jobs.first { jobRow(latest, latest: true) }
+            LabeledContent("Status", value: status)
+            if let latest = jobs.first {
+                Divider()
+                jobRow(latest, latest: true)
+            }
             if let issue {
                 Text(issue).foregroundStyle(.secondary)
                 Button("Retry History") { refresh += 1 }
@@ -127,60 +128,33 @@ private struct SimpleFINConnection: View {
     @State private var revision = 0
     @State private var current: JSON = .null
     @State private var token = ""
+    @State private var revealToken = false
     @State private var issue: String?
     @State private var busy = false
     @State private var managing = false
     @State private var disconnecting = false
 
     var body: some View {
+        connection
+        if current["connected"].bool && store.isOwner {
+            syncControls.disabled(busy || !store.online)
+        }
+    }
+
+    private var connection: some View {
         Section {
             if current.isNull {
                 if issue == nil { ProgressView("Checking connection") }
             } else if current["connected"].bool {
-                LabeledContent("Status", value: current["status"].string.capitalized)
+                ProviderHistory(
+                    status: current["status"].string.capitalized, connectionError: current["error"].string,
+                    revision: revision + statusVersion, updateStatus: load
+                )
+                .id(current["generation"])
                 if let last = lastSync {
                     LabeledContent("Last Sync", value: last.formatted(date: .abbreviated, time: .shortened))
                 }
                 if !current["error"].string.isEmpty { Label(current["error"].string, systemImage: "exclamationmark.triangle").foregroundStyle(Color.budgetNegative) }
-                if store.isOwner {
-                    if !current["selected"].array.isEmpty {
-                        if current["syncHoursUtc"].array.count == 2 {
-                            let hours = current["syncHoursUtc"].array.map(\.int)
-                            let twice = hours[0] != hours[1]
-                            Picker("Sync", selection: Binding(
-                                get: { twice },
-                                set: { value in saveSchedule([hours[0], value ? (hours[0] + 12) % 24 : hours[0]]) }
-                            )) {
-                                Text("Once daily").tag(false)
-                                Text("Twice daily").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                            .accessibilityIdentifier("bank.frequency")
-                            schedulePicker(0, hours, twice).id(twice)
-                            if twice { schedulePicker(1, hours, twice) }
-                        }
-                        Button("Sync Now", systemImage: "arrow.clockwise") {
-                            Task { await mutate("/refresh", payload: [:]) }
-                        }.disabled(current["status"].string == "syncing")
-                    }
-                    Button(
-                        current["selected"].array.isEmpty ? "Choose Accounts" : "Manage Accounts",
-                        systemImage: "checklist"
-                    ) {
-                        managing = true
-                    }
-                    Button("Disconnect", role: .destructive) { disconnecting = true }
-                }
-                ProviderHistory(
-                    connectionError: current["error"].string,
-                    revision: revision + statusVersion, updateStatus: load
-                )
-                .id(current["generation"])
-                if store.isOwner {
-                    Link(destination: store.webPage("connections")) {
-                        Label("Sync history on the web", systemImage: "arrow.up.right.square")
-                    }
-                }
             } else if !store.isOwner {
                 Text("Ask the owner to connect SimpleFIN.").foregroundStyle(.secondary)
             } else {
@@ -189,11 +163,19 @@ private struct SimpleFINConnection: View {
                     Text("Budget sends your SimpleFIN credentials to \(store.server.base).")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                SecureField("SimpleFIN Setup Token", text: $token)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                HStack {
+                    Group {
+                        if revealToken { TextField("SimpleFIN Setup Token", text: $token) }
+                        else { SecureField("SimpleFIN Setup Token", text: $token) }
+                    }.textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button(revealToken ? "Hide token" : "Show token", systemImage: revealToken ? "eye.slash" : "eye") {
+                        revealToken.toggle()
+                    }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 44, height: 44)
+                }
                 Button("Connect SimpleFIN") {
                     let secret = token.trimmingCharacters(in: .whitespacesAndNewlines)
                     token = ""
+                    revealToken = false
                     Task { await mutate("", payload: ["token": .string(secret)], manage: true) }
                 }.disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || token.count > 8000)
             }
@@ -227,6 +209,45 @@ private struct SimpleFINConnection: View {
         }
     }
 
+    @ViewBuilder private var syncControls: some View {
+        let selected = !current["selected"].array.isEmpty
+        let hours = current["syncHoursUtc"].array.map(\.int)
+        if selected && hours.count == 2 {
+            Section("Sync Schedule") {
+                let twice = hours[0] != hours[1]
+                Picker("Sync", selection: Binding(
+                    get: { twice },
+                    set: { value in saveSchedule([hours[0], value ? (hours[0] + 12) % 24 : hours[0]]) }
+                )) {
+                    Text("Once daily").tag(false)
+                    Text("Twice daily").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("bank.frequency")
+                schedulePicker(0, hours, twice).id(twice)
+                if twice { schedulePicker(1, hours, twice) }
+            }
+        }
+        Section {
+            if selected {
+                Button("Sync Now", systemImage: "arrow.clockwise") {
+                    Task { await mutate("/refresh", payload: [:]) }
+                }.disabled(current["status"].string == "syncing")
+            }
+            Button(selected ? "Manage Accounts" : "Choose Accounts", systemImage: "checklist") {
+                managing = true
+            }
+            Link(destination: store.webPage("connections")) {
+                Label("Sync history on the web", systemImage: "arrow.up.right.square")
+            }
+        }
+        Section {
+            Button("Disconnect SimpleFIN", systemImage: "bolt.slash", role: .destructive) {
+                disconnecting = true
+            }
+        }
+    }
+
     private func saveSchedule(_ hours: [Int]) {
         let payload: JSON = ["generation": current["generation"], "syncHoursUtc": .array(hours.map(JSON.int))]
         Task { await mutate("/schedule", payload: payload) }
@@ -251,11 +272,7 @@ private struct SimpleFINConnection: View {
         .accessibilityIdentifier(twice ? "bank.time.\(index)" : "bank.time")
     }
 
-    private var lastSync: Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: current["lastSuccess"].string)
-    }
+    private var lastSync: Date? { syncDate(current["lastSuccess"].string) }
 
     private func load() async {
         guard !busy else { return }
@@ -362,7 +379,7 @@ private struct BankSelection: View {
                 }
             }
             .disabled(busy || !store.online)
-            .navigationTitle("Choose Accounts").navigationBarTitleDisplayMode(.inline)
+            .budgetPanel().navigationTitle("Choose Accounts")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
@@ -444,4 +461,198 @@ private struct BankSelection: View {
             }
         } catch { issue = error.localizedDescription }
     }
+}
+
+
+// SimpleFIN exposes job progress for the connection, not a separate success time for each account.
+struct BankSyncScreen: View {
+    @Environment(BudgetStore.self) private var store
+    @State private var connection: JSON = .null
+    @State private var job: JSON = .null
+    @State private var issue: String?
+    @State private var requesting = false
+    @State private var reload = 0
+    @State private var managing = false
+
+    private var running: Bool {
+        requesting || ["running", "queued", "syncing"].contains(job["status"].string)
+            || connection["status"] == "syncing"
+    }
+    private var problem: String {
+        if let issue { return issue }
+        if !connection["error"].string.isEmpty { return connection["error"].string }
+        return job["error"].string
+    }
+    private var accounts: [JSON] {
+        let linked = store.data["accounts"].array.filter { !$0["providerId"].string.isEmpty }
+        if !store.isOwner { return linked }
+        return connection["selected"].array.map { id in
+            linked.first { $0["providerId"] == id }
+                ?? connection["accounts"].array.first { $0["id"] == id }
+                ?? ["id": id, "name": "Bank account"]
+        }
+    }
+    private var missingAccounts: Bool {
+        connection["syncResults"].array.contains { $0["status"] == "missing" }
+    }
+    private var title: String {
+        if running { return "Syncing with SimpleFIN" }
+        if missingAccounts { return "Some accounts failed to sync" }
+        if !problem.isEmpty { return "Sync needs attention" }
+        if !connection["connected"].bool { return "Connect SimpleFIN" }
+        if accounts.isEmpty { return "Choose accounts to sync" }
+        return "SimpleFIN connected"
+    }
+    private var lastSync: Date? { syncDate(connection["lastSuccess"].string) }
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                let tint: Color = running ? .accentColor : problem.isEmpty ? .budgetPositive : .orange
+                Image(systemName: running ? "arrow.triangle.2.circlepath" : !problem.isEmpty ? "exclamationmark.icloud" :
+                        connection["connected"].bool ? "checkmark.icloud" : "icloud")
+                    .font(.title2).foregroundStyle(tint)
+                    .frame(width: 48, height: 48).background(tint.opacity(0.12), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    if let last = lastSync {
+                        Text("Last successful sync \(last, style: .relative) ago")
+                            .font(.footnote).foregroundStyle(Color.budgetMuted)
+                    } else if !connection.isNull && !connection["connected"].bool {
+                        Text("Import bank transactions into Budget.").font(.footnote).foregroundStyle(Color.budgetMuted)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            if running {
+                let batches = job["totalBatches"].int > 1
+                let total = job[batches ? "totalBatches" : "total"].int
+                let done = job[batches ? "completedBatches" : "processed"].int
+                if total > 0 {
+                    ProgressView(value: Double(min(total, max(0, done))), total: Double(total))
+                    Text("\(done) of \(total) \(batches ? "batches" : "records")").font(.footnote)
+                } else { ProgressView().frame(maxWidth: .infinity) }
+            }
+            if !problem.isEmpty && (issue != nil || (!missingAccounts && !running)) {
+                Text(problem).font(.subheadline).foregroundStyle(Color.budgetNegative)
+            }
+        }.budgetSurface()
+    }
+
+    private func syncRow(_ item: JSON) -> some View {
+        let id = item["providerId"].string.isEmpty ? item.id : item["providerId"].string
+        let result = connection["syncResults"].array.first { $0.id == id } ?? .null
+        let missing = result["status"] == "missing"
+        return HStack(spacing: 12) {
+            Image(systemName: "building.columns.fill").foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item["name"].string).lineLimit(2)
+                if missing && !running {
+                    Text("SimpleFIN didn’t return usable data for this account.")
+                        .font(.caption).foregroundStyle(Color.budgetMuted)
+                }
+            }
+            Spacer(minLength: 4)
+            Group {
+                if running {
+                    ProgressView().controlSize(.small)
+                    Text("Syncing…")
+                } else if missing {
+                    Label("Failed", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                } else if result["status"] == "synced" && result["at"].int > 0 {
+                    Label {
+                        Text("Synced \(Date(timeIntervalSince1970: result["at"].double), style: .time)")
+                            .foregroundStyle(Color.budgetMuted)
+                    } icon: { Image(systemName: "checkmark.circle").foregroundStyle(Color.budgetPositive) }
+                } else {
+                    Label("Linked", systemImage: "link").foregroundStyle(Color.budgetMuted)
+                }
+            }.font(.footnote)
+        }.padding(.vertical, 6).frame(minHeight: 48)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if connection.isNull && issue == nil {
+                    ProgressView("Checking SimpleFIN").frame(maxWidth: .infinity)
+                } else {
+                    summary
+                    if !accounts.isEmpty {
+                        Text("ACCOUNTS").font(.caption.weight(.semibold)).foregroundStyle(Color.budgetMuted)
+                        VStack(spacing: 0) {
+                            ForEach(accounts) { item in
+                                syncRow(item)
+                                if item.id != accounts.last?.id { Divider() }
+                            }
+                        }.budgetSurface()
+                    }
+                    if !store.entries.isEmpty {
+                        NavigationLink { PendingPurchases() } label: {
+                            Label("Sync Queue", systemImage: "tray.full").frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                    }
+                }
+            }.padding(.horizontal, 20).padding(.vertical, 6).frame(maxWidth: 640).frame(maxWidth: .infinity)
+        }
+        .background(Color.budgetCanvas)
+        .safeAreaInset(edge: .bottom) {
+            if !connection.isNull || issue != nil {
+                VStack(spacing: 10) {
+                    if store.isOwner && connection["connected"].bool && !accounts.isEmpty {
+                        Button { sync() } label: { Text("Sync now").frame(maxWidth: .infinity, minHeight: 28) }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .disabled(running || !store.online || store.busy)
+                    }
+                    Button { managing = true } label: {
+                        Text("Manage connections").frame(maxWidth: .infinity, minHeight: 28)
+                    }.buttonStyle(.bordered).controlSize(.large).tint(Color.accentColor)
+                }.padding(.horizontal, 20).padding(.vertical, 10)
+                    .frame(maxWidth: 640).frame(maxWidth: .infinity).background(.bar)
+            }
+        }
+        .navigationTitle("Bank sync").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $managing) { BankConnections() }
+        .onChange(of: managing) { if !managing { reload += 1 } }
+        .refreshable { reload += 1 }
+        .task(id: reload) {
+            let scope = store.scope
+            do {
+                repeat {
+                    let status = try await store.request("/connection")
+                    let latest: JSON = status["connected"].bool
+                        ? try await store.request("/jobs?kind=sync")["jobs"].array.first ?? .null : .null
+                    try Task.checkCancellation()
+                    guard scope == store.scope else { return }
+                    let finished = running
+                    connection = status
+                    job = latest
+                    issue = nil
+                    if !running {
+                        if finished || reload > 0 { await store.refresh() }
+                        return
+                    }
+                    try await Task.sleep(for: .seconds(3))
+                } while !Task.isCancelled
+            } catch { if !Task.isCancelled { issue = error.localizedDescription } }
+        }
+    }
+
+    private func sync() {
+        guard store.isOwner, store.server.isHosted, store.online, !running else { return }
+        requesting = true
+        issue = nil
+        Task {
+            defer { requesting = false }
+            do {
+                _ = try await store.request("/connection/refresh", method: "POST", body: [:])
+                reload += 1
+            } catch { issue = error.localizedDescription }
+        }
+    }
+}
+
+private func syncDate(_ raw: String) -> Date? {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: raw) ?? (try? Date(raw, strategy: .iso8601))
 }

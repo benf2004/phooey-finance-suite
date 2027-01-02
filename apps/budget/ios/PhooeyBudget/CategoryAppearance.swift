@@ -70,7 +70,7 @@ struct CategoryBadge: View {
         LedgerGlyph(symbol: symbol, size: size * (symbol.hasPrefix("lucide:") ? 0.62 : 0.86))
             .frame(width: size, height: size)
             .foregroundStyle(contrast == .increased ? Color.primary : ink)
-            .background(color.opacity(dark ? 0.26 : 0.13), in: Circle())
+            .background(color.opacity(dark ? 0.26 : 0.13), in: RoundedRectangle(cornerRadius: size * 0.28))
             .accessibilityHidden(true)
     }
 }

@@ -48,7 +48,7 @@ struct HomeSpending: View {
     let count: Int
     @State private var selected: JSON?
     @State private var expanded = false
-    private var report: JSON { store.result["report"] }
+    let report: JSON
     private var categories: [JSON] { report["categories"].array }
     private var slices: [JSON] { categories.filter { $0["amount"].int > 0 } }
     private var total: Int { slices.reduce(0) { $0 + $1["amount"].int } }
@@ -57,25 +57,28 @@ struct HomeSpending: View {
         if categories.isEmpty {
             Label("No spending this period", systemImage: "chart.pie").foregroundStyle(Color.budgetMuted)
         } else {
-            if total > 0 {
-                SpendingDonut(
-                    slices: slices, innerRadius: 0.76, selected: $selected,
-                    tint: { store.categoryAppearance(store.category($0.id)).tint() },
-                    value: { "\(store.money($0["amount"].int)), \(percentage($0))" }
-                )
-                .frame(height: 208)
-                .accessibilityIdentifier("home.spending.chart")
-                .overlay {
-                    if typeSize < .xxLarge {
-                        totalLabel.frame(maxWidth: 134, maxHeight: 96).allowsHitTesting(false)
+            let layout = typeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.money(report["expenses"].int))
+                        .font(.title.bold()).monospacedDigit().minimumScaleFactor(0.7).lineLimit(2)
+                    Text("Net spending").font(.footnote).foregroundStyle(Color.budgetMuted)
+                }.accessibilityElement(children: .combine)
+                if total > 0 {
+                    if typeSize < .xxLarge { Spacer(minLength: 0) }
+                    SpendingDonut(
+                        slices: slices, innerRadius: 0.72, selected: $selected,
+                        tint: { store.categoryAppearance(store.category($0.id)).tint() },
+                        value: { "\(store.money($0["amount"].int)), \(percentage($0))" }
+                    )
+                    .frame(width: 132, height: 132)
+                    .accessibilityIdentifier("home.spending.chart")
+                    .navigationDestination(item: $selected) { item in
+                        ReportItems(item, in: report)
                     }
                 }
-                .navigationDestination(item: $selected) { item in
-                    ReportItems(item, in: report)
-                }
-                .padding(.vertical, 4)
-            }
-            if typeSize >= .xxLarge || total == 0 { totalLabel.frame(maxWidth: .infinity) }
+            }.padding(.vertical, 6)
             ForEach(Array(categories.prefix(expanded ? categories.count : count))) { item in
                 NavigationLink {
                     ReportItems(item, in: report)
@@ -113,16 +116,6 @@ struct HomeSpending: View {
         }
     }
 
-    private var totalLabel: some View {
-        VStack(spacing: 4) {
-            Text(selected?["name"].string ?? "Net spending")
-                .font(.subheadline).foregroundStyle(Color.budgetMuted).multilineTextAlignment(.center)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            Text(store.money(selected?["amount"].int ?? report["expenses"].int))
-                .font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
-                .minimumScaleFactor(0.75).lineLimit(2)
-        }.accessibilityElement(children: .combine)
-    }
     private func percentage(_ item: JSON) -> String {
         if item["amount"].int < 0 { return "Refund" }
         guard total > 0 else { return "" }

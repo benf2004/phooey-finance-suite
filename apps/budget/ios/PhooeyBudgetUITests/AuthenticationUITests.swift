@@ -230,7 +230,7 @@
             XCTAssertTrue(household.waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["Try free for 30 days"].exists)
             household.tap()
-            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Join a Household"].exists)
         }
 
@@ -296,9 +296,13 @@
         @MainActor func testSignUpVerificationCode() {
             let app = startEmailVerification()
             let code = app.textFields["verificationCode"]
+            let verify = app.buttons["signInSubmit"].firstMatch
+            XCTAssertFalse(verify.isEnabled)
+            XCTAssertTrue(app.buttons["Resend Code"].firstMatch.isEnabled)
             capture(app, "Check your email")
             code.tap()
             code.typeText("01")
+            XCTAssertFalse(verify.isEnabled)
             capture(app, "Partial code")
             code.typeText(XCUIKeyboardKey.delete.rawValue)
             XCTAssertEqual(code.value as? String, "0")
@@ -423,6 +427,7 @@
             XCTAssertTrue(app.buttons["Household"].firstMatch.waitForExistence(timeout: 10))
             app.buttons["Household"].firstMatch.tap()
             XCTAssertFalse(app.buttons["Join a Household"].exists)
+            for _ in 0..<4 where !app.buttons["Sign Out"].firstMatch.isHittable { app.swipeUp() }
             app.buttons["Sign Out"].firstMatch.tap()
             app.buttons["Sign Out"].firstMatch.tap()
             XCTAssertTrue(app.buttons["Continue with Email"].waitForExistence(timeout: 10))

@@ -219,7 +219,7 @@ struct PushPreferences: View {
                 Section {
                     ForEach(pushTopics, id: \.0) { topic, title in
                         Toggle(
-                            title,
+                            title, systemImage: notificationSymbol(topic),
                             isOn: Binding(
                                 get: { selected.contains(topic) },
                                 set: { enabled in
@@ -237,7 +237,7 @@ struct PushPreferences: View {
                 }
                 if !selected.isEmpty && available && !denied {
                     Section {
-                        Toggle("Quiet Hours", isOn: $quiet)
+                        Toggle("Quiet Hours", systemImage: "moon.fill", isOn: $quiet)
                         if quiet {
                             DatePicker("From", selection: $start, displayedComponents: .hourAndMinute)
                             DatePicker("Until", selection: $end, displayedComponents: .hourAndMinute)
@@ -263,7 +263,7 @@ struct PushPreferences: View {
                 }
             }
         }
-        .navigationTitle("Push Notifications")
+        .budgetPanel().navigationTitle("Push Notifications")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { Task { await save() } }

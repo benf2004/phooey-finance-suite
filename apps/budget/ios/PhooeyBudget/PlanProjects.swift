@@ -31,7 +31,7 @@ struct PlanProjects: View {
                 }
             }
         }
-        .navigationTitle("Projects")
+        .budgetPanel().navigationTitle("Projects")
         .sheet(isPresented: $add) { TrackerEditor(store: store, goal: false) }
     }
 }
@@ -76,9 +76,7 @@ private struct ProjectDetail: View {
                 }
                 Section("Purchases") {
                     ForEach(summary["entries"].array) { tx in
-                        NavigationLink {
-                            TransactionDetail(entry: tx)
-                        } label: {
+                        TransactionLink(entry: tx) {
                             TransactionRow(entry: tx)
                         }
                     }
@@ -87,7 +85,7 @@ private struct ProjectDetail: View {
                 ContentUnavailableView("Project Removed", systemImage: "folder.badge.minus")
             }
         }
-        .navigationTitle(record?.planName ?? "Project")
+        .budgetPanel().navigationTitle(record?.planName ?? "Project")
         .sheet(isPresented: $edit) { TrackerEditor(store: store, goal: false, record: record) }
     }
 }
@@ -139,7 +137,7 @@ struct GoalDetail: View {
                         message: "Delete this goal? Transactions stay in the register.", destructive: true, close: true)
                 }
             }
-        }.navigationTitle(record?.planName ?? "Savings Goal")
+        }.budgetPanel().navigationTitle(record?.planName ?? "Savings Goal")
             .sheet(isPresented: $edit) { TrackerEditor(store: store, goal: true, record: record) }
     }
 }
@@ -246,7 +244,7 @@ struct TrackerEditor: View {
                             ForEach(store.data["categories"].array) { c in
                                 PlanMoney(store.planCategoryLabel(c.id), $amounts.planValue(c.id))
                             }
-                        }.navigationTitle("Category Limits")
+                        }.budgetPanel().navigationTitle("Category Limits")
                     }
                 } footer: {
                     Text("Match payees, notes or tags. Leave blank to select purchases manually.")
@@ -258,7 +256,7 @@ struct TrackerEditor: View {
                         let label =
                             "\(tx.planText("payee", or: "Transaction")) · \(store.money(tx["amount"].int)) · \(dayLabel(tx["date"].string))"
                         PlanSetChoice(title: label, id: tx.id, selected: $entries)
-                    }.navigationTitle("Transactions").searchable(text: $search)
+                    }.budgetPanel().navigationTitle("Transactions").searchable(text: $search)
                 }
             }
         }

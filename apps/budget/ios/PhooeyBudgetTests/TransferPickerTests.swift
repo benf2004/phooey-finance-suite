@@ -46,6 +46,71 @@ final class TransferPickerTests: XCTestCase {
         try engine.call("preview", [data, command, day, day])["data"]
     }
 
+    func testSplitTransferPreservesBalancesAndRestoresAllPayments() throws {
+        var second = deposit
+        second["id"] = "otherDeposit"
+        second["accountId"] = "checking"
+        second["amount"] = 2500
+        var pending = second
+        pending["id"] = "pending"
+        pending["pending"] = true
+        let data = try household([withdrawal, deposit, second, pending])
+        let candidates = try engine.call("allocationCandidates", [data, withdrawal]).array
+        XCTAssertEqual(Set(candidates.map(\.id)), ["credit", "otherDeposit"])
+        var split = TransferAllocation(total: 7500, currency: "USD")
+        split.toggle(second)
+        split.toggle(deposit)
+        XCTAssertEqual(split.amount(deposit), 5000)
+        XCTAssertTrue(split.ready)
+        let request = SplitTransferRequest(revision: data["revision"], source: withdrawal)
+        for invalid in ["", "-4", "0", "80", "1.001", "51"] {
+            split.update(deposit, invalid)
+            XCTAssertThrowsError(try request.command(split, data: data))
+        }
+        split.update(deposit, "25")
+        XCTAssertFalse(split.ready)
+        split.keep = true
+        XCTAssertTrue(split.ready)
+        split.update(deposit, "20")
+        XCTAssertFalse(split.ready)
+        split.keep = true
+        let command = try request.command(split, data: data)
+        XCTAssertEqual(command["amount"], -4500)
+        let linked = try apply(command, to: data)
+        XCTAssertThrowsError(try request.command(split, data: linked))
+        let before = try engine.call("calculateReport", [data, day, "month", [:]])
+        let after = try engine.call("calculateReport", [linked, day, "month", [:]])
+        XCTAssertEqual(before["balances"], after["balances"])
+        XCTAssertEqual(after["report"]["expenses"], 3000)
+        XCTAssertEqual(after["report"]["income"], 5500)
+        let group = try row("credit", in: linked)["transferId"]
+        let restored = try apply(["kind": "unlinkGroup", "transferId": group], to: linked)
+        XCTAssertEqual(try row("debit", in: restored)["categoryId"], "other")
+        XCTAssertTrue(restored["transactions"].array.allSatisfy { $0["transferId"].isNull })
+    }
+
+    func testSplitSelectionFindsTheSingleOppositePayment() throws {
+        var another = withdrawal
+        another["id"] = "another"
+        let request = try XCTUnwrap(SplitTransferRequest.fromSelection([withdrawal, deposit, another], revision: 1))
+        XCTAssertEqual(request.source, deposit)
+        XCTAssertEqual(request.selected, [withdrawal, another])
+        XCTAssertNil(SplitTransferRequest.fromSelection([withdrawal, another], revision: 1))
+        XCTAssertNil(SplitTransferRequest.fromSelection([withdrawal, deposit, another, deposit], revision: 1))
+    }
+
+    func testSplitNewDepositAndWithdrawalInOneBatch() throws {
+        let data = try household([withdrawal])
+        let request = SplitTransferRequest(revision: data["revision"], source: deposit,
+                                           added: [["kind": "transaction", "value": deposit]])
+        var split = TransferAllocation(total: 7500, currency: "USD")
+        split.toggle(withdrawal)
+        let command = try request.command(split, data: data)
+        XCTAssertEqual(command[1]["parts"][0]["amount"], -7500)
+        let linked = try apply(command, to: data)
+        XCTAssertEqual(try row("credit", in: linked)["transferOrigin"]["allocated"], 7500)
+    }
+
     func testLinkExistingEntriesAndRestoreOriginalDetails() throws {
         let data = try household([withdrawal, deposit])
         let request = TransferRequest(revision: data["revision"], source: withdrawal)

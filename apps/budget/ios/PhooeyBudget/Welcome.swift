@@ -238,7 +238,7 @@ struct Welcome: View {
                 if !keyOnly {
                     authPrimary(
                         submitLabel,
-                        id: "signInSubmit"
+                        id: "signInSubmit", disabled: stage.needsCode && !completeCode
                     ) { submit(stage) }
                 }
                 if stage == .authenticator, let auth, auth.allowsKey {
@@ -280,7 +280,14 @@ struct Welcome: View {
             if stage == .providerProfile {
                 if let address = auth?.providerEmail { Text(address) }
                 Text("This is the name your household will see.")
-            } else if stage != .authenticator && (stage.needsCode || stage == .create || stage == .reset) {
+            } else if stage.needsCode {
+                if stage == .authenticator {
+                    Text("Enter the 6-digit code from your authenticator app.")
+                } else {
+                    Text("Enter the 6-digit code sent to")
+                    Text(email).fontWeight(.semibold)
+                }
+            } else if stage == .create || stage == .reset {
                 Text(email)
             } else if restoring && stage == .signIn {
                 Text("Sign in with the Phooey account you used to subscribe.")
@@ -443,8 +450,12 @@ struct Welcome: View {
         }
     }
 
+    private var completeCode: Bool {
+        code.count == 6 && code.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
     private func submit(_ step: HostedSignIn.Step) {
-        guard !busy else { return }
+        guard !busy, !step.needsCode || completeCode else { return }
         let client = auth ?? HostedSignIn(http: store.http, accountOnly: confirmAccount != nil)
         auth = client
         run {
@@ -615,7 +626,7 @@ private struct ServerSignIn: View {
     }
 }
 
-private struct VerificationCodeField: View {
+struct VerificationCodeField: View {
     @Binding var code: String
     let focused: Bool
     let onComplete: () -> Void
@@ -663,7 +674,7 @@ private struct VerificationCodeField: View {
     }
 
     private func selectDigit(at x: CGFloat, width: CGFloat) {
-        guard width > 0 else { return }
+        guard width > 0, !code.isEmpty else { return }
         let index = Int(x / width * CGFloat(length))
         let start = code.index(code.startIndex, offsetBy: min(max(index, 0), code.count))
         selection = start == code.endIndex
@@ -699,7 +710,7 @@ private struct VerificationCodeField: View {
     }
 }
 
-private struct SecretInput: View {
+struct SecretInput: View {
     @Binding var value: String
     let title: String
     let id: String
@@ -738,12 +749,13 @@ private struct SecretInput: View {
     }
 }
 
-private func authPrimary(_ title: String, id: String, perform: @escaping () -> Void) -> some View {
+private func authPrimary(_ title: String, id: String, disabled: Bool = false, perform: @escaping () -> Void) -> some View {
     Button(action: perform) {
-        Text(title).font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
+        Text(title).font(.headline).foregroundStyle(disabled ? Color.budgetMuted : Color(uiColor: .systemBackground))
             .frame(maxWidth: .infinity, minHeight: 24)
     }
     .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+    .disabled(disabled)
     .accessibilityIdentifier(id)
 }
 

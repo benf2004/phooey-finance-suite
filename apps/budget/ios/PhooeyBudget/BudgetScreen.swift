@@ -13,6 +13,20 @@ struct BudgetScreen: View {
     @State private var configuring = false
     @State private var trashPeriod: String?
     @State private var sort = 0
+    @State private var collapsed = Set<String>()
+    @State private var analysis: PlanMetric?
+
+    private var progress: (day: Int, count: Int)? {
+        let period = store.result["period"]
+        let start = period["start"].string, end = period["end"].string
+        guard start <= store.today, store.today < end else { return nil }
+        let calendar = Calendar(identifier: .gregorian)
+        func days(to date: String) -> Int {
+            calendar.dateComponents([.day], from: dayDate(start), to: dayDate(date)).day ?? 0
+        }
+        return (days(to: store.today) + 1, max(days(to: end), 1))
+    }
+    private var groups: [PlanGroup] { PlanGroup.grouped(sorted, store: store) }
 
     private enum Editor: String, Identifiable {
         case account, create, move, order, assignments
@@ -37,19 +51,22 @@ struct BudgetScreen: View {
     var body: some View {
         HStack(spacing: 0) {
             List {
+                let summary = store.result["planned"].isNull ? store.result : store.result["planned"]
+                let hasPlan = trash == nil && !store.planRows.isEmpty
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        PeriodPicker().padding(.top, -6)
-                        if trash == nil && !store.planRows.isEmpty {
-                            // At accessibility sizes the summary can fill an entire screen.
-                            if typeSize.isAccessibilitySize && store.canEdit { newLimit }
-                            PlanOverview(totals: store.result["planned"].isNull ? store.result : store.result["planned"])
+                        PeriodPicker(monthOnly: HomeBalance.usesMonthGrid(store.data["settings"]),
+                                     progressLabel: progress.map { "Day \($0.day) of \($0.count)" })
+                        if hasPlan {
+                            BudgetTotals(totals: summary, analysis: $analysis).budgetSurface(padding: 16)
                         }
                     }
-                    .budgetSurface()
+                    .padding(.horizontal, 20).padding(.vertical, 6)
                     .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
+                .listSectionSeparator(.hidden)
                 if let trash {
                     Section {
                         Label("Budget in Trash", systemImage: "trash")
@@ -80,12 +97,13 @@ struct BudgetScreen: View {
                     if store.planRows.isEmpty { setup } else { limits }
                     outside
                 }
-                sections
             }
-            .listSectionSpacing(8)
+            .listStyle(.grouped)
+            .listSectionSpacing(12)
+            .contentMargins(.top, 6, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Color.budgetCanvas)
-            .contentMargins(.bottom, 24, for: .scrollContent)
+            .budgetScrollClearance(24)
             .refreshable { await store.refresh() }
 
             if wide, trash == nil, let active {
@@ -103,6 +121,17 @@ struct BudgetScreen: View {
         .onChange(of: wantsWide) { updateColumns() }
         .onChange(of: editingDetail) { updateColumns() }
         .navigationTitle("Budget")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            if trash == nil && !store.planRows.isEmpty {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Budget charts", systemImage: "chart.pie") { analysis = .spent }
+                        .accessibilityIdentifier("budget.charts")
+                    if store.canEdit { newLimit.labelStyle(.iconOnly) }
+                    options
+                }
+            }
+        }
         .confirmationDialog("Move budget to Trash?", isPresented: Binding(
             get: { trashPeriod != nil }, set: { if !$0 { trashPeriod = nil } }
         ), titleVisibility: .visible, presenting: trashPeriod) { period in
@@ -119,6 +148,7 @@ struct BudgetScreen: View {
         } message: { period in
             Text("Move the budget starting \(dayLabel(period)) to Trash. Restore it from Budget. Your accounts and transactions stay unchanged.")
         }
+        .navigationDestination(item: $analysis) { PlanChart(metric: $0) }
         .navigationDestination(isPresented: $configuring) { PlanConfiguration() }
         .navigationDestination(item: $pushed) { id in BudgetBreakdown(id: id, embedded: false, editing: $editingDetail)
         }
@@ -178,87 +208,102 @@ struct BudgetScreen: View {
         Button {
             sheet = .create
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "plus.circle.fill").accessibilityHidden(true)
-                Text("New Limit")
-            }
-            .font(.subheadline.weight(.medium))
-            .frame(minHeight: 44).contentShape(Rectangle())
+            Label("New Limit", systemImage: "plus")
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(Color.accentColor)
         .keyboardShortcut("l")
         .disabled(!store.planWritable)
         .accessibilityIdentifier("budget.newLimit")
     }
 
+    private func open(_ id: String) {
+        selection = id
+        if !wide { pushed = id }
+    }
+
     @ViewBuilder private var limits: some View {
-        let selectedID = wide ? active : nil
-        Section {
-            ForEach(sorted, id: \.planLimitID) { row in
-                let selected = selectedID == row.planLimitID
-                Button {
-                    selection = row.planLimitID
-                    if !wide { pushed = selection }
-                } label: {
-                    HStack(spacing: 8) {
-                        SpendingLimitRow(row: row)
-                        if wide {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(Color.accentColor)
-                                .opacity(selected ? 1 : 0)
-                                .accessibilityHidden(true)
+        let marker = progress.map { CGFloat($0.day - 1) / CGFloat($0.count) }
+        ForEach(groups) { group in
+            let closed = group.name != nil && collapsed.contains(group.id)
+            Section {
+                if let name = group.name {
+                    PlanHeading(group: group, name: name, collapsed: closed, selected: wide && active == group.owner) {
+                        withAnimation(.snappy) {
+                            if closed { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
+                        }
+                    } open: { open($0) }
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.budgetInk.opacity(0.045))
+                }
+                if !closed {
+                    ForEach(group.lines, id: \.self) { line in
+                        let selected = wide && active == line.planLimitID && group.owner == nil
+                        if let owner = group.owner {
+                            let category = line["categoryId"].string
+                            let parent = store.category(category).planParent(store.planStart)
+                            let nested = group.lines.contains { $0["categoryId"].string == parent }
+                            NavigationLink {
+                                SubcategoryDetail(ownerID: owner, categoryID: category)
+                            } label: {
+                                PlanLine(row: line, marker: marker, child: true, nested: nested)
+                            }
+                            .navigationLinkIndicatorVisibility(.hidden)
+                            .accessibilityIdentifier("budget.child." + category)
                         } else {
-                            Image(systemName: "chevron.forward")
-                                .font(.footnote.bold()).foregroundStyle(Color.budgetMuted)
-                                .accessibilityHidden(true)
+                            Button { open(line.planLimitID) } label: {
+                                PlanLine(row: line, marker: marker)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("budget.limit." + line.planLimitID)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .listRowBackground(Color.budgetCard.overlay(Color.accentColor.opacity(selected ? 0.08 : 0)))
                         }
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                .alignmentGuide(.listRowSeparatorLeading) { _ in typeSize.isAccessibilitySize ? 0 : 48 }
-                .accessibilityIdentifier("budget.limit." + row.planLimitID)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .listRowBackground(Color.budgetCard.overlay(Color.accentColor.opacity(selected ? 0.08 : 0)))
-            }
-        } header: {
-            let layout =
-                typeSize >= .xxLarge && !typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
-            layout {
-                Text("Limits").font(.title3.bold()).foregroundStyle(Color.budgetInk)
-                if typeSize < .xxLarge || typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                HStack(spacing: 8) {
-                    if store.canEdit && !typeSize.isAccessibilitySize { newLimit }
-                    Menu {
-                        Picker("Order", selection: $sort) {
-                            Text("Default").tag(0)
-                            Text("Least Remaining").tag(1)
-                            Text("Most Spent").tag(2)
-                        }
-                        if store.canEdit {
-                            Divider()
-                            Button("Move Limit", systemImage: "arrow.left.arrow.right") { sheet = .move }
-                            Button("Budget Settings", systemImage: "calendar") { configuring = true }
-                            Button("Category Order", systemImage: "arrow.up.arrow.down") { sheet = .order }
-                            Divider()
-                            Button("Move Budget to Trash", systemImage: "trash", role: .destructive) {
-                                trashPeriod = store.planStart
-                            }.disabled(!store.planWritable)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
-                    }
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityLabel("Budget options")
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 }
             }
-            .textCase(nil).buttonStyle(.borderless)
-            .listRowInsets(EdgeInsets())
+            .listSectionSeparator(.hidden)
+            .listRowBackground(Color.budgetCard)
         }
+        Section {
+            let totals = store.result["planned"]
+            VStack(alignment: .leading, spacing: 3) {
+                PlanColumns(name: "Total · \(store.planRows.count) \(store.planRows.count == 1 ? "line" : "lines")",
+                            assigned: totals["target"].int, available: totals["remaining"].int, style: .total)
+                Text("Spent \(store.money(totals["spent"].int))").font(.footnote).foregroundStyle(Color.budgetMuted)
+            }.padding(.vertical, 5)
+        }.listRowBackground(Color.budgetCard)
+    }
+
+    private var options: some View {
+        Menu {
+            let all = Set(groups.filter { $0.name != nil }.map(\.id))
+            if all.count > 1 {
+                let folded = all.isSubset(of: collapsed)
+                Button(folded ? "Expand all" : "Collapse all", systemImage: folded ? "arrow.up.and.down" : "arrow.down.and.up") {
+                    withAnimation(.snappy) { collapsed = folded ? [] : all }
+                }
+            }
+            Picker("Order", selection: $sort) {
+                Text("Default").tag(0)
+                Text("Least Remaining").tag(1)
+                Text("Most Spent").tag(2)
+            }
+            if store.canEdit {
+                Divider()
+                Button("Move Limit", systemImage: "arrow.left.arrow.right") { sheet = .move }
+                Button("Budget Settings", systemImage: "calendar") { configuring = true }
+                Button("Category Order", systemImage: "arrow.up.arrow.down") { sheet = .order }
+                Divider()
+                Button("Move Budget to Trash", systemImage: "trash", role: .destructive) {
+                    trashPeriod = store.planStart
+                }.disabled(!store.planWritable)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("Budget options")
     }
 
     @ViewBuilder private var outside: some View {
@@ -282,28 +327,6 @@ struct BudgetScreen: View {
         }
     }
 
-    @ViewBuilder private var sections: some View {
-        Section {
-            NavigationLink {
-                PlanEnvelopes()
-            } label: {
-                Label("Savings & Envelopes", systemImage: "envelope.fill")
-            }.badge(store.result["envelope"]["reviews"].array.count)
-            NavigationLink {
-                PlannedBills()
-            } label: {
-                Label("Scheduled", systemImage: "calendar.badge.clock")
-            }
-            NavigationLink {
-                PlanProjects()
-            } label: {
-                Label("Projects", systemImage: "folder.fill")
-            }
-        } header: {
-            Text("Planning").font(.title3.bold()).foregroundStyle(Color.budgetInk).textCase(nil)
-        }
-        .listRowBackground(Color.budgetCard)
-    }
 }
 
 private struct StartCategories: View {
@@ -325,27 +348,6 @@ private struct StartCategories: View {
     }
 }
 
-private struct SpendingLimitRow: View {
-    @Environment(BudgetStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var size
-    @Environment(\.budgetPreferenceRevision) private var preferences
-    let row: JSON
-
-    var body: some View {
-        let _ = preferences
-        let count = row["limits"].array.count
-        HStack(spacing: 12) {
-            if !size.isAccessibilitySize { CategoryIcon(category: store.category(row["categories"][0].string)) }
-            LimitUsage(
-                name: row.planName, spent: row["spent"].int, capacity: row["available"].int,
-                remaining: row["remaining"].int, children: count)
-        }
-        .padding(.vertical, preferenceValue(store, "density") == "compact" ? 0 : 3)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Open purchases and limit details")
-    }
-}
-
 // The engine can constrain a child to the room left in its parent. Its remaining
 // amount must come from the engine even when the meter reflects its own spending.
 struct LimitUsage: View {
@@ -356,34 +358,47 @@ struct LimitUsage: View {
     let capacity: Int
     let remaining: Int
     var children = 0
+    var compact = false
+    var showProgress = true
+    var assigned: Int? = nil
 
     private var status: some View {
-        Text(remaining < 0 ? "\(store.money(abs(remaining))) over" : "\(store.money(remaining)) left")
-            .font(name == nil ? .title.bold() : .subheadline.weight(.semibold))
+        let tint: Color = remaining < 0 ? .budgetNegative : remaining == 0 ? .budgetInk : .budgetPositive
+        return Text(remaining < 0 ? "\(store.money(abs(remaining))) over" : "\(store.money(remaining)) left")
+            .font(name == nil ? .title.bold() : (compact ? Font.footnote : .subheadline).weight(.semibold))
             .monospacedDigit()
-            .foregroundStyle(remaining < 0 ? Color.budgetNegative : remaining == 0 ? Color.budgetInk : Color.budgetPositive)
+            .foregroundStyle(tint)
+            .padding(.horizontal, assigned == nil ? 0 : 9).padding(.vertical, assigned == nil ? 0 : 2)
+            .background(tint.opacity(assigned == nil ? 0 : 0.12), in: Capsule())
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: compact ? 3 : 7) {
             if let name {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Text(name).fixedSize()
                         Spacer(minLength: 8)
+                        if let assigned {
+                            Text(store.money(assigned)).font(.subheadline).foregroundStyle(Color.budgetMuted)
+                            Spacer(minLength: 12)
+                        }
                         status.fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name)
+                        if let assigned {
+                            Text("Assigned \(store.money(assigned))").font(.subheadline).foregroundStyle(Color.budgetMuted)
+                        }
                         status
                     }
                 }
-                .font(.headline)
+                .font(compact ? .subheadline.weight(.semibold) : .headline)
                 .foregroundStyle(Color.budgetInk)
             } else {
                 status
             }
-            if capacity > 0 {
+            if showProgress && capacity > 0 {
                 let ratio = max(0, min(1, CGFloat(spent) / CGFloat(capacity)))
                 GeometryReader { geometry in
                     Capsule()
@@ -394,10 +409,14 @@ struct LimitUsage: View {
                                 .frame(width: geometry.size.width * ratio)
                         }
                 }
-                .frame(height: name == nil ? 9 : 6)
+                .frame(height: name == nil ? 9 : (compact ? 3 : 6))
                 .accessibilityHidden(true)
             }
             HStack(spacing: 4) {
+                if assigned != nil && capacity > 0 {
+                    Text("\((Double(spent) / Double(capacity)).formatted(.percent.precision(.fractionLength(0)))) used")
+                        .fontWeight(.semibold).foregroundStyle(.primary)
+                }
                 Text("\(store.money(spent)) of \(store.money(capacity))")
                     .accessibilityLabel("\(store.money(spent)) spent of \(store.money(capacity))")
                     .monospacedDigit()
@@ -411,11 +430,27 @@ struct LimitUsage: View {
                     .accessibilityLabel(children == 1 ? "1 sublimit" : "\(children) sublimits")
                 }
             }
-            .font(name == nil ? .subheadline : .footnote)
+            .font(name == nil ? .subheadline : (compact ? .caption : .footnote))
             .foregroundStyle(Color.budgetMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct PlanRemaining: View {
+    @Environment(BudgetStore.self) private var store
+    let left: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(left < 0 ? "Over budget" : "Available")
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetMuted)
+            Text(store.money(abs(left)))
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .foregroundStyle(left < 0 ? Color.budgetNegative : left == 0 ? Color.budgetInk : Color.budgetPositive)
+                .monospacedDigit().minimumScaleFactor(0.7).allowsTightening(true).lineLimit(2)
+        }
     }
 }
 
@@ -426,6 +461,7 @@ private struct PlanOverview: View {
     @ScaledMetric(relativeTo: .subheadline) private var ringDiameter: CGFloat = 72
     let totals: JSON
     var oneTime = false
+    var metricsOnly = false
 
     private var spent: Int { totals["spent"].int }
     private var available: Int { totals["available"].int }
@@ -433,19 +469,21 @@ private struct PlanOverview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if available > 0, spent >= 0, !size.isAccessibilitySize, Double(spent) / Double(available) < 10 {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        remaining.fixedSize()
-                        Spacer(minLength: 8)
-                        spendingRing
+            if !metricsOnly {
+                if available > 0, spent >= 0, !size.isAccessibilitySize, Double(spent) / Double(available) < 10 {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            remaining.fixedSize()
+                            Spacer(minLength: 8)
+                            spendingRing
+                        }
+                        remaining
                     }
+                } else {
                     remaining
                 }
-            } else {
-                remaining
+                Divider()
             }
-            Divider()
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) {
                     metrics(horizontal: true)
@@ -461,16 +499,7 @@ private struct PlanOverview: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var remaining: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(left < 0 ? "Over budget" : "Available")
-                .font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetMuted)
-            Text(store.money(abs(left)))
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                .foregroundStyle(left < 0 ? Color.budgetNegative : left == 0 ? Color.budgetInk : Color.budgetPositive)
-                .monospacedDigit().minimumScaleFactor(0.7).allowsTightening(true).lineLimit(2)
-        }
-    }
+    private var remaining: some View { PlanRemaining(left: left) }
 
     @ViewBuilder private func metrics(horizontal: Bool) -> some View {
         metric(oneTime ? "One-time limit" : "Assigned", totals["target"].int, .leading, horizontal)
@@ -546,9 +575,7 @@ struct PlanPurchases: View {
         Section {
             if matches.isEmpty { Text("No purchases this period.").foregroundStyle(Color.budgetMuted) }
             ForEach(matches) { tx in
-                NavigationLink {
-                    TransactionDetail(entry: tx)
-                } label: {
+                TransactionLink(entry: tx) {
                     let amount = portion(tx)
                     VStack(alignment: .leading, spacing: 2) {
                         TransactionRow(entry: tx, visibleAmount: amount)
@@ -582,10 +609,7 @@ private struct OutsidePurchases: View {
                 Text("No purchases outside the budget.")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.budgetCanvas)
-        .navigationTitle(store.planCategoryLabel(category))
-        .navigationBarTitleDisplayMode(.inline)
+        .budgetPanel().navigationTitle(store.planCategoryLabel(category))
         .sheet(isPresented: $add) { LimitEditor(store: store, category: category) }
     }
 }
@@ -652,7 +676,7 @@ struct BudgetBreakdown: View {
         .listSectionSpacing(16)
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        .budgetScrollClearance(24)
         .modifier(PlanTitle(name: embedded ? nil : selected?.planName ?? "Details"))
         .toolbar {
             if !embedded && store.canEdit && selected != nil {
@@ -664,7 +688,7 @@ struct BudgetBreakdown: View {
             if let row = selected {
                 switch item {
                 case .budget: LimitEditor(store: store, row: row)
-                case .amount: AmountException(store: store, row: row)
+                case .amount: AmountException(row: row)
                 case .move: MoveLimit(store: store, row: row)
                 case .split: BranchLimits(store: store, category: row["categories"][0].string, merge: false)
                 case .merge:
@@ -757,5 +781,38 @@ private struct PlanTitle: ViewModifier {
     let name: String?
     @ViewBuilder func body(content: Content) -> some View {
         if let name { content.navigationTitle(name).navigationBarTitleDisplayMode(.inline) } else { content }
+    }
+}
+
+struct PlanningScreen: View {
+    @Environment(BudgetStore.self) private var store
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                NavigationLink(value: BudgetDestination.budget) {
+                    DestinationRow(title: "Budget", detail: "Set spending limits by period", icon: "chart.pie.fill")
+                }.buttonStyle(.plain)
+                MenuDestination(title: "Savings & Envelopes", detail: "Set money aside for goals", icon: "flag.fill") {
+                    PlanEnvelopes()
+                }
+                MenuDestination(title: "Projects", detail: "Track spending across categories", icon: "scope") {
+                    PlanProjects()
+                }
+                MenuDestination(title: "Recurring payments", detail: "Schedule bills, transfers and income", icon: "repeat.circle.fill") {
+                    PlannedBills()
+                }
+                if store.canEdit {
+                    MenuDestination(title: "Budget settings", detail: "Choose your calendar and accounts", icon: "calendar") {
+                        PlanConfiguration()
+                    }
+                }
+            }
+            .padding(.vertical, 8).budgetSurface(padding: 0)
+            .frame(maxWidth: 680).padding(.horizontal, 20).padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color.budgetCanvas)
+        .budgetScrollClearance()
+        .navigationTitle("Plan").toolbarTitleDisplayMode(.inlineLarge)
     }
 }

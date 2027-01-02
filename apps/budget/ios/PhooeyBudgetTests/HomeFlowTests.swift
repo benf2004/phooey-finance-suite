@@ -2,19 +2,10 @@ import XCTest
 @testable import PhooeyBudget
 
 final class HomeFlowTests: XCTestCase {
-    func testInsightsFollowsWindowSizeWithoutLeavingHomeCovered() {
-        let narrow = SectionTab.insights.adaptingInsights(hasTab: false, pushed: false)
-        XCTAssertEqual(narrow.tab, .home)
-        XCTAssertTrue(narrow.pushed)
-        let wide = narrow.tab.adaptingInsights(hasTab: true, pushed: narrow.pushed)
-        XCTAssertEqual(wide.tab, .insights)
-        XCTAssertFalse(wide.pushed)
-        for tab in [SectionTab.transactions, .accounts, .budget] {
-            let background = tab.adaptingInsights(hasTab: true, pushed: true)
-            XCTAssertEqual(background.tab, tab)
-            XCTAssertFalse(background.pushed)
-        }
-        XCTAssertEqual(SectionTab.home.adaptingInsights(hasTab: true, pushed: false).tab, .home)
+    func testHomeAndExternalRoutesOpenTheMatchingTab() {
+        XCTAssertEqual(BudgetDestination.budget.tab, .plan)
+        XCTAssertEqual(BudgetDestination.accounts.tab, .wallet)
+        XCTAssertEqual(BudgetDestination.transactions.tab, .wallet)
     }
 
     @MainActor func testHomeMonthGridRequiresCalendarMonthsThroughout() {
@@ -42,6 +33,9 @@ final class HomeFlowTests: XCTestCase {
         }
         XCTAssertTrue(try legacy([]).includes("a"))
         var layout = try legacy(["a"])
+        XCTAssertEqual(layout.widgets.filter(\.visible).map(\.id), ["trend", "watch"])
+        XCTAssertTrue(Set(HomeLayout.metrics).isSubset(of: Set(layout.widgets.map(\.id))))
+        layout.widgets[0].visible = false
         XCTAssertTrue(layout.includes("a"))
         XCTAssertFalse(layout.includes("b"))
         XCTAssertTrue(layout.usesSelection)
@@ -52,6 +46,7 @@ final class HomeFlowTests: XCTestCase {
         XCTAssertTrue(layout.needsSelection([["budgetId": "a"]]))
         layout.usesSelection = false
         let restored = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout))
+        XCTAssertEqual(restored.widgets, layout.widgets)
         XCTAssertTrue(restored.includes("a"))
         XCTAssertTrue(restored.watch.contains("removed"))
     }

@@ -1,128 +1,188 @@
 import SwiftUI
 import PhotosUI
 
-struct OrganizeScreen: View {
-    @Environment(BudgetStore.self) private var store
+struct MoneySetupLinks: View {
     var body: some View {
-        List {
-            Section {
-                NavigationLink {
-                    CategoryLibrary()
-                } label: {
-                    Label("Categories", systemImage: "square.grid.2x2.fill")
-                }
-                .badge(store.data["categories"].array.filter { !$0["archived"].bool }.count)
-                NavigationLink {
-                    PayeeLibrary()
-                } label: {
-                    Label("Payees", systemImage: "storefront.fill")
-                }
-                NavigationLink {
-                    RuleLibrary()
-                } label: {
-                    Label("Rules", systemImage: "wand.and.stars")
-                }
-                .badge(store.data["rules"].array.count)
-                NavigationLink {
-                    TagLibrary()
-                } label: {
-                    Label("Tags", systemImage: "tag.fill")
-                }
-            }
-            Section("Transactions") {
-                NavigationLink {
-                    TransactionTemplates()
-                } label: {
-                    Label("Transaction Templates", systemImage: "doc.on.doc")
-                }
-                NavigationLink {
-                    TransactionTrash()
-                } label: {
-                    Label("Trash", systemImage: "trash")
-                }
-            }
-        }.navigationTitle("Organize")
+        NavigationLink { CategoryLibrary() } label: { Label("Categories", systemImage: "square.grid.2x2.fill") }
+        NavigationLink { TagLibrary() } label: { Label("Tags", systemImage: "tag.fill") }
+        NavigationLink { PayeeLibrary() } label: { Label("Payees", systemImage: "storefront.fill") }
     }
 }
 
-private struct CategoryLibrary: View {
+struct OrganizeScreen: View {
     @Environment(BudgetStore.self) private var store
-    @State private var selected: JSON?
-    @State private var search = ""
-    @State private var error: String?
-    private var date: String { store.result["currentPeriod"]["start"].string }
-    private var ordered: [JSON] {
-        let list = store.data["categories"].array.sorted {
+
+    var body: some View {
+        List {
+            Section("Money setup") { MoneySetupLinks() }
+            Section("Transactions") {
+                NavigationLink { RuleLibrary() } label: { Label("Rules", systemImage: "wand.and.stars") }
+                    .badge(store.data["rules"].array.count)
+                NavigationLink { TransactionTemplates() } label: {
+                    Label("Transaction Templates", systemImage: "doc.on.doc.fill")
+                }
+            }
+        }.budgetPanel().navigationTitle("Organize")
+    }
+}
+
+struct CategoryTree {
+    struct Row: Identifiable {
+        let item: JSON
+        let depth: Int
+        let hasChildren: Bool
+        var id: String { item.id }
+    }
+
+    let rows: [Row]
+    let matches: Int
+
+    static func ordered(_ categories: [JSON]) -> [JSON] {
+        categories.sorted {
             ($0["position"].isNull ? Int.max : $0["position"].int)
                 < ($1["position"].isNull ? Int.max : $1["position"].int)
         }
-        let lookup = Dictionary(grouping: list) { $0.parent(on: date) }
-        var result = [JSON]()
-        for parent in lookup[""] ?? [] {
-            result.append(parent)
-            for child in lookup[parent.id] ?? [] {
-                result.append(child)
-                result.append(contentsOf: lookup[child.id] ?? [])
-            }
-        }
-        return result.count == list.count ? result : list
     }
-    var body: some View {
-        let list = ordered
-        let visible = list.filter { search.isEmpty || $0["name"].string.localizedCaseInsensitiveContains(search) }
-        List {
-            Section {
-                ForEach(visible) { category in
-                    let parent = store.category(category.parent(on: date))
-                    let indent = parent.id.isEmpty ? 0 : parent.parent(on: date).isEmpty ? 1 : 2
-                    Button {
-                        selected = category
-                    } label: {
-                        HStack(spacing: 12) {
-                            CategoryIcon(category: category, size: 32, date: date)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(category["name"].string)
-                                if category["archived"].bool {
-                                    Text("Archived").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.weight(.medium)).foregroundStyle(.tertiary)
-                        }
-                        .padding(.leading, CGFloat(indent * 18))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-                .onMove(
-                    perform: canReorder
-                        ? { from, to in
-                            var order = list.map { $0["id"] }
-                            order.move(fromOffsets: from, toOffset: to)
-                            Task {
-                                do { try await store.save(["kind": "orderCategories", "ids": .array(order)]) } catch {
-                                    self.error = error.localizedDescription
-                                }
-                            }
-                        } : nil)
-            } footer: {
-                Text(
-                    "Hierarchy as of \(dayLabel(date)). Reorder categories within a group or open one to change its parent."
-                )
+
+    init(categories: [JSON], date: String, expanded: Set<String>, search: String) {
+        let ordered = Self.ordered(categories)
+        let byParent = Dictionary(grouping: ordered) { $0.parent(on: date) }
+        let query = search.ledgerTrim
+        let found = ordered.filter { query.isEmpty || $0.planName.localizedStandardContains(query) }
+        matches = found.count
+        // Include ancestors in search results without changing the user's disclosure state.
+        var included = Set(found.map(\.id))
+        if !query.isEmpty {
+            let parent = Dictionary(uniqueKeysWithValues: ordered.map { ($0.id, $0.parent(on: date)) })
+            for item in found {
+                var id = item.id
+                while let next = parent[id], !next.isEmpty, included.insert(next).inserted { id = next }
             }
         }
+        var visible: [Row] = []
+        let ids = Set(ordered.map(\.id))
+        func append(_ item: JSON, depth: Int) {
+            guard included.contains(item.id) else { return }
+            let children = byParent[item.id] ?? []
+            visible.append(Row(item: item, depth: depth, hasChildren: !children.isEmpty))
+            if expanded.contains(item.id) || !query.isEmpty {
+                for child in children { append(child, depth: depth + 1) }
+            }
+        }
+        for root in ordered where !ids.contains(root.parent(on: date)) { append(root, depth: 0) }
+        rows = visible
+    }
+}
+
+struct CategoryLibrary: View {
+    @Environment(BudgetStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selected: JSON?
+    @State private var search = ""
+    @State private var expanded = Set<String>()
+    @State private var ordering = false
+    private var date: String { store.result["currentPeriod"]["start"].string }
+    private var editable: Bool { store.canEdit && store.online }
+    private var searching: Bool { !search.ledgerTrim.isEmpty }
+
+    var body: some View {
+        let categories = store.data["categories"].array
+        let tree = CategoryTree(categories: categories, date: date, expanded: expanded, search: search)
+        List {
+            HStack {
+                Text(tree.matches == 1 ? "1 category" : "\(tree.matches) categories")
+                    .font(.footnote).foregroundStyle(Color.budgetMuted)
+                Spacer()
+                if editable && categories.count > 1 && !searching {
+                    Button { ordering = true } label: {
+                        Label("Reorder", systemImage: "arrow.up.arrow.down")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.budgetInk)
+                            .padding(.horizontal, 13).padding(.vertical, 7).budgetGlass(Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(store.busy)
+                }
+            }
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            if tree.rows.isEmpty {
+                if searching {
+                    ContentUnavailableView.search(text: search).listRowBackground(Color.clear)
+                } else {
+                    ContentUnavailableView("No categories", systemImage: "square.grid.2x2")
+                        .listRowBackground(Color.clear)
+                }
+            } else {
+                Section {
+                    ForEach(tree.rows) { row in
+                        categoryRow(row)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 4))
+                            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                    }
+                }.listRowBackground(Color.budgetCard)
+            }
+        }
+        .budgetPanel().listSectionSpacing(4)
+        .environment(\.defaultMinListRowHeight, 44)
         .navigationTitle("Categories")
-        .searchable(text: $search)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search categories")
         .toolbar {
-            if canReorder { EditButton() }
-            if store.canEdit && store.online {
+            if editable {
                 Button("Add Category", systemImage: "plus") { selected = ["id": .string(newID())] }
             }
         }
         .sheet(item: $selected) { CategoryEditor(initial: $0, start: date) }
-        .ledgerError($error)
+        .sheet(isPresented: $ordering) { PlanOrder(store: store, date: date) }
     }
-    private var canReorder: Bool { search.isEmpty && store.online && store.canEdit && !store.busy }
+
+    private func categoryRow(_ row: CategoryTree.Row) -> some View {
+        let item = row.item
+        let disclose = row.hasChildren && !searching
+        let open = expanded.contains(row.id)
+        return HStack(spacing: 0) {
+            Button {
+                if disclose {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        if open { expanded.remove(row.id) } else { expanded.insert(row.id) }
+                    }
+                } else { selected = item }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: open ? "chevron.down" : "chevron.forward")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Color.budgetMuted)
+                        .frame(width: 14).opacity(disclose ? 1 : 0).accessibilityHidden(true)
+                    CategoryIcon(category: item, size: 28, date: date)
+                    Text(item.planName).font(.body.weight(row.depth == 0 ? .semibold : .regular))
+                        .multilineTextAlignment(.leading).foregroundStyle(Color.budgetInk)
+                    if item["archived"].bool {
+                        Text("Archived").font(.caption2.weight(.medium)).foregroundStyle(Color.budgetMuted)
+                            .padding(.vertical, 3).padding(.horizontal, 6)
+                            .background(Color.budgetMuted.opacity(0.11), in: Capsule())
+                    }
+                }
+                .padding(.leading, 14 + CGFloat(row.depth * 18))
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(disclose ? (open ? "Expanded" : "Collapsed") : "")
+            .accessibilityIdentifier("categories.row." + item.id)
+            Menu {
+                Button(editable ? "Edit category" : "View category", systemImage: editable ? "pencil" : "info.circle") {
+                    selected = item
+                }
+                if editable && !item["archived"].bool && row.depth < 2 {
+                    Button("Add subcategory", systemImage: "plus") {
+                        expanded.insert(item.id)
+                        selected = ["id": .string(newID()), "parentId": item["id"]]
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.budgetMuted)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Options for " + item.planName)
+            .accessibilityIdentifier("categories.options." + item.id)
+        }
+    }
 }
 
 private struct CategoryEditor: View {
@@ -159,9 +219,9 @@ private struct CategoryEditor: View {
         ) {
             Section {
                 HStack {
-                    CategoryBadge(appearance: appearance, size: 36)
-                    TextField("Name", text: $item.ledgerString("name"))
-                }
+                    CategoryBadge(appearance: appearance, size: 40)
+                    TextField("Name", text: $item.ledgerString("name")).font(.headline)
+                }.padding(.vertical, 5)
                 LedgerChooser(
                     title: "Parent", selection: $item.ledgerString("parentId"), choices: choices, empty: "Top level")
                 TagField(title: "Default tags", selection: $item.ledgerTags("defaultTags"), source: store.tagSource)
@@ -222,7 +282,7 @@ private struct PayeeSelection: Identifiable {
     var historyIDs: Set<String> { Set(rows.flatMap(\.transactionIDs)) }
 }
 
-private struct PayeeLibrary: View {
+struct PayeeLibrary: View {
     @Environment(BudgetStore.self) private var store
     @State private var selected: PayeeSelection?
     @State private var toMerge = [JSON]()
@@ -231,7 +291,7 @@ private struct PayeeLibrary: View {
 
     var body: some View {
         PayeeDirectory(records: records, editable: store.online && store.canEdit, showsTransactions: true) {
-            NavigationLink("Edit History", destination: EditHistory())
+            EmptyView()
         } icon: { row in
             if row.transferOnly && !row.saved {
                 LedgerSymbol(icon: "arrow.left.arrow.right", color: .budgetInk)
@@ -259,7 +319,7 @@ private struct PayeeLibrary: View {
                 } catch { self.error = error.localizedDescription }
             }
         }
-        .navigationTitle("Payees")
+        .budgetPanel().navigationTitle("Payees")
         .sheet(item: $selected) { selection in
             if let row = selection.rows.first, row.ignored || (!row.saved && !(store.online && store.canEdit)) {
                 NavigationStack {
@@ -325,9 +385,7 @@ private struct PayeeActivity: View {
                 || entry["rawPayee"].string.localizedStandardContains(query))
         }.sorted { $0["date"].string > $1["date"].string }
         List(entries) { entry in
-            NavigationLink {
-                TransactionDetail(entry: entry)
-            } label: {
+            TransactionLink(entry: entry) {
                 TransactionRow(entry: entry, showOriginal: true)
             }.accessibilityIdentifier("payee.transaction." + entry.id)
         }
@@ -338,8 +396,7 @@ private struct PayeeActivity: View {
             }
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Payee or bank name")
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .budgetPanel().navigationTitle(title)
     }
 }
 
@@ -571,25 +628,38 @@ struct TagLibrary: View {
             .sorted { $0["name"].string.localizedStandardCompare($1["name"].string) == .orderedAscending }
     }
     var body: some View {
-        List(list) { row in
+        let visible = list
+        let editable = store.online && store.canEdit
+        List(visible) { row in
             Button {
                 selected = row["observed"].bool ? ["id": .string(newID()), "name": row["name"]] : row
             } label: {
-                Label {
-                    VStack(alignment: .leading) {
-                        Text(row["name"].string)
+                HStack(spacing: 12) {
+                    Image(systemName: "tag.fill").font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                        .frame(width: 30, height: 30).background(row.planName.budgetTagColor, in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(row.planName).fontWeight(.medium).foregroundStyle(Color.budgetInk)
                         if !row["reminder"].isNull {
                             Label(dayLabel(row["reminder"].string), systemImage: "bell")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.footnote).foregroundStyle(Color.budgetMuted)
                         }
                     }
-                } icon: {
-                    Image(systemName: "tag.fill").foregroundStyle(Color.accentColor)
-                }
-            }.buttonStyle(.plain).disabled(!store.online || !store.canEdit)
+                    Spacer()
+                    if editable {
+                        Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(Color.budgetMuted)
+                    }
+                }.frame(minHeight: 36).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!editable)
         }
-        .navigationTitle("Tags")
-        .searchable(text: $search)
+        .budgetPanel().navigationTitle("Tags")
+        .overlay {
+            if visible.isEmpty {
+                if !search.isEmpty { ContentUnavailableView.search(text: search) }
+                else { ContentUnavailableView("No tags", systemImage: "tag") }
+            }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic))
         .toolbar {
             if store.canEdit && store.online {
                 Button("Add Tag", systemImage: "plus") { selected = ["id": .string(newID())] }
@@ -610,7 +680,10 @@ private struct TagEditor: View {
                 try await store.save(["kind": "tag", "value": item])
             }
         ) {
-            TextField("Name", text: $item.ledgerString("name"))
+            HStack(spacing: 12) {
+                LedgerSymbol(icon: "tag.fill", color: item.planName.isEmpty ? .accentColor : item.planName.budgetTagColor)
+                TextField("Name", text: $item.ledgerString("name")).font(.headline)
+            }.padding(.vertical, 4)
             Section {
                 Toggle(
                     "Remind Household",
@@ -624,7 +697,7 @@ private struct TagEditor: View {
                         "Date", selection: $item.ledgerDate("reminder", fallback: store.today), displayedComponents: .date)
                 }
             } footer: {
-                Text("Set a date to review this tag, for example to follow up on reimbursements. Turn it off here to clear the reminder for everyone.")
+                Text("Everyone in this household shares the reminder. Turn it off to clear it for everyone.")
             }
         }
         .presentationDetents([.medium, .large])
@@ -672,15 +745,19 @@ private struct RuleLibrary: View {
                         Button {
                             selected = rule
                         } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                if rule["paused"].bool { Label("Paused", systemImage: "pause.circle").font(.caption) }
-                                Text(summary(rule)).fontWeight(.medium)
-                                let effect = effects(rule)
-                                if !effect.isEmpty {
-                                    Label(effect, systemImage: "arrow.turn.down.right").font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                LedgerSymbol(icon: rule["paused"].bool ? "pause.fill" : "wand.and.stars",
+                                             color: rule["paused"].bool ? .budgetMuted : .accentColor)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    if rule["paused"].bool { Label("Paused", systemImage: "pause.circle").font(.caption) }
+                                    Text(summary(rule)).fontWeight(.medium)
+                                    let effect = effects(rule)
+                                    if !effect.isEmpty {
+                                        Label(effect, systemImage: "arrow.turn.down.right").font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    TagChips(names: rule["tags"].array.map(\.string))
                                 }
-                                TagChips(names: rule["tags"].array.map(\.string))
                             }
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -705,24 +782,27 @@ private struct RuleLibrary: View {
                                 .disabled(rule.id == rules.last?.id)
                             }
                         } label: {
-                            Label("Rule Options", systemImage: "ellipsis.circle").labelStyle(.iconOnly).frame(
+                            Label("Rule Options", systemImage: "ellipsis").labelStyle(.iconOnly).frame(
                                 width: 44, height: 44)
                         }
                     }
                 }
             } footer: {
-                Text(
-                    "Aliases identify the payee first. Transfers use only rules that rename the payee without other changes. Preview a rule to update past transactions."
-                )
-            }
-            NavigationLink {
-                EditHistory()
-            } label: {
-                Label("Edit History", systemImage: "clock.arrow.circlepath")
+                if !visible.isEmpty {
+                    Text("Aliases apply first. Only payee renames apply to transfers. Preview a rule to update past transactions.")
+                }
             }
         }
-        .navigationTitle("Rules")
-        .searchable(text: $search)
+        .budgetPanel().navigationTitle("Rules")
+        .overlay {
+            if visible.isEmpty {
+                if search.isEmpty {
+                    ContentUnavailableView("No rules", systemImage: "wand.and.stars",
+                        description: Text("Rules can rename payees, assign categories and tag matching transactions."))
+                } else { ContentUnavailableView.search(text: search) }
+            }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic))
         .toolbar {
             if editable { Button("Add Rule", systemImage: "plus") { selected = ["id": .string(newID())] } }
         }
@@ -832,7 +912,7 @@ private struct RuleEditor: View {
                         choosingPayee = false
                     }
                 }
-                .navigationTitle("Saved Payees")
+                .budgetPanel().navigationTitle("Saved Payees")
                 .searchable(text: $payeeSearch)
                 .toolbar { Button("Cancel") { choosingPayee = false } }
             }

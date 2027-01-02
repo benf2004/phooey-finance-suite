@@ -1,5 +1,6 @@
+import { baseValue } from "../../src/client/ledger-amount";
 import { isCash } from "../../../../packages/shared/account-kinds";
-import { reportDates, reportDay } from "../../src/client/report-range";
+import { reportDates, reportDay, previousReportDates } from "../../src/client/report-range";
 import {
   reportCSV,
   breakdown,
@@ -12,6 +13,7 @@ import {
 } from "../../src/client/limit-draft";
 import { collisions, compareAssignments } from "../../src/client/limit-review";
 import {
+  allocationCandidates,
   transferMatches,
   transferCandidates,
   canLinkTransfer,
@@ -19,7 +21,7 @@ import {
 } from "../../src/transfers";
 import { moneyFlow } from "../../src/client/flow";
 import { pathAt } from "../../src/planning";
-import { allocations, balancesAt, historicalOpenings } from "../../src/engine-reports";
+import { allocations, balancesAt, historicalOpenings, totals } from "../../src/engine-reports";
 // The same pure ledger calculations and validation used by Budget on the web.
 // No network, DOM, or user-provided scripts enter this context.
 import { applyActions } from "../../src/actions";
@@ -27,6 +29,7 @@ import { initial, starterCategories } from "../../src/initial";
 import { calculate } from "../../src/engine";
 import {
   addDays,
+  occurrenceDate,
   periodAt,
   dateInZone,
   daysBetween,
@@ -65,11 +68,11 @@ import {
   repayment,
   valueChange,
   paymentSchedule,
+  portfolio,
 } from "../../src/wealth";
 import {
   datedWealth,
   wealthHistory,
-  projectionSeries,
   previewPrices,
 } from "../../src/client/wealth-view";
 import { reminders } from "../../src/reminders";
@@ -187,9 +190,81 @@ function homeBalances(data, report, today, history) {
     day,
     cash: history.at(-1)?.balance ?? null,
     netWorth: snapshot.rows.length ? snapshot.total : null,
+    assets: snapshot.assets,
+    debts: snapshot.debts,
     estimated: snapshot.estimated,
     omitted: snapshot.omitted.map((a) => a.name),
     missingPrices: snapshot.rows.filter((r) => r.value === null).map((r) => r.name),
+  };
+}
+
+// Within one budget period, plot daily amounts from the same filtered transactions.
+function dailyFlow({ report, trend }) {
+  if (trend.length !== 1) return [];
+  const count = daysBetween(report.start, report.end) + 1;
+  if (count < 2 || count > 62) return [];
+  const days = Array.from({ length: count }, () => []);
+  for (const row of report.transactions) {
+    days[daysBetween(report.start, row.date)]?.push(row);
+  }
+  return days.map((rows, offset) => ({
+    start: addDays(report.start, offset),
+    ...totals(rows),
+  }));
+}
+
+// Report trends have only one closing value for a monthly report. Sample
+// the same scoped balances as the report, including the opening day.
+function worthHistory(data, result, accountId, start, day) {
+  const ids = new Set(result.balances.map((b) => b.accountId));
+  const accounts = data.accounts.filter((a) => ids.has(a.id));
+  const posted = data.transactions.filter((t) => !t.pending && ids.has(t.accountId));
+  const openings = historicalOpenings(data, accounts, posted);
+  const before = addDays(start, -1);
+  const count = daysBetween(before, day);
+  const samples = Math.min(count, 48);
+  const points = [];
+  const scoped = { ...data, assets: data.assets?.filter((a) => a.currency === result.currency) };
+  function sample(date, { netWorth, balances }) {
+    if (netWorth === null) return { day: date, netWorth };
+    const { assets, debts, total } = portfolio(scoped, date, result.currency, balances, accountId);
+    // Only chart components that reconcile to the scoped report.
+    if (total !== netWorth || assets === null || debts === null || assets - debts !== netWorth)
+      return { day: date, netWorth };
+    return { day: date, netWorth, assets, debts };
+  }
+  for (let i = 0; i < samples; i++) {
+    const date = addDays(before, Math.round((i * count) / samples));
+    points.push(sample(date, balancesAt(
+      data, accounts, posted, date, result.currency, accountId, openings,
+    )));
+  }
+  points.push(sample(day, result));
+  return points;
+}
+
+// Work from report rows so these widgets honor the existing period, currency and exclusion rules.
+function spendingActivity(report) {
+  const dates = new Map([[addDays(report.start, -1), 0]]);
+  const tags = new Map();
+  let tagged = 0;
+  for (const row of report.transactions) {
+    if (row.type !== "expense") continue;
+    dates.set(row.date, (dates.get(row.date) ?? 0) - row.amount);
+    for (const part of allocations(row)) {
+      const labels = new Set([...(row.tags ?? []), ...(part.tags ?? [])]);
+      if (labels.size) tagged -= part.amount;
+      for (const name of labels) tags.set(name, (tags.get(name) ?? 0) - part.amount);
+    }
+  }
+  let total = 0;
+  const pace = [...dates.keys()].sort().map((date) => {
+    total += dates.get(date);
+    return { date, total };
+  });
+  return {
+    pace, tagged,
+    tags: [...tags].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
   };
 }
 
@@ -210,6 +285,13 @@ function summary(data, day, today) {
   return {
     ...result,
     cashHistory: history,
+    spendingActivity: spendingActivity(result.report),
+    // The register compares foreign amounts with the same dated rates as the web ledger.
+    registerBase: Object.fromEntries(
+      data.accounts.some((a) => a.currency !== data.settings.currency)
+        ? data.transactions.map((t) => [t.id, baseValue(data, t)])
+        : [],
+    ),
     homeBalances: homeBalances(data, result.report, today, history),
     plan,
     conflicts,
@@ -343,6 +425,7 @@ function widgetTotals(data, today) {
 const methods = {
   widgetTotals,
   transferOptions,
+  allocationCandidates,
   canLinkTransfer,
   transferMatches,
   transferCandidates,
@@ -378,9 +461,43 @@ const methods = {
     );
   },
   reportCSV,
-  calculateReport(data, today, selection, filters) {
+  homePeriods(data, today) {
+    const periods = Object.fromEntries(["month", "last3", "last6", "last12", "year", "previousYear", "all"]
+      .map(key => [key, reportDates(today, key, data)]));
+    periods.year.end = today;
+    return periods;
+  },
+  homeReport(data, today, dates) {
+    const { report, trend } = calculate(data, reportDay(today, dates), dates);
+    const period = { start: report.start, end: addDays(report.end, 1) };
+    const history = cashHistory(data, period, today);
+    const previous = previousReportDates(dates);
+    const nextStart = period.end;
+    // Preserve whole calendar months, otherwise move by the exact number of days.
+    const months = (Number(nextStart.slice(0, 4)) - Number(period.start.slice(0, 4))) * 12
+      + Number(nextStart.slice(5, 7)) - Number(period.start.slice(5, 7));
+    const nextEnd = period.start.endsWith("-01") && nextStart.endsWith("-01")
+      ? addDays(occurrenceDate({ anchor: nextStart, interval: months, unit: "month" }, 1), -1)
+      : addDays(nextStart, daysBetween(dates.start, dates.end));
+    return {
+      report, trend, period, previous, next: { start: nextStart, end: nextEnd },
+      cashHistory: history,
+      spendingActivity: spendingActivity(report),
+      homeBalances: homeBalances(data, report, today, history),
+    };
+  },
+  calculateReport(data, today, selection, filters, includeWorth = false) {
     const dates = reportDates(today, selection);
-    return calculate(data, reportDay(today, dates), { ...filters, ...dates });
+    const day = reportDay(today, dates);
+    const result = calculate(data, day, { ...filters, ...dates });
+    return {
+      ...result,
+      asOf: day,
+      dailyFlow: dailyFlow(result),
+      worthHistory: includeWorth
+        ? worthHistory(data, result, filters.accountId, dates.start, day)
+        : [],
+    };
   },
   breakdown,
   dailyChanges,
@@ -422,7 +539,6 @@ const methods = {
   datedWealth,
   wealthHistory,
   valuation,
-  projectionSeries,
   repayment,
   valueChange,
   paymentSchedule,

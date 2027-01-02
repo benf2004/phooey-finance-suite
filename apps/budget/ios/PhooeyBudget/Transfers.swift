@@ -72,17 +72,26 @@ struct TransferMatchesScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var wide = false
     @State private var selected: JSON?
+    @State private var editing: JSON?
     @State private var explaining = false
     @State private var finding: TransferRequest?
 
     var body: some View {
         List {
-            TransferSections(finding: $finding, wide: wide, select: { selected = $0 })
+            TransferSections(finding: $finding, wide: wide, select: { leg in
+                if store.canEdit, store.online,
+                   let row = store.data["transactions"].array.first(where: { $0.id == leg.id }),
+                   row["transferId"].isNull {
+                    editing = row
+                } else {
+                    selected = leg
+                }
+            })
         }
         .listSectionSpacing(14)
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        .budgetScrollClearance(24)
         .sheet(item: $finding) { TransferPicker(request: $0) }
         .navigationTitle("Transfer Matches")
         .navigationBarTitleDisplayMode(.inline)
@@ -92,6 +101,7 @@ struct TransferMatchesScreen: View {
         } action: {
             wide = $0
         }
+        .sheet(item: $editing) { TransactionEditor(entry: $0) }
         .navigationDestination(item: $selected) { TransactionDetail(entry: $0) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -140,6 +150,7 @@ struct TransferSections: View {
     @State private var offset = 0
     @State private var more = false
     @State private var eligible = false
+    var split: ((JSON) -> Void)?
     @State private var error: String?
     @State private var loaded: JSON = .null
 
@@ -179,6 +190,14 @@ struct TransferSections: View {
                     }
                     .disabled(!store.online || store.busy)
                     .accessibilityIdentifier("transfers.find")
+                    if let entry, let split {
+                        Button("Split & Link", systemImage: "arrow.triangle.branch") {
+                            split(entry)
+                        }
+                        .frame(minHeight: 44)
+                        .disabled(!store.online || store.busy)
+                        .accessibilityIdentifier("transfers.split")
+                    }
                 }
                 if entry == nil && store.result["transferMatches"]["needsScan"].bool {
                     Label(
@@ -247,9 +266,7 @@ struct TransferSections: View {
     }
 
     private func leg(_ row: JSON) -> some View {
-        NavigationLink {
-            TransactionDetail(entry: row)
-        } label: {
+        TransactionLink(entry: row) {
             TransferLeg(row: row)
         }.accessibilityIdentifier("transfers.counterpart." + row.id)
     }
@@ -429,7 +446,7 @@ private struct TransferAction: View {
     let change: TransferPair.Change
     var onSuccess: () -> Void = {}
     @State private var confirmation: TransferPair?
-    @State private var error: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var title: String {
         switch change {
@@ -439,26 +456,41 @@ private struct TransferAction: View {
         }
     }
 
-    private func message(_ pair: TransferPair) -> String {
-        let from = store.account(pair.outgoing["accountId"].string)
-        let to = store.account(pair.incoming["accountId"].string)
-        let crossCurrency = to["currency"] != from["currency"]
-        func summaryLine(_ row: JSON, _ account: JSON) -> String {
-            let code = account["currency"].string
-            let amount = store.money(abs(row["amount"].int), code)
-            let unit = crossCurrency && !amount.contains(code) ? " \(code)" : ""
-            return "\(account["name"].string) · \(amount)\(unit) · \(dayLabel(row["date"].string))"
+    private func leg(_ row: JSON, direction: String, includeCode: Bool) -> some View {
+        let account = store.account(row["accountId"].string)
+        return LabeledContent {
+            SignedAmount(amount: row["amount"].int, currency: account["currency"].string, includeCode: includeCode)
+                .font(.headline)
+        } label: {
+            Text(account["name"].string).font(.headline)
+            Text("\(direction) · \(dayLabel(row["date"].string))").foregroundStyle(Color.budgetMuted)
         }
-        let summary = "From \(summaryLine(pair.outgoing, from))\nTo \(summaryLine(pair.incoming, to))\n\n"
-        switch change {
-        case .link:
-            return summary + (crossCurrency ? "Check both amounts and currencies. " : "")
-                + "Keeps both entries and excludes them from income and spending."
-        case .dismiss: return summary + "You can still link these entries later."
-        case .unlink:
-            return summary
-                + "Keeps both entries and restores their original types. Totals may change. This pair won’t auto-link again."
+        .accessibilityElement(children: .combine)
+    }
+
+    private func review(_ snapshot: TransferPair) -> some View {
+        let cross = store.account(snapshot.outgoing["accountId"].string)["currency"]
+            != store.account(snapshot.incoming["accountId"].string)["currency"]
+        return LedgerForm(title: title, label: change.label, bottomConfirmation: true, action: {
+            try await store.save(snapshot.command(change, revision: store.data["revision"]))
+            onSuccess()
+        }) {
+            Section {
+                leg(snapshot.outgoing, direction: "From", includeCode: cross)
+                leg(snapshot.incoming, direction: "To", includeCode: cross)
+            } footer: {
+                switch change {
+                case .link:
+                    if cross { Text("Check both amounts and currencies.") }
+                    Text("Both entries stay in your accounts. This transfer won’t count as income or spending.")
+                case .dismiss: Text("You can still link these entries later.")
+                case .unlink:
+                    Text("Both entries keep their original types. Totals may change. This pair won’t auto-link again.")
+                }
+            }
         }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private var action: some View {
@@ -481,23 +513,6 @@ private struct TransferAction: View {
         .accessibilityLabel(change.label)
         .disabled(!store.canEdit || !store.online || store.busy)
         .accessibilityIdentifier("transfers." + change.label.lowercased())
-        .confirmationDialog(
-            title,
-            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-            titleVisibility: .visible, presenting: confirmation
-        ) { snapshot in
-            Button(change.label) {
-                Task {
-                    do {
-                        let action = try snapshot.command(change, revision: store.data["revision"])
-                        try await store.save(action)
-                        onSuccess()
-                    } catch { self.error = error.localizedDescription }
-                }
-            }
-        } message: { snapshot in
-            Text(message(snapshot))
-        }
-        .ledgerError($error)
+        .sheet(item: $confirmation) { review($0) }
     }
 }

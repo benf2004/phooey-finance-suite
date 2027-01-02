@@ -56,7 +56,6 @@ final class BudgetTests: XCTestCase {
             await store.start()
             XCTAssertEqual(store.webPage("danger").absoluteString, "https://budget.phooey.foo/#settings?household=local&section=danger")
             XCTAssertEqual(store.webPage("data").fragment, "settings?household=local&section=data")
-            XCTAssertEqual(store.webPage("spreadsheet").fragment, "transactions?household=local&view=spreadsheet")
             for page in ["connections", "reports"] {
                 XCTAssertEqual(store.webPage(page).fragment, "\(page)?household=local")
             }
@@ -115,8 +114,6 @@ final class BudgetTests: XCTestCase {
         let snapshots = BalancePoint.snapshots(result)
         XCTAssertEqual(snapshots.map(\.day), ["2026-07-31", "2026-08-31", "2026-09-30",
                                               "2026-10-31", "2026-11-30", "2026-12-12"])
-        XCTAssertEqual(ForecastProjection.available(result["forecast"]), ["scheduled", "budget"])
-        XCTAssertTrue(ForecastProjection.available(["dailyAverage": 0]).contains("historical"))
         let rows: [(day: String, row: JSON)] = [
             ("2026-10-31", ["cash": 120]), ("2026-11-30", ["cash": .null]), ("2026-12-12", ["cash": 0]),
         ]
@@ -124,21 +121,40 @@ final class BudgetTests: XCTestCase {
         XCTAssertTrue(BalancePoint.recent(rows, metric: "netWorth").isEmpty)
     }
 
-    func testForecastStartIsIndependentOfReportDates() throws {
-        let options = ReportSelection()
-        options.selection = "lastMonth"
-        options.view = "Forecast"
-        func range(_ day: String) -> JSON { options.range(today: day, budgetDates: [:]) }
-        XCTAssertEqual(range("2026-12-12")["start"], date)
-        options.forecastStart = "2026-12-03"
-        options.view = "Cash flow"
-        XCTAssertEqual(range("2026-12-12"), "lastMonth")
-        options.selection = "last6"
-        options.view = "Forecast"
-        XCTAssertEqual(range("2026-12-13"), ["start": "2026-12-03", "end": "2026-12-03"])
-        options.forecastStart = nil
-        XCTAssertEqual(range("2026-12-13")["start"], "2026-12-13")
-        XCTAssertEqual(range("2026-12-14")["start"], "2026-12-14")
+    func testWorthHistorySamplesCurrentMonthAndUsesReportScope() throws {
+        let engine = LedgerEngine()
+        var data = try engine.call("initial", [date])
+        data["accounts"] = [
+            ["id": "bank", "kind": "checking", "name": "Bank", "currency": "USD",
+             "date": "2026-11-30", "balance": 10000],
+            ["id": "card", "kind": "credit", "name": "Card", "currency": "USD",
+             "date": "2026-12-08", "balance": -5000],
+        ]
+        data["transactions"] = [
+            ["id": "food", "accountId": "bank", "type": "expense", "amount": -500, "date": "2026-12-02"],
+            ["id": "hold", "accountId": "bank", "type": "expense", "amount": -200, "date": "2026-12-03", "pending": true],
+        ]
+        let report = try engine.call("calculateReport", [data, date, "month", ["accountId": "bank"], true])
+        let daily = report["dailyFlow"].array
+        XCTAssertEqual(daily.count, 31)
+        XCTAssertEqual(daily.first { $0["start"] == "2026-12-02" }?["expenses"], 500)
+        XCTAssertEqual(daily.first { $0["start"] == "2026-12-03" }?["expenses"], 0)
+        XCTAssertEqual(daily.reduce(0) { $0 + $1["net"].int }, report["report"]["net"].int)
+        let history = report["worthHistory"].array
+        XCTAssertEqual(history.count, 13)
+        XCTAssertEqual(history.first?["day"], "2026-11-30")
+        XCTAssertEqual(history.first?["netWorth"], 10000)
+        XCTAssertEqual(history.last?["day"], date)
+        XCTAssertEqual(history.last?["netWorth"], 9500)
+        XCTAssertEqual(history.last?["assets"], 9500)
+        XCTAssertEqual(history.last?["debts"], 0)
+        let full = try engine.call("calculateReport", [data, date, "year", [:], true])
+        XCTAssertTrue(full["dailyFlow"].array.isEmpty)
+        XCTAssertLessThanOrEqual(full["worthHistory"].array.count, 49)
+        XCTAssertTrue(full["worthHistory"][0]["netWorth"].isNull)
+        XCTAssertEqual(full["worthHistory"].array.last?["netWorth"], 4500)
+        XCTAssertEqual(full["worthHistory"].array.last?["assets"], 9500)
+        XCTAssertEqual(full["worthHistory"].array.last?["debts"], 5000)
     }
 
     func testReportCashRequiresCompleteStartingBalances() throws {
@@ -166,6 +182,22 @@ final class BudgetTests: XCTestCase {
              "amount": 500, "type": "income", "payee": "Deposit"]
         ]
         XCTAssertEqual(try status([:]), .estimated)
+    }
+
+    func testHomePeriodNavigationAndRegisterBoundaries() throws {
+        let engine = LedgerEngine()
+        let today: JSON = "2027-01-01"
+        let data = try engine.call("initial", [today])
+        let options = try engine.call("homePeriods", [data, today])
+        XCTAssertEqual(options["last3"], ["start": "2026-11-01", "end": "2027-01-31"])
+        XCTAssertEqual(options["year"], ["start": today, "end": today])
+        let range = try engine.call("homeReport", [data, today, options["last3"]])
+        XCTAssertEqual(range["previous"], ["start": "2026-08-01", "end": "2026-10-31"])
+        XCTAssertEqual(range["next"], ["start": "2027-02-01", "end": "2027-04-30"])
+        XCTAssertEqual(range["period"], ["start": "2026-11-01", "end": "2027-02-01"])
+        let single = try engine.call("homeReport", [data, today, options["year"]])
+        XCTAssertEqual(single["next"], ["start": "2027-01-02", "end": "2027-01-02"])
+        XCTAssertEqual(single["period"]["end"], "2027-01-02")
     }
 
     func testReportCalendarAndCustomDates() throws {

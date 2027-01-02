@@ -344,6 +344,25 @@ final class AuthenticationTests: XCTestCase {
             return key
         }
 
+        @MainActor func testLoginMethodChangeRotatesDeviceWithoutPortalLogin() async throws {
+            let backend = AuthenticationFixture()
+            defer { try? FileManager.default.removeItem(at: backend.folder.folder) }
+            let key = try await googleCredential(backend)
+            let app = BudgetStore(local: backend.folder, vault: backend, monitor: nil, http: backend.client)
+            try await app.signIn(key)
+            let initial = backend.requests.count
+            let result = try await app.loginMethods("security/remove-key", body: ["id": "key"], ceremony: "")
+            XCTAssertEqual(result.status, 200)
+            let updated = try XCTUnwrap(backend.load())
+            XCTAssertNotEqual(updated.device?.id, key.device?.id)
+            XCTAssertEqual(updated.device?.signingKey, key.device?.signingKey)
+            XCTAssertTrue(updated.validToken)
+            XCTAssertTrue(app.authenticated)
+            XCTAssertEqual(Array(backend.requests.dropFirst(initial)), [
+                "/auth/mobile/challenge", "/cloud/native/login-methods", "/auth/mobile/challenge", "/auth/mobile/refresh",
+            ])
+        }
+
         @MainActor func testGoogleSessionRenewsAfterRelaunchAndOfflineRetry() async throws {
             let backend = AuthenticationFixture()
             defer { try? FileManager.default.removeItem(at: backend.folder.folder) }

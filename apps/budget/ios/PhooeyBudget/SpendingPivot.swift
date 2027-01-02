@@ -13,6 +13,8 @@ struct SpendingPivot: View {
     @State private var export: ExportedReport?
     @State private var exporting = false
     @State private var removing: JSON?
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 50
+    @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 116
     private let fields = ["category", "payee", "account", "month", "type"]
     private var code: String { result["currency"].string }
     private var keys: [String] { table["columns"].array.map(\.string) }
@@ -38,25 +40,8 @@ struct SpendingPivot: View {
                     description: Text("Change filters or period."))
             } else {
                 Section {
-                    ScrollView(.horizontal) {
-                        Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 6) {
-                            GridRow {
-                                Text(dimension.capitalized).gridColumnAlignment(.leading)
-                                ForEach(keys, id: \.self) { Text($0) }
-                                Text("Total")
-                            }.font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                            let high = maxAmount
-                            ForEach(names, id: \.self) { name in
-                                GridRow {
-                                    Text(name).frame(maxWidth: 200, alignment: .leading)
-                                    ForEach(keys, id: \.self) { key in
-                                        value(name, key, high)
-                                    }
-                                    Text(store.money(total(name), code)).fontWeight(.semibold)
-                                }
-                            }
-                        }.monospacedDigit().font(.subheadline).padding(.vertical, 6)
-                    }
+                    matrix
+                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 6, trailing: 0))
                     Button("Export Pivot CSV", systemImage: "square.and.arrow.up") { download() }
                 }
             }
@@ -105,10 +90,10 @@ struct SpendingPivot: View {
                 }
             }
         }
-        .navigationTitle("Spending Pivot")
+        .budgetPanel().navigationTitle("Spending Pivot")
         .task(
             id: JSON.array([
-                store.data["revision"], .string(dimension), .string(column), result["report"]["start"], filters,
+                store.data["revision"], .string(dimension), .string(column), result["report"], filters,
             ])
         ) {
             do { table = try store.evaluate("pivot", [store.data, result, .string(dimension), .string(column)]) } catch
@@ -132,6 +117,46 @@ struct SpendingPivot: View {
             if case .failure(let e) = status { store.error = e.localizedDescription }
         }
     }
+    // One vertical list row keeps the labels and amounts aligned. Only the amounts pan.
+    private var matrix: some View {
+        let labels = names
+        let columns = keys
+        let high = maxAmount
+        return HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(dimension.capitalized).foregroundStyle(Color.budgetMuted)
+                    .frame(height: lineHeight).accessibilityIdentifier("pivot.frozen")
+                ForEach(labels, id: \.self) { name in
+                    Text(name).lineLimit(2).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, alignment: .leading).frame(height: lineHeight)
+                        .overlay(alignment: .top) { Divider() }
+                }
+            }
+            .fontWeight(.medium).frame(width: min(labelWidth, 144), alignment: .leading)
+            .padding(.trailing, 6).overlay(alignment: .trailing) { Divider() }
+            ScrollView(.horizontal) {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
+                    GridRow {
+                        ForEach(columns, id: \.self) { Text($0).lineLimit(1) }
+                        Text("Total").accessibilityIdentifier("pivot.total")
+                    }.frame(height: lineHeight).fontWeight(.semibold).foregroundStyle(Color.budgetMuted)
+                    ForEach(labels, id: \.self) { name in
+                        GridRow {
+                            ForEach(columns, id: \.self) { key in
+                                value(name, key, high)
+                                    .accessibilityLabel(name + ", " + key)
+                                    .accessibilityValue(table["cells"][name][key].isNull ? "—" : store.money(table["cells"][name][key]["amount"].int, code))
+                            }
+                            Text(store.money(total(name), code)).fontWeight(.semibold)
+                        }
+                        .frame(height: lineHeight)
+                    }
+                }
+                .monospacedDigit().padding(.horizontal, 12)
+            }.accessibilityIdentifier("pivot.values")
+        }.font(.subheadline).foregroundStyle(Color.budgetInk)
+    }
+
     @ViewBuilder private func value(_ name: String, _ key: String, _ high: Double) -> some View {
         let cell = table["cells"][name][key]
         if cell.isNull {

@@ -26,75 +26,109 @@ func hostedAccountURL(_ store: BudgetStore) -> URL? {
 }
 
 struct HouseholdSettings: View {
+    @State private var leaving = false
+    @State private var securing = false
+    @Environment(\.budgetPreferenceRevision) private var revision
     @Environment(BudgetStore.self) private var store
 
     var body: some View {
         List {
-            Section {
-                NavigationLink {
-                    HouseholdProfile(initial: store.data["settings"])
-                } label: {
-                    Label {
+            if store.server.isHosted {
+                Section {
+                    NavigationLink { MyAccount() } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(store.data["settings"]["name"].string).font(.title3.weight(.semibold))
-                            if !store.household["role"].string.isEmpty {
-                                Text(store.household["role"].string.capitalized)
-                                    .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                            Text(store.session["name"].string).font(.headline)
+                            if !store.session["email"].string.isEmpty {
+                                Text(store.session["email"].string).font(.subheadline).foregroundStyle(Color.budgetMuted)
+                            }
+                        }.padding(.vertical, 4)
+                    }.accessibilityLabel("My Account").accessibilityValue(store.session["name"].string)
+                }
+            }
+            Section {
+                let _ = revision
+                NavigationLink { CurrentReminders() } label: {
+                    Label("Notifications", systemImage: "tray.fill")
+                }.badge(deviceReminders(store).count + visibleActivity(store).count)
+            }
+            Section("Account") {
+                Button { securing = true } label: {
+                    HStack {
+                        Label {
+                            Text("Security").foregroundStyle(Color.budgetInk)
+                        } icon: {
+                            Image(systemName: "checkmark.shield.fill").symbolRenderingMode(.monochrome)
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                NavigationLink { ReminderPreferences() } label: { Label("Notification settings", systemImage: "bell.fill") }
+                    .accessibilityIdentifier("settings.notifications")
+                if store.server.isHosted && !store.session["budgetOnly"].bool {
+                    NavigationLink { PhooeyAccount(subscriptionOnly: true) } label: {
+                        Label("Plan & billing", systemImage: "creditcard.fill")
+                    }.disabled(!store.online)
+                }
+            }
+            .listRowSeparator(.hidden)
+            Section("Preferences") {
+                NavigationLink { AppearanceSettings() } label: {
+                    Label("Appearance", systemImage: "circle.lefthalf.filled")
+                }
+                NavigationLink { PersonalPreferences(page: .region) } label: {
+                    Label("Region", systemImage: "globe")
+                }
+                NavigationLink { PersonalPreferences(page: .transactions) } label: {
+                    Label("Transactions & budgets", systemImage: "arrow.left.arrow.right.square.fill")
+                }
+                NavigationLink { WidgetSettings() } label: {
+                    Label("Widgets", systemImage: "rectangle.3.group.fill")
+                }
+            }.listRowSeparator(.hidden)
+            Section("Money setup") {
+                MoneySetupLinks()
+            }.listRowSeparator(.hidden)
+            Section {
+                NavigationLink { HouseholdProfile(initial: store.data["settings"]) } label: {
+                    Label(store.data["settings"]["name"].string, systemImage: "house.fill")
+                }.accessibilityValue(store.household["role"].string.capitalized)
+                NavigationLink { HouseholdSharing() } label: { Label("Members", systemImage: "person.2.fill") }
+                NavigationLink { PendingPurchases() } label: { Label("Sync Queue", systemImage: "icloud.fill") }
+                    .badge(store.queuedCount)
+                if store.session["households"].array.count > 1 {
+                    Menu("Switch Household", systemImage: "house.fill") {
+                        ForEach(store.session["households"].array) { home in
+                            Button(home["name"].string, systemImage: store.household.id == home.id ? "checkmark" : "house") {
+                                Task { await store.refresh(home.id) }
                             }
                         }
-                    } icon: {
-                        Image(systemName: "house.circle.fill").font(.title).foregroundStyle(.tint)
-                    }.padding(.vertical, 4)
+                    }.disabled(!store.online || store.busy)
                 }
-                .accessibilityLabel(store.data["settings"]["name"].string)
-                .accessibilityValue(store.household["role"].string.capitalized)
-                .accessibilityHint("Opens household details.")
-                NavigationLink {
-                    HouseholdSharing()
-                } label: {
-                    Label("Members", systemImage: "person.2")
-                }
-            } footer: {
-                if !store.online {
-                    Text("Reconnect to manage your household and services.")
-                }
-            }
-
-            Section("Personal") {
-                NavigationLink {
-                    PersonalPreferences()
-                } label: {
-                    Label("Preferences", systemImage: "slider.horizontal.3")
-                }
-                NavigationLink {
-                    WidgetSettings()
-                } label: {
-                    Label("Widgets", systemImage: "rectangle.3.group")
-                }
-                NavigationLink {
-                    ReminderPreferences()
-                } label: {
-                    Label("Reminders", systemImage: "bell")
-                }
-            }
-
+            } header: { Text("Household") } footer: {
+                if !store.online { Text("Reconnect to manage your household and services.") }
+            }.listRowSeparator(.hidden)
             Section {
-                if store.server.isHosted {
-                    NavigationLink { MyAccount() } label: {
-                        Label("My Account", systemImage: "person.crop.circle")
-                    }
-                } else {
-                    LabeledContent("Budget Server", value: store.server.base).textSelection(.enabled)
-                }
-            } footer: {
-                NavigationLink("About Budget") { AboutBudget() }
-                    .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                NavigationLink { AboutBudget() } label: { Label("About Budget", systemImage: "info.circle.fill") }
+            }
+            Section {
+                Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    leaving = true
+                }.disabled(store.busy)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.budgetCanvas)
-        .listSectionSpacing(16)
-        .navigationTitle("Settings")
+        .budgetPanel()
+        .confirmationDialog("Sign out and clear local data?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if store.queuedCount > 0 { Text("Unsynced entries in all your households will be lost.") }
+        }
+        .sheet(isPresented: $securing) {
+            DeviceSecurity()
+        }
+        .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -104,13 +138,29 @@ private struct AboutBudget: View {
 
     var body: some View {
         List {
-            LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-            if !store.server.isHosted {
-                LabeledContent("Budget Server", value: store.server.base).textSelection(.enabled)
+            Section {
+                HStack(spacing: 12) {
+                    Image("PhooeyMark").resizable().scaledToFit().frame(width: 58)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Phooey Budget").font(.headline)
+                        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+                        Text("Version \(version)").font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    }
+                }.padding(.vertical, 8)
+                if !store.server.isHosted {
+                    LabeledContent("Budget Server", value: store.server.base).textSelection(.enabled)
+                }
             }
-            Link("Source Code", destination: URL(string: "https://github.com/benf2004/phooey-finance")!)
-            Link("License", destination: URL(string: store.server.base + "/LICENSE.txt")!)
-        }.navigationTitle("About Budget")
+            Section {
+                Link(destination: URL(string: "https://github.com/benf2004/phooey-finance")!) {
+                    Label("Source Code", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                Link(destination: URL(string: store.server.base + "/LICENSE.txt")!) {
+                    Label("License", systemImage: "doc.text")
+                }
+            }
+        }.budgetPanel().navigationTitle("About Budget")
     }
 }
 
@@ -121,20 +171,61 @@ extension BudgetStore {
             switch page {
             case "danger", "data":
                 components.fragment = "settings?household=\(household.id)&section=\(page)"
-            case "spreadsheet":
-                components.fragment = "transactions?household=\(household.id)&view=spreadsheet"
             default:
                 components.fragment = "\(page)?household=\(household.id)"
             }
         } else {
-            components.fragment = page == "spreadsheet" ? "transactions" : page
+            components.fragment = page
         }
         return components.url!
     }
 }
 
-private struct PersonalPreferences: View {
+struct CompactRowsToggle: View {
+    @Environment(BudgetStore.self) private var store
+    @AppStorage("budgetPreferenceRevision") private var revision = 0
+
+    var body: some View {
+        let _ = revision
+        Toggle("Compact Rows", systemImage: "rectangle.compress.vertical", isOn: Binding {
+            preferenceValue(store, "density") == "compact"
+        } set: { enabled in
+            UserDefaults.standard.set(enabled ? "compact" : "", forKey: preferenceKey(store, "density"))
+            revision &+= 1
+        })
+    }
+}
+
+private struct AppearanceSettings: View {
     @AppStorage("budgetAppearance") private var appearance = "system"
+
+    var body: some View {
+        List {
+            Section("Theme") {
+                ForEach(["system", "light", "dark"], id: \.self) { theme in
+                    Button {
+                        appearance = theme
+                    } label: {
+                        HStack {
+                            Text(theme.capitalized).foregroundStyle(Color.budgetInk)
+                            Spacer()
+                            if theme == appearance {
+                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor)
+                            }
+                        }.frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(appearance == theme ? .isSelected : [])
+                }
+            }
+            Section("Lists") { CompactRowsToggle() }
+        }.budgetPanel().navigationTitle("Appearance")
+    }
+}
+
+private struct PersonalPreferences: View {
+    enum Page: String { case region = "Region", transactions = "Transactions & budgets" }
+    let page: Page
     @Environment(BudgetStore.self) private var store
     @AppStorage("budgetPreferenceRevision") private var revision = 0
 
@@ -148,68 +239,61 @@ private struct PersonalPreferences: View {
         }
     }
 
-    private func flag(_ key: String, enabled: String, disabled: String) -> Binding<Bool> {
-        let setting = value(key)
-        return Binding(
-            get: { setting.wrappedValue == enabled },
-            set: { setting.wrappedValue = $0 ? enabled : disabled })
-    }
-
     var body: some View {
         Form {
-            Section {
-                Picker("Appearance", selection: $appearance) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-            }
-            Section("Transactions") {
-                Picker("Default Account", selection: value("account")) {
-                    Text("First Available").tag("")
-                    ForEach(store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool }) { account in
-                        Text("\(account["name"].string) · \(account["currency"].string)").tag(account.id)
+            if page == .region {
+                Section("Format") {
+                    Picker("Dates & numbers", selection: value("language")) {
+                        Text("Device default").tag("")
+                        ForEach(["en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "ja-JP"], id: \.self) { language in
+                            Text(Locale.current.localizedString(forIdentifier: language) ?? language).tag(language)
+                        }
                     }
-                    let selected = preferenceValue(store, "account")
-                    if !selected.isEmpty && (store.account(selected).isNull || store.account(selected)["archived"].bool)
-                    {
-                        Text("Unavailable").tag(selected)
+                    Picker("Currency display", selection: value("currency")) {
+                        Text("Symbol").tag("")
+                        Text("Currency code").tag("code")
                     }
                 }
-                Picker("Payment Method", selection: value("payment")) {
-                    Text("Ask Each Time").tag("")
-                    Text("Cash").tag("Cash")
-                    Text("Card").tag("Card")
-                    Text("Direct Debit").tag("Direct debit")
+                Section {
+                    let language = value("language").wrappedValue
+                    let locale = language.isEmpty ? Locale.current : Locale(identifier: language)
+                    LabeledContent("Date", value: dayDate(store.today).formatted(.dateTime.month(.wide).day().year().locale(locale)))
+                    LabeledContent("Amount", value: store.money(minorUnits("1234", store.currency) ?? 0))
+                        .monospacedDigit()
+                } header: { Text("Preview") } footer: {
+                    Text("These formats apply on this device. Your household’s planning currency stays the same.")
+                }
+            } else {
+                Section {
+                    Picker("Default Account", selection: value("account")) {
+                        Text("First Available").tag("")
+                        ForEach(store.data["accounts"].array.filter { !$0.valuedAccount && !$0["archived"].bool }) { account in
+                            Text("\(account["name"].string) · \(account["currency"].string)").tag(account.id)
+                        }
+                        let selected = preferenceValue(store, "account")
+                        if !selected.isEmpty && (store.account(selected).isNull || store.account(selected)["archived"].bool)
+                        {
+                            Text("Unavailable").tag(selected)
+                        }
+                    }
+                    Picker("Payment Method", selection: value("payment")) {
+                        Text("Ask Each Time").tag("")
+                        Text("Cash").tag("Cash")
+                        Text("Card").tag("Card")
+                        Text("Direct Debit").tag("Direct debit")
+                    }
+                } header: { Text("New transactions") } footer: {
+                    Text("Defaults are saved on this device for this household.")
+                }
+                if store.canEdit {
+                    Section("Budget") {
+                        NavigationLink { PlanConfiguration() } label: {
+                            Label("Budget settings", systemImage: "calendar")
+                        }
+                    }
                 }
             }
-            Section {
-                NavigationLink {
-                    Form {
-                        Toggle("Compact Rows", isOn: flag("density", enabled: "compact", disabled: ""))
-                        Picker("Dates & Numbers", selection: value("language")) {
-                            Text("Device Default").tag("")
-                            ForEach(["en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "ja-JP"], id: \.self) { language in
-                                Text(Locale.current.localizedString(forIdentifier: language) ?? language).tag(language)
-                            }
-                        }
-                        Picker("Currency display", selection: value("currency")) {
-                            Text("Symbol").tag("")
-                            Text("Currency Code").tag("code")
-                        }
-                    }.navigationTitle("Display")
-                } label: {
-                    Label("Display", systemImage: "textformat.size")
-                }
-            } footer: {
-                Text("Saved on this device for this household.")
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color.budgetCanvas)
-        .listSectionSpacing(16)
-        .navigationTitle("Preferences")
-        .navigationBarTitleDisplayMode(.inline)
+        }.budgetPanel().navigationTitle(page.rawValue)
     }
 }
 
@@ -243,7 +327,11 @@ private struct HouseholdProfile: View {
     var body: some View {
         Form {
             Section {
-                TextField("Household Name", text: field("name")).textContentType(.name)
+                HStack(spacing: 12) {
+                    LedgerSymbol(icon: "house.fill", color: .accentColor)
+                    TextField("Household Name", text: field("name")).textContentType(.name)
+                        .font(.body.weight(.semibold))
+                }.padding(.vertical, 4)
                 LedgerChooser(title: "Time Zone", selection: field("timeZone"),
                     choices: zones.map { LedgerOption($0, $0.replacingOccurrences(of: "_", with: " ")) },
                     allowEmpty: false, alwaysSearch: true)
@@ -292,14 +380,17 @@ private struct HouseholdProfile: View {
                             Label("Export, reset or delete on the web", systemImage: "arrow.up.right.square")
                         }
                     } else {
-                        NavigationLink("Reset or Delete Household") { HouseholdDataControls() }
+                        NavigationLink { HouseholdDataControls() } label: {
+                            Label("Reset or Delete Household", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Color.budgetNegative)
+                        }
                     }
                 } footer: {
                     if !store.entries.isEmpty { Text("Sync pending entries before continuing.") }
                 }.disabled(!store.online || !store.entries.isEmpty || saving || draft != initial)
             }
         }
-        .navigationTitle("Household Details")
+        .budgetPanel().navigationTitle("Household Details")
     }
 }
 
@@ -338,9 +429,12 @@ struct HouseholdSharing: View {
             if store.isOwner {
                 Section("Members") {
                     ForEach(people) { member in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(member.id == store.session["userId"].string ? "You" : member["name"].string)
+                        HStack(spacing: 12) {
+                            let name = member.id == store.session["userId"].string ? "You" : member["name"].string
+                            LedgerSymbol(icon: "person.fill", color: .accentColor,
+                                         initials: String(name.prefix(1)).uppercased())
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(name).fontWeight(.medium)
                                 Text(member["role"].string.capitalized).font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -402,7 +496,7 @@ struct HouseholdSharing: View {
                 }
             }
         }
-        .navigationTitle("Members")
+        .budgetPanel().navigationTitle("Members")
         .task(id: store.online) { await reload() }
         .refreshable { await reload() }
         .sheet(isPresented: $inviting, onDismiss: { Task { await reload() } }) { InviteMember() }
@@ -497,42 +591,54 @@ private struct InviteMember: View {
                         )
                     }
                 } else {
-                    Section {
-                        if store.server.isHosted {
-                            TextField("Email", text: $email).textContentType(.emailAddress)
-                                .keyboardType(.emailAddress).textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
+                    if store.server.isHosted {
+                        Section {
+                            Label {
+                                TextField("Email address", text: $email)
+                                    .textContentType(.emailAddress)
+                                    .keyboardType(.emailAddress)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                            } icon: {
+                                Image(systemName: "envelope").foregroundStyle(.secondary)
+                            }
+                            Toggle("Send by email", isOn: $send)
                         }
-                        Picker("Access", selection: $role) {
-                            Text("Viewer").tag("viewer")
-                            Text("Editor").tag("editor")
-                        }.pickerStyle(.segmented)
-                        if store.server.isHosted { Toggle("Email Invitation", isOn: $send) }
-                    } footer: {
-                        Text(
-                            role == "editor"
-                                ? "Editors can view and edit all records and import statements."
-                                : "Viewers see all accounts, balances, transactions and reports.")
+                    }
+                    Section("Access") {
+                        accessOption("viewer", title: "Viewer", icon: "eye",
+                            detail: "Can see all accounts, balances, transactions and reports. Can’t make changes.")
+                        accessOption("editor", title: "Editor", icon: "square.and.pencil",
+                            detail: "Can also add and edit transactions, change budgets and import statements.")
                     }
                     Section {
-                        Button(send ? "Send Invitation" : "Create Link") { Task { await invite() } }
-                            .disabled(
-                                (store.server.isHosted && !email.contains("@")) || !store.online || !store.isOwner
-                                    || busy)
+                        Button {
+                            Task { await invite() }
+                        } label: {
+                            BudgetActionLabel(
+                                title: send ? "Send Invitation" : "Create Link",
+                                systemImage: send ? "paperplane" : "link"
+                            )
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.budgetAction)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .disabled((store.server.isHosted && !email.contains("@")) || !store.online || !store.isOwner || busy)
                         if let alert {
                             Label(alert, systemImage: "exclamationmark.triangle").foregroundStyle(.primary)
                         }
                     } footer: {
                         Text(
                             store.server.isHosted
-                                ? "Only this email can join. This link replaces any previous invite to that address."
+                                ? "Only someone signed in with this email can join. This replaces any previous invite to that address."
                                 : "Open the link on your server to get a member key.")
                     }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden).background(Color.budgetCanvas)
-            .navigationTitle("Invite Member").navigationBarTitleDisplayMode(.inline)
+            .budgetPanel().navigationTitle("Invite Member")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(response.isNull ? "Cancel" : "Done") { dismiss() }.disabled(busy)
@@ -540,6 +646,34 @@ private struct InviteMember: View {
             }.interactiveDismissDisabled(busy)
         }
     }
+
+    private func accessOption(_ value: String, title: String, icon: String, detail: String) -> some View {
+        let selected = role == value
+        return Button {
+            role = value
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: icon)
+                    .frame(width: 24)
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.semibold))
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func invite() async {
         busy = true
         defer { busy = false }
@@ -556,6 +690,19 @@ private struct InviteMember: View {
 
 func settingsDate(_ seconds: JSON) -> String {
     Date(timeIntervalSince1970: seconds.double).formatted(date: .abbreviated, time: .shortened)
+}
+
+func notificationSymbol(_ topic: String) -> String {
+    switch topic {
+    case "transactions": "arrow.left.arrow.right"
+    case "budget": "chart.pie.fill"
+    case "bills": "calendar"
+    case "tags": "tag.fill"
+    case "prices": "chart.line.uptrend.xyaxis"
+    case "invitations": "envelope.fill"
+    case "household": "person.2.fill"
+    default: "bell.fill"
+    }
 }
 
 let reminderTopics = [
@@ -595,7 +742,21 @@ struct ReminderLink: View {
             default: HouseholdSharing()
             }
         } label: {
-            Text(item["text"].string).frame(minHeight: 44)
+            HStack(spacing: 12) {
+                let topic = item["topic"].string
+                LedgerSymbol(icon: notificationSymbol(topic), color: .accentColor)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.planText("title", or: item["text"].string)).font(.body.weight(.medium))
+                        .foregroundStyle(Color.budgetInk).fixedSize(horizontal: false, vertical: true)
+                    let date = item["date"].string
+                    if !date.isEmpty && !item["title"].string.isEmpty {
+                        let label = date == store.today ? "Today" : date == shifted(store.today, by: -1)
+                            ? "Yesterday" : dayLabel(date)
+                        Text(topic == "bills" ? "Due \(label)" : label)
+                            .font(.footnote).foregroundStyle(Color.budgetMuted)
+                    }
+                }
+            }.frame(minHeight: 44).padding(.vertical, 3)
         }
     }
 }
@@ -606,18 +767,24 @@ struct CurrentReminders: View {
 
     var body: some View {
         let _ = revision
-        let items = deviceReminders(store) + visibleActivity(store)
+        let reminders = deviceReminders(store)
+        let activity = visibleActivity(store).sorted { $0["date"].string > $1["date"].string }
         List {
-            if items.isEmpty {
-                ContentUnavailableView("No reminders today", systemImage: "bell")
-            } else {
-                ForEach(items) { ReminderLink(item: $0) }
+            if reminders.isEmpty && activity.isEmpty {
+                ContentUnavailableView("No notifications", systemImage: "bell").listRowBackground(Color.clear)
             }
-            Section {
-                NavigationLink("Reminder Settings") { ReminderPreferences() }
+            if !reminders.isEmpty {
+                Section("Reminders") { ForEach(reminders) { ReminderLink(item: $0) } }
+                    .listRowBackground(Color.budgetCard)
+            }
+            if !activity.isEmpty {
+                Section("Household activity") { ForEach(activity) { ReminderLink(item: $0) } }
+                    .listRowBackground(Color.budgetCard)
             }
         }
-        .navigationTitle("Reminders")
+        .scrollContentBackground(.hidden).background(Color.budgetCanvas)
+        .contentMargins(.top, 4, for: .scrollContent).listSectionSpacing(12)
+        .budgetScrollClearance(24).navigationTitle("Notifications")
         .task(id: store.online) { if store.online { _ = try? await store.reminderPreferences() } }
     }
 }
@@ -661,17 +828,17 @@ struct ReminderPreferences: View {
                     Form {
                         Section {
                             ForEach(reminderTopics, id: \.0) { topic, label in
-                                Toggle(label, isOn: onDevice(topic))
+                                Toggle(label, systemImage: notificationSymbol(topic), isOn: onDevice(topic))
                             }
                         } footer: {
                             Text("These appear in Budget on this device. They don’t send Lock Screen alerts.")
                         }
-                    }.navigationTitle("In Budget")
+                    }.budgetPanel().navigationTitle("In Budget")
                 } label: {
-                    LabeledContent("In Budget", value: summary(count))
+                    LabeledContent { Text(summary(count)) } label: { Label("In Budget", systemImage: "tray.fill") }
                 }.accessibilityIdentifier("reminders.inApp")
                 if store.server.isHosted {
-                    NavigationLink("Push Notifications") { PushPreferences() }
+                    NavigationLink { PushPreferences() } label: { Label("Push Notifications", systemImage: "bell.fill") }
                         .accessibilityIdentifier("reminders.push")
                 }
                 if available || !preferences["topics"].array.isEmpty {
@@ -681,15 +848,17 @@ struct ReminderPreferences: View {
                             Section {
                                 ForEach(reminderTopics, id: \.0) { topic, label in
                                     let setting = byMail(topic)
-                                    Toggle(label, isOn: setting)
+                                    Toggle(label, systemImage: notificationSymbol(topic), isOn: setting)
                                         .disabled(busy || !store.online || (!available && !setting.wrappedValue))
                                 }
                             } footer: {
                                 Text("Reminder emails include names and dates, without amounts.")
                             }
-                        }.navigationTitle("Email")
+                        }.budgetPanel().navigationTitle("Email")
                     } label: {
-                        LabeledContent("Email", value: summary(preferences["topics"].array.count))
+                        LabeledContent { Text(summary(preferences["topics"].array.count)) } label: {
+                            Label("Email", systemImage: "envelope.fill")
+                        }
                     }.accessibilityIdentifier("reminders.email")
                 } else if busy {
                     ProgressView()
@@ -707,7 +876,7 @@ struct ReminderPreferences: View {
             }
             if !preferences["weeklyDigest"].isNull && (store.server.isHosted || digest) {
                 Section {
-                    Toggle("Weekly Digest", isOn: Binding(
+                    Toggle("Weekly Digest", systemImage: "calendar.badge.clock", isOn: Binding(
                         get: { digest },
                         set: { enabled in Task { await update(weeklyDigest: enabled) } }
                     )).disabled(busy || !store.online || (!available && !digest))
@@ -716,7 +885,7 @@ struct ReminderPreferences: View {
                 }
             }
         }
-        .navigationTitle("Reminders")
+        .budgetPanel().navigationTitle("Notification settings")
         .task(id: store.online) { await update() }
         .refreshable { await update() }
     }
@@ -796,7 +965,7 @@ private struct HouseholdDataControls: View {
                 }
             }
         }
-        .navigationTitle("Reset or Delete")
+        .budgetPanel().navigationTitle("Reset or Delete")
         .alert(
             removing ? "Permanently delete \(name)?" : "Clear financial data for \(name)?",
             isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -878,8 +1047,7 @@ struct WidgetSettings: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden).background(Color.budgetCanvas)
-        .navigationTitle("Widgets").navigationBarTitleDisplayMode(.inline)
+        .budgetPanel().navigationTitle("Widgets")
         .onAppear { enabled = store.widgetsEnabled }
     }
 }

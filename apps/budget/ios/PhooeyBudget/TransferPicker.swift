@@ -55,6 +55,34 @@ struct TransferRequest: Identifiable, Hashable {
 }
 
 extension BudgetStore {
+    func transferKeywords(_ row: JSON, date: String) -> String {
+        let bank = account(row["accountId"].string)
+        let code = bank["currency"].string
+        return [
+            row["payee"].string, row["rawPayee"].string, bank["name"].string, code,
+            row["date"].string, date, category(row["categoryId"].string)["name"].string,
+            row["reference"].string, row["note"].string, moneyText(row["amount"].int, code),
+            money(row["amount"].int, code),
+        ].joined(separator: " ")
+    }
+
+    func transferSearchIndex(_ candidates: [JSON]) async -> [String: String] {
+        // Make the list usable immediately. Format each date and amount just
+        // once per picker, yielding to taps and scrolling on longer registers.
+        var index: [String: String] = [:]
+        var dates: [String: String] = [:]
+        for (offset, row) in candidates.enumerated() {
+            if offset.isMultiple(of: 100) {
+                await Task.yield()
+                guard !Task.isCancelled else { return [:] }
+            }
+            let date = row["date"].string
+            if dates[date] == nil { dates[date] = dayLabel(date) }
+            index[row.id] = transferKeywords(row, date: dates[date] ?? date)
+        }
+        return index
+    }
+
     func link(_ request: TransferRequest, to other: JSON) async throws {
         guard canEdit, online, !busy else { throw BudgetFailure("Reconnect to link transactions.") }
         let command = try request.commands(for: other, data: data)
@@ -102,20 +130,9 @@ struct TransferPicker: View {
         return candidates.filter { row in
             guard account.isEmpty || row["accountId"].string == account else { return false }
             if query.isEmpty { return true }
-            let text = searchIndex[row.id] ?? keywords(row, date: dayLabel(row["date"].string))
+            let text = searchIndex[row.id] ?? store.transferKeywords(row, date: dayLabel(row["date"].string))
             return text.localizedStandardContains(query)
         }
-    }
-
-    private func keywords(_ row: JSON, date: String) -> String {
-        let bank = store.account(row["accountId"].string)
-        let code = bank["currency"].string
-        return [
-            row["payee"].string, row["rawPayee"].string, bank["name"].string, code,
-            row["date"].string, date, store.category(row["categoryId"].string)["name"].string,
-            row["reference"].string, row["note"].string, moneyText(row["amount"].int, code),
-            store.money(row["amount"].int, code),
-        ].joined(separator: " ")
     }
 
     var body: some View {
@@ -177,7 +194,7 @@ struct TransferPicker: View {
         .contentMargins(.top, 14, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
-        .navigationTitle(current.matchTitle)
+        .budgetScrollClearance(24).navigationTitle(current.matchTitle)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
             text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search transactions"
@@ -264,20 +281,7 @@ struct TransferPicker: View {
             return
         }
         loading = false
-        // Make the list usable immediately. Format each date and amount just
-        // once per picker, yielding to taps and scrolling on longer registers.
-        var index: [String: String] = [:]
-        var dates: [String: String] = [:]
-        for (offset, row) in candidates.enumerated() {
-            if offset.isMultiple(of: 100) {
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-            }
-            let date = row["date"].string
-            if dates[date] == nil { dates[date] = dayLabel(date) }
-            index[row.id] = keywords(row, date: dates[date] ?? date)
-        }
-        searchIndex = index
+        searchIndex = await store.transferSearchIndex(candidates)
     }
     private func select(_ row: JSON) {
         guard !stale, !saving else { return }

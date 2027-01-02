@@ -97,6 +97,29 @@ struct BudgetDevice: Codable {
     let id: String
     let signingKey: Data
 
+    // The Budget origin sees only a device challenge. The signed command,
+    // including any password or verification code, goes directly to Account.
+    func loginMethods(_ http: BudgetHTTP, path: String, body: JSON, ceremony: String) async throws -> BudgetHTTP.Reply {
+        let key = try P256.Signing.PrivateKey(rawRepresentation: signingKey)
+        let origin = BudgetServer.hosted.origin
+        let portal = BudgetServer.hostedAccountOrigin
+        var fields = ["device": id, "key": MobileAuthorization.urlSafe(key.publicKey.x963Representation)]
+        let reply = try await http.request(
+            origin + "/auth/mobile/challenge", method: "POST", body: try JSONEncoder().encode(fields))
+        let nonce = reply.json["nonce"].string
+        guard reply.status == 200, nonce.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
+            throw BudgetFailure("Couldn’t verify this device.")
+        }
+        let command: JSON = ["path": .string(path), "body": body, "ceremony": .string(ceremony)]
+        let payload = String(decoding: try command.encoded(), as: UTF8.self)
+        let message = Data("budget-ios:\(origin):\(id):login-methods:\(portal):\(nonce):\(payload)".utf8)
+        fields["nonce"] = nonce
+        fields["payload"] = payload
+        fields["signature"] = MobileAuthorization.urlSafe(try key.signature(for: message).rawRepresentation)
+        return try await http.request(portal + "/cloud/native/login-methods", method: "POST",
+                                      body: try JSONEncoder().encode(fields))
+    }
+
     private func submit(_ http: BudgetHTTP, revoke: Bool) async throws -> BudgetHTTP.Reply {
         let key = try P256.Signing.PrivateKey(rawRepresentation: signingKey)
         let origin = BudgetServer.hosted.origin

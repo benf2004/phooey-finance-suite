@@ -17,6 +17,15 @@ enum CategoryIcons {
         let avatarColors: [String]
     }
 
+    static let groups: [(title: String, ids: [String])] = [
+        ("Food & Groceries", ["cart", "utensils", "coffee"]),
+        ("Home & Bills", ["house", "zap", "phone", "garden"]),
+        ("Travel & Transport", ["car", "bus", "bike", "plane"]),
+        ("Money & Shopping", ["money", "savings", "shopping", "gift", "work"]),
+        ("Health & Family", ["heart", "gym", "baby", "paw", "shirt"]),
+        ("Learning & Leisure", ["education", "book", "film", "music"])
+    ]
+
     private static let catalog: Catalog? = {
         guard let url = Bundle.main.url(forResource: "CategoryIcons", withExtension: "json"),
             let data = try? Data(contentsOf: url)
@@ -94,34 +103,62 @@ private struct IconGrid: View {
     @Binding var selection: String
     let appearance: CategoryAppearance
     @State private var query = ""
+    @State private var browsing = false
+
+    private func grid(_ matches: [CategoryIcons.Option]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 8) {
+            ForEach(matches) { option in
+                let selected = selection == option.id
+                Button {
+                    selection = option.id
+                    dismiss()
+                } label: {
+                    CategoryBadge(id: option.id, appearance: appearance, size: 36)
+                        .frame(width: 44, height: 44)
+                        .overlay { if selected { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 2) } }
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(option.label)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
 
     var body: some View {
+        let searching = !query.ledgerTrim.isEmpty
         let matches = CategoryIcons.matching(query)
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 8) {
-                ForEach(matches) { option in
-                    let selected = selection == option.id
-                    Button {
-                        selection = option.id
-                        dismiss()
-                    } label: {
-                        CategoryBadge(id: option.id, appearance: appearance, size: 36)
-                            .frame(width: 44, height: 44)
-                            .overlay { if selected { Circle().strokeBorder(Color.accentColor, lineWidth: 2) } }
-                            .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 18) {
+                if searching || browsing {
+                    grid(matches)
+                } else {
+                    ForEach(CategoryIcons.groups, id: \.title) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.budgetMuted)
+                                .padding(.leading, 12).accessibilityAddTraits(.isHeader)
+                            grid(group.ids.compactMap { CategoryIcons.byID[$0] }).budgetSurface(padding: 10)
+                        }
                     }
-                    .accessibilityLabel(option.label)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                if !searching && !browsing {
+                    Button("Browse All Icons", systemImage: "square.grid.3x3") { browsing = true }
+                        .frame(minHeight: 44)
                 }
             }.padding()
         }
-        .id(query)
+        .id(query + String(browsing))
         .scrollDismissesKeyboard(.interactively)
         .overlay { if matches.isEmpty { ContentUnavailableView.search(text: query) } }
+        .background(Color.budgetCanvas)
         .navigationTitle("Category Icon")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search icons")
         .toolbar {
+            if browsing && query.isEmpty {
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Show Groups") { browsing = false }
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Automatic") {
                     selection = ""

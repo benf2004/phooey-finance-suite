@@ -19,6 +19,11 @@
                     token: String(repeating: "b", count: 43),
                     expires: .now.addingTimeInterval(3600), user: "owner", household: "local")
             }
+            if ProcessInfo.processInfo.arguments.contains("-deviceMethods") {
+                let key = P256.Signing.PrivateKey()
+                service.deviceKey = key.publicKey
+                service.saved?.device = BudgetDevice(id: String(repeating: "d", count: 43), signingKey: key.rawRepresentation)
+            }
             if ProcessInfo.processInfo.arguments.contains("-pushDemo") {
                 service.saved?.device = BudgetDevice(id: "fixture", signingKey: Data())
             }
@@ -28,6 +33,7 @@
             return BudgetStore(local: service.folder, vault: service, monitor: nil, http: service.client,
                 widgets: widgets)
         }
+        private var backupEmail: JSON = .null
         private var saved: Credential?
         func load() -> Credential? { saved }
         func save(_ value: Credential) throws { saved = value }
@@ -37,6 +43,7 @@
         var client: BudgetHTTP { BudgetHTTP(fetch: respond) }
         var requests: [String] = []
         private var push: JSON = ["development": true, "production": true, "registered": false, "topics": []]
+        private var synced = false
         private var syncHours: JSON = [15, 15]
         var needsHousehold = ProcessInfo.processInfo.arguments.contains("-plans")
         var trialEligible = true
@@ -56,6 +63,7 @@
         var renewalOffline = false
         var deviceRevoked = false
         var expireAccess = false
+        private var device = String(repeating: "d", count: 43)
         private var deviceKey: P256.Signing.PublicKey?
         private var renewed = false
         private var mobileState = ""
@@ -77,7 +85,6 @@
             let state = String(repeating: "s", count: 43)
             let ticket = String(repeating: "t", count: 43)
             let token = String(repeating: renewed ? "r" : "b", count: 43)
-            let device = String(repeating: "d", count: 43)
             func decodeProof(_ value: String) throws -> Data {
                 var raw = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
                 while raw.count % 4 != 0 { raw += "=" }
@@ -89,11 +96,12 @@
             let plans = hosted && needsHousehold
             let expiring = ProcessInfo.processInfo.arguments.contains("-expiringTrial")
             let settingsDemo = ProcessInfo.processInfo.arguments.contains("-settingsDemo")
-            let identity: JSON = [
+            var identity: JSON = [
                 "householdWebLinks": true,
                 "hosted": .bool(hosted), "userId": wrongSession && path.hasSuffix("/session") ? "changed" : "owner",
                 "name": settingsDemo ? "Alex Rivera" : "Test household", "households": plans ? [] : [["id": "local", "role": expiring || settingsDemo ? "owner" : "editor", "name": "Test household"]],
             ]
+            if settingsDemo { identity["email"] = "alex@example.test" }
             let portalCookie = (separateBudget ? "__Host-phooey_budget_portal=" : "__Host-phooey_session=") + String(repeating: "p", count: 43)
             func response(_ json: JSON = .null, status: Int = 200, to: String? = nil, set: String? = nil) throws -> (
                 Data, URLResponse
@@ -109,6 +117,7 @@
             guard url.absoluteString.hasPrefix(origin + "/"), [budget, portal, local].contains(origin),
                 request.httpMethod == (body.isNull && !path.hasSuffix("/logout") ? "GET" : "POST"),
                 body["password"].isNull || origin == portal, body["key"].isNull || origin == local || (hosted && path.hasPrefix("/auth/mobile/"))
+                    || (origin == portal && path == "/cloud/native/login-methods")
             else { throw URLError(.badURL) }
             let approved: JSON = [
                 "code": "fictionalIdentityCode", "state": .string(wrongState ? "bad" : state),
@@ -150,6 +159,61 @@
                 return try response(["next": .string(portal + "/cloud/budget")], set: portalCookie)
             }
             switch (origin, path) {
+            case (portal, "/cloud/native/login-methods"):
+                let payload = body["payload"].string
+                let command = try JSONDecoder().decode(JSON.self, from: Data(payload.utf8))
+                let message = Data("budget-ios:\(budget):\(device):login-methods:\(portal):\(nonce):\(payload)".utf8)
+                let signature = try P256.Signing.ECDSASignature(rawRepresentation: decodeProof(body["signature"].string))
+                guard cookie.isEmpty, let deviceKey, body["device"].string == device,
+                    try decodeProof(body["key"].string) == deviceKey.x963Representation,
+                    body["nonce"].string == nonce, deviceKey.isValidSignature(signature, for: message)
+                else { throw URLError(.badURL) }
+                if command["path"] == "security/remove-key" && command["body"]["id"] == "key" {
+                    device = String(repeating: "v", count: 43)
+                    return try response(["saved": true, "device": .string(device)])
+                }
+                if command["path"] == "account/credentials" && command["body"]["action"] == "password" {
+                    return try response(["ticket": "test", "step": "current", "email": "alex@example.test"])
+                }
+                if command["path"] == "native/settings" {
+                    return try response(["id": "owner", "email": "alex@example.test", "name": identity["name"],
+                        "backupEmail": backupEmail, "otp": false, "sessions": [["id": "budget", "audience": "Budget · iOS", "current": true]]])
+                }
+                if command["path"] == "account/backup-email" {
+                    backupEmail = command["body"]["value"]
+                    return try response(["updated": true])
+                }
+                if command["path"] == "security/setup-code" {
+                    return try response(["secret": "TESTONLY"], set: "__Host-phooey_ceremony=" + ticket)
+                }
+                guard command["path"] == "native/profile" else { throw URLError(.badURL) }
+                return try response(["id": "owner", "email": "alex@example.test", "hasPassword": true,
+                    "providers": [["id": "apple", "provider": "apple", "email": "alex@example.test"]],
+                    "keys": [["id": "key", "label": "iCloud Keychain", "role": "primary"]]])
+            case (portal, "/cloud/native/profile") where settingsDemo && cookie == portalCookie:
+                return try response([
+                    "id": "owner", "name": identity["name"], "email": "alex@example.test",
+                    "backupEmail": backupEmail, "canClose": true,
+                    "providers": [["id": "apple", "provider": "apple", "email": "alex@example.test"]],
+                    "keys": [["id": "key", "label": "iCloud Keychain", "role": "primary"]],
+                    "sessions": [
+                        ["id": "account", "audience": "Account", "current": true],
+                        ["id": "budget", "audience": "Budget · iOS", "current": false],
+                    ],
+                ])
+            case (portal, "/cloud/account/backup-email") where settingsDemo && cookie == portalCookie:
+                backupEmail = body["value"]
+                return try response(["saved": "backup-email"])
+            case (portal, "/cloud/account/credentials") where settingsDemo && cookie == portalCookie:
+                if body["action"] == "password" {
+                    return try response(["ticket": "test", "step": "current", "email": "alex@example.test"])
+                }
+                guard body["ticket"] == "test", body["code"] == "123456" else { throw URLError(.badURL) }
+                return try response(["ticket": "test", "step": "password", "email": "alex@example.test"])
+            case (portal, "/cloud/security/setup-code") where settingsDemo && cookie == portalCookie:
+                return try response(["secret": "TESTTESTTESTTESTTESTTESTTESTTEST"])
+            case (portal, "/cloud/native/closure") where settingsDemo && cookie == portalCookie && body.isNull:
+                return try response(["household": "Test household", "people": 2, "ticket": "test"])
             case (portal, "/cloud/security/budget/signup"):
                 if linkRequired { return try response(["code": "account_link_required"], status: 409) }
                 guard cookie == "__Host-phooey_budget_nonce=" + nonce + "; __Host-phooey_ceremony=" + ticket,
@@ -290,6 +354,10 @@
                         return try response(["billingEnabled": true, "canBuy": true, "trialPlan": "budget",
                             "trialUntil": .int(Int(Date.now.timeIntervalSince1970) + 86400)])
                     }
+                    if ProcessInfo.processInfo.arguments.contains("-webMember") {
+                        return try response(["billingEnabled": false, "storeKitEnabled": false, "canBuy": false,
+                            "provider": "Stripe", "plan": "bundle", "renew": true])
+                    }
                     if ProcessInfo.processInfo.arguments.contains("-outsidePilot") {
                         if ProcessInfo.processInfo.arguments.contains("-trialEligible") {
                             return try response(["billingEnabled": true, "storeKitEnabled": false, "eligible": true, "canBuy": false])
@@ -321,12 +389,40 @@
                         }
                         return try response(push)
                     case "notifications":
+                        if ProcessInfo.processInfo.arguments.contains("-notificationDemo") {
+                            return try response(["available": true, "topics": ["household", "invitations"], "events": [
+                                ["id": "invite", "topic": "invitations", "title": "Household invitation created", "date": "2026-12-29"],
+                                ["id": "member", "topic": "household", "title": "A member joined the household", "date": "2026-12-31"],
+                            ]])
+                        }
                         return try response(["available": true, "topics": ["bills", "tags"], "weeklyDigest": true, "events": []])
                     case "connections": return try response(["grants": []])
                     case "jobs": return try response(["jobs": []])
-                    case "connection", "schedule":
+                    case "connection", "schedule", "refresh":
+                        if ProcessInfo.processInfo.arguments.contains("-emptyLedger") {
+                            return try response(["connected": false])
+                        }
                         if path.hasSuffix("/schedule") { syncHours = body["syncHoursUtc"] }
+                        if ProcessInfo.processInfo.arguments.contains("-partialFeed") {
+                            if path.hasSuffix("/refresh") { synced = true }
+                            let now = Int(Date.now.timeIntervalSince1970)
+                            return try response([
+                                "connected": true, "status": synced ? "connected" : "attention",
+                                "selected": ["checking", "savings", "card"],
+                                "accounts": [["id": "checking", "name": "Everyday checking"],
+                                             ["id": "savings", "name": "Savings"], ["id": "card", "name": "Everyday card"]],
+                                "syncResults": [
+                                    ["id": "checking", "status": "synced", "at": .int(now - 1800)],
+                                    ["id": "savings", "status": synced ? "synced" : "missing", "at": .int(now - 1800)],
+                                    ["id": "card", "status": "synced", "at": .int(now - 1800)],
+                                ],
+                                "lastSuccess": .string(Date.now.addingTimeInterval(-7200).ISO8601Format()),
+                                "error": synced ? .null : "Some bank history could not be refreshed. Retry the feed.",
+                            ])
+                        }
                         return try response(["connected": true, "status": "connected", "selected": ["checking"],
+                                             "accounts": [["id": "checking", "name": "Everyday checking", "currency": "USD"]],
+                                             "lastSuccess": "2026-12-31T18:30:00.000Z",
                                              "generation": "river", "syncHoursUtc": syncHours])
                     default: break
                     }
@@ -348,6 +444,14 @@
                     if ledger == nil {
                         ledger = ProcessInfo.processInfo.arguments.contains("-emptyLedger")
                             ? try LedgerEngine().call("initial", []) : try TestHousehold.load(includeTransfers: true)
+                        if ProcessInfo.processInfo.arguments.contains("-linkedDemo"), var data = ledger {
+                            data["accounts"] = .array(data["accounts"].array.map { item in
+                                var row = item
+                                if row.id == "checking" { row["providerId"] = "checking" }
+                                return row
+                            })
+                            ledger = data
+                        }
                         if ProcessInfo.processInfo.arguments.contains("-filterFixture"), var data = ledger {
                             let today = JSON.string(householdDay(data))
                             data["settings"]["schedule"] = ["unit": "week", "interval": 1, "anchor": today]
@@ -389,4 +493,22 @@
             }
         }
     }
+#endif
+
+#if BUDGET_UI_TESTS
+extension AuthenticationFixture {
+    @MainActor static func makeLock() -> AppLock {
+        let flags = ProcessInfo.processInfo.arguments
+        guard flags.contains("-testAppLock") else { return AppLock() }
+        let suite = "budget.lock.fixture"
+        let defaults = UserDefaults(suiteName: suite)!
+        if flags.contains("-resetLock") { defaults.removePersistentDomain(forName: suite) }
+        var calls = 0
+        return AppLock(defaults: defaults) { _, _ in
+            calls += 1
+            // Cancel the first automatic prompt, then allow a manual retry.
+            return calls != (flags.contains("-resetLock") ? 2 : 1)
+        }
+    }
+}
 #endif

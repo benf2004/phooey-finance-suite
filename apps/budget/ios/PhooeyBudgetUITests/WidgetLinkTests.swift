@@ -17,8 +17,8 @@ final class WidgetLinkTests: XCTestCase {
         let toggle = app.switches["widgets.enable"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 6))
         XCTAssertEqual(toggle.value as? String, "0")
-        let control = toggle.switches.firstMatch
-        if control.exists { control.tap() } else { toggle.tap() }
+        XCTAssertTrue(toggle.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let preview = app.segmentedControls.firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 6))
         preview.buttons["Spending"].tap()
@@ -30,7 +30,7 @@ final class WidgetLinkTests: XCTestCase {
         add(capture)
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(toggle.waitForNonExistence(timeout: 6))
-        for (path, destination) in [("spending","Insights"), ("balances","Accounts"), ("available","Budget")] {
+        for (path, destination) in [("spending","Spending"), ("balances","Accounts"), ("available","Budget")] {
             app.open(try XCTUnwrap(URL(string: "phooeybudget://widget/" + path)))
             XCTAssertTrue(app.navigationBars[destination].firstMatch.waitForExistence(timeout: 8))
         }

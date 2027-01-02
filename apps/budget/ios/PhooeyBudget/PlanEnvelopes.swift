@@ -62,7 +62,7 @@ struct PlanEnvelopes: View {
             if !summary["trackers"].array.isEmpty || store.canEdit { goals }
             envelopeRows(true)
         }
-        .navigationTitle("Savings")
+        .budgetPanel().navigationTitle("Savings")
         .navigationDestination(isPresented: $setup) { PlanSettingsEditor(store: store, section: .funding) }
         .sheet(isPresented: $add) { EnvelopeEditor(store: store) }
         .sheet(item: $review) { FundingReview(store: store, review: $0) }
@@ -290,7 +290,7 @@ private struct EnvelopeDetail: View {
                 }
             }
         }
-        .navigationTitle(row?.planName ?? "Envelope")
+        .budgetPanel().navigationTitle(row?.planName ?? "Envelope")
         .sheet(isPresented: $editing) { EnvelopeEditor(store: store, envelope: original) }
         .sheet(item: $allocation) { item in
             if let row { ContributionEditor(envelope: row, item: item["source"].isNull ? nil : item) }

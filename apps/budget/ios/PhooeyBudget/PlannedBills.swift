@@ -74,12 +74,12 @@ struct PlannedBills: View {
                     }
                 }
             }
-        }.navigationTitle("Scheduled")
+        }.budgetPanel().navigationTitle("Scheduled")
             .sheet(item: $editing) { BillEditor(store: store, bill: $0) }
     }
 }
 
-private struct BillEditor: View {
+struct BillEditor: View {
     @Environment(BudgetStore.self) private var store
     let original: JSON
     @State private var account: String
@@ -312,7 +312,7 @@ private struct BillDetails: View {
                 }
             }
         }
-        .navigationTitle(item?.billTitle ?? "Schedule")
+        .budgetPanel().navigationTitle(item?.billTitle ?? "Schedule")
         .sheet(isPresented: $editing) { if let item { BillEditor(store: store, bill: item) } }
         .sheet(item: $selected) { choice in
             if let item {
@@ -332,7 +332,7 @@ private struct BillDetails: View {
         let reversed = bill["reverted"].array.contains(.string(day))
         DisclosureGroup {
             if let match {
-                NavigationLink("View Transaction") { TransactionDetail(entry: match) }
+                TransactionLink(entry: match) { Text("View Transaction") }
                 if store.canEdit {
                     PlanCommand(
                         "Reverse Match", "arrow.uturn.backward",

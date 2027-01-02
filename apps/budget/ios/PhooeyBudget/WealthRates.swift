@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -88,7 +87,7 @@ struct PriceBook: View {
                 Text("Manual rates override ECB rates until removed.")
             }
         }
-        .navigationTitle("Prices & Rates")
+        .budgetPanel().navigationTitle("Prices & Rates")
         .sheet(isPresented: $addingRate) { ExchangeRateEditor(store: store, day: day) }
         .sheet(item: $file) { review in PriceReviewSheet(review: review) }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.commaSeparatedText], onCompletion: preview)
@@ -192,115 +191,5 @@ private struct ExchangeRateList: View {
                 }
             }
         }
-    }
-}
-
-struct WealthProjection: View {
-    @Environment(BudgetStore.self) private var store
-    let day: String
-    let total: JSON
-    @State private var contribution = "0"
-    @State private var growth = "5"
-    @State private var years = "10"
-    @State private var spending = ""
-    private var year: Int { Int(day.prefix(4)) ?? 0 }
-    private var points: [JSON] {
-        let rawGrowth = growth.ledgerTrim.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
-            .replacingOccurrences(of: "−", with: "-")
-        guard !total.isNull, let deposit = minorUnits(contribution, store.currency), deposit >= 0,
-            let rate = Double(rawGrowth), (-100...100).contains(rate),
-            let n = Int(years), (1...100).contains(n)
-        else { return [] }
-        return (try? store.evaluate("projectionSeries", [total, .int(deposit), .int(n), .double(rate)]).array) ?? []
-    }
-
-    var body: some View {
-        let series = points
-        Form {
-            Section {
-                LabeledContent("Net worth", value: store.wealthMoney(total))
-                PlanMoney("Annual contribution", $contribution)
-                LedgerField("Annual growth (%)", $growth, keyboard: .numbersAndPunctuation)
-                LedgerField("Years", $years, keyboard: .numberPad)
-            } header: {
-                Text("Starting \(dayLabel(day))")
-            } footer: {
-                Text(
-                    "This illustration assumes constant annual growth and year-end contributions. It excludes taxes and inflation. Your accounts stay unchanged."
-                )
-            }
-            if total.isNull {
-                Text("Resolve missing balances, prices or rates in Assets & Debt to see your projection.")
-            } else if series.isEmpty {
-                Text(
-                    "Check the contribution, growth between −100% and 100%, and a term of 1 to 100 years. Very large projections can exceed the supported range."
-                )
-            } else {
-                Section("Projected Net Worth") {
-                    GrowthChart(points: series, year: year)
-                    DisclosureGroup("Yearly Values") {
-                        ForEach(series.indices, id: \.self) { i in PlanValue(String(year + i), series[i].int) }
-                    }
-                }
-            }
-            Section {
-                PlanMoney("Annual spending", $spending)
-                if !spending.isEmpty {
-                    if let annual = minorUnits(spending, store.currency), annual >= 0 {
-                        PlanValue("Retirement target", annual * 25).fontWeight(.semibold)
-                    } else {
-                        Text("Enter annual spending of zero or more.").foregroundStyle(.secondary)
-                    }
-                }
-            } header: {
-                Text("Retirement")
-            } footer: {
-                Text(
-                    "A 4% withdrawal rate gives an illustrative target of 25 times your annual spending. Changing spending only affects the target."
-                )
-            }
-        }
-        .navigationTitle("Growth & Retirement")
-        .scrollDismissesKeyboard(.interactively)
-    }
-}
-
-private struct GrowthChart: View {
-    @Environment(BudgetStore.self) private var store
-    let points: [JSON]
-    let year: Int
-    @State private var selected: Int?
-    private var index: Int { min(max(0, selected ?? points.count - 1), points.count - 1) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("In \(String(year + index))").font(.subheadline).foregroundStyle(.secondary)
-            Text(store.money(points[index].int)).font(.title.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(
-                0.5)
-            Chart {
-                ForEach(points.indices, id: \.self) { i in
-                    let value = points[i].int
-                    AreaMark(x: .value("Year", i), y: .value("Net worth", value))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [.accentColor.opacity(0.25), .clear], startPoint: .top, endPoint: .bottom)
-                        )
-                        .accessibilityHidden(true)
-                    LineMark(x: .value("Year", i), y: .value("Net worth", value))
-                        .foregroundStyle(Color.accentColor)
-                        .accessibilityLabel(String(year + i)).accessibilityValue(store.money(value))
-                }
-                PointMark(x: .value("Year", index), y: .value("Net worth", points[index].int))
-                    .foregroundStyle(Color.accentColor).accessibilityHidden(true)
-            }
-            .chartXSelection(value: $selected)
-            .chartYAxis(.hidden)
-            .chartXAxis {
-                AxisMarks(values: points.count > 2 ? [0, points.count / 2, points.count - 1] : [0, 1]) { value in
-                    if let i = value.as(Int.self) { AxisValueLabel { Text(String(year + i)) } }
-                }
-            }
-            .frame(height: 172)
-        }.padding(.vertical, 6)
     }
 }

@@ -56,11 +56,13 @@ struct LedgerSymbol: View {
     var color: Color
     var initials = ""
     @Environment(\.colorSchemeContrast) private var contrast
-    @ScaledMetric private var size = 36.0
+    var compact = false
+    @ScaledMetric private var regularSize = 36.0
     var body: some View {
+        let size = compact ? 26.0 : regularSize
         Group {
             if initials.isEmpty {
-                LedgerGlyph(symbol: icon, size: size * 0.56).font(.body.weight(.medium))
+                LedgerGlyph(symbol: icon, size: size * 0.56).font(compact ? .footnote.weight(.medium) : .body.weight(.medium))
             } else {
                 Text(initials.prefix(3)).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.6)
             }
@@ -81,9 +83,10 @@ struct LedgerFieldLabel: View {
         HStack(spacing: 10) {
             if !symbol.isEmpty && !size.isAccessibilitySize {
                 Image(systemName: symbol)
-                    .font(.body)
-                    .foregroundStyle(Color.budgetMuted)
-                    .frame(width: 22)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.tint)
+                    .frame(width: 32, height: 32)
+                    .background(Color.accentColor.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
                     .accessibilityHidden(true)
             }
             Text(title).foregroundStyle(Color.budgetInk)
@@ -152,6 +155,7 @@ struct LedgerChooser: View {
     var symbol = ""
     var create: ((String) -> Void)?
     var alwaysSearch = false
+    var badge = ""
     @State private var expanded = false
 
     private var selected: String {
@@ -189,17 +193,23 @@ struct LedgerChooser: View {
     }
 
     private var summary: some View {
-        let stacked = size >= .xxLarge
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            LedgerFieldLabel(title: title, symbol: symbol).layoutPriority(1)
-            Text(selected)
-                .foregroundStyle(selection.isEmpty ? Color.budgetMuted : Color.budgetInk)
-                .multilineTextAlignment(stacked ? .leading : .trailing)
-                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
-        }.frame(minHeight: 44)
+        HStack(spacing: 12) {
+            if !symbol.isEmpty && !size.isAccessibilitySize {
+                LedgerSymbol(icon: symbol, color: .accentColor)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.budgetMuted)
+                Text(selected)
+                    .foregroundStyle(selection.isEmpty ? Color.budgetMuted : Color.budgetInk)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+            if !badge.isEmpty && !size.isAccessibilitySize {
+                Spacer(minLength: 0)
+                Text(badge).font(.caption2.bold()).foregroundStyle(Color.budgetMuted)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.budgetMuted.opacity(0.35)))
+            }
+        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
     private struct ChoiceList: View {
@@ -429,12 +439,14 @@ struct LedgerForm<Content: View>: View {
     @State private var snapshot: DraftSnapshot?
     let title: String
     var label = "Save"
+    var bottomConfirmation = false
     var disabled = false
     var onlineOnly = true
     var checkRevision = true
     @State private var keyboardVisible = false
     var keyboardDone = false
     var embedded = false
+    var headerTint = Color.clear
     var review: (() -> DraftSnapshot)? = nil
     var modified = false
     var draft: JSON? = nil
@@ -449,6 +461,26 @@ struct LedgerForm<Content: View>: View {
         Group {
             if embedded { form } else { NavigationStack { form } }
         }.interactiveDismissDisabled(saving || hasChanges)
+    }
+
+    private var confirmButton: some View {
+        Button {
+            guard !saving, !stale, originalScope == store.scope else { return }
+            let revision = store.data["revision"]
+            saving = true
+            Task {
+                defer { saving = false }
+                guard originalScope == store.scope, revision == store.data["revision"] else { return }
+                do {
+                    try await action()
+                    dismiss()
+                } catch { self.error = error.localizedDescription }
+            }
+        } label: {
+            Text(label).frame(maxWidth: bottomConfirmation ? .infinity : nil)
+        }
+        .disabled(
+            disabled || stale || saving || store.busy || !store.canEdit || (onlineOnly && !store.online))
     }
 
     private var form: some View {
@@ -482,8 +514,12 @@ struct LedgerForm<Content: View>: View {
         }
         .onChange(of: store.scope) { dismiss() }
         .scrollContentBackground(.hidden)
-        .background(Color.budgetCanvas)
-        .listSectionSpacing(16)
+        .background {
+            LinearGradient(stops: [.init(color: headerTint.opacity(0.13), location: 0), .init(color: .clear, location: 0.32)],
+                           startPoint: .top, endPoint: .bottom)
+                .background(Color.budgetCanvas).ignoresSafeArea()
+        }
+        .listSectionSpacing(12)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -499,7 +535,12 @@ struct LedgerForm<Content: View>: View {
         }
         .onDisappear { keyboardVisible = false }
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-            if keyboardDone && keyboardVisible {
+            if bottomConfirmation {
+                confirmButton
+                    .buttonStyle(.borderedProminent).controlSize(.large).tint(Color.budgetAction)
+                    .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.bar)
+            } else if keyboardDone && keyboardVisible {
                 Button("Done") {
                     UIApplication.shared.sendAction(
                         #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -511,21 +552,9 @@ struct LedgerForm<Content: View>: View {
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(label) {
-                    guard !saving, !stale, originalScope == store.scope else { return }
-                    let revision = store.data["revision"]
-                    saving = true
-                    Task {
-                        defer { saving = false }
-                        guard originalScope == store.scope, revision == store.data["revision"] else { return }
-                        do {
-                            try await action()
-                            dismiss()
-                        } catch { self.error = error.localizedDescription }
-                    }
+                if !bottomConfirmation {
+                    confirmButton.buttonStyle(.borderedProminent).tint(Color.budgetAction)
                 }
-                .disabled(
-                    disabled || stale || saving || store.busy || !store.canEdit || (onlineOnly && !store.online))
             }
         }
         .disabled(saving)

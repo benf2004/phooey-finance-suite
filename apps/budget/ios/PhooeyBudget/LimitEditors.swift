@@ -120,16 +120,32 @@ struct LimitEditor: View {
                         .accessibilityLabel("Limit name")
                     if draft.shared { PlanMoney("Shared limit", $draft.sharedAmount) }
                 }
+                if draft.picked.isEmpty && !draft.editing {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("What are you budgeting for?").font(.title3.bold())
+                        Text("Choose one or more categories. You’ll set the amounts next.")
+                            .foregroundStyle(Color.budgetMuted)
+                    }.listRowSeparator(.hidden)
+                }
                 NavigationLink {
                     LimitCategoryPicker(draft: draft) { draft = $0 }
                 } label: {
-                    Label(draft.picked.isEmpty ? "Choose Categories" : "Categories", systemImage: "checklist")
-                        .badge(draft.selectedChoices.count)
-                        .frame(minHeight: 44)
+                    if draft.picked.isEmpty {
+                        BudgetActionLabel(title: "Choose Categories", systemImage: "checklist")
+                            .font(.headline).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color.budgetAction, in: Capsule())
+                    } else {
+                        Label("Categories", systemImage: "checklist").badge(draft.selectedChoices.count)
+                            .frame(minHeight: 44)
+                    }
                 }
+                .navigationLinkIndicatorVisibility(draft.picked.isEmpty ? .hidden : .automatic)
                 .accessibilityIdentifier("limit.categories")
                 .disabled(draft.selection.isNull)
-                LabeledContent("Starts", value: dayLabel(draft.start))
+                if !draft.applied && !draft.picked.isEmpty {
+                    LabeledContent("Starts", value: dayLabel(draft.start))
+                }
             } footer: {
                 if draft.shared {
                     Text(draft.selectedChoices.map(\.name).joined(separator: ", "))
@@ -249,6 +265,7 @@ struct LimitEditor: View {
 
     @ViewBuilder private var options: some View {
         Section {
+            LabeledContent("Starts", value: dayLabel(draft.start))
             Picker("Repeats", selection: $recurring) {
                 Text("Every period").tag("period")
                 Text("Only this period").tag("once")
@@ -256,7 +273,7 @@ struct LimitEditor: View {
             }.onChange(of: recurring) { if recurring != "period" { strategy = "fixed" } }
             if recurring == "custom" { PlanCadenceFields(schedule: $cadence) }
         } header: {
-            if draft.reusing { Text("Schedule for New Limits") }
+            Text(draft.reusing ? "Schedule for New Limits" : "Schedule")
         }
         Section {
             DisclosureGroup("More Options", isExpanded: $showOptions) {
@@ -322,21 +339,19 @@ struct LimitEditor: View {
 struct AmountException: View {
     @Environment(BudgetStore.self) private var store
     let row: JSON
-    @State private var amount: String
-    @State private var regularAmount: String
+    @FocusState private var editing: Bool
+    @State private var enteredAmount: String?
     @State private var permanent = false
-    init(store: BudgetStore, row: JSON) {
-        self.row = row
-        _amount = State(initialValue: moneyText(row["target"].int, store.currency))
-        _regularAmount = State(
-            initialValue: moneyText(store.result["targets"][row.planLimitID]["amount"].int, store.currency))
-    }
+
     var body: some View {
         let target = store.result["targets"][row.planLimitID]
+        let initial = permanent ? target["amount"].int : row["target"].int
+        let amount = enteredAmount ?? moneyText(initial, store.currency)
+        let field = Binding(get: { amount }, set: { (value: String) in enteredAmount = value })
         PlanForm(
-            "Change Limit", draft: [.string(amount), .string(regularAmount), .bool(permanent)],
+            "Change Limit", draft: [.string(amount), .bool(permanent)],
             action: {
-                let value: JSON = .int(try planAmount(permanent ? regularAmount : amount, store.currency, zero: true))
+                let value: JSON = .int(try planAmount(amount, store.currency, zero: true))
                 if permanent {
                     var change = target
                     change["from"] = .string(store.planStart)
@@ -352,23 +367,49 @@ struct AmountException: View {
             }
         ) {
             Section {
-                if !target.isNull && !target["once"].bool {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(row.planName) limit · \(store.currency)").font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    // Keep the text input free of currency symbols and grouping separators.
+                    let display = editing ? nil : minorUnits(amount, store.currency)
+                    TextField("Amount", text: field)
+                        .focused($editing)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.plain)
+                        .foregroundStyle(display == nil ? Color.budgetInk : Color.clear)
+                        .overlay(alignment: .leading) {
+                            if let display {
+                                Text(store.money(display)).lineLimit(1).minimumScaleFactor(0.65)
+                                    .accessibilityHidden(true).allowsHitTesting(false)
+                            }
+                        }
+                        .font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
+                        .frame(minHeight: 44)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(Color.accentColor.opacity(editing ? 1 : 0.5)).frame(height: 2)
+                        }
+                        .accessibilityLabel("\(row.planName) limit in \(store.currency)")
+                        .accessibilityIdentifier("budget.limitAmount")
+                }
+                PlanValue("Spent this period", row["spent"].int)
+            } footer: {
+                if target.isNull || target["once"].bool { Text("Includes scheduled bills.") }
+            }
+            if !target.isNull && !target["once"].bool {
+                Section {
                     Picker("Apply to", selection: $permanent) {
                         Text("This period only").tag(false)
                         Text("This and future periods").tag(true)
-                    }.pickerStyle(.inline)
-                }
-                PlanMoney(row.planName, permanent ? $regularAmount : $amount)
-            } footer: {
-                if permanent {
-                    Text("Starts \(dayLabel(store.planStart)).")
-                } else if !target.isNull && !target["once"].bool {
-                    Text("Includes scheduled bills. The regular limit resumes next period.")
-                } else {
-                    Text("Includes scheduled bills.")
+                    }.pickerStyle(.inline).labelsHidden()
+                } header: {
+                    Text("Apply to")
+                } footer: {
+                    if permanent {
+                        Text("Starts \(dayLabel(store.planStart)).")
+                    } else {
+                        Text("Includes scheduled bills. The regular limit resumes next period.")
+                    }
                 }
             }
-            PlanValue("Spent", row["spent"].int)
             if !target["limits"].array.isEmpty {
                 Section {
                     ForEach(target["limits"].array, id: \.self) { cap in
@@ -485,8 +526,7 @@ struct PlanConfiguration: View {
             } footer: {
                 Text("Changes apply to this household.")
             }
-        }.scrollContentBackground(.hidden).background(Color.budgetCanvas).navigationTitle("Budget Settings")
-            .navigationBarTitleDisplayMode(.inline)
+        }.budgetPanel().navigationTitle("Budget Settings")
     }
 
     private func row(_ section: PlanSettingsEditor.SectionKind, _ icon: String, _ detail: String) -> some View {
@@ -518,7 +558,7 @@ struct PlanSettingsEditor: View {
             }
         }
         var id: String { title.lowercased() }
-        var saveLabel: String { "Save " + title }
+        var saveLabel: String { self == .calendar ? "Save" : "Save " + title }
     }
     @Environment(BudgetStore.self) private var store
     @State private var spending: Set<String>
@@ -652,29 +692,44 @@ struct PlanSettingsEditor: View {
 struct PlanOrder: View {
     @State private var categories: [JSON]
     @Environment(BudgetStore.self) private var store
-    init(store: BudgetStore) {
-        let sorted = store.data["categories"].array.enumerated().sorted {
-            ($0.element["position"].isNull ? $0.offset : $0.element["position"].int)
-                < ($1.element["position"].isNull ? $1.offset : $1.element["position"].int)
-        }.map(\.element)
-        _categories = State(initialValue: sorted)
+    private let date: String
+
+    init(store: BudgetStore, date: String? = nil) {
+        self.date = date ?? store.planStart
+        _categories = State(initialValue: CategoryTree.ordered(store.data["categories"].array))
     }
+
+    // Only siblings can change places. Keep every ID in the save, including archived categories.
+    private func move(in parent: String, from source: IndexSet, to destination: Int) {
+        let positions = categories.indices.filter { categories[$0].parent(on: date) == parent }
+        var reordered = positions.map { categories[$0] }
+        reordered.move(fromOffsets: source, toOffset: destination)
+        for (index, category) in zip(positions, reordered) { categories[index] = category }
+    }
+
     var body: some View {
+        let children = Dictionary(grouping: categories) { $0.parent(on: date) }
+        let groups = [""] + categories.map(\.id).filter { children[$0] != nil }
         PlanForm(
-            "Category Order", draft: .array(categories),
+            "Category Order", draft: .array(categories), reordering: true,
             action: {
                 ["kind": "orderCategories", "ids": .array(categories.map { $0["id"] })]
             }
         ) {
-            Section {
-                ForEach(categories) { c in
-                    Label {
-                        Text(store.planCategoryLabel(c.id))
-                    } icon: {
-                        CategoryIcon(category: c, size: 30)
+            ForEach(groups, id: \.self) { parent in
+                Section(parent.isEmpty ? "Categories" : store.planCategoryLabel(parent, on: date)) {
+                    let items = children[parent] ?? []
+                    ForEach(items) { category in
+                        Label {
+                            Text(category.planName)
+                        } icon: {
+                            CategoryIcon(category: category, size: 30, date: date)
+                        }
+                        .moveDisabled(items.count < 2)
                     }
-                }.onMove { categories.move(fromOffsets: $0, toOffset: $1) }
-            }.environment(\.editMode, .constant(.active))
+                    .onMove { move(in: parent, from: $0, to: $1) }
+                }
+            }
         }
     }
 }

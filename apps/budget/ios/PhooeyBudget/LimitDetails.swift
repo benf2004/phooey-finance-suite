@@ -6,7 +6,7 @@ struct SubcategoryLimits: View {
     @Environment(BudgetStore.self) private var store
     let row: JSON
 
-    private var ordered: [JSON] {
+    static func ordered(_ row: JSON, store: BudgetStore) -> [JSON] {
         let limits = row["limits"].array
         let ids = Set(limits.map { $0["categoryId"].string })
         let nested = Dictionary(grouping: limits) { limit in
@@ -17,6 +17,7 @@ struct SubcategoryLimits: View {
     }
 
     var body: some View {
+        let ordered = Self.ordered(row, store: store)
         if !ordered.isEmpty {
             Section {
                 ForEach(ordered, id: \.self) { item in
@@ -63,15 +64,16 @@ struct LimitLine: View {
         let used = item["spent"].int
         let constrained = !item["amount"].isNull && left < cap - used
         VStack(alignment: .leading, spacing: detail ? 12 : 7) {
-            LimitUsage(name: detail ? nil : item.planName, spent: used, capacity: cap, remaining: left)
+            LimitUsage(name: detail ? nil : item.planName, spent: used, capacity: cap, remaining: left,
+                       showProgress: !constrained)
             if constrained {
-                Label("Limited by \(parentName)", systemImage: "arrow.turn.up.left")
-                    .font(.footnote).foregroundStyle(Color.budgetMuted)
+                Label("\(parentName) has \(store.money(left)) left", systemImage: "arrow.turn.up.left")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.budgetInk)
             } else if detail {
                 Text("Within \(parentName)").font(.footnote).foregroundStyle(Color.budgetMuted)
             }
         }
-        .padding(.leading, nested && !size.isAccessibilitySize ? 22 : 0)
+        .padding(.leading, nested ? (size.isAccessibilitySize ? 12 : 22) : 0)
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityHint(detail ? "" : "View this limit and its purchases")
@@ -104,7 +106,7 @@ struct SubcategoryDetail: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
-        .navigationTitle(item.planName)
+        .budgetScrollClearance(24).navigationTitle(item.planName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if store.canEdit && !item.isNull {

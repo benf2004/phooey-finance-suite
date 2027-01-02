@@ -55,7 +55,7 @@ struct BudgetMerchantIcon: View {
     }
 }
 
-private struct TransactionSymbol: View {
+struct TransactionSymbol: View {
     @Environment(BudgetStore.self) private var store
     let entry: JSON
     var size: CGFloat
@@ -74,28 +74,27 @@ private struct TransactionSymbol: View {
         } else if !transfer && !split && !category.isNull {
             CategoryIcon(category: category, size: size, date: entry["date"].string)
         } else {
-            let tint = transfer ? Color.budgetInk : Color.budgetMuted
+            let tint = transfer ? Color.accentColor : Color.budgetMuted
             let icon = transfer ? "arrow.left.arrow.right" : split ? "arrow.triangle.branch" : "tag"
             Image(systemName: icon)
                 .font(.system(size: size * 0.44, weight: .medium))
                 .frame(width: size, height: size)
                 .foregroundStyle(tint)
-                .background(tint.opacity(0.1), in: Circle())
+                .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: size * 0.28))
                 .accessibilityHidden(true)
         }
     }
 }
 
-private struct SignedAmount: View {
+struct SignedAmount: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.budgetPreferenceRevision) private var preferences
     let amount: Int
     let currency: String
     var neutral = false
+    var unsigned = false
     var includeCode = false
-    var isDailyNet = false
     private var tint: Color {
-        if isDailyNet { return .budgetMuted }
         if neutral || amount == 0 { return .budgetInk }
         return amount > 0 ? .budgetPositive : .budgetNegative
     }
@@ -104,9 +103,8 @@ private struct SignedAmount: View {
         let _ = preferences
         let value = store.money(amount, currency.isEmpty ? store.currency : currency)
         let code = includeCode && !value.contains(currency) ? " \(currency)" : ""
-        let direction = amount == 0 ? "" : amount > 0 ? "Inflow, " : "Outflow, "
-        let prefix = isDailyNet ? "Net " : ""
-        Text(prefix + (amount > 0 ? "+" : "") + value + code)
+        let direction = unsigned || amount == 0 ? "" : amount > 0 ? "Inflow, " : "Outflow, "
+        Text((!unsigned && amount > 0 ? "+" : "") + value + code)
             .accessibilityLabel(direction + value + code)
             .monospacedDigit()
             .foregroundStyle(tint)
@@ -115,46 +113,85 @@ private struct SignedAmount: View {
     }
 }
 
+extension String {
+    var budgetTagColor: Color {
+        let colors: [Color] = [.accentColor, .indigo, .brown, .teal, .purple, .budgetNegative]
+        return colors[utf8.reduce(0) { ($0 + Int($1)) % colors.count }]
+    }
+}
+
 struct TransactionRow: View {
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.budgetPreferenceRevision) private var preferences
+    @Environment(\.budgetCompactRows) private var compact
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 40
     let entry: JSON
     var visibleAmount: Int? = nil
     var showDate = true
     var showOriginal = false
-    private var status: String {
-        [
-            entry["transferOrigin"]["automatic"].bool ? "Linked automatically" : "",
-            entry["pending"].bool ? "Pending" : "", entry["review"].bool ? "Needs review" : "",
-            entry["excluded"].bool ? "Excluded" : "", entry.ledgerType == "refund" ? "Refund" : "",
-        ]
-        .filter { !$0.isEmpty }.joined(separator: " · ")
+    var showPending = true
+    var preview = false
+    var summarizeTransfer = false
+
+    private var route: String? {
+        guard preview, entry.ledgerType == "transfer", let peer = store.transferPeer(entry) else { return nil }
+        let outgoing = entry["amount"].int < 0
+        let from = store.account((outgoing ? entry : peer)["accountId"].string)["name"].string
+        let to = store.account((outgoing ? peer : entry)["accountId"].string)["name"].string
+        return from.isEmpty || to.isEmpty ? nil : from + " → " + to
     }
+
+    private var statuses: [(label: String, icon: String)] {
+        var items: [(String, String)] = []
+        if !summarizeTransfer && entry["transferOrigin"]["automatic"].bool { items.append(("Linked automatically", "link")) }
+        if showPending && entry["pending"].bool { items.append(("Pending", "clock")) }
+        if entry["review"].bool { items.append(("Needs review", "exclamationmark.circle")) }
+        if entry["excluded"].bool { items.append(("Excluded", "eye.slash")) }
+        if entry.ledgerType == "refund" { items.append(("Refund", "arrow.uturn.backward")) }
+        return items
+    }
+    private var status: String { statuses.map(\.label).joined(separator: " · ") }
     private var date: String {
         let key = entry["date"].string
         guard !key.isEmpty else { return "" }
+        if key == store.today { return "Today" }
+        if key == shifted(store.today, by: -1) { return "Yesterday" }
         if key.prefix(4) != store.today.prefix(4) { return dayLabel(key) }
         return dayDate(key).formatted(.dateTime.month(.abbreviated).day())
     }
     private var category: String {
+        if !entry["transferOrigin"]["allocated"].isNull { return "Split transfer" }
         if entry.ledgerType == "transfer" { return "Transfer" }
         if !entry["splits"].array.isEmpty { return "Split" }
         if entry.isUncategorizedExpense { return "Uncategorized" }
         return store.category(entry["categoryId"].string)["name"].string
     }
     private var title: String {
+        if let route { return summarizeTransfer ? category : route }
         let name = entry["payee"].string.ledgerTrim
-        return name.isEmpty ? entry.ledgerType.capitalized : name
+        if !name.isEmpty { return name }
+        return category.isEmpty ? entry.ledgerType.capitalized : category
     }
     private func description(_ account: String) -> some View {
-        let metadata = [category, account].filter { !$0.isEmpty }.joined(separator: " · ")
+        let metadata = (summarizeTransfer ? route : nil) ?? [category == title ? "" : category, account].filter { !$0.isEmpty }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.body.weight(.semibold))
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.body.weight(preview ? .medium : .semibold)).layoutPriority(1)
+                if preview && textSize < .xxLarge {
+                    if let tag = entry["tags"].array.first {
+                        Text(tag.string).lineLimit(1).font(.caption2.bold())
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(tag.string.budgetTagColor, in: Capsule()).foregroundStyle(.white)
+                    }
+                    if let first = statuses.first {
+                        Image(systemName: first.icon).font(.caption).foregroundStyle(Color.budgetMuted)
+                            .accessibilityLabel(status)
+                    }
+                }
+            }
                 .foregroundStyle(Color.budgetInk)
-                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                .lineLimit(textSize >= .xxLarge ? nil : preview ? 1 : 2)
                 .fixedSize(horizontal: false, vertical: true)
             if showOriginal, !entry["rawPayee"].string.isEmpty, entry["rawPayee"] != entry["payee"] {
                 Text("Original · \(entry["rawPayee"].string)")
@@ -163,7 +200,9 @@ struct TransactionRow: View {
             }
             if !metadata.isEmpty {
                 Group {
-                    if textSize.isAccessibilitySize || account.isEmpty || entry.ledgerType == "transfer"
+                    if preview && textSize < .xxLarge {
+                        Text(metadata).lineLimit(1)
+                    } else if textSize.isAccessibilitySize || account.isEmpty || entry.ledgerType == "transfer"
                         || !entry["splits"].array.isEmpty {
                         Text(metadata)
                     } else {
@@ -173,11 +212,11 @@ struct TransactionRow: View {
                         }
                     }
                 }
-                .font(.subheadline)
+                .font(preview ? .footnote : .subheadline)
                 .foregroundStyle(Color.budgetMuted)
                 .accessibilityLabel(metadata)
             }
-            if !status.isEmpty {
+            if !status.isEmpty && (!preview || textSize >= .xxLarge) {
                 Text(status).font(.footnote.weight(.medium)).foregroundStyle(Color.budgetMuted)
             }
         }
@@ -186,23 +225,84 @@ struct TransactionRow: View {
 
     var body: some View {
         let account = store.account(entry["accountId"].string)
-        let amount = visibleAmount ?? entry["amount"].int
-        let _ = preferences
-        let compact = preferenceValue(store, "density") == "compact"
+        let amount = summarizeTransfer && route != nil ? abs(entry["amount"].int) : visibleAmount ?? entry["amount"].int
+        if compact && !showOriginal {
+            compactRow(account: account, amount: amount)
+        } else {
+            regularRow(account: account, amount: amount)
+        }
+    }
+
+    private func symbol(_ account: JSON, size: CGFloat) -> some View {
+        let option = account.ledgerOption
+        return TransactionSymbol(entry: entry, size: size)
+            .overlay(alignment: .bottomTrailing) {
+                if entry.ledgerType != "transfer" && !account.id.isEmpty {
+                    Image(systemName: option.icon)
+                        .font(.system(size: size * 0.24, weight: .medium))
+                        .foregroundStyle(option.tint)
+                        .frame(width: size * 0.45, height: size * 0.45)
+                        .background(option.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(1.5).background(Color.budgetCard, in: RoundedRectangle(cornerRadius: 5))
+                        .offset(x: 3, y: 3).accessibilityHidden(true)
+                }
+            }
+    }
+
+    private func compactRow(account: JSON, amount: Int) -> some View {
+        let metadata = [category, account["name"].string, status].filter { !$0.isEmpty }
+        return HStack(spacing: 7) {
+            symbol(account, size: 24)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(title)
+                    Text(category).font(.caption).foregroundStyle(Color.budgetMuted)
+                }.fixedSize()
+                Text(title)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.budgetInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(([title] + metadata).joined(separator: ", "))
+            if !status.isEmpty {
+                HStack(spacing: 3) {
+                    ForEach(statuses, id: \.icon) { Image(systemName: $0.icon) }
+                }
+                .font(.caption).foregroundStyle(Color.budgetMuted)
+                .accessibilityHidden(true)
+            }
+            if showDate && !date.isEmpty {
+                Text(date).font(.caption).foregroundStyle(Color.budgetMuted)
+                    .accessibilityLabel(dayLabel(entry["date"].string))
+            }
+            SignedAmount(amount: amount, currency: account["currency"].string,
+                         neutral: entry.ledgerType == "transfer", unsigned: summarizeTransfer && route != nil)
+                .font(.subheadline.weight(.semibold))
+                .layoutPriority(1)
+        }
+        .lineLimit(1)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func regularRow(account: JSON, amount: Int) -> some View {
         let stacked = textSize >= .xxLarge || amount.magnitude >= 100_000_000
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             if !textSize.isAccessibilitySize {
-                TransactionSymbol(entry: entry, size: compact ? 32 : iconSize)
+                symbol(account, size: preview ? iconSize * 0.91 : iconSize)
             }
             layout {
                 description(account["name"].string)
                 VStack(alignment: stacked ? .leading : .trailing, spacing: 3) {
                     SignedAmount(
                         amount: amount, currency: account["currency"].string,
-                        neutral: entry.ledgerType == "transfer")
+                        neutral: entry.ledgerType == "transfer", unsigned: summarizeTransfer && route != nil)
                         .font(.body.weight(.semibold))
                     if showDate && !date.isEmpty {
                         Text(date)
@@ -215,19 +315,49 @@ struct TransactionRow: View {
             }
         }
         .multilineTextAlignment(.leading)
-        .padding(.vertical, compact ? 1 : 6)
+        .padding(.vertical, preview ? 4 : 6)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
 
+/// Look up the complete ledger row at tap time. A report may display only a split or a partial amount.
+struct TransactionLink<Label: View>: View {
+    @Environment(BudgetStore.self) private var store
+    let entry: JSON
+    @ViewBuilder let label: () -> Label
+    @State private var selected: JSON?
+
+    var body: some View {
+        if store.canEdit && store.online && entry["transferId"].isNull {
+            Button {
+                selected = store.data["transactions"].array.first { $0.id == entry.id } ?? entry
+            } label: {
+                label().contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .sheet(item: $selected) { row in
+                if row["transferId"].isNull && store.data["transactions"].array.contains(where: { $0.id == row.id }) {
+                    TransactionEditor(entry: row)
+                } else {
+                    NavigationStack { TransactionDetail(entry: row) }
+                }
+            }
+        } else {
+            NavigationLink { TransactionDetail(entry: entry) } label: { label() }
+        }
+    }
+}
+
 struct TransactionDetail: View {
+    var insideEditor = false
     @Environment(BudgetStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let entry: JSON
     @State private var editing = false
     @State private var finding: TransferRequest?
+    @State private var allocation: SplitTransferRequest?
     @State private var renaming: TransferPair?
     @State private var duplicate = false
     @State private var trash = false
@@ -319,7 +449,13 @@ struct TransactionDetail: View {
                 }
             }
             if rows.contains(where: { $0.id == entry.id }) {
-                TransferSections(finding: $finding, entry: row, rename: { renaming = $0 })
+                if !row["transferOrigin"]["allocated"].isNull {
+                    SplitTransferDetails(entry: row)
+                } else {
+                    TransferSections(finding: $finding, entry: row, rename: { renaming = $0 }, split: { source in
+                        allocation = SplitTransferRequest(revision: store.data["revision"], source: source)
+                    })
+                }
             }
             let keys = ["rawPayee", "groupId", "source", "method", "time", "location", "reference", "occurrence"]
                 .filter { !row[$0].string.isEmpty && ($0 != "rawPayee" || row[$0] != row["payee"]) }
@@ -343,9 +479,7 @@ struct TransactionDetail: View {
             if !related.isEmpty {
                 Section("Linked transactions") {
                     ForEach(related) { other in
-                        NavigationLink {
-                            TransactionDetail(entry: other)
-                        } label: {
+                        TransactionLink(entry: other) {
                             TransactionRow(entry: other)
                         }
                     }
@@ -359,7 +493,9 @@ struct TransactionDetail: View {
                     if row["type"].string != "transfer" {
                         Button("Duplicate", systemImage: "doc.on.doc") { duplicate = true }
                     }
-                    Button("Move to Trash", systemImage: "trash", role: .destructive) { trash = true }
+                    if row["transferOrigin"]["allocated"].isNull {
+                        Button("Move to Trash", systemImage: "trash", role: .destructive) { trash = true }
+                    }
                 }
                 .disabled(store.busy)
             }
@@ -367,11 +503,11 @@ struct TransactionDetail: View {
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
         .listSectionSpacing(16)
-        .contentMargins(.bottom, 60, for: .scrollContent)
+        .budgetScrollClearance(24)
         .navigationTitle("Transaction")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if canChange && row["transferId"].isNull {
+            if !insideEditor && canChange && row["transferId"].isNull {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { editing = true }
                         .accessibilityLabel("Edit Transaction")
@@ -383,6 +519,7 @@ struct TransactionDetail: View {
             if unit != store.currency { base = (try? store.evaluate("baseValue", [store.data, row])) ?? .null }
         }
         .sheet(item: $finding) { TransferPicker(request: $0) }
+        .sheet(item: $allocation) { SplitTransferSheet(request: $0) }
         .sheet(item: $renaming) { TransferPayeeEditor(pair: $0, entry: row) }
         .sheet(isPresented: $editing) { TransactionEditor(entry: row) }
         .sheet(isPresented: $duplicate) { TransactionEditor(prefill: row) }
@@ -420,8 +557,34 @@ private extension JSON {
     }
 }
 
+enum RegisterInclusion: String, CaseIterable, Codable {
+    case all = "All", exclude = "Exclude", only = "Only"
+    func accepts(_ value: Bool) -> Bool { self == .all || (self == .only) == value }
+}
+
 struct RegisterFilter: Equatable {
-    var account = "", category = "", status = "", currency = "", type = "", start = "", end = ""
+    var accounts = Set<String>(), categories = Set<String>(), tags = Set<String>(), payees = Set<String>()
+    var groups = Set<String>()
+    var refunds = RegisterInclusion.all, transfers = RegisterInclusion.all
+    var scheduled = RegisterInclusion.all, links = RegisterInclusion.all
+    var transferDirection = ""
+    var minimum = "", maximum = ""
+    var useBase = false
+    var account: String {
+        get { accounts.count == 1 ? accounts.first! : "" }
+        set { accounts = newValue.isEmpty ? [] : [newValue] }
+    }
+    var category: String {
+        get { categories.count == 1 ? categories.first! : "" }
+        set { categories = newValue.isEmpty ? [] : [newValue] }
+    }
+    init(account: String = "", category: String = "", start: String = "", end: String = "") {
+        self.start = start
+        self.end = end
+        self.account = account
+        self.category = category
+    }
+    var status = "", currency = "", type = "", start = "", end = ""
     var hasFilters: Bool { self != RegisterFilter() }
 
     mutating func setDates(_ dates: JSON) {
@@ -445,17 +608,45 @@ struct RegisterFilter: Equatable {
     }
 
     func amount(_ row: JSON) -> Int? {
-        if category.isEmpty { return row["amount"].int }
-        if category == "uncategorized" {
-            return row.isUncategorizedExpense ? row["amount"].int : nil
+        if categories.isEmpty { return row["amount"].int }
+        if row.isUncategorizedExpense && categories.contains("uncategorized") { return row["amount"].int }
+        if row["splits"].array.isEmpty {
+            return categories.contains(row["categoryId"].string) ? row["amount"].int : nil
         }
-        if row["splits"].array.isEmpty { return row["categoryId"].string == category ? row["amount"].int : nil }
-        let selected = row["splits"].array.filter { $0["categoryId"].string == category }
+        let selected = row["splits"].array.filter { categories.contains($0["categoryId"].string) }
         return selected.isEmpty ? nil : selected.reduce(0) { $0 + $1["amount"].int }
     }
-    func accepts(_ row: JSON) -> Bool {
-        if !account.isEmpty && row["accountId"].string != account { return false }
-        if !type.isEmpty && row.ledgerType != type { return false }
+
+    var filtersAmount: Bool { !minimum.isEmpty || !maximum.isEmpty }
+    func validBounds(in unit: String) -> Bool {
+        let low = minimum.isEmpty ? 0 : minorUnits(minimum, unit)
+        let high = maximum.isEmpty ? Int.max : minorUnits(maximum, unit)
+        guard let low, let high else { return false }
+        return low >= 0 && high >= low
+    }
+
+    func accepts(_ row: JSON) -> Bool { accepts(row, unit: "USD", base: .null) }
+    func accepts(_ row: JSON, unit: String, base: JSON) -> Bool {
+        if !accounts.isEmpty && !accounts.contains(row["accountId"].string) { return false }
+        let kind = row.ledgerType
+        if !type.isEmpty && kind != type && !(kind == "refund" && type == "income") { return false }
+        if !refunds.accepts(kind == "refund") || !transfers.accepts(kind == "transfer")
+            || !scheduled.accepts(!row["occurrence"].string.isEmpty)
+            || !links.accepts(!row["url"].string.isEmpty) { return false }
+        if !transferDirection.isEmpty && kind == "transfer"
+            && ((row["amount"].int < 0) != (transferDirection == "Outgoing")) { return false }
+        if !tags.isEmpty {
+            let values = (row["splits"].array + [row]).flatMap { $0["tags"].array.map(\.string) }
+            if values.isEmpty ? !tags.contains("") : tags.isDisjoint(with: values) { return false }
+        }
+        if !payees.isEmpty && !payees.contains(row["payee"].string) { return false }
+        if !groups.isEmpty && !groups.contains(row["groupId"].string) { return false }
+        if filtersAmount {
+            if useBase && base.isNull { return false }
+            let value = (useBase ? base.int : row["amount"].int).magnitude
+            if !minimum.isEmpty && value < (minorUnits(minimum, unit) ?? Int.max).magnitude { return false }
+            if !maximum.isEmpty && value > (minorUnits(maximum, unit) ?? 0).magnitude { return false }
+        }
         if !start.isEmpty && row["date"].string < start { return false }
         if !end.isEmpty && row["date"].string > end { return false }
         if status == "Pending" && !row["pending"].bool { return false }
@@ -491,14 +682,14 @@ struct RegisterDay: Identifiable {
 }
 
 private struct RegisterDayHeader: View {
+    @Environment(\.budgetCompactRows) private var compact
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
-    @ScaledMetric(relativeTo: .body) private var disclosureInset: CGFloat = 22
     let day: RegisterDay
-    let selecting: Bool
     private var date: String {
-        if day.id == store.today { return "Today" }
-        if day.id == shifted(store.today, by: -1) { return "Yesterday" }
+        let short = dayDate(day.id).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        if day.id == store.today { return "Today · " + short }
+        if day.id == shifted(store.today, by: -1) { return "Yesterday · " + short }
         if day.id.prefix(4) != store.today.prefix(4) { return dayLabel(day.id) }
         return dayDate(day.id).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
@@ -508,20 +699,19 @@ private struct RegisterDayHeader: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         layout {
-            Text(date)
-                .font(.headline)
-                .foregroundStyle(Color.budgetInk)
+            Text(date.uppercased())
+                .font(.caption.weight(.semibold)).tracking(0.4)
+                .foregroundStyle(Color.budgetMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(dayLabel(day.id))
             VStack(alignment: size >= .xxLarge ? .leading : .trailing, spacing: 2) {
                 ForEach(day.net.keys.sorted(), id: \.self) { unit in
                     SignedAmount(
-                        amount: day.net[unit] ?? 0, currency: unit, includeCode: day.net.count > 1, isDailyNet: true
+                        amount: day.net[unit] ?? 0, currency: unit, includeCode: day.net.count > 1
                     )
-                    .font(.subheadline.weight(.semibold))
+                    .font(compact ? .caption.weight(.semibold) : .footnote.weight(.semibold))
                 }
             }
-            .padding(.trailing, selecting || size >= .xxLarge ? 0 : disclosureInset)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Net of displayed transactions")
             .accessibilityValue(
@@ -536,22 +726,89 @@ private struct RegisterDayHeader: View {
 }
 
 private enum RegisterTool: Hashable {
-    case templates, review, history, trash, files, transfers
+    case templates, review, trash, files, transfers
+}
+
+private struct RegisterSearch: UIViewRepresentable {
+    @Binding var text: String
+    var placeholder = "Search notes, payees and tags"
+
+    func makeUIView(context: Context) -> UISearchBar {
+        let bar = UISearchBar()
+        bar.delegate = context.coordinator
+        bar.searchBarStyle = .minimal
+        bar.searchTextField.backgroundColor = UIColor(Color.budgetCard)
+        bar.placeholder = placeholder
+        bar.searchTextField.accessibilityLabel = placeholder
+        bar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return bar
+    }
+
+    func updateUIView(_ bar: UISearchBar, context: Context) {
+        context.coordinator.text = $text
+        if bar.text != text { bar.text = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { text.wrappedValue = searchText }
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+    }
+}
+
+private struct FilterRows: Layout {
+    private let spacing: CGFloat = 6
+
+    private func frames(_ views: Subviews, width: CGFloat) -> [CGRect] {
+        var x: CGFloat = 0, y: CGFloat = 0, bottom: CGFloat = 0
+        return views.map { view in
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0 && x + size.width > width {
+                x = 0
+                y = bottom + spacing
+            }
+            let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+            x = frame.maxX + spacing
+            bottom = max(bottom, frame.maxY)
+            return frame
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width + spacing }
+        return CGSize(width: width, height: frames(subviews, width: width).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(frame.size))
+        }
+    }
 }
 
 struct TransactionRegister: View {
+    @Environment(\.budgetTabBarHeight) private var tabBarHeight
+    @Environment(\.budgetCompactRows) private var compact
     @Environment(BudgetStore.self) private var store
     @Environment(\.dynamicTypeSize) private var size
     @State private var filter: RegisterFilter
     @State private var search = ""
+    @State private var showingNet = false
     @State private var readingInset: CGFloat?
     @State private var tool: RegisterTool?
     @State private var filtering = false
+    private var savedFilter: RegisterFilter? { store.savedRegisterFilter }
+    private func saveBookmark(_ value: RegisterFilter?) { store.savedRegisterFilter = value }
     @State private var sort = "Newest"
     @State private var adding = false
     @State private var selecting = false
     @State private var selected = Set<String>()
     @State private var batch = false
+    @State private var allocation: SplitTransferRequest?
     @State private var categorize: JSON?
     private var refunded: Set<String> {
         Set(store.data["transactions"].array.compactMap { $0["refundOf"].isNull ? nil : $0["refundOf"].string })
@@ -559,33 +816,59 @@ struct TransactionRegister: View {
     @State private var deleting = false
     @State private var error: String?
     init(accountID: String = "") { _filter = State(initialValue: RegisterFilter(account: accountID)) }
-    init(period: JSON) { _filter = State(initialValue: .period(period)) }
+    init(initialFilter: RegisterFilter) { _filter = State(initialValue: initialFilter) }
 
     private var activeFilters: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                if !filter.category.isEmpty {
-                    removeFilter(store.planCategoryLabel(filter.category), $filter.category)
+        FilterRows {
+            if filter.categories.count > 1 { clearGroup("categories", $filter.categories) }
+            if filter.accounts.count > 1 { clearGroup("accounts", $filter.accounts) }
+            clearGroup("tags", $filter.tags)
+            clearGroup("payees", $filter.payees)
+            clearGroup("groups", $filter.groups)
+            inclusionChip("Refunds", $filter.refunds)
+            inclusionChip("Transfers", $filter.transfers)
+            inclusionChip("Scheduled", $filter.scheduled)
+            inclusionChip("Links", $filter.links)
+            if !filter.transferDirection.isEmpty { removeFilter(filter.transferDirection, $filter.transferDirection) }
+            if filter.filtersAmount || filter.useBase {
+                Button("Amount · \(filter.minimum.isEmpty ? "0" : filter.minimum) – \(filter.maximum.isEmpty ? "Any" : filter.maximum) ×") {
+                    filter.minimum = ""; filter.maximum = ""; filter.useBase = false
                 }
-                if !filter.start.isEmpty || !filter.end.isEmpty {
-                    Button {
-                        filter.start = ""
-                        filter.end = ""
-                    } label: {
-                        Label(filter.dateLabel, systemImage: "xmark.circle.fill")
-                    }
-                    .accessibilityLabel("All Dates")
-                    .accessibilityValue(filter.dateLabel)
-                    .accessibilityIdentifier("register.allDates")
+            }
+            if !filter.category.isEmpty {
+                removeFilter(store.planCategoryLabel(filter.category), $filter.category)
+            }
+            if !filter.start.isEmpty || !filter.end.isEmpty {
+                Button {
+                    filter.start = ""
+                    filter.end = ""
+                } label: {
+                    Label(filter.dateLabel, systemImage: "xmark.circle.fill")
                 }
-                if !filter.account.isEmpty {
-                    removeFilter(store.account(filter.account)["name"].string, $filter.account)
-                }
-                if !filter.status.isEmpty { removeFilter(filter.status, $filter.status) }
-                if !filter.type.isEmpty { removeFilter(filter.type.capitalized, $filter.type) }
-                if !filter.currency.isEmpty { removeFilter(filter.currency, $filter.currency) }
-            }.buttonStyle(.bordered).controlSize(.large).font(.subheadline)
-        }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                .accessibilityLabel("All Dates")
+                .accessibilityValue(filter.dateLabel)
+                .accessibilityIdentifier("register.allDates")
+            }
+            if !filter.account.isEmpty {
+                removeFilter(store.account(filter.account)["name"].string, $filter.account)
+            }
+            if !filter.status.isEmpty { removeFilter(filter.status, $filter.status) }
+            if !filter.type.isEmpty { removeFilter(filter.type.capitalized, $filter.type) }
+            if !filter.currency.isEmpty { removeFilter(filter.currency, $filter.currency) }
+        }.buttonStyle(.bordered).controlSize(.regular).font(.subheadline.weight(.medium))
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+    }
+
+    @ViewBuilder private func clearGroup(_ label: String, _ selection: Binding<Set<String>>) -> some View {
+        if !selection.wrappedValue.isEmpty {
+            Button("\(selection.wrappedValue.count) \(label) ×") { selection.wrappedValue = [] }
+        }
+    }
+
+    @ViewBuilder private func inclusionChip(_ label: String, _ choice: Binding<RegisterInclusion>) -> some View {
+        if choice.wrappedValue != .all {
+            Button("\(choice.wrappedValue.rawValue) \(label) ×") { choice.wrappedValue = .all }
+        }
     }
 
     private func removeFilter(_ name: String, _ value: Binding<String>) -> some View {
@@ -596,7 +879,9 @@ struct TransactionRegister: View {
     private func matches(_ filter: RegisterFilter) -> [JSON] {
         let text = search.ledgerTrim
         return store.data["transactions"].array.filter { row in
-            guard filter.accepts(row) else { return false }
+            let unit = currency(for: row)
+            let base = unit == store.currency ? row["amount"] : store.result["registerBase"][row.id]
+            guard filter.accepts(row, unit: filter.useBase ? store.currency : unit, base: base) else { return false }
             if !filter.currency.isEmpty && currency(for: row) != filter.currency {
                 return false
             }
@@ -629,7 +914,7 @@ struct TransactionRegister: View {
 
     @ViewBuilder private func registerRows(_ rows: [JSON], linked: Set<String>, showDate: Bool) -> some View {
         ForEach(rows) { row in
-            let transaction = TransactionRow(entry: row, visibleAmount: filter.amount(row), showDate: showDate)
+            let transaction = TransactionRow(entry: row, visibleAmount: filter.amount(row), showDate: showDate, preview: true)
             if selecting {
                 Button {
                     if !selected.insert(row.id).inserted { selected.remove(row.id) }
@@ -645,45 +930,69 @@ struct TransactionRegister: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected.contains(row.id) ? .isSelected : [])
             } else {
-                let editable = canCategorize(row, refunded: linked)
-                HStack(spacing: 4) {
-                    NavigationLink {
-                        TransactionDetail(entry: row)
-                    } label: {
-                        transaction
-                    }
-                    .accessibilityIdentifier("transactions.row." + row.id)
-                    if editable {
-                        Button { categorize = row } label: {
-                            Image(systemName: row.isUncategorizedExpense ? "tag.fill" : "tag")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Change category for \(row["payee"].string)")
-                        .accessibilityValue(store.planCategoryLabel(row["categoryId"].string))
-                        .accessibilityIdentifier("transactions.category." + row.id)
-                    }
+                TransactionLink(entry: row) {
+                    transaction
                 }
-                .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                    if editable {
+                .navigationLinkIndicatorVisibility(.hidden)
+                .accessibilityIdentifier("transactions.row." + row.id)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    if canCategorize(row, refunded: linked) {
                         Button("Category", systemImage: "tag.fill") { categorize = row }.tint(Color.accentColor)
                     }
                 }
             }
         }
+        .listRowInsets(compact ? .compactRow : EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
         .listRowBackground(Color.budgetCard)
     }
 
     private var filtered: Bool { filter.hasFilters || !search.isEmpty }
 
-    private func countLabel(_ count: Int) -> some View {
+    private func registerSummary(_ rows: [JSON]) -> some View {
+        let count = rows.count
         let matches = count == 1 ? "1 transaction" : "\(count) transactions"
-        return Text(selecting ? "\(selected.count) selected" : matches)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Color.budgetMuted)
-            .frame(maxWidth: .infinity, alignment: selecting || filtered ? .leading : .center)
-            .listRowBackground(Color.clear)
+        let totals = rows.reduce(into: [String: (inflow: Int, outflow: Int)]()) { totals, row in
+            let amount = filter.amount(row) ?? 0
+            let code = currency(for: row)
+            if amount < 0 { totals[code, default: (0, 0)].outflow += amount }
+            else { totals[code, default: (0, 0)].inflow += amount }
+        }
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 6) {
+            layout {
+                Text(selecting ? "\(selected.count) selected" : matches).foregroundStyle(Color.budgetMuted)
+                if size < .xxLarge { Spacer(minLength: 4) }
+                if !selecting {
+                    Button {
+                        withAnimation(.snappy) { showingNet.toggle() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("Net").foregroundStyle(Color.budgetMuted)
+                            VStack(alignment: .trailing) {
+                                ForEach(totals.keys.sorted(), id: \.self) { code in
+                                    if let sum = totals[code] {
+                                        SignedAmount(amount: sum.inflow + sum.outflow, currency: code, includeCode: totals.count > 1)
+                                            .fontWeight(.semibold)
+                                    }
+                                }
+                            }
+                            Image(systemName: showingNet ? "chevron.up" : "chevron.down").font(.caption.bold())
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("transactions.net")
+                    .accessibilityHint(showingNet ? "Hide breakdown" : "Show inflows and outflows")
+                }
+            }
+            if showingNet && !selecting {
+                ForEach(totals.keys.sorted(), id: \.self) { code in
+                    if let sum = totals[code] {
+                        LabeledContent("Inflows") { SignedAmount(amount: sum.inflow, currency: code, includeCode: totals.count > 1) }
+                        LabeledContent("Outflows") { SignedAmount(amount: sum.outflow, currency: code, includeCode: totals.count > 1) }
+                    }
+                }.padding(.bottom, 4)
+            }
+        }
+        .font(.footnote.weight(.medium)).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
     }
 
     private var noTransactions: some View {
@@ -720,80 +1029,80 @@ struct TransactionRegister: View {
         let list = rows
         let linked = refunded
         List {
-            if inlineControls && !selecting {
-                HStack(spacing: 12) {
-                    filterAndSort
-                    Spacer()
+            if filter.hasFilters { activeFilters }
+            if list.isEmpty {
+                noTransactions
+            } else {
+                registerSummary(list)
+                if sort == "Newest" || sort == "Oldest" {
+                    let days = RegisterDay.sections(rows: list, currency: currency(for:)) {
+                        filter.amount($0) ?? 0
+                    }
+                    Section {
+                        ForEach(days) { day in
+                            RegisterDayHeader(day: day)
+                                .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 0, trailing: 14))
+                                .listRowSeparator(.hidden, edges: .bottom)
+                            registerRows(day.rows, linked: linked, showDate: false)
+                        }
+                    }.environment(\.defaultMinListRowHeight, 0)
+                } else {
+                    Section { registerRows(list, linked: linked, showDate: true) }
                 }
-                .labelStyle(.titleAndIcon)
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
             }
-            if filter.category.isEmpty && !selecting {
+            if filter.categories.isEmpty && !selecting {
                 let count = list.count(where: { $0.isUncategorizedExpense })
                 if count > 0 {
                     Button {
                         filter.category = "uncategorized"
                     } label: {
-                        HStack {
-                            Label("Uncategorized", systemImage: "tag")
-                            Spacer()
-                            Text(count, format: .number).monospacedDigit()
+                        HStack(spacing: 6) {
+                            Image(systemName: "tag").accessibilityHidden(true)
+                            Text("Uncategorized")
+                            Text(count, format: .number).monospacedDigit().bold()
                         }
+                        .font((compact ? Font.footnote : .subheadline).weight(.medium))
+                        .padding(.horizontal, compact ? 12 : 14)
+                        .padding(.vertical, compact ? 7 : 9)
+                        .background(Color.accentColor.opacity(0.1), in: Capsule())
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("transactions.uncategorized")
-                    .listRowBackground(Color.budgetCard)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
-            }
-            if filter.hasFilters { activeFilters }
-            if list.isEmpty {
-                noTransactions
-            } else {
-                if selecting || filtered { countLabel(list.count) }
-                if sort == "Newest" || sort == "Oldest" {
-                    let days = RegisterDay.sections(rows: list, currency: currency(for:)) {
-                        filter.amount($0) ?? 0
-                    }
-                    ForEach(days) { day in
-                        Section {
-                            registerRows(day.rows, linked: linked, showDate: false)
-                        } header: {
-                            RegisterDayHeader(day: day, selecting: selecting)
-                        }
-                    }
-                } else {
-                    Section { registerRows(list, linked: linked, showDate: true) }
-                }
-                if !selecting && !filtered { countLabel(list.count) }
             }
         }
         .listStyle(.insetGrouped)
-        .listSectionSpacing(12)
+        .listSectionSpacing(compact ? 4 : 8)
         .scrollContentBackground(.hidden)
         .background(Color.budgetCanvas)
-        .contentMargins(.bottom, 40, for: .scrollContent)
+        .contentMargins(.top, 2, for: .scrollContent)
+        .contentMargins(.bottom, selecting ? tabBarHeight + 16 : 40, for: .scrollContent)
         .contentMargins(.horizontal, readingInset, for: .scrollContent)
         .onGeometryChange(for: CGFloat?.self) { proxy in
             let width = proxy.size.width
             return width > 920 ? (width - 860) / 2 : nil
         } action: { readingInset = $0 }
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !selecting {
+                RegisterSearch(text: $search)
+                    .frame(maxWidth: 860).frame(height: 52)
+                    .compositingGroup().shadow(color: Color.black.opacity(0.10), radius: 8, y: 3)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, tabBarHeight + 8)
+            }
+        }
         .navigationTitle("Transactions")
-        .navigationBarTitleDisplayMode(size.isAccessibilitySize ? .inline : .large)
-        .searchable(
-            text: $search, placement: .navigationBarDrawer(displayMode: .always),
-            prompt: size.isAccessibilitySize ? "Search" : "Payee, category, note or tag")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { commands(list) }
         .navigationDestination(item: $tool) { item in
             switch item {
             case .transfers: TransferMatchesScreen()
             case .templates: TransactionTemplates()
             case .review: MatchReview()
-            case .history: EditHistory()
             case .trash: TransactionTrash()
             case .files: FileCenter(rows: list)
             }
@@ -806,6 +1115,12 @@ struct TransactionRegister: View {
         }
         .sheet(isPresented: $adding) { TransactionEditor(accountID: filter.account) }
         .sheet(item: $categorize) { QuickCategory(row: $0) }
+        .sheet(item: $allocation) { request in
+            SplitTransferSheet(request: request) {
+                selecting = false
+                selected = []
+            }
+        }
         .sheet(isPresented: $batch) {
             BatchEdit(rows: list.filter { selected.contains($0.id) }) {
                 selecting = false
@@ -834,39 +1149,58 @@ struct TransactionRegister: View {
             && row["splits"].array.isEmpty && row["paymentId"].isNull && row["transferId"].isNull
             && row["occurrence"].isNull && !row["review"].bool && !refunded.contains(row.id)
     }
-    @Environment(\.horizontalSizeClass) private var width
-    private var inlineControls: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
-
     @ViewBuilder private var filterAndSort: some View {
+        Menu {
+            if let savedFilter {
+                Button("Apply saved filters", systemImage: "bookmark") { filter = savedFilter }
+                Button("Remove saved filters", systemImage: "trash", role: .destructive) { saveBookmark(nil) }
+            }
+            Button(savedFilter == nil ? "Save filters" : "Replace saved filters", systemImage: "bookmark.fill") {
+                saveBookmark(filter)
+            }.disabled(!filter.hasFilters || savedFilter == filter)
+            Divider()
+            Picker("Sort by", selection: $sort) {
+                ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0) }
+            }
+            Divider()
+            CompactRowsToggle()
+        } label: {
+            Label("Saved filters and sort", systemImage: savedFilter == nil ? "bookmark" : "bookmark.fill")
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Sort and display")
+        .accessibilityValue(sort)
+        .accessibilityIdentifier("transactions.sort")
         Button {
             filtering = true
         } label: {
             Label(
                 "Filter",
                 systemImage: !filter.hasFilters
-                    ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .accessibilityIdentifier("transactions.filter")
         .accessibilityValue(filter.hasFilters ? "Active" : "All transactions")
-        Menu {
-            Picker("Sort by", selection: $sort) {
-                ForEach(["Newest", "Oldest", "Payee", "Amount"], id: \.self) { Text($0) }
-            }
-        } label: {
-            Label(inlineControls ? sort : "Sort by \(sort)", systemImage: "arrow.up.arrow.down")
-        }
-        .accessibilityLabel("Sort by \(sort)")
-        .accessibilityIdentifier("transactions.sort")
     }
 
     @ToolbarContentBuilder private func commands(_ list: [JSON]) -> some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Text("Transactions").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if selecting {
                 Menu {
                     Button("Select All") { selected = Set(list.map(\.id)) }.disabled(list.count > 5000)
                     Button("Deselect All") { selected.removeAll() }
+                    let chosen = list.filter { selected.contains($0.id) }
+                    if let request = SplitTransferRequest.fromSelection(chosen, revision: store.data["revision"]) {
+                        Button("Split & Link", systemImage: "arrow.triangle.branch") { allocation = request }
+                            .disabled(!store.online || store.busy || chosen.contains { !$0["transferId"].isNull })
+                    }
                     Button("Edit Selected") { batch = true }.disabled(selected.isEmpty)
-                    Button("Move to Trash", role: .destructive) { deleting = true }.disabled(selected.isEmpty)
+                    Button("Move to Trash", role: .destructive) { deleting = true }
+                        .disabled(selected.isEmpty || chosen.contains { !$0["transferOrigin"]["allocated"].isNull })
                 } label: {
                     Label("Selection Actions", systemImage: "ellipsis.circle")
                 }
@@ -875,7 +1209,6 @@ struct TransactionRegister: View {
                     selected = []
                 }
             } else {
-                if !inlineControls { filterAndSort }
                 Menu {
                     if store.online && store.canEdit {
                         Button("Select", systemImage: "checkmark.circle") { selecting = true }
@@ -885,18 +1218,15 @@ struct TransactionRegister: View {
                     Button("Export Transactions", systemImage: "square.and.arrow.up") { tool = .files }
                     Button("Templates", systemImage: "doc.on.doc") { tool = .templates }
                     Button("Pending & Duplicates", systemImage: "rectangle.on.rectangle") { tool = .review }
-                    Button("Edit History", systemImage: "arrow.uturn.backward") { tool = .history }
                     Button("Trash", systemImage: "trash") { tool = .trash }
-                    Divider()
-                    Link(destination: store.webPage("spreadsheet")) {
-                        Label("Spreadsheet on the Web", systemImage: "arrow.up.right.square")
-                    }
                 } label: {
-                    Label("Transaction Tools", systemImage: "ellipsis.circle")
+                    Label("Transaction Tools", systemImage: "checklist")
                 }
+                .accessibilityIdentifier("transactions.tools")
+                filterAndSort.labelStyle(.iconOnly)
             }
         }
-        if !selecting && store.canEdit {
+        if !selecting && store.canEdit && (UIDevice.current.userInterfaceIdiom == .pad || !filter.account.isEmpty) {
             if #available(iOS 26, *) {
                 ToolbarItem(placement: .primaryAction) {
                     addAction.buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(Color.budgetAction)
@@ -926,7 +1256,6 @@ private struct RegisterFilters: View {
     let count: (RegisterFilter) -> Int
     let apply: (RegisterFilter) -> Void
     @State private var custom = false
-    @State private var detent = PresentationDetent.height(500)
 
     private var presets: [(String, JSON)] {
         var values: [(String, JSON)] = [
@@ -957,7 +1286,6 @@ private struct RegisterFilters: View {
                 }
                 Button("Custom…") {
                     custom = true
-                    detent = .large
                 }
             } label: {
                 LabeledContent {
@@ -977,7 +1305,7 @@ private struct RegisterFilters: View {
             } else if dateTitle == "Budget Period" {
                 Text(filter.dateLabel).font(.subheadline).foregroundStyle(Color.budgetMuted)
             }
-        } footer: {
+        } header: { Text("Date").font(.caption.bold()).textCase(.uppercase) } footer: {
             if !filter.validDates { Text("Choose an end date on or after the start date.") }
         }
     }
@@ -988,33 +1316,109 @@ private struct RegisterFilters: View {
         }).sorted()
     }
 
+    private var unit: String { filter.useBase || filter.currency.isEmpty ? store.currency : filter.currency }
+    private var valid: Bool { filter.validDates && filter.validBounds(in: unit) }
+
+    private func bound(_ label: String, _ value: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption.weight(.medium)).foregroundStyle(Color.budgetMuted)
+            TextField("Any", text: value).keyboardType(.decimalPad).accessibilityLabel(label)
+        }
+    }
+
+    private var amount: some View {
+        Section {
+            HStack(spacing: 16) {
+                bound("From (≥)", $filter.minimum)
+                Divider()
+                bound("To (≤)", $filter.maximum)
+            }
+            Toggle("Base currency", isOn: $filter.useBase)
+            if currencies.count > 1 || !filter.currency.isEmpty {
+                Picker("Currency", selection: $filter.currency) {
+                    Text("All").tag("")
+                    ForEach(currencies, id: \.self) { Text($0).tag($0) }
+                }.accessibilityIdentifier("transactions.currency")
+            }
+        } header: { Text("Amount").font(.caption.bold()).textCase(.uppercase) } footer: {
+            if !filter.validBounds(in: unit) {
+                Text("Use positive amounts with From no greater than To.").foregroundStyle(Color.budgetNegative)
+            } else {
+                Text("When enabled, filter by the \(store.currency) equivalent. Missing rates are skipped.")
+            }
+        }
+    }
+
+    private func include(_ title: String, _ icon: String, _ color: Color, _ selection: Binding<RegisterInclusion>) -> some View {
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return layout {
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.callout.weight(.medium)).foregroundStyle(color)
+                    .frame(width: 32, height: 32).background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                Text(title)
+            }
+            if size < .xxLarge { Spacer(minLength: 2) }
+            Picker(title, selection: selection) {
+                ForEach(RegisterInclusion.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: size >= .xxLarge ? .infinity : 190)
+                .accessibilityIdentifier("include." + title)
+        }.frame(minHeight: 38)
+    }
+
+    @ViewBuilder private var inclusions: some View {
+        Section {
+            include("Refunds", "arrow.uturn.backward", .budgetPositive, $filter.refunds)
+            include("Transfers", "arrow.left.arrow.right", .accentColor, $filter.transfers)
+            include("Scheduled", "calendar.badge.clock", .orange, $filter.scheduled)
+            include("Links", "link", .budgetMuted, $filter.links)
+        } header: { Text("Include").font(.caption.bold()).textCase(.uppercase) }
+        Section {
+            Picker(selection: $filter.transferDirection) {
+                Text("All kinds").tag("")
+                Text("Incoming").tag("Incoming")
+                Text("Outgoing").tag("Outgoing")
+            } label: { LedgerFieldLabel(title: "Transfer kinds", symbol: "arrow.triangle.branch") }
+            .disabled(filter.transfers == .exclude)
+            .onChange(of: filter.transfers) { if filter.transfers == .exclude { filter.transferDirection = "" } }
+        } footer: {
+            Text(filter.transfers == .exclude ? "Transfers are excluded above, so transfer kinds have no effect." : "Filter the incoming or outgoing side of linked transfers.")
+        }
+    }
+
+    private func names(_ field: String, empty: String, icon: String) -> [LedgerOption] {
+        var values = Set<String>()
+        for row in store.data["transactions"].array {
+            if field == "tags" {
+                for part in [row] + row["splits"].array { values.formUnion(part[field].array.map(\.string)) }
+            } else { values.insert(row[field].string) }
+        }
+        values.remove("")
+        return [LedgerOption("", empty, icon: icon)] + values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .map { LedgerOption($0, $0, icon: icon) }
+    }
+
+    private func narrow(_ title: String, _ icon: String, _ values: Binding<Set<String>>, options: @escaping () -> [LedgerOption]) -> some View {
+        NavigationLink {
+            RegisterChoices(title: title, options: options(), selection: values)
+        } label: {
+            LabeledContent {
+                Text(values.wrappedValue.isEmpty ? "All" : "\(values.wrappedValue.count) selected")
+            } label: { LedgerFieldLabel(title: title, symbol: icon) }
+        }.accessibilityLabel(title)
+    }
+
     private var choices: some View {
         Section {
-            LedgerChooser(
-                title: "Account", selection: $filter.account,
-                choices: store.data["accounts"].array.map(\.ledgerOption), empty: "All", symbol: "wallet.bifold")
-            LedgerChooser(
-                title: "Category", selection: $filter.category,
-                choices: [LedgerOption("uncategorized", "Uncategorized")]
-                    + Ledger.categories(store.data["categories"].array, date: store.day), empty: "All", symbol: "tag")
-            Picker(selection: $filter.type) {
-                Text("All").tag("")
-                ForEach(["expense", "income", "refund", "transfer"], id: \.self) {
-                    Text($0.capitalized).tag($0)
-                }
-            } label: {
-                LedgerFieldLabel(title: "Type", symbol: "arrow.left.arrow.right").frame(minHeight: 44)
+            narrow("Accounts", "wallet.bifold", $filter.accounts) { store.data["accounts"].array.map(\.ledgerOption) }
+            narrow("Categories", "square.grid.2x2", $filter.categories) {
+                [LedgerOption("uncategorized", "Uncategorized", icon: "questionmark")]
+                    + Ledger.categories(store.data["categories"].array, date: store.day)
             }
-            let codes = currencies
-            if codes.count > 1 || !filter.currency.isEmpty {
-                Picker(selection: $filter.currency) {
-                    Text("All").tag("")
-                    ForEach(codes, id: \.self) { Text($0) }
-                } label: {
-                    LedgerFieldLabel(title: "Currency", symbol: "banknote").frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("transactions.currency")
-            }
+            narrow("Tags", "tag", $filter.tags) { names("tags", empty: "No tags", icon: "tag") }
+            narrow("Payees", "storefront", $filter.payees) { names("payee", empty: "No payee", icon: "storefront") }
+            narrow("Groups", "square.stack", $filter.groups) { names("groupId", empty: "No group", icon: "square.stack") }
+        } header: { Text("Narrow down").font(.caption.bold()).textCase(.uppercase) } footer: {
+            Text("Select several items or find transactions without tags, a payee or a group.")
         }
     }
 
@@ -1063,51 +1467,101 @@ private struct RegisterFilters: View {
     var body: some View {
         NavigationStack {
             Form {
-                dates
-                    .listRowBackground(Color.budgetCard)
-                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
-                choices
-                    .listRowBackground(Color.budgetCard)
-                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
-                statuses
+                dates.listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
+                Section {
+                    Picker("Type", selection: $filter.type) {
+                        Text("All").tag("")
+                        Text("↙ Income").tag("income")
+                        Text("↗ Expense").tag("expense")
+                    }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                } header: { Text("Type").font(.caption.bold()).textCase(.uppercase) }
+                amount.listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                inclusions.listRowInsets(EdgeInsets(top: 1, leading: 14, bottom: 1, trailing: 14))
+                choices.listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
+                Section { statuses } header: { Text("Status").font(.caption.bold()).textCase(.uppercase) }
             }
-            .contentMargins(.top, 12, for: .scrollContent)
+            .environment(\.defaultMinListRowHeight, 44)
+            .contentMargins(.top, 2, for: .scrollContent)
+            .scrollDismissesKeyboard(.interactively)
+            .tint(Color.budgetAction)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack {
-                    Button("Reset Filters") {
-                        filter = RegisterFilter()
-                        custom = false
-                    }.disabled(!filter.hasFilters && !custom)
-                    Spacer()
-                    if filter.validDates {
-                        let matches = count(filter)
-                        Text(matches == 1 ? "1 match" : "\(matches) matches").foregroundStyle(Color.budgetMuted)
-                    }
+                let matches = valid ? count(filter) : 0
+                Button {
+                    apply(filter)
+                    dismiss()
+                } label: {
+                    Text(valid ? (matches == 1 ? "Show 1 transaction" : "Show \(matches) transactions") : "Apply")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 28)
                 }
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 24)
+                .accessibilityLabel("Apply")
+                .accessibilityValue("\(matches) matches")
+                .buttonStyle(.borderedProminent).tint(Color.budgetAction).controlSize(.large)
+                .disabled(!valid).padding(.horizontal, 20).padding(.vertical, 8)
                 .background(Color.budgetCanvas)
             }
-            .listSectionSpacing(12)
+            .listSectionSpacing(6)
             .scrollContentBackground(.hidden)
             .background(Color.budgetCanvas)
             .navigationTitle("Filters")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        apply(filter)
-                        dismiss()
-                    }.disabled(!filter.validDates)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Reset") {
+                        filter = RegisterFilter()
+                        custom = false
+                    }.disabled(!filter.hasFilters && !custom).accessibilityLabel("Reset Filters")
                 }
             }
         }
-        .presentationDetents(size >= .xxLarge ? [.large] : [.height(500), .large], selection: $detent)
-        .onAppear {
-            if dateTitle == "Custom" { custom = true }
-            if custom || size >= .xxLarge || dateTitle == "Budget Period" || currencies.count > 1 {
-                detent = .large
+        .presentationDragIndicator(.visible)
+        .onAppear { if dateTitle == "Custom" { custom = true } }
+    }
+}
+
+private struct RegisterChoices: View {
+    let title: String
+    let options: [LedgerOption]
+    @Binding var selection: Set<String>
+    @State private var search = ""
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(options.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { option in
+                    Button {
+                        if !selection.insert(option.id).inserted { selection.remove(option.id) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: option.icon.isEmpty ? "tag" : option.icon)
+                                .foregroundStyle(option.tint).font(.subheadline)
+                                .frame(width: 30, height: 30)
+                                .background(option.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                            Text(option.title).foregroundStyle(.primary).lineLimit(2)
+                            Spacer()
+                            if !option.subtitle.isEmpty {
+                                Text(option.subtitle).font(.caption.weight(.medium)).foregroundStyle(Color.budgetMuted)
+                                    .padding(4).overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                            }
+                            Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint)
+                                .opacity(selection.contains(option.id) ? 1 : 0)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(option.title)
+                        .accessibilityAddTraits(selection.contains(option.id) ? .isSelected : [])
+                }
+            } footer: {
+                Text(selection.isEmpty ? "Nothing picked · all \(title.lowercased())." : "\(selection.count) selected · matches any selection.")
             }
+        }
+        .scrollContentBackground(.hidden).background(Color.budgetCanvas)
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            RegisterSearch(text: $search, placeholder: "Search \(title.lowercased())")
+                .frame(height: 48).padding(.horizontal, 12)
+        }
+        .toolbar {
+            if !selection.isEmpty { ToolbarItem(placement: .topBarTrailing) { Button("Clear") { selection = [] } } }
         }
     }
 }

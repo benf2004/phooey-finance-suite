@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @testable import PhooeyBudget
 
@@ -410,5 +411,66 @@ extension LedgerTests {
         XCTAssertEqual(updated["items"][0]["incoming"], pair.incoming["id"])
         XCTAssertTrue(updated["items"][0]["canUnlink"].bool)
         XCTAssertFalse(updated["eligible"].bool)
+    }
+}
+
+extension LedgerTests {
+    func testRegisterMultiSelectAndAmounts() {
+        var filter = RegisterFilter()
+        filter.accounts = ["checking", "savings"]
+        filter.categories = ["food", "coffee"]
+        filter.tags = ["Weekend"]
+        filter.minimum = "12"
+        filter.maximum = "14"
+        let row: JSON = ["type": "expense", "amount": -1300, "accountId": "checking",
+                         "splits": [["categoryId": "food", "amount": -500, "tags": ["Weekend"]],
+                                    ["categoryId": "coffee", "amount": -300],
+                                    ["categoryId": "books", "amount": -500]]]
+        XCTAssertTrue(filter.accepts(row))
+        XCTAssertEqual(filter.amount(row), -800)
+        filter.useBase = true
+        XCTAssertFalse(filter.accepts(row, unit: "USD", base: .null))
+        XCTAssertFalse(filter.accepts(row, unit: "USD", base: -1500))
+        XCTAssertTrue(filter.accepts(row, unit: "USD", base: -1200))
+        filter.maximum = "11"
+        XCTAssertFalse(filter.validBounds(in: "USD"))
+        filter.maximum = "not a number"
+        XCTAssertFalse(filter.validBounds(in: "USD"))
+    }
+
+    func testRegisterInclusionRules() {
+        var filter = RegisterFilter()
+        filter.transfers = .only
+        let debit: JSON = ["type": "transfer", "amount": -125]
+        let credit: JSON = ["type": "transfer", "amount": 125]
+        XCTAssertFalse(filter.accepts(["type": "expense", "amount": -125]))
+        XCTAssertTrue(filter.accepts(credit))
+        filter.transferDirection = "Outgoing"
+        XCTAssertFalse(filter.accepts(credit))
+        XCTAssertTrue(filter.accepts(debit))
+        filter.transfers = .exclude
+        XCTAssertFalse(filter.accepts(debit))
+        filter.refunds = .only
+        XCTAssertTrue(filter.accepts(["type": "expense", "amount": 125]))
+        XCTAssertFalse(filter.accepts(["type": "expense", "amount": -125]))
+    }
+}
+
+extension LedgerTests {
+    @MainActor func testReceiptTextAndTotals() async throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 580, height: 210))
+        let photo = renderer.pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 580, height: 210))
+            let font: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 42), .foregroundColor: UIColor.black]
+            ("Market House" as NSString).draw(at: CGPoint(x: 40, y: 30), withAttributes: font)
+            ("Total $42.50" as NSString).draw(at: CGPoint(x: 40, y: 120), withAttributes: font)
+        }
+        let lines = await ReceiptReader.read(photo)
+        XCTAssertTrue(lines.joined().contains("Market House"))
+        XCTAssertTrue(lines.contains { ReceiptReader.price($0, "USD") == "42.50" })
+        XCTAssertNil(ReceiptReader.price("Total $1,242.50", "USD"))
+        XCTAssertNil(ReceiptReader.price("Check 124", "USD"))
+        XCTAssertEqual(ReceiptReader.price("Total 49", "JPY"), "49")
     }
 }

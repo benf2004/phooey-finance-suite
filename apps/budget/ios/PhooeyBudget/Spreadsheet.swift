@@ -63,6 +63,7 @@ private struct SheetCell: Identifiable, Equatable {
 }
 
 struct LedgerSpreadsheet: View {
+    @Environment(\.budgetTabBarHeight) private var barHeight
     @Environment(BudgetStore.self) private var store
     let rows: [JSON]
     let accountID: String
@@ -117,9 +118,9 @@ struct LedgerSpreadsheet: View {
                 .id(offset)
             }
             Divider()
-            paging
+            paging.padding(.bottom, barHeight)
         }
-        .navigationTitle("Spreadsheet")
+        .background(Color.budgetCanvas).navigationTitle("Spreadsheet")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -179,11 +180,6 @@ struct LedgerSpreadsheet: View {
                         paste = SheetCell(row: sorted.count - offset, column: 0)
                     }
                 }
-                NavigationLink {
-                    EditHistory()
-                } label: {
-                    Label("Edit History", systemImage: "clock.arrow.circlepath")
-                }
             }.padding(.horizontal).frame(minHeight: 52)
         }
     }
@@ -214,9 +210,7 @@ struct LedgerSpreadsheet: View {
     private func rowView(_ row: JSON, _ index: Int) -> some View {
         let account = store.account(row["accountId"].string)
         return HStack(spacing: 0) {
-            NavigationLink {
-                TransactionDetail(entry: row)
-            } label: {
+            TransactionLink(entry: row) {
                 Text("\(offset + index + 1)").font(.footnote).monospacedDigit().frame(
                     width: 54 * scale, height: 48 * scale)
             }.accessibilityLabel("Open \(row["payee"].string)")
@@ -358,7 +352,7 @@ private struct ColumnChoices: View {
                 Button("Restore Default Columns") { selection = LedgerColumn.standard }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Columns").navigationBarTitleDisplayMode(.inline)
+            .budgetPanel().navigationTitle("Columns").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

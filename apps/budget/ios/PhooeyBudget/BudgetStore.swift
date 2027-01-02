@@ -87,6 +87,26 @@ enum BudgetEntry {
     private(set) var waitingForRenewal = false
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var transfers: [String: [JSON]] = [:]
+    func transferPeer(_ entry: JSON) -> JSON? {
+        guard let pair = transfers[entry["transferId"].string], pair.count == 2,
+              pair.contains(where: { $0.id == entry.id }) else { return nil }
+        return pair.first { $0.id != entry.id }
+    }
+
+    // A preview shows one movement. The register keeps both postings for filtering and reconciliation.
+    func previewRows(_ rows: [JSON], limit: Int) -> [JSON] {
+        var seen = Set<String>()
+        var results: [JSON] = []
+        guard limit > 0 else { return [] }
+        for row in rows {
+            if transferPeer(row) != nil && !seen.insert(row["transferId"].string).inserted { continue }
+            results.append(row)
+            if results.count == limit { break }
+        }
+        return results
+    }
+
     @ObservationIgnored private var indexes: [String: [String: JSON]] = [:]
     var currency: String { data["settings"]["currency"].string.isEmpty ? "USD" : data["settings"]["currency"].string }
     var isOwner: Bool { household["role"].string == "owner" }
@@ -133,6 +153,9 @@ enum BudgetEntry {
         for key in ["accounts", "categories"] {
             indexes[key] = Dictionary(ledger[key].array.map { ($0.id, $0) }, uniquingKeysWith: { _, v in v })
         }
+        transfers = Dictionary(grouping: ledger["transactions"].array.filter { !$0["transferId"].string.isEmpty }) {
+            $0["transferId"].string
+        }
         data = ledger
         result = report
         updated = date
@@ -172,7 +195,10 @@ enum BudgetEntry {
                 ? "Automatic matching needs an update to the Budget service." : failure.message
         }
     }
+    var savedRegisterFilter: RegisterFilter?
+
     private func clearSelection() {
+        savedRegisterFilter = nil
         widgets?.clear()
         scannedRevision = nil
         transferScanIssue = nil
@@ -182,6 +208,7 @@ enum BudgetEntry {
         data = .null
         result = .null
         indexes.removeAll()
+        transfers.removeAll()
         entries = []
         updated = .distantPast
     }
@@ -324,6 +351,39 @@ enum BudgetEntry {
             if key.validToken { _ = try? await perform("/api/logout", key, "POST", nil) }
         }
     }
+    var supportsDeviceMethods: Bool {
+        server.isHosted && credential?.canRenew == true && !session["budgetOnly"].bool
+    }
+
+    func loginMethods(_ path: String, body: JSON, ceremony: String) async throws -> BudgetHTTP.Reply {
+        guard supportsDeviceMethods, let key = credential, let device = key.device,
+              !key.user.isEmpty, key.user == session["userId"].string else {
+            throw BudgetFailure("This device isn’t registered for login settings.")
+        }
+        let identity = generation
+        if key.expires.timeIntervalSinceNow < 120 { _ = try await renew(key) }
+        try Task.checkCancellation()
+        guard generation == identity else { throw CancellationError() }
+        let reply = try await device.loginMethods(http, path: path, body: body, ceremony: ceremony)
+        guard generation == identity, credential?.device?.id == device.id else { throw CancellationError() }
+        if reply.status == 200, !reply.json["saved"].isNull {
+            let replacement = reply.json["device"].string
+            guard replacement.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
+                throw BudgetFailure("Sign in again to see your changes.")
+            }
+            // All previous sessions are invalid. Persist the new registration
+            // before renewing so a network interruption can be retried.
+            let next = Credential(token: key.token, expires: .distantPast, user: key.user, household: key.household,
+                                  device: BudgetDevice(id: replacement, signingKey: device.signingKey))
+            renewal?.cancel()
+            renewal = nil
+            try vault.save(next)
+            authorize(next)
+            _ = try await renew(next)
+        }
+        return reply
+    }
+
     func request(_ path: String, method: String = "GET", body: JSON? = nil) async throws -> JSON {
         try await send(path, method, try body?.encoded())
     }

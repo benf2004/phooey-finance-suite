@@ -44,7 +44,10 @@ struct AssistantConnections: View {
                         }
                     }
                     if !status.isNull && status["grants"].array.isEmpty {
-                        Text("No assistants have access.").foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            LedgerSymbol(icon: "lock.shield.fill", color: .accentColor)
+                            Text("No assistants have access.").font(.body.weight(.medium))
+                        }.padding(.vertical, 6)
                     }
                 } header: {
                     Text("Connections")
@@ -59,7 +62,7 @@ struct AssistantConnections: View {
                 }
             }
         }
-        .navigationTitle("Connected Assistants")
+        .budgetPanel().navigationTitle("Connected Assistants")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: store.online) { await reload() }
         .refreshable { await reload() }

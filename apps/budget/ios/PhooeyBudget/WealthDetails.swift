@@ -70,16 +70,14 @@ struct WealthAccountDetail: View {
             if !account.valuedAccount {
                 Section("Posted Transactions") {
                     ForEach(recent) { row in
-                        NavigationLink {
-                            TransactionDetail(entry: row)
-                        } label: {
+                        TransactionLink(entry: row) {
                             TransactionRow(entry: row)
                         }
                     }
                 }
             }
         }
-        .navigationTitle(account.planName)
+        .budgetPanel().navigationTitle(account.planName)
         .sheet(isPresented: $editing) { AccountEditor(account: account) }
         .task(id: store.data["revision"]) {
             do {
@@ -183,7 +181,7 @@ struct WealthAssetDetail: View {
                 }
             }
         }
-        .navigationTitle(item.planName)
+        .budgetPanel().navigationTitle(item.planName)
         .task(id: store.data["revision"]) { reload() }
         .sheet(item: $editor) { route in
             switch route {
@@ -294,9 +292,7 @@ private struct ActivityHistory: View {
                             $0["id"] == entry["transactionId"]
                         })
                     {
-                        NavigationLink {
-                            TransactionDetail(entry: posted)
-                        } label: {
+                        TransactionLink(entry: posted) {
                             TransactionRow(entry: posted)
                         }
                     } else {
@@ -338,6 +334,6 @@ private struct RepaymentSchedule: View {
             }
         }
         .task(id: loan) { schedule = (try? store.evaluate("paymentSchedule", [loan]).array) ?? [] }
-        .navigationTitle("Repayment Schedule")
+        .budgetPanel().navigationTitle("Repayment Schedule")
     }
 }

@@ -1,4 +1,8 @@
+import PhotosUI
 import SwiftUI
+import Vision
+import VisionKit
+import ImageIO
 
 struct TransactionEditor: View {
     @Environment(BudgetStore.self) private var store
@@ -8,13 +12,24 @@ struct TransactionEditor: View {
     var entry: JSON? = nil
     var accountID: String = ""
     var prefill: JSON? = nil
+    var receiptSource: ReceiptSource? = nil
+    @State private var reading: ReceiptSource?
     @FocusState private var editingPayee: Bool
+    @FocusState private var editingAmount: Bool
+    private var compactTransfer: Bool { editingAmount && newTransfer && !textSize.isAccessibilitySize }
     @State private var draft: JSON = [:]
     @State private var kind = "expense"
+    @State private var multiple = false
+    private var modeTint: Color { transfer ? .accentColor : kind == "expense" ? .budgetNegative : .budgetPositive }
     @State private var amount = ""
     @State private var received = ""
+    @State private var swappedSource: String?
     @State private var canMatch = false
     @State private var matchRequest: TransferRequest?
+    @Environment(\.dismiss) private var dismiss
+    @State private var allocation: SplitTransferRequest?
+    @State private var allocationError: String?
+    @State private var linked = false
     @State private var chosenLeg: JSON?
     @State private var matchRevision: JSON = .null
     @State private var initialFields: JSON = .null
@@ -35,7 +50,6 @@ struct TransactionEditor: View {
     }
     @State private var newPayeeID = newID()
     @State private var expanded = false
-    @State private var showNote = false
     @State private var showTags = false
     @State private var choosingTags = false
     @State private var matches = [JSON]()
@@ -154,8 +168,8 @@ struct TransactionEditor: View {
         LedgerForm(
             title: sheetTitle,
             label: store.online || onlineOnly ? "Save" : "Queue", disabled: !valid,
-            onlineOnly: onlineOnly, checkRevision: entry != nil, keyboardDone: !editingPayee,
-            embedded: true, review: entry == nil ? nil : snapshot,
+            onlineOnly: onlineOnly, checkRevision: entry != nil, keyboardDone: !editingPayee && !compactTransfer,
+            embedded: true, headerTint: modeTint, review: entry == nil ? nil : snapshot,
             modified: !initialFields.isNull && (appliedTemplate || fields != initialFields || kind != originalKind
                 || !toAccount.isEmpty || chosenLeg != nil), action: save
         ) {
@@ -172,14 +186,30 @@ struct TransactionEditor: View {
                 if canSchedule && (newTransfer || hasSchedule) { Section { scheduled } }
                 if !newTransfer && !matchingExisting {
                     if !transfer { allocationFields }
-                    if expanded || showNote || showTags { optionalFields }
+                    optionalFields
                     details
-                    if expanded { templates }
-                    if kind == "expense" && entry == nil && ((expanded && store.online) || !payments.isEmpty) { fundingFields }
+                    if let entry {
+                        Section {
+                            NavigationLink {
+                                TransactionDetail(insideEditor: true, entry: entry)
+                            } label: {
+                                Label("Transaction details & actions", systemImage: "info.circle")
+                            }
+                            .disabled(changedFields)
+                        }
+                    }
                 }
             }
         }
+        .contentMargins(.top, compactTransfer ? 0 : 8, for: .scrollContent)
         .presentationBackground(Color.budgetCanvas)
+        .onChange(of: store.data["revision"]) {
+            if let entry, !store.data["transactions"].array.contains(where: { $0.id == entry.id }) { dismiss() }
+        }
+        .sheet(item: $allocation, onDismiss: { if linked { dismiss() } }) { request in
+            SplitTransferSheet(request: request) { linked = true }
+        }
+        .ledgerError($allocationError)
         .sheet(isPresented: $choosingTags) {
             TagPicker(selection: $draft.ledgerTags(), source: store.tagSource)
         }
@@ -219,27 +249,34 @@ struct TransactionEditor: View {
                 chosenLeg = row
             }
         }
-        .onAppear { if draft.id.isEmpty { load(entry ?? prefill ?? .null) } }
-        .onChange(of: draft["accountId"].string) { old, new in
-            guard !old.isEmpty && old != new else { return }
-            chosenLeg = nil
-            draft.remove("occurrence")
-            if new == toAccount { toAccount = "" }
-            if store.account(old)["currency"] != store.account(new)["currency"] {
-                refund = ""
-                received = ""
+        .onAppear {
+            if draft.id.isEmpty {
+                load(entry ?? prefill ?? .null)
+                reading = receiptSource
             }
+        }
+        .sheet(item: $reading) { source in
+            ReceiptReview(source: source, currency: currency, payee: draft["payee"].string, amount: amount) { name, value in
+                draft["payee"] = .string(name)
+                amount = value
+            }
+        }
+        .onChange(of: [draft["accountId"].string, toAccount]) { old, new in
+            defer { swappedSource = nil }
+            let changedSource = !old[0].isEmpty && old[0] != new[0]
+            if changedSource {
+                chosenLeg = nil
+                if new[0] == toAccount { toAccount = "" }
+            }
+            if changedSource || old[1] != new[1] { draft.remove("occurrence") }
+            let changedCurrency = changedSource && store.account(old[0])["currency"] != store.account(new[0])["currency"]
+            if changedCurrency { refund = "" }
+            if changedCurrency || old[1] != new[1] { received = swappedSource ?? "" }
         }
         .onChange(of: kind) { old, new in
             if new != "transfer" { chosenLeg = nil }
             if new != "refund" { refund = "" }
             if (old == "transfer") != (new == "transfer") && entry == nil { draft.remove("occurrence") }
-        }
-        .onChange(of: toAccount) { old, new in
-            if old != new {
-                received = ""
-                draft.remove("occurrence")
-            }
         }
         .sheet(
             isPresented: $addingAccount,
@@ -250,12 +287,66 @@ struct TransactionEditor: View {
     }
 
     private var typePicker: some View {
-        let available =
-            store.online
-            ? ["expense", "income", "refund"] + (entry == nil || (canMatch && !changedFields) ? ["transfer"] : [])
-            : ["expense", "income"] + (["refund", "transfer"].contains(kind) ? [kind] : [])
-        return Picker("Type", selection: $kind) {
-            ForEach(available, id: \.self) { Text($0.capitalized).tag($0) }
+        let canTransfer = store.online && (entry == nil || (canMatch && !changedFields))
+        let selected = kind == "refund" ? "income" : kind
+        return Picker("Type", selection: Binding(
+            get: { selected },
+            set: { next in
+                if next == "transfer" {
+                    guard canTransfer else { return }
+                } else if locked && next != originalKind { return }
+                kind = next
+            }
+        )) {
+            Text("Expense").tag("expense").disabled(locked && originalKind != "expense")
+            Text("Income").tag("income").disabled(locked && originalKind != "income" && originalKind != "refund")
+            Text("Transfer").tag("transfer").disabled(!canTransfer)
+        }
+    }
+
+    @ViewBuilder private var modeActions: some View {
+        if !transfer && !locked && store.online && (entry == nil || kind == "income" || kind == "refund") {
+            HStack(spacing: 10) {
+                if entry == nil {
+                    Menu {
+                        if ReceiptSource.cameraAvailable {
+                            Button("Scan receipt", systemImage: "doc.viewfinder") { reading = .camera }
+                        }
+                        Button("Choose photo", systemImage: "photo") { reading = .photo }
+                    } label: { BudgetActionLabel(title: "From receipt", systemImage: "viewfinder") }
+                }
+                if kind == "income" || kind == "refund" {
+                    Button {
+                        kind = kind == "refund" ? "income" : "refund"
+                    } label: {
+                        BudgetActionLabel(title: kind == "refund" ? "Refund ✓" : "Refund", systemImage: "arrow.uturn.backward")
+                    }.accessibilityLabel("Refund").accessibilityAddTraits(kind == "refund" ? .isSelected : [])
+                }
+                if entry == nil {
+                    templates
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.footnote.weight(.medium)).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.regular).tint(Color.budgetInk)
+        }
+    }
+
+    @ViewBuilder private var accountHeading: some View {
+        if !transfer {
+            let layout = textSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
+                Text(kind == "expense" ? "Paid from" : "Received into").font(.caption.bold()).textCase(.uppercase)
+                if textSize < .xxLarge { Spacer() }
+                if entry == nil && store.online && kind == "expense" &&
+                    accounts.contains(where: { $0.id != account.id && $0["currency"].string == currency }) {
+                    Picker("Payment accounts", selection: $multiple) {
+                        Text("One account").tag(false)
+                        Text("Several accounts").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).textCase(nil)
+                        .frame(maxWidth: textSize >= .xxLarge ? .infinity : 238)
+                        .disabled(!payments.isEmpty)
+                }
+            }
         }
     }
 
@@ -267,7 +358,7 @@ struct TransactionEditor: View {
     }
 
     @ViewBuilder private var typeSelector: some View {
-        if locked || entry?["type"].string == "transfer" {
+        if entry?["type"].string == "transfer" {
             Text(kind.capitalized).font(.headline)
         } else if textSize >= .xxLarge {
             typePicker.pickerStyle(.menu).controlSize(.large)
@@ -279,33 +370,56 @@ struct TransactionEditor: View {
 
     private var amountField: some View {
         // During payee entry, keep the amount visible without taking a separate line for currency.
-        let compact = editingPayee && textSize < .xxLarge
-        let layout = compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
+        let compact = compactTransfer || (editingPayee && textSize < .xxLarge)
+        let local = Locale.current
+        let unit = currency == local.currency?.identifier ? (local.currencySymbol ?? currency) : currency
+        let sign = transfer ? "" : kind == "expense" ? "−" : "+"
+        let tint: Color = transfer ? .budgetMuted : kind == "expense" ? .budgetNegative : .budgetPositive
         return VStack(spacing: 4) {
-            layout {
-                Text(currency)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.budgetMuted)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(sign + unit)
+                    .font(compact ? .headline : .title.bold())
+                    .foregroundStyle(tint)
                     .accessibilityHidden(true)
                 TextField(
                     "Amount", text: $amount,
-                    prompt: Text(moneyText(0, currency)).foregroundColor(Color.budgetMuted)
+                    prompt: Text("0").foregroundColor(Color.budgetMuted)
                 )
-                .font(compact ? .title2.weight(.semibold) : .system(size: amountSize, weight: .bold, design: .rounded))
+                .font(compact ? .title2.weight(.semibold) : .system(size: amountSize, weight: .bold))
                 .monospacedDigit()
                 .minimumScaleFactor(0.5)
                 .multilineTextAlignment(.center)
                 .keyboardType(.decimalPad)
                 .foregroundStyle(kind == "income" || kind == "refund" ? Color.budgetPositive : Color.budgetInk)
-                .frame(minWidth: compact ? 60 : nil, maxWidth: compact ? 240 : nil, minHeight: 44)
+                .frame(minWidth: 44, maxWidth: max(44, CGFloat(amount.count) * (compact ? 15 : amountSize * 0.65) + 10), minHeight: 44)
                 .disabled(locked || matchingExisting || chosenLeg != nil)
                 .accessibilityLabel("Amount in \(currency)")
+                .focused($editingAmount)
                 .accessibilityIdentifier("transaction.amount")
+                if compactTransfer {
+                    Button("Done") { editingAmount = false }
+                        .buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44)
+                }
             }
-            .fixedSize(horizontal: compact, vertical: false)
+            .frame(maxWidth: .infinity)
+            if !compact {
+                Text("\(currency) · \(account["name"].string)")
+                    .font(.footnote).foregroundStyle(Color.budgetMuted)
+            }
             amountWarning(amount, in: currency)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var entryTime: Binding<Date> {
+        Binding(get: {
+            let pieces = draft["time"].string.split(separator: ":").compactMap { Int($0) }
+            guard pieces.count == 2 else { return .now }
+            return Calendar.current.date(from: DateComponents(hour: pieces[0], minute: pieces[1])) ?? .now
+        }, set: { value in
+            let fields = Calendar.current.dateComponents([.hour, .minute], from: value)
+            draft["time"] = .string(String(format: "%02d:%02d", fields.hour ?? 0, fields.minute ?? 0))
+        })
     }
 
     @ViewBuilder private var basics: some View {
@@ -314,8 +428,9 @@ struct TransactionEditor: View {
                 .font(.subheadline).foregroundStyle(Color.budgetMuted)
         }
         Section {
-            VStack(spacing: editingPayee ? 4 : 16) {
+            VStack(spacing: editingPayee || compactTransfer ? 4 : 9) {
                 typeSelector
+                if !editingPayee && !compactTransfer { modeActions }
                 amountField
                 if !newTransfer && !matchingExisting && draft["excluded"].bool {
                     Label("Excluded from budget", systemImage: "eye.slash").font(.subheadline)
@@ -325,30 +440,76 @@ struct TransactionEditor: View {
             .listRowBackground(Color.clear)
         }
         Section {
-            if kind == "refund" { purchase }
-            if !newTransfer && !matchingExisting {
-                payeeFields.id("payeeRow")
-                if editingPayee { suggestions }
-            }
             LedgerChooser(
                 title: transfer ? (linkSource["amount"].int > 0 ? "To" : "From") : "Account", selection: $draft.ledgerString("accountId"),
-                choices: accounts.map(\.ledgerOption), empty: "Choose", allowEmpty: false, symbol: "wallet.bifold"
+                choices: accounts.map(\.ledgerOption), empty: "Choose", allowEmpty: false, symbol: "wallet.bifold", badge: currency
             )
             .disabled(locked || matchingExisting || chosenLeg != nil)
             .accessibilityIdentifier(transfer ? "transaction.from" : "transaction.account")
-            if !transfer && parts.isEmpty && refund.isEmpty {
-                categoryChooser($draft.ledgerString("categoryId"))
-                Button("Split by Category", systemImage: "arrow.triangle.branch") {
-                    var first: JSON = ["id": .string(newID())]
-                    if !draft["categoryId"].isNull { first["categoryId"] = draft["categoryId"] }
-                    parts = [first, ["id": .string(newID())]]
-                }.frame(minHeight: 44).accessibilityIdentifier("transaction.split")
+        } header: { accountHeading }
+        .listRowBackground(Color.budgetCard)
+        if kind == "expense" && entry == nil && (multiple || !payments.isEmpty) { fundingFields }
+        if newTransfer && chosenLeg == nil {
+            Section {
+                transferFields
+            } header: {
+                HStack {
+                    Text("Where the money goes")
+                    Spacer()
+                    Button {
+                        let exchange = cross
+                        let source = account.id
+                        draft["accountId"] = .string(toAccount)
+                        toAccount = source
+                        if exchange {
+                            swappedSource = amount
+                            amount = received
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44).budgetGlass(Circle())
+                    }.accessibilityLabel("Swap accounts").disabled(toAccount.isEmpty)
+                }
             }
-            DatePicker(
-                selection: $draft.ledgerDate("date", fallback: store.today), displayedComponents: .date
-            ) { LedgerFieldLabel(title: "Date", symbol: "calendar") }
-            .frame(minHeight: 44)
-            .disabled(locked || matchingExisting)
+        }
+        Section {
+            if !transfer && parts.isEmpty && refund.isEmpty {
+                let layout = textSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
+                    categoryChooser($draft.ledgerString("categoryId"))
+                    Button {
+                        var first: JSON = ["id": .string(newID())]
+                        if !draft["categoryId"].isNull { first["categoryId"] = draft["categoryId"] }
+                        parts = [first, ["id": .string(newID())]]
+                    } label: {
+                        BudgetActionLabel(title: "Split", systemImage: "arrow.triangle.branch")
+                            .font(.footnote.weight(.semibold)).fixedSize()
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(Color.budgetMuted.opacity(0.1), in: Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.borderless).layoutPriority(1).accessibilityLabel("Split by Category")
+                        .accessibilityIdentifier("transaction.split")
+                }
+            }
+            let dateLayout = textSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            dateLayout {
+                DatePicker(selection: $draft.ledgerDate("date", fallback: store.today), displayedComponents: .date) {
+                    LedgerFieldLabel(title: "Date", symbol: "calendar")
+                }.disabled(locked || matchingExisting)
+                if !newTransfer && !matchingExisting {
+                    if draft["time"].string.isEmpty {
+                        Button("Time", systemImage: "clock") { entryTime.wrappedValue = .now }
+                            .font(.subheadline).buttonStyle(.bordered).tint(Color.budgetInk)
+                    } else {
+                        DatePicker("Time", selection: entryTime, displayedComponents: .hourAndMinute).labelsHidden()
+                    }
+                }
+            }.frame(minHeight: 44)
+            if !transfer && !locked {
+                Toggle(isOn: $draft.ledgerBool("pending")) {
+                    LedgerFieldLabel(title: "Pending", symbol: "clock")
+                }
+            }
             if draft["date"].string != store.today && !locked && !matchingExisting && chosenLeg == nil {
                 Button("Today") { draft["date"] = .string(store.today) }.frame(minHeight: 44)
             }
@@ -360,11 +521,79 @@ struct TransactionEditor: View {
                         : "Shared payments keep their amounts and date.")
             }
         }
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .listRowInsets(EdgeInsets(top: compactTransfer ? 0 : 4, leading: 16, bottom: compactTransfer ? 0 : 4, trailing: 16))
         .listRowBackground(Color.budgetCard)
+        if !newTransfer && !matchingExisting {
+            Section {
+                if kind == "refund" { purchase }
+                payeeFields.id("payeeRow")
+                if editingPayee { suggestions }
+                LedgerField("Payment type", $draft.ledgerString("method"), hint: "Optional", symbol: "creditcard")
+                    .accessibilityLabel("Payment method")
+                    .accessibilityIdentifier("transaction.method")
+                TextField("Note", text: $draft.ledgerString("note"), axis: .vertical)
+                    .lineLimit(2...5).frame(minHeight: 48).accessibilityIdentifier("transaction.note")
+            }.listRowBackground(Color.budgetCard)
+        }
         if newTransfer || canMatch {
             matchFields
+        } else if entry == nil && kind != "refund" && parts.isEmpty && payments.isEmpty && store.online && (expanded || total > 0) {
+            Section("Transfers") {
+                splitLinkButton
+            }
         }
+    }
+
+    private var splitLinkButton: some View {
+        Button {
+            do {
+                let actions: [JSON]
+                if entry != nil {
+                    actions = []
+                } else if newTransfer {
+                    var withdrawal = linkSource
+                    withdrawal["payee"] = "Withdrawal"
+                    actions = [["kind": "transaction", "value": withdrawal]]
+                } else {
+                    actions = try transactionActions(units: total)
+                }
+                guard let source = entry ?? actions.last?["value"] else { return }
+                editingAmount = false
+                allocation = SplitTransferRequest(revision: store.data["revision"], source: source, added: actions)
+            } catch { allocationError = error.localizedDescription }
+        } label: {
+            transferAction("Split & Link", icon: "arrow.triangle.branch", multiple: true)
+        }
+        .buttonStyle(.borderless)
+        .disabled(changedFields || !store.online || store.busy || (entry == nil &&
+            (total <= 0 || account.id.isEmpty || draft["pending"].bool || !draft["occurrence"].string.isEmpty
+                || !template.ledgerTrim.isEmpty || (newTransfer ? !toAccount.isEmpty : !valid))))
+        .accessibilityLabel("Split & Link")
+        .accessibilityHint("Link all or part of this amount to other payments")
+        .accessibilityIdentifier("transfers.split")
+    }
+
+    private func transferAction(_ title: String, icon: String, multiple: Bool) -> some View {
+        let deposits = entry.map { $0["amount"].int < 0 } ?? (kind != "income")
+        let detail = multiple
+            ? (deposits ? "Allocate across deposits" : "Allocate across withdrawals")
+            : (deposits ? "Match one deposit" : "Match one withdrawal")
+        return HStack(spacing: 10) {
+            if !textSize.isAccessibilitySize {
+                Image(systemName: icon).frame(width: 22).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).fontWeight(.medium)
+                if !compactTransfer {
+                    Text(detail).font(.subheadline).foregroundStyle(Color.budgetMuted)
+                }
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: compactTransfer ? 36 : 44)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder private var matchFields: some View {
@@ -385,25 +614,25 @@ struct TransactionEditor: View {
                     }.frame(minHeight: 44)
                 }.buttonStyle(.borderless)
             } else {
-                if newTransfer {
-                    transferFields
-                    Text("Already recorded the deposit?").font(.subheadline).foregroundStyle(.secondary)
-                }
                 if !accounts.isEmpty {
                     Button {
+                        editingAmount = false
                         matchRequest = proposedMatch
                     } label: {
-                        Label(proposedMatch.matchTitle, systemImage: "link")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
+                        transferAction(proposedMatch.matchTitle, icon: "link", multiple: false)
                     }
                     .buttonStyle(.borderless)
                     .disabled(changedFields || !store.online || store.busy || (newTransfer &&
                         (!draft["occurrence"].string.isEmpty || (!amount.ledgerTrim.isEmpty && total <= 0))))
+                    .accessibilityLabel(proposedMatch.matchTitle)
                     .accessibilityHint(newTransfer ? "Choose a matching deposit" : "Choose a matching deposit or withdrawal")
                     .accessibilityIdentifier("transfers.find")
+                    splitLinkButton
                 }
+            }
+        } header: {
+            if chosenLeg == nil {
+                Text(newTransfer ? "Already recorded the deposit?" : "Transfers").textCase(nil)
             }
         } footer: {
             if chosenLeg != nil {
@@ -418,17 +647,17 @@ struct TransactionEditor: View {
                 Text("Save changes before linking.")
             }
         }
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
         .listRowBackground(Color.budgetCard)
     }
 
     @ViewBuilder private var templates: some View {
         if entry == nil && !store.data["templates"].array.isEmpty && !transfer {
-            Section {
-                Menu("Use Template", systemImage: "doc.on.doc") {
+            Menu {
                     ForEach(store.data["templates"].array) { t in
                         Button(t["name"].string) { loadTemplate = t.id }
                     }
-                }
+                } label: { BudgetActionLabel(title: "Templates", systemImage: "square.grid.2x2") }
                 .confirmationDialog(
                     "Replace this draft with the template?",
                     isPresented: Binding(
@@ -444,7 +673,6 @@ struct TransactionEditor: View {
                         }
                     }
                 }
-            }
         }
     }
 
@@ -455,7 +683,7 @@ struct TransactionEditor: View {
             LedgerChooser(
                 title: "To", selection: $toAccount,
                 choices: accounts.filter { $0.id != account.id }.map(\.ledgerOption),
-                empty: "Choose", allowEmpty: false, symbol: "arrow.right.circle"
+                empty: "Choose", allowEmpty: false, symbol: "arrow.right.circle", badge: toAccount.isEmpty ? "" : otherUnit
             )
             .accessibilityIdentifier("transaction.to")
             if cross {
@@ -569,35 +797,13 @@ struct TransactionEditor: View {
 
     private var optionalFields: some View {
         Section {
-            let addNote = Button {
-                showNote = true
-            } label: {
-                Label("Add Note", systemImage: "note.text").frame(minHeight: 44).contentShape(Rectangle())
-            }.accessibilityIdentifier("transaction.noteToggle")
-            let addTags = Button {
-                showTags = true
-                choosingTags = true
-            } label: {
-                Label("Add Tags", systemImage: "tag").frame(minHeight: 44).contentShape(Rectangle())
-            }.accessibilityIdentifier("transaction.tagsToggle")
-            if !showNote && !showTags && textSize < .xxLarge {
-                HStack(spacing: 16) {
-                    addNote
-                    Spacer(minLength: 0)
-                    addTags
-                }
-                .labelStyle(.titleAndIcon)
-                .buttonStyle(.borderless)
+            if showTags {
+                TagField(selection: $draft.ledgerTags(), source: store.tagSource)
             } else {
-                if showNote {
-                    TextField("Note", text: $draft.ledgerString("note"), axis: .vertical)
-                        .lineLimit(1...5).frame(minHeight: 44).accessibilityIdentifier("transaction.note")
-                } else {
-                    addNote
-                }
-                if showTags {
-                    TagField(selection: $draft.ledgerTags(), source: store.tagSource)
-                } else { addTags }
+                Button("Add Tags", systemImage: "tag") {
+                    showTags = true
+                    choosingTags = true
+                }.accessibilityIdentifier("transaction.tagsToggle")
             }
         }
     }
@@ -717,9 +923,10 @@ struct TransactionEditor: View {
                         UserDefaults.standard.set(value ? "show" : "", forKey: preferenceKey(store, "fields"))
                     }
                 })) {
-                Toggle(isOn: $draft.ledgerBool("pending")) {
-                    LedgerFieldLabel(title: "Pending", symbol: "clock")
-                }.disabled(locked && entry?.canPostDetached(in: account) != true).frame(minHeight: 44)
+                if locked || transfer {
+                    Toggle("Pending", isOn: $draft.ledgerBool("pending"))
+                        .disabled(locked && entry?.canPostDetached(in: account) != true)
+                }
                 if canAddPayee {
                     Toggle(isOn: $addPayee) {
                         Text(rememberAlias == nil ? "Save as New Payee" : "Remember This Payee")
@@ -736,11 +943,10 @@ struct TransactionEditor: View {
                 }
                 if canSchedule && !hasSchedule { scheduled }
                 Toggle("Exclude from the Budget", isOn: $draft.ledgerBool("excluded"))
-                LedgerField("Payment", $draft.ledgerString("method"), hint: "Optional", symbol: "creditcard")
-                    .accessibilityLabel("Payment method")
-                    .accessibilityIdentifier("transaction.method")
                 LedgerField("Group", $draft.ledgerString("groupId"))
-                LedgerField("Time", $draft.ledgerString("time"), hint: "HH:mm", keyboard: .numbersAndPunctuation)
+                if !draft["time"].string.isEmpty {
+                    Button("Remove time", systemImage: "clock.badge.xmark") { draft.remove("time") }
+                }
                 LedgerField("Location", $draft.ledgerString("location"))
                 LedgerField("Reference", $draft.ledgerString("reference"))
                 LedgerField("Link", $draft.ledgerString("url"), hint: "https://", keyboard: .URL)
@@ -851,12 +1057,12 @@ struct TransactionEditor: View {
         amount = value["amount"].isNull ? "" : moneyText(abs(value["amount"].int), currency)
         let showFields = preferenceValue(store, "fields") == "show"
         expanded = showFields || value["pending"].bool || value["excluded"].bool || !value["originalCurrency"].string.isEmpty
-        showNote = showFields || !value["note"].string.isEmpty
         showTags = showFields || !value["tags"].array.isEmpty
         received = ""
         template = ""
         toAccount = ""
         payments = []
+        multiple = false
         categories = []
         addPayee = false
         original =
@@ -895,6 +1101,11 @@ struct TransactionEditor: View {
             try await store.save(action)
             return
         }
+        let actions = try transactionActions(units: units)
+        try await store.save(actions.count == 1 ? actions[0] : .array(actions))
+    }
+
+    private func transactionActions(units: Int) throws -> [JSON] {
         var value = draft
         let sign = kind == "expense" || (transfer && draft["amount"].int < 0) ? -1 : 1
         value["amount"] = .int(sign * units)
@@ -946,6 +1157,160 @@ struct TransactionEditor: View {
         } else {
             actions.append(["kind": "transaction", "value": value])
         }
-        try await store.save(actions.count == 1 ? actions[0] : .array(actions))
+        return actions
+    }
+}
+
+
+enum ReceiptSource: String, Identifiable {
+    case camera, photo
+    var id: String { rawValue }
+    @MainActor static var cameraAvailable: Bool { VNDocumentCameraViewController.isSupported }
+}
+
+// The image and recognized text stay in the sheet. Only reviewed fields enter the draft.
+private struct ReceiptReview: View {
+    @Environment(\.dismiss) private var dismiss
+    let source: ReceiptSource
+    let currency: String
+    @State var payee: String
+    @State var amount: String
+    let apply: (String, String) -> Void
+    @State private var photo: PhotosPickerItem?
+    @State private var picking = false
+    @State private var scanning = false
+    @State private var busy = false
+    @State private var lines: [String] = []
+    @State private var issue: String?
+    @State private var started = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Payee", text: $payee)
+                    TextField("Amount in \(currency)", text: $amount).keyboardType(.decimalPad)
+                } footer: {
+                    Text("Check the payee and total before using them. The image stays on this device.")
+                }
+                if busy { ProgressView("Reading receipt") }
+                if let issue { Text(issue).foregroundStyle(Color.budgetNegative) }
+                if !lines.isEmpty {
+                    Section("Choose a line") {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Menu {
+                                Button("Use as payee") { payee = line }
+                                if let value = ReceiptReader.price(line, currency) {
+                                    Button("Use amount \(value)") { amount = value }
+                                }
+                            } label: { Text(line).foregroundStyle(Color.budgetInk) }
+                        }
+                    }
+                }
+                Section {
+                    Button("Choose photo", systemImage: "photo") { picking = true }
+                    if ReceiptSource.cameraAvailable {
+                        Button("Scan receipt", systemImage: "doc.viewfinder") { scanning = true }
+                    }
+                }.disabled(busy)
+            }
+            .budgetPanel().navigationTitle("From receipt").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Use details") {
+                        apply(payee.ledgerTrim, amount)
+                        dismiss()
+                    }.disabled(busy || (minorUnits(amount, currency) ?? 0) <= 0 || payee.ledgerTrim.isEmpty)
+                }
+            }
+            .onAppear {
+                if !started {
+                    started = true
+                    scanning = source == .camera
+                    picking = source == .photo
+                }
+            }
+            .photosPicker(isPresented: $picking, selection: $photo, matching: .images)
+            .task(id: photo) {
+                guard let photo else { return }
+                busy = true
+                let data = try? await photo.loadTransferable(type: Data.self)
+                await recognize(data)
+            }
+            .fullScreenCover(isPresented: $scanning) {
+                ReceiptCamera { data in
+                    scanning = false
+                    if let data { Task { await recognize(data) } }
+                }
+            }
+        }
+    }
+
+    private func recognize(_ data: Data?) async {
+        busy = true
+        issue = nil
+        defer { busy = false }
+        let results = await ReceiptReader.read(data)
+        guard !Task.isCancelled else { return }
+        lines = results
+        if results.isEmpty {
+            issue = "No readable text found. Try another photo or enter the details."
+            return
+        }
+        if payee.isEmpty { payee = results[0] }
+        if amount.isEmpty, let line = results.last(where: {
+            let name = $0.lowercased()
+            return name.hasPrefix("total") || name.hasPrefix("grand total") || name.hasPrefix("amount due")
+        }) {
+            amount = ReceiptReader.price(line, currency) ?? ""
+        }
+    }
+}
+
+enum ReceiptReader {
+    static func price(_ line: String, _ currency: String) -> String? {
+        let digits = currencyScale(currency)
+        let pattern = digits == 0 ? #"\d+$"# : #"\d+[.,]\d{"# + String(digits) + "}$"
+        guard let range = line.range(of: pattern, options: .regularExpression) else { return nil }
+        // Do not infer a total from the trailing digits of a grouped number.
+        if range.lowerBound > line.startIndex && ",.".contains(line[line.index(before: range.lowerBound)]) { return nil }
+        let value = String(line[range]).replacingOccurrences(of: ",", with: ".")
+        return minorUnits(value, currency) == nil ? nil : value
+    }
+
+    static func read(_ data: Data?) async -> [String] {
+        await Task.detached(priority: .userInitiated) { () -> [String] in
+            guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+                let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 2600
+                ] as CFDictionary) else { return [] }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            do { try VNImageRequestHandler(cgImage: preview).perform([request]) } catch { return [] }
+            return request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+        }.value
+    }
+}
+
+private struct ReceiptCamera: UIViewControllerRepresentable {
+    let finish: (Data?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+    func makeUIViewController(context: Context) -> VNDocumentCameraViewController {
+        let scanner = VNDocumentCameraViewController()
+        scanner.delegate = context.coordinator
+        return scanner
+    }
+    func updateUIViewController(_ controller: VNDocumentCameraViewController, context: Context) {}
+    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+        let finish: (Data?) -> Void
+        init(finish: @escaping (Data?) -> Void) { self.finish = finish }
+        func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) { finish(nil) }
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) { finish(nil) }
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+            finish(scan.pageCount > 0 ? scan.imageOfPage(at: 0).jpegData(compressionQuality: 0.9) : nil)
+        }
     }
 }

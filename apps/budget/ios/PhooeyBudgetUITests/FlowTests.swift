@@ -34,7 +34,7 @@ final class FlowTests: XCTestCase {
 
     func testPlanSavesHaveSeparateDestinations() {
         let app = open()
-        tap(app.buttons["Budget"])
+        app.navigate(to: "budget")
         tap(app.buttons["Budget options"])
         tap(app.buttons["Budget Settings"])
         capture("BudgetSettings")
@@ -46,6 +46,7 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["plan.spending"])
         XCTAssertTrue(app.buttons["Selected"].firstMatch.isSelected)
         tap(app.buttons["Cancel"])
+        goBack(in: app)
         goBack(in: app)
         let savings = app.buttons["Savings & Envelopes"]
         reveal(savings, in: app)
@@ -67,6 +68,7 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(days.value as? String, entered)
         tap(app.buttons["Cancel"])
         goBack(in: app)
+        tap(app.buttons["Budget"])
         for _ in 0..<4 where !app.buttons["Budget options"].firstMatch.isHittable { app.swipeDown() }
         tap(app.buttons["Budget options"])
         tap(app.buttons["Budget Settings"])
@@ -76,8 +78,14 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["plan.calendar"])
         XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 6))
         capture("Calendar")
-        XCTAssertTrue(app.buttons["Save Calendar"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Save"].firstMatch.waitForExistence(timeout: 5))
+        let interval = app.steppers["plan.cadenceInterval"].firstMatch
+        XCTAssertTrue(interval.waitForExistence(timeout: 5))
+        interval.buttons["plan.cadenceInterval-Increment"].tap()
+        XCTAssertEqual(interval.value as? String, "2")
+        capture("TwoMonthPreview")
         tap(app.buttons["Cancel"])
+        tap(app.buttons["Discard Changes"])
     }
 
     func testProtectTransactionDraft() {
@@ -92,7 +100,7 @@ final class FlowTests: XCTestCase {
         tap(app.navigationBars.buttons["Cancel"])
         tap(app.buttons["Discard Changes"])
         XCTAssertTrue(amount.waitForNonExistence(timeout: 5))
-        tap(app.buttons["Add Transaction"])
+        app.navigate(to: "record")
         tap(app.buttons["Cancel"])
         XCTAssertTrue(amount.waitForNonExistence(timeout: 5))
     }
@@ -190,13 +198,11 @@ extension FlowTests {
         let app = XCUIApplication()
         app.launchArguments = ["-destination", "record", "-prefs.owner.local.fields", "collapsed"]
         app.openHousehold()
-        let details = app.buttons["More Details"].firstMatch
-        reveal(details, in: app)
-        tap(details)
         let tags = app.buttons["transaction.tagsToggle"].firstMatch
-        let note = app.buttons["transaction.noteToggle"].firstMatch
+        let note = app.descendants(matching: .any)["transaction.note"].firstMatch
+        reveal(tags, in: app)
         XCTAssertTrue(tags.waitForExistence(timeout: 6))
-        XCTAssertTrue(note.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
         capture("Entry")
         reveal(tags, in: app)
         tap(tags)
@@ -216,8 +222,8 @@ extension FlowTests {
         XCTAssertTrue(remove.waitForNonExistence(timeout: 4))
         XCTAssertTrue(app.buttons["Remove Road trip"].exists)
         XCTAssertTrue(note.exists)
+        reveal(note, in: app)
         note.tap()
-        XCTAssertTrue(note.waitForNonExistence(timeout: 4))
         XCTAssertTrue(app.textFields["transaction.note"].firstMatch.exists ||
                       app.textViews["transaction.note"].firstMatch.exists)
     }
@@ -230,9 +236,8 @@ extension FlowTests {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
         ]
         app.openHousehold()
-        tap(app.buttons["Transactions"])
+        app.navigate(to: "transactions")
         tap(app.buttons["transactions.row.recent0"])
-        tap(app.buttons["transaction.edit"])
         let choose = app.buttons["Choose tags"].firstMatch
         reveal(choose, in: app)
         tap(choose)
@@ -246,8 +251,11 @@ extension FlowTests {
         capture("LargeTags")
         tap(app.buttons["tags.done"])
         tap(app.navigationBars.buttons["Save"])
-        XCTAssertTrue(app.staticTexts["Weekend"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Essentials"].exists)
+        XCTAssertTrue(app.navigationBars["Edit Transaction"].waitForNonExistence(timeout: 6))
+        tap(app.buttons["transactions.row.recent0"])
+        reveal(choose, in: app)
+        XCTAssertTrue(app.buttons["Remove Weekend"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove Essentials"].firstMatch.exists)
         capture("SavedTags")
     }
 
@@ -264,7 +272,7 @@ extension FlowTests {
     func testLeaveHouseholdCanBeCancelled() {
         let app = open()
         tap(app.buttons["Household"])
-        tap(app.buttons["Settings"])
+        reveal(app.buttons["Members"], in: app)
         tap(app.buttons["Members"])
         tap(app.buttons["Leave Household"])
         let confirmation = app.alerts.buttons["Cancel"].firstMatch
@@ -281,6 +289,7 @@ extension FlowTests {
         let files = app.buttons["Import & Export"]
         reveal(files, in: app)
         tap(files)
+        capture("FileCenter")
         tap(app.buttons["Import Statement"])
         let preview = app.buttons["Preview"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
@@ -288,6 +297,103 @@ extension FlowTests {
         capture("StatementSetup")
         tap(app.buttons["Cancel"])
         XCTAssertTrue(app.navigationBars["Import & Export"].waitForExistence(timeout: 5))
+    }
+
+    func testOrganizeCategories() {
+        let app = open()
+        tap(app.buttons["Wallet"])
+        let organize = app.buttons["Organize"].firstMatch
+        reveal(organize, in: app)
+        tap(organize)
+        XCTAssertTrue(app.navigationBars["Organize"].waitForExistence(timeout: 6))
+        capture("Organize")
+        tap(app.buttons["Categories"])
+        let parent = app.buttons["categories.row.cat0"].firstMatch
+        let rent = app.buttons["categories.row.rent"].firstMatch
+        XCTAssertTrue(parent.waitForExistence(timeout: 6))
+        XCTAssertFalse(rent.exists)
+        capture("Categories")
+        tap(parent)
+        XCTAssertTrue(rent.waitForExistence(timeout: 5))
+        tap(app.buttons["categories.row.repairs"])
+        XCTAssertTrue(app.buttons["categories.row.plumbing"].waitForExistence(timeout: 5))
+        capture("Expanded")
+        tap(app.buttons["categories.options.cat0"])
+        tap(app.buttons["Add subcategory"])
+        XCTAssertTrue(app.navigationBars["Add Category"].waitForExistence(timeout: 5))
+        capture("NewChild")
+        tap(app.buttons["Cancel"])
+        tap(parent)
+        XCTAssertTrue(rent.waitForNonExistence(timeout: 4))
+        tap(app.buttons["Reorder"])
+        XCTAssertTrue(app.navigationBars["Category Order"].waitForExistence(timeout: 6))
+        capture("Reorder")
+        let housing = app.cells.containing(.staticText, identifier: "Housing").firstMatch
+        let groceries = app.cells.containing(.staticText, identifier: "Groceries").firstMatch
+        XCTAssertTrue(housing.waitForExistence(timeout: 5))
+        XCTAssertLessThan(housing.frame.midY, groceries.frame.midY)
+        // The native handle is inset by a fixed distance, even in a wide iPad sheet.
+        let handle = housing.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -32, dy: 0))
+        let target = handle.withOffset(CGVector(dx: 0, dy: groceries.frame.height * 1.35))
+        handle.press(forDuration: 0.6, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.45)
+        capture("Reordered")
+        XCTAssertGreaterThan(housing.frame.midY, groceries.frame.midY)
+        tap(app.buttons["Save"])
+        XCTAssertTrue(app.navigationBars["Category Order"].waitForNonExistence(timeout: 8))
+        let first = app.buttons["categories.row.cat1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(parent.frame.midY, first.frame.midY)
+        tap(parent)
+        XCTAssertTrue(rent.waitForExistence(timeout: 5))
+    }
+
+    func testOrganizationPanels() {
+        let app = open()
+        tap(app.buttons["Wallet"])
+        let organize = app.buttons["Organize"].firstMatch
+        reveal(organize, in: app)
+        tap(organize)
+        for name in ["Tags", "Rules", "Payees", "Transaction Templates"] {
+            tap(app.buttons[name])
+            let title = name == "Transaction Templates" ? "Templates" : name
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 6))
+            capture(title)
+            goBack(in: app)
+        }
+    }
+
+    func testSettingsInDarkMode() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-budgetAppearance", "dark"]
+        app.openHousehold()
+        settings(app)
+        capture("DarkSettings")
+        tap(app.buttons["Appearance"])
+        XCTAssertTrue(app.switches["Compact Rows"].firstMatch.waitForExistence(timeout: 6))
+        capture("DarkAppearance")
+        goBack(in: app)
+        reveal(app.buttons["Categories"], in: app)
+        tap(app.buttons["Categories"])
+        tap(app.buttons["categories.row.cat0"])
+        XCTAssertTrue(app.buttons["categories.row.rent"].waitForExistence(timeout: 6))
+        capture("DarkCategories")
+    }
+
+    func testWalletBottomClearance() {
+        let app = open()
+        let wallet = app.buttons["Wallet"].firstMatch
+        tap(wallet)
+        let trash = app.buttons["Trash"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 6))
+        app.swipeUp(velocity: .fast)
+        capture("WalletBottom")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertLessThan(trash.frame.maxY, wallet.frame.minY)
+        }
+        tap(trash)
+        XCTAssertTrue(app.navigationBars["Trash"].waitForExistence(timeout: 6))
+        capture("Trash")
     }
 
     func testRuleEditorFromAccounts() {
@@ -378,9 +484,17 @@ extension FlowTests {
         let recent = app.buttons["home.recent"].firstMatch
         XCTAssertTrue(recent.wait(for: \.isHittable, toEqual: true, timeout: 14))
         recent.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        let transactions = app.buttons["Wallet"].firstMatch
+        XCTAssertTrue(transactions.wait(for: \.isSelected, toEqual: true, timeout: 6))
         tap(app.buttons["register.allDates"])
         XCTAssertTrue(app.buttons["register.allDates"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["transactions.row.recent0"].firstMatch.waitForExistence(timeout: 5))
+        tap(app.buttons["transactions.row.recent0"])
+        XCTAssertTrue(app.navigationBars["Edit Transaction"].waitForExistence(timeout: 6))
+        tap(app.buttons["Cancel"])
+        tap(app.buttons["Home"])
+        tap(recent)
+        XCTAssertTrue(app.buttons["register.allDates"].waitForExistence(timeout: 6))
+        XCTAssertTrue(transactions.isSelected)
     }
 
     func testInsightsSummaries() {
@@ -388,7 +502,8 @@ extension FlowTests {
         tap(app.buttons["Cash flow"])
         let income = app.buttons["insights.income"]
         XCTAssertTrue(income.firstMatch.waitForExistence(timeout: 5))
-        capture("CashFlow")
+        XCTAssertTrue(app.descendants(matching: .any)["insights.flowChart"].firstMatch.waitForExistence(timeout: 5))
+        capture("DailyCashFlow")
         tap(income)
         XCTAssertTrue(app.navigationBars["Income"].waitForExistence(timeout: 6))
         goBack(in: app)
@@ -398,21 +513,15 @@ extension FlowTests {
         tap(app.buttons["Net worth"])
         let history = app.buttons["insights.sixMonths"]
         XCTAssertTrue(history.firstMatch.waitForExistence(timeout: 5))
+        let chart = app.descendants(matching: .any)["worth.chart"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 6))
+        chart.tap()
+        tap(app.buttons["worth.clearSelection"])
         capture("NetWorth")
         tap(history)
         XCTAssertTrue(history.firstMatch.waitForNonExistence(timeout: 5))
         capture("NetWorthTrend")
-        tap(app.buttons["Forecast"])
-        XCTAssertTrue(app.buttons["insights.daily"].firstMatch.waitForExistence(timeout: 5))
-        capture("Forecast")
-        tap(app.buttons["insights.horizon"])
-        tap(app.buttons["14 days"])
-        XCTAssertEqual(app.buttons["insights.horizon"].firstMatch.value as? String, "14 days")
-        tap(app.buttons["insights.horizon"])
-        tap(app.buttons["Choose Start Date…"])
-        tap(app.buttons["Apply"])
-        tap(app.buttons["insights.daily"])
-        XCTAssertTrue(app.navigationBars["Daily Balances"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Forecast"].exists)
     }
 
     func testSpendingFromHome() {
@@ -462,21 +571,84 @@ extension FlowTests {
         return app
     }
 
+    func testPivotClearance() {
+        let app = open()
+        tap(app.buttons["Insights"])
+        reveal(app.buttons["Pivot"], in: app)
+        tap(app.buttons["Pivot"])
+        let frozen = app.staticTexts["pivot.frozen"].firstMatch
+        XCTAssertTrue(frozen.waitForExistence(timeout: 8))
+        let x = frozen.frame.minX
+        capture("Pivot")
+        let values = app.scrollViews["pivot.values"].firstMatch
+        XCTAssertTrue(values.waitForExistence(timeout: 6))
+        let total = app.staticTexts["pivot.total"].firstMatch
+        let initial = total.frame.minX
+        values.swipeLeft()
+        XCTAssertEqual(frozen.frame.minX, x, accuracy: 1)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertLessThan(total.frame.minX, initial)
+        }
+        capture("PivotScrolled")
+        app.swipeUp(velocity: .fast)
+        let save = app.buttons["Save View"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertLessThan(save.frame.maxY, app.buttons["Insights"].firstMatch.frame.minY)
+        }
+        capture("PivotEnd")
+        tap(save)
+        reveal(app.textFields["View name"], in: app)
+        tap(app.textFields["View name"])
+    }
+
+    func testPendingAndDuplicates() {
+        let app = openFilterFixture()
+        app.navigate(to: "accounts")
+        reveal(app.buttons["Pending & Duplicates"], in: app)
+        tap(app.buttons["Pending & Duplicates"])
+        XCTAssertTrue(app.buttons["Pending (1)"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["pending.post.pending"].firstMatch.waitForExistence(timeout: 5))
+        capture("Pending")
+        let duplicates = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Duplicates ('"))
+        tap(duplicates.firstMatch)
+        tap(app.buttons["Review"])
+        XCTAssertTrue(app.navigationBars["Merge Duplicates"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Merge into'")).firstMatch.exists)
+        capture("Merge")
+        tap(app.buttons["Cancel"])
+        capture("Duplicates")
+        tap(app.buttons["Keep Both"])
+        tap(app.buttons["Pending (1)"])
+        let coffee = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Corner Coffee'")).firstMatch
+        XCTAssertTrue(coffee.waitForExistence(timeout: 6))
+        coffee.swipeLeft()
+        tap(app.buttons["Post"])
+        tap(app.buttons["Mark as Posted"])
+        XCTAssertTrue(app.buttons["Pending (0)"].firstMatch.waitForExistence(timeout: 6))
+    }
+
     func testQuickCategory() {
         let app = openFilterFixture()
         tap(app.buttons["home.recent"])
+        reveal(app.buttons["transactions.uncategorized"], in: app)
         tap(app.buttons["transactions.uncategorized"])
         XCTAssertFalse(app.buttons["transactions.row.bakery"].exists)
-        tap(app.buttons["transactions.category.pending"])
+        let pending = app.buttons["transactions.row.pending"].firstMatch
+        XCTAssertTrue(pending.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        let start = pending.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        let end = pending.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertTrue(app.navigationBars["Change Category"].waitForExistence(timeout: 6))
         tap(app.buttons["Dining out"])
         tap(app.buttons["Save"])
         XCTAssertTrue(app.buttons["transactions.row.pending"].firstMatch.waitForNonExistence(timeout: 6))
         tap(app.buttons["Remove Uncategorized filter"])
-        let category = app.buttons["transactions.category.pending"].firstMatch
-        XCTAssertTrue(category.waitForExistence(timeout: 6))
-        XCTAssertEqual(category.value as? String, "Dining out")
-        tap(app.buttons["transactions.row.pending"])
-        XCTAssertTrue(app.navigationBars["Transaction"].waitForExistence(timeout: 6))
+        reveal(pending, in: app)
+        XCTAssertTrue(pending.waitForExistence(timeout: 6))
+        XCTAssertTrue(pending.label.contains("Dining out"), pending.label)
+        tap(pending)
+        XCTAssertTrue(app.navigationBars["Edit Transaction"].waitForExistence(timeout: 6))
     }
 
     func testBudgetPeriodAndCurrency() {
@@ -507,15 +679,20 @@ extension FlowTests {
         // Keep the four current-period rows in view after clearing the status.
         tap(date)
         tap(app.buttons["Budget Period"])
+        reveal(app.buttons["Needs review"], in: app)
         tap(app.buttons["Needs review"])
         tap(app.buttons["Apply"])
         XCTAssertTrue(bakery.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["transactions.row.pending"].exists)
         tap(app.buttons["transactions.filter"])
+        reveal(app.buttons["Pending"], in: app)
         tap(app.buttons["Pending"])
         tap(app.buttons["Apply"])
         XCTAssertTrue(app.buttons["transactions.row.pending"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(bakery.exists)
+        let chip = app.buttons["Remove Pending filter"].firstMatch
+        XCTAssertTrue(chip.isHittable)
+        XCTAssertLessThanOrEqual(chip.frame.maxX, app.frame.maxX)
         capture("QuickFilter")
         tap(app.buttons["transactions.sort"])
         XCTAssertTrue(app.buttons["Amount"].firstMatch.waitForExistence(timeout: 5))
@@ -531,47 +708,9 @@ extension FlowTests {
         XCTAssertLessThan(pending.frame.minY, bakery.frame.minY)
     }
 
-    func testForecastNeedsCashAndKeepsTheReportPeriod() {
-        let app = open("insights")
-        tap(app.buttons["insights.range"])
-        tap(app.buttons["Last Month"])
-        tap(app.buttons["Forecast"])
-        tap(app.buttons["insights.filter"])
-        tap(app.buttons["insights.account.USD.card"])
-        XCTAssertTrue(app.staticTexts["insights.missingCash"].firstMatch.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["insights.daily"].exists)
-        tap(app.buttons["insights.clear"])
-        XCTAssertTrue(app.buttons["insights.daily"].firstMatch.waitForExistence(timeout: 6))
-        tap(app.buttons["Cash flow"])
-        let range = app.buttons["insights.range"].firstMatch
-        XCTAssertTrue(range.waitForExistence(timeout: 6))
-        XCTAssertTrue((range.value as? String)?.contains("Last Month") == true)
-    }
-
-    func testForecastWithLimitedAccountHistory() {
-        let app = openFilterFixture()
-        tap(app.buttons["home.insights"])
-        tap(app.buttons["Forecast"])
-        let projection = app.buttons["insights.projection"].firstMatch
-        tap(projection)
-        tap(app.buttons["Historical"])
-        XCTAssertEqual(projection.value as? String, "Historical")
-        tap(app.buttons["insights.filter"])
-        let travel = app.buttons["insights.account.EUR.travel"].firstMatch
-        XCTAssertTrue(travel.waitForExistence(timeout: 6))
-        if !travel.isHittable { app.buttons["insights.account.USD.card"].firstMatch.swipeUp() }
-        tap(travel)
-        XCTAssertTrue(app.buttons["insights.clear"].firstMatch.waitForExistence(timeout: 6))
-        XCTAssertEqual(projection.value as? String, "Scheduled")
-        capture("LimitedHistory")
-        tap(projection)
-        XCTAssertTrue(app.buttons["Scheduled"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Historical"].exists)
-    }
-
     func testReportAccountCurrency() {
         let app = openFilterFixture()
-        tap(app.buttons["home.insights"])
+        app.navigate(to: "insights")
         tap(app.buttons["insights.range"])
         tap(app.buttons["Budget Period"])
         tap(app.buttons["insights.filter"])
@@ -599,24 +738,24 @@ extension FlowTests {
         tap(filter)
         XCTAssertTrue(app.buttons["Reset Filters"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["transactions.currency"].exists)
-        XCTAssertTrue(app.buttons["Needs review"].firstMatch.isHittable)
+        XCTAssertTrue(app.segmentedControls["include.Transfers"].firstMatch.isHittable)
         capture("Filters")
         tap(app.buttons["Cancel"])
-        app.navigationBars.buttons.firstMatch.tap()
-        tap(app.buttons["home.insights"])
+        tap(app.buttons["Home"])
+        app.navigate(to: "insights")
         XCTAssertTrue(app.buttons["insights.range"].firstMatch.waitForExistence(timeout: 6))
         capture("Insights")
         tap(app.buttons["insights.filter"])
         XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6))
         capture("ReportFilters")
         tap(app.buttons["Cancel"])
-        tap(app.buttons["Budget"])
+        app.navigate(to: "budget")
         tap(app.buttons["budget.newLimit"])
         XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6))
         capture("Limit")
         tap(app.buttons["Cancel"])
         tap(app.buttons["Home"])
-        tap(app.buttons["Add Transaction"])
+        app.navigate(to: "record")
         XCTAssertTrue(app.textFields["transaction.amount"].firstMatch.waitForExistence(timeout: 6))
         capture("Entry")
     }
@@ -635,44 +774,57 @@ extension FlowTests {
 
     private func settings(_ app: XCUIApplication) {
         tap(app.buttons["Household"])
-        tap(app.buttons["Settings"])
-        XCTAssertTrue(app.buttons["Preferences"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Appearance"].firstMatch.waitForExistence(timeout: 6))
     }
 
     func testDailyNavigation() {
         let app = openSettingsDemo()
-        XCTAssertTrue(app.buttons["home.insights"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Insights"].firstMatch.waitForExistence(timeout: 6))
         capture("Home")
-        tap(app.buttons["Transactions"])
+        app.navigate(to: "transactions")
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 6))
         capture("Transactions")
         XCTAssertTrue(app.buttons["Add Transaction"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "Add Transaction").count, 1)
         tap(app.buttons["transactions.filter"])
+        reveal(app.buttons["Pending"], in: app)
         tap(app.buttons["Pending"])
         capture("QuickFilters")
         tap(app.buttons["Apply"])
         tap(app.buttons["Home"])
-        tap(app.buttons["home.insights"])
+        app.navigate(to: "insights")
         XCTAssertTrue(app.buttons["insights.range"].firstMatch.waitForExistence(timeout: 6))
         capture("Insights")
         tap(app.buttons["insights.range"])
         tap(app.buttons["Last Month"])
-        tap(app.buttons["Transactions"])
+        tap(app.buttons["Wallet"])
         XCTAssertTrue(app.buttons["Remove Pending filter"].firstMatch.waitForExistence(timeout: 6))
         // The native iPad tab strip scrolls to Insights in portrait.
         if !app.buttons["Home"].firstMatch.isHittable {
-            app.buttons["Transactions"].firstMatch.swipeRight()
+            app.buttons["Wallet"].firstMatch.swipeRight()
         }
         tap(app.buttons["Home"])
-        if !app.buttons["insights.range"].firstMatch.exists { tap(app.buttons["home.insights"]) }
+        tap(app.buttons["Insights"])
         XCTAssertTrue(app.buttons["insights.range"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertTrue((app.buttons["insights.range"].firstMatch.value as? String)?.hasPrefix("Last Month") == true)
+    }
+
+    func testSettingsTools() {
+        let app = openSettingsDemo()
+        settings(app)
+        for (label, captureName) in [("Widgets", "Widgets"), ("Categories", "AccountCategories"), ("Sync Queue", "Queue")] {
+            reveal(app.buttons[label], in: app)
+            tap(app.buttons[label])
+            XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 6))
+            capture(captureName)
+            goBack(in: app)
+        }
     }
 
     func testAboutBudget() {
         let app = openSettingsDemo()
         settings(app)
+        reveal(app.buttons["About Budget"], in: app)
         tap(app.buttons["About Budget"])
         XCTAssertTrue(app.navigationBars["About Budget"].waitForExistence(timeout: 8))
         capture("About")
@@ -685,20 +837,80 @@ extension FlowTests {
             XCTAssertFalse(app.buttons[name].exists)
         }
         capture("Settings")
+        reveal(app.buttons["River household"], in: app)
         tap(app.buttons["River household"])
         XCTAssertTrue(app.navigationBars["Household Details"].waitForExistence(timeout: 6))
         capture("Household")
         tap(app.buttons["Connected Assistants"])
         XCTAssertTrue(app.staticTexts["No assistants have access."].waitForExistence(timeout: 6))
         capture("Assistants")
-        tap(app.navigationBars.buttons.firstMatch)
-        tap(app.navigationBars.buttons.firstMatch)
+    }
+
+    func testAppLock() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-testAppLock", "-resetLock"]
+        app.openHousehold()
+        settings(app)
+        tap(app.buttons["Security"])
+        let control = app.switches["privacy.appLock"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 6))
+        XCTAssertEqual(control.value as? String, "0")
+        tap(control.switches.firstMatch.exists ? control.switches.firstMatch : control)
+        XCTAssertEqual(control.value as? String, "1")
+        capture("LockPreferences")
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCTAssertNotEqual(app.state, .runningForeground)
+        app.activate()
+        let unlock = app.buttons["Unlock Budget"].firstMatch
+        XCTAssertTrue(unlock.waitForExistence(timeout: 8))
+        XCTAssertFalse(control.exists && control.isHittable)
+        capture("BudgetLocked")
+        tap(unlock)
+        XCTAssertTrue(control.waitForExistence(timeout: 6))
+        XCTAssertEqual(control.value as? String, "1")
+
+        app.terminate()
+        app.launchArguments = ["-settingsDemo", "-testAppLock"]
+        app.launch()
+        tap(unlock)
+        settings(app)
+        tap(app.buttons["Security"])
+        XCTAssertTrue(control.waitForExistence(timeout: 6))
+        tap(control.switches.firstMatch.exists ? control.switches.firstMatch : control)
+        XCTAssertEqual(control.value as? String, "0")
+    }
+
+    func testInvitationAccess() {
+        let app = openSettingsDemo()
+        settings(app)
+        reveal(app.buttons["Members"], in: app)
         tap(app.buttons["Members"])
         XCTAssertTrue(app.buttons["Invite Member"].firstMatch.waitForExistence(timeout: 5))
         capture("Members")
         tap(app.buttons["Invite Member"])
         XCTAssertTrue(app.buttons["Create Link"].firstMatch.waitForExistence(timeout: 5))
+        let viewer = app.buttons["Viewer"].firstMatch
+        let editor = app.buttons["Editor"].firstMatch
+        XCTAssertTrue(viewer.isSelected)
+        XCTAssertFalse(editor.isSelected)
         capture("Invitation")
+        tap(editor)
+        XCTAssertTrue(editor.isSelected)
+        XCTAssertFalse(viewer.isSelected)
+        tap(viewer)
+        XCTAssertTrue(viewer.isSelected)
+        XCTAssertFalse(editor.isSelected)
+
+        let email = app.textFields["Email address"].firstMatch
+        tap(email)
+        email.typeText("invite@example.com\n")
+        let create = app.buttons["Create Link"].firstMatch
+        XCTAssertTrue(create.isEnabled)
+        capture("CreateLinkReady")
+        app.switches["Send by email"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Send Invitation"].firstMatch.waitForExistence(timeout: 3))
+        capture("SendInvitationReady")
     }
 
     func testPushSettings() {
@@ -707,7 +919,7 @@ extension FlowTests {
         app.launchArguments = ["-settingsDemo", "-pushDemo", "-budgetAppearance", "light"]
         app.openHousehold()
         settings(app)
-        tap(app.buttons["Reminders"])
+        tap(app.buttons["settings.notifications"])
         tap(app.buttons["reminders.push"])
         for title in ["New Transactions", "Budget Changes", "Quiet Hours"] {
             if title == "Quiet Hours" {
@@ -717,7 +929,7 @@ extension FlowTests {
             let control = app.switches[title].firstMatch
             XCTAssertTrue(control.waitForExistence(timeout: 6))
             XCTAssertEqual(control.value as? String, "0")
-            control.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+            tap(control.switches.firstMatch.exists ? control.switches.firstMatch : control)
             XCTAssertEqual(control.value as? String, "1")
         }
         capture("Push settings")
@@ -735,18 +947,178 @@ extension FlowTests {
         XCTAssertEqual(restored.value as? String, "0")
     }
 
+    func testCompactRowsAcrossTabs() {
+        let app = open("transactions")
+        let row = app.buttons["transactions.row.recent0"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        let original = row.frame.height
+        for (index, tab) in ["Home", "Plan", "Insights", "Wallet"].enumerated() {
+            tap(app.buttons[tab])
+            if tab == "Wallet" { tap(app.buttons[tab]) }
+            tap(app.buttons["Household"])
+            if index == 0 { capture("HouseholdDisplay") }
+            tap(app.buttons["Appearance"])
+            let compact = app.switches["Compact Rows"].firstMatch
+            tap(compact.switches.firstMatch.exists ? compact.switches.firstMatch : compact)
+            goBack(in: app)
+            tap(app.buttons["Done"])
+            if tab == "Wallet" {
+                reveal(app.buttons["Transactions"], in: app)
+                tap(app.buttons["Transactions"])
+            }
+            else { tap(app.buttons["Wallet"]) }
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            if index.isMultiple(of: 2) {
+                XCTAssertNotEqual(row.frame.height, original)
+            } else {
+                XCTAssertEqual(row.frame.height, original, accuracy: 1)
+            }
+        }
+    }
+
+    func testCompactRowsMenu() {
+        let app = open("transactions")
+        let row = app.buttons["transactions.row.recent0"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        let original = row.frame.height
+        tap(app.buttons["transactions.sort"])
+        capture("SortAndDisplay")
+        tap(app.buttons["Compact Rows"])
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(row.frame.height, original)
+        tap(app.buttons["transactions.sort"])
+        tap(app.buttons["Compact Rows"])
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.frame.height, original, accuracy: 1)
+    }
+
+    func testCompactRows() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        func showTransactions(_ density: String) -> XCUIElement {
+            // A single period contains both categorized and uncategorized rows.
+            app.launchArguments = ["-prefs.owner.local.density", density, "-filterFixture"]
+            app.openHousehold()
+            tap(app.buttons["home.recent"])
+            let row = app.buttons["transactions.row.recent0"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            return row
+        }
+        let regular = showTransactions("regular")
+        let regularHeight = regular.frame.height
+        let filter = app.buttons["transactions.uncategorized"].firstMatch
+        capture("StandardTransactions")
+        reveal(filter, in: app)
+        XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+        tap(filter)
+        XCTAssertTrue(regular.waitForNonExistence(timeout: 5))
+        app.terminate()
+        let compact = showTransactions("compact")
+        capture("CompactTransactions")
+        XCTAssertGreaterThanOrEqual(compact.frame.height, 44)
+        XCTAssertLessThan(compact.frame.height, regularHeight)
+        XCTAssertTrue(compact.label.contains("Market House"))
+        reveal(filter, in: app)
+        XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+        tap(filter)
+        XCTAssertTrue(compact.waitForNonExistence(timeout: 5))
+        app.navigate(to: "accounts")
+        XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 6))
+        capture("CompactAccounts")
+        app.navigate(to: "budget")
+        XCTAssertTrue(app.buttons["budget.newLimit"].firstMatch.waitForExistence(timeout: 6))
+        capture("CompactBudget")
+    }
+
+    func testAccountSecurity() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-existingProvider"]
+        app.openHousehold()
+        settings(app)
+        tap(app.buttons["Security"])
+        tap(app.buttons["Sign-in & Security"])
+        tap(app.buttons["signIn.apple"])
+        let name = app.buttons["Display Name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        capture("Security")
+        tap(name)
+        capture("Name")
+        tap(app.navigationBars["Display Name"].buttons.firstMatch)
+        for page in ["Login methods", "Two-Factor Authentication", "Devices", "Backup Phone", "Delete Account"] {
+            let row = app.buttons[page].firstMatch
+            row.tap()
+            XCTAssertTrue(app.navigationBars[page].firstMatch.waitForExistence(timeout: 5))
+            capture(page)
+            if page == "Login methods" {
+                tap(app.buttons["Add passkey"])
+                XCTAssertTrue(app.textFields["Passkey name"].firstMatch.waitForExistence(timeout: 5))
+                capture("AddPasskey")
+                tap(app.navigationBars["Passkeys"].buttons.firstMatch)
+            }
+            if page == "Two-Factor Authentication" {
+                tap(app.buttons["Set Up Authenticator"])
+                XCTAssertTrue(app.textFields["verificationCode"].firstMatch.waitForExistence(timeout: 5))
+                capture("Authenticator")
+            }
+            if page == "Delete Account" {
+                tap(app.buttons["Review Account Deletion"])
+                XCTAssertTrue(app.buttons["Permanently Delete Account"].firstMatch.waitForExistence(timeout: 5))
+                XCTAssertFalse(app.buttons["Permanently Delete Account"].firstMatch.isEnabled)
+                capture("Review")
+            }
+            app.navigationBars[page].buttons.firstMatch.tap()
+        }
+        let backup = app.buttons["Backup Email"].firstMatch
+        backup.tap()
+        let field = app.textFields["security.profile"].firstMatch
+        tap(field)
+        field.typeText("other")
+        let save = app.buttons["Save Backup Email"].firstMatch
+        XCTAssertFalse(save.isEnabled)
+        field.typeText("@example.test")
+        capture("Backup")
+        tap(save)
+        XCTAssertTrue(backup.waitForExistence(timeout: 6))
+        XCTAssertEqual(backup.value as? String, "other@example.test")
+        tap(app.buttons["Sign-in email"])
+        capture("Credentials")
+        tap(app.buttons["Change Email"])
+        XCTAssertTrue(app.textFields["New email"].firstMatch.waitForExistence(timeout: 5))
+        capture("ChangeEmail")
+        tap(app.buttons["Cancel"])
+        goBack(in: app)
+        tap(app.buttons["Login methods"])
+        tap(app.buttons["Password"])
+        tap(app.buttons["Set or Change Password"])
+        let code = app.textFields["verificationCode"].firstMatch
+        tap(code)
+        code.typeText("123456")
+        capture("Verify")
+        tap(app.buttons["Verify Code"])
+        XCTAssertTrue(app.secureTextFields["accountPassword"].firstMatch.waitForExistence(timeout: 6))
+        capture("NewPassword")
+    }
+
     func testPersonalSettings() {
         let app = openSettingsDemo()
         settings(app)
-        tap(app.buttons["Preferences"])
-        XCTAssertTrue(app.buttons["Display"].firstMatch.waitForExistence(timeout: 6))
-        capture("Preferences")
-        tap(app.buttons["Display"])
-        XCTAssertTrue(app.navigationBars["Display"].waitForExistence(timeout: 6))
-        capture("Display")
+        XCTAssertFalse(app.switches["Compact Rows"].exists)
+        capture("Account")
+        tap(app.buttons["Appearance"])
+        XCTAssertTrue(app.switches["Compact Rows"].firstMatch.waitForExistence(timeout: 6))
+        capture("Appearance")
         goBack(in: app)
+        tap(app.buttons["Region"])
+        XCTAssertTrue(app.navigationBars["Region"].waitForExistence(timeout: 6))
+        capture("Region")
         goBack(in: app)
-        tap(app.buttons["Reminders"])
+        tap(app.buttons["Transactions & budgets"])
+        XCTAssertTrue(app.navigationBars["Transactions & budgets"].waitForExistence(timeout: 6))
+        capture("Defaults")
+        goBack(in: app)
+        tap(app.buttons["settings.notifications"])
         XCTAssertTrue(app.switches["Weekly Digest"].firstMatch.waitForExistence(timeout: 6))
         capture("Reminders")
         tap(app.buttons["reminders.email"])
@@ -755,7 +1127,8 @@ extension FlowTests {
         goBack(in: app)
         goBack(in: app)
         tap(app.buttons["My Account"])
-        XCTAssertTrue(app.buttons["Sign-in & Security"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Delete Phooey Account"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Sign-in & Security"].firstMatch.exists)
         capture("MyAccount")
         tap(app.buttons["Delete Phooey Account"])
         XCTAssertTrue(app.navigationBars["Confirm Your Identity"].firstMatch.waitForExistence(timeout: 6))
@@ -763,7 +1136,7 @@ extension FlowTests {
 
     func testBankSchedule() {
         let app = openSettingsDemo()
-        tap(app.buttons["Accounts"])
+        app.navigate(to: "accounts")
         let banks = app.buttons["Bank Connections"].firstMatch
         XCTAssertTrue(app.buttons["accounts.transferMatches"].firstMatch.waitForExistence(timeout: 8))
         capture("Accounts")

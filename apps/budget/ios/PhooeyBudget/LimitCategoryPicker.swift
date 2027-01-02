@@ -63,7 +63,7 @@ struct LimitCategoryPicker: View {
                 }
             }
         }
-        .navigationTitle("Categories").navigationBarTitleDisplayMode(.inline)
+        .budgetPanel().navigationTitle("Categories").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .searchable(
             text: $search, placement: .navigationBarDrawer(displayMode: .always),

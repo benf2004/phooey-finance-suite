@@ -109,9 +109,7 @@ struct PhooeyAccount: View {
     @State private var manage = false
     @State private var working = false
     @State private var message: String?
-    @State private var confirmCancel = false
     @State private var security = false
-    @State private var cancelStripe = false
     @Environment(\.scenePhase) private var phase
     private var provider: String { status["provider"].string }
     private var trial: Bool { status["trialUntil"].int > 0 }
@@ -177,18 +175,8 @@ struct PhooeyAccount: View {
             }
         }
         .sheet(isPresented: $security, onDismiss: { refresh() }) {
-            AccountSecurity(cancelStripe: cancelStripe)
-        }
-        .alert("Stop automatic renewal?", isPresented: $confirmCancel) {
-            Button("Keep Subscription", role: .cancel) {}
-            Button("Turn Off Renewal", role: .destructive) {
-                cancelStripe = true
-                security = true
-            }
-        } message: {
-            Text(
-                "Access continues through " + planDate(status["end"]) + ". Confirm your identity to finish."
-            )
+            if store.supportsDeviceMethods { DeviceSecurity() }
+            else { AccountSecurity() }
         }
         .alert(
             "Subscribe to Budget?",
@@ -225,7 +213,6 @@ struct PhooeyAccount: View {
             Text("Your plan owner manages billing.").budgetSurface()
             if status["canManageProfile"] == false && status["canClose"].bool {
                 Button("Delete Budget Sign-In", role: .destructive) {
-                    cancelStripe = false
                     security = true
                 }
                 .frame(minHeight: 44)
@@ -274,7 +261,6 @@ struct PhooeyAccount: View {
 
     private var profile: some View {
         Button("Profile and Security", systemImage: "person.crop.circle") {
-            cancelStripe = false
             security = true
         }
     }
@@ -316,7 +302,10 @@ struct PhooeyAccount: View {
     @ViewBuilder private var access: some View {
         if !provider.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                Text(current.isEmpty ? provider : current).font(.title2.bold())
+                Text(current.isEmpty ? provider : current).font(.title2.bold()).accessibilityIdentifier("subscription.plan")
+                if current == "Bundle" {
+                    Text("Budget, Finance and Invoicer").font(.subheadline).foregroundStyle(Color.budgetMuted)
+                }
                 LabeledContent("Billing", value: provider)
                 if status["end"].int > 0 {
                     LabeledContent(
@@ -324,8 +313,12 @@ struct PhooeyAccount: View {
                         value: planDate(status["end"]))
                 }
                 if provider == "Apple" { Button("Manage Subscription") { manage = true } }
-                if billingEnabled && provider == "Stripe" && status["renew"].bool {
-                    Button("Turn Off Renewal", role: .destructive) { confirmCancel = true }
+                if provider == "Stripe" {
+                    Link(destination: URL(string: BudgetServer.hostedAccountOrigin + "/cloud/account#workspace-title")!) {
+                        Label("Manage plan on the web", systemImage: "arrow.up.right.square")
+                            .frame(maxWidth: .infinity, minHeight: 30)
+                    }
+                    .buttonStyle(.bordered).accessibilityIdentifier("subscription.manageWeb")
                 }
                 if current == "Finance" {
                     Text("Upgrade through your billing provider to add Budget.")

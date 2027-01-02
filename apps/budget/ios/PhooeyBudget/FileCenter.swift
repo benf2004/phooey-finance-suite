@@ -51,7 +51,7 @@ struct FileCenter: View {
                         Label("Import Statement", systemImage: "square.and.arrow.down")
                     }.disabled(!store.online || !hasAccount)
                     exportMenu("Download Template", symbol: "doc.badge.plus", entries: nil)
-                } footer: {
+                } header: { Text("Import") } footer: {
                     if !hasAccount {
                         Text("Add an account before importing a statement.")
                     } else if !store.online {
@@ -81,8 +81,8 @@ struct FileCenter: View {
         .overlay {
             if loading { ProgressView().controlSize(.large).padding().background(.regularMaterial, in: .circle) }
         }
+        .budgetPanel()
         .navigationTitle(rows == nil ? "Import & Export" : "Export Transactions")
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $importing) {
             StatementImport {
                 notice = "Import submitted. Check progress below."
@@ -270,8 +270,7 @@ private struct UndoImport: View {
                     if let issue { Text(issue).foregroundStyle(.secondary) }
                 }
             }
-            .navigationTitle("Review Undo")
-            .navigationBarTitleDisplayMode(.inline)
+            .budgetPanel().navigationTitle("Review Undo")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .disabled(working)
             .interactiveDismissDisabled(working)

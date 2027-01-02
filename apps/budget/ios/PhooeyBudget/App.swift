@@ -7,14 +7,22 @@ import SwiftUI
 struct PhooeyBudgetApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     #if BUDGET_UI_TESTS
+        @State private var appLock = AuthenticationFixture.makeLock()
         @State private var store = AuthenticationFixture.makeStore()
     #else
+        @State private var appLock = AppLock()
         @State private var store = BudgetStore(widgets: WidgetPublisher.live())
     #endif
+    @Environment(\.scenePhase) private var phase
     @AppStorage("budgetAppearance") private var appearance = "system"
     var body: some Scene {
         WindowGroup {
-            BudgetRoot().environment(store)
+            BudgetRoot().environment(store).environment(appLock)
+                .background(LockShield(lock: appLock, covered: appLock.locked || (appLock.enabled && phase != .active)))
+                .onChange(of: phase, initial: true) {
+                    if phase == .background { appLock.background() }
+                    if phase == .active { appLock.activate() }
+                }
                 .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
         }
     }
@@ -121,79 +129,73 @@ private struct BudgetRoot: View {
     }
 }
 
-enum SectionTab: String, Hashable {
-    case home, transactions, accounts, budget, insights
-
-    func adaptingInsights(hasTab: Bool, pushed: Bool) -> (tab: SectionTab, pushed: Bool) {
-        // Widening retires the compact Home destination without stealing
-        // focus if the user has since switched to another tab.
-        if hasTab { return (self == .home && pushed ? .insights : self, false) }
-        return self == .insights ? (.home, true) : (self, pushed)
+enum SectionTab: String, CaseIterable {
+    case home, wallet, plan, insights
+    var icon: String {
+        switch self {
+        case .home: "house.fill"
+        case .wallet: "wallet.bifold.fill"
+        case .plan: "calendar.badge.clock"
+        case .insights: "chart.bar.fill"
+        }
     }
 }
+
+enum BudgetDestination: Hashable {
+    case transactions, accounts, budget
+    var tab: SectionTab { self == .budget ? .plan : .wallet }
+}
+
 private enum AppSheet: String, Identifiable {
-    case record, profile, queue, account, widgets, plan, reminders, bills, tags, prices, sharing
+    case record, receipt, photo, schedule, profile, queue, bankSync, account, widgets, plan, reminders, bills, tags, prices, sharing
     var id: String { rawValue }
 }
 
 private struct MainTabs: View {
     @Environment(BudgetStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("budgetPreferenceRevision") private var revision = 0
     @Binding var widgetRoute: WidgetRoute?
-    @State private var widgetVisits: [SectionTab: Int] = [:]
+    @State private var tabVisits: [SectionTab: Int] = [:]
     @State private var tab = SectionTab.home
+    @State private var tabBarHeight: CGFloat = 64
+    @State private var registerFilter = RegisterFilter()
     @State private var sheet: AppSheet?
-    @State private var leaving = false
+    @State private var walletPath: [BudgetDestination] = []
+    @State private var planPath: [BudgetDestination] = []
     @Environment(\.horizontalSizeClass) private var width
-    @State private var showInsights = false
     @State private var report = ReportSelection()
-    private var showsReportTab: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
+    @State private var showingReport = false
+    @State private var lastRange: [String: JSON] = [:]
+    private var sidebar: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
+        let compact = preferenceValue(store, "density") == "compact" && !typeSize.isAccessibilitySize
         TabView(selection: $tab) {
-            Tab("Home", systemImage: "house.fill", value: SectionTab.home) {
-                stack {
-                    HomeScreen(tab: $tab)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button {
-                                    if showsReportTab { tab = .insights } else { showInsights = true }
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "chart.bar.fill")
-                                        if !showsReportTab { Text("Insights").lineLimit(1) }
-                                    }
-                                    .font(.subheadline.weight(.medium))
-                                }
-                                .accessibilityLabel("Insights")
-                                .accessibilityIdentifier("home.insights")
-                            }
-                        }
-                        .navigationDestination(isPresented: $showInsights) {
-                            InsightsScreen(remembering: report)
-                        }
-                }.id(widgetVisits[.home])
-            }
-            Tab("Transactions", systemImage: "receipt.fill", value: SectionTab.transactions) {
-                stack(register: true) { TransactionRegister() }.id(widgetVisits[.transactions])
-            }
-            Tab("Accounts", systemImage: "wallet.bifold.fill", value: SectionTab.accounts) {
-                stack { AccountsScreen() }.id(widgetVisits[.accounts])
-            }
-            Tab("Budget", systemImage: "list.bullet.rectangle.fill", value: SectionTab.budget) {
-                stack { BudgetScreen() }.id(widgetVisits[.budget])
-            }
-            if showsReportTab {
-                Tab("Insights", systemImage: "chart.bar.fill", value: SectionTab.insights) {
-                    stack { InsightsScreen(remembering: report) }.id(widgetVisits[.insights])
+            ForEach(SectionTab.allCases, id: \.self) { section in
+                Tab(section.rawValue.capitalized, systemImage: section.icon, value: section) {
+                    root(section)
+                        .id(tabVisits[section])
+                        .toolbarVisibility(sidebar ? .automatic : .hidden, for: .tabBar)
                 }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .onChange(of: showsReportTab) {
-            let destination = tab.adaptingInsights(hasTab: showsReportTab, pushed: showInsights)
-            tab = destination.tab
-            showInsights = destination.pushed
+        .environment(\.budgetTabBarHeight, sidebar ? 0 : tabBarHeight)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !sidebar {
+                HStack(spacing: 8) {
+                    BudgetTabBar(selection: $tab) {
+                        if tab == .wallet { walletPath.removeAll() }
+                        if tab == .plan { planPath.removeAll() }
+                        if tab == .insights { showingReport = false }
+                    }
+                    if store.canEdit { addAction }
+                }
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 20).padding(.bottom, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabBarHeight = $0 }
+            }
         }
         .onChange(of: store.pendingRestore, initial: true) {
             if store.pendingRestore { sheet = .plan }
@@ -216,8 +218,10 @@ private struct MainTabs: View {
             }
             push.link = nil
             switch link.topic {
-            case "transactions": tab = .transactions
-            case "budget": tab = .budget
+            case "transactions":
+                registerFilter = RegisterFilter()
+                open(.transactions)
+            case "budget": open(.budget)
             case "tags": sheet = .tags
             case "prices": sheet = .prices
             case "bills": sheet = .bills
@@ -225,7 +229,7 @@ private struct MainTabs: View {
             default: sheet = .reminders
             }
             store.day = store.today
-            widgetVisits[tab, default: 0] += 1
+            tabVisits[tab, default: 0] += 1
             Task { await store.refresh() }
         }
         .onChange(of: widgetRoute, initial: true) {
@@ -238,26 +242,31 @@ private struct MainTabs: View {
             else { return }
             switch route {
             case .settings: sheet = .widgets; return
-            case .balances: tab = .accounts
-            case .available: tab = .budget
+            case .balances: open(.accounts)
+            case .available: open(.budget)
             case .spending:
                 report = ReportSelection(monthToDate: store.today)
-                tab = showsReportTab ? .insights : .home
-                showInsights = !showsReportTab
+                showingReport = true
+                tab = .insights
             }
             store.day = store.today
-            widgetVisits[tab, default: 0] += 1
+            tabVisits[tab, default: 0] += 1
         }
         .environment(\.budgetPreferenceRevision, revision)
-        .environment(\.defaultMinListRowHeight, preferenceValue(store, "density") == "compact" ? 44 : 50)
+        .environment(\.budgetCompactRows, compact)
+        .environment(\.defaultMinListRowHeight, compact ? 44 : 50)
         .sheet(item: $sheet) { item in
             switch item {
             case .plan: modal { PhooeyAccount() }
             case .account: AccountEditor()
             case .record: TransactionEditor()
+            case .receipt: TransactionEditor(receiptSource: .camera)
+            case .photo: TransactionEditor(receiptSource: .photo)
+            case .schedule: BillEditor(store: store, bill: [:])
             case .profile: modal { HouseholdSettings() }
             case .widgets: modal { WidgetSettings() }
             case .queue: modal { PendingPurchases() }
+            case .bankSync: modal { BankSyncScreen() }
             case .reminders: modal { CurrentReminders() }
             case .bills: modal { PlannedBills() }
             case .tags: modal { TagLibrary() }
@@ -265,89 +274,100 @@ private struct MainTabs: View {
             case .sharing: modal { HouseholdSharing() }
             }
         }
-        .confirmationDialog(
-            "Sign out and clear local data?", isPresented: $leaving, titleVisibility: .visible
-        ) {
-            Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            if leaving, store.queuedCount > 0 {
-                Text("Unsynced entries in all your households will be lost.")
-            }
-        }
     }
+
+    private func open(_ destination: BudgetDestination) {
+        if destination.tab == .wallet { walletPath = [destination] }
+        else { planPath = [destination] }
+        tab = destination.tab
+    }
+
     private func modal<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
-            content().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { sheet = nil } } }
+            content().toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { sheet = nil }
+                        .buttonStyle(.borderedProminent).tint(Color.budgetAction)
+                }
+            }
         }
     }
     private var addAction: some View {
         let account = !store.data["accounts"].array.contains { !$0.valuedAccount && !$0["archived"].bool }
-        return Button {
-            sheet = account ? .account : .record
+        return Menu {
+            if !account {
+                Button("Enter manually", systemImage: "square.and.pencil") { sheet = .record }
+                    .keyboardShortcut("n")
+                if ReceiptSource.cameraAvailable {
+                    Button("Scan receipt", systemImage: "doc.viewfinder") { sheet = .receipt }
+                }
+                Button("Choose photo", systemImage: "photo.on.rectangle") { sheet = .photo }
+                Divider()
+                Button("Schedule payment", systemImage: "calendar.badge.plus") { sheet = .schedule }
+                    .disabled(!store.planWritable)
+            }
+            Button("Add account", systemImage: "wallet.bifold") { sheet = .account }
+                .disabled(!store.planWritable)
         } label: {
-            Label(account ? "Add Account" : "Add Transaction", systemImage: "plus")
-                .labelStyle(.iconOnly).font(.title3.weight(.semibold))
-        }.tint(Color.budgetAction).keyboardShortcut("n").disabled(store.busy || (account && !store.online))
+            Image(systemName: "plus").font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: sidebar ? 44 : 60, height: sidebar ? 44 : 60)
+                .background(Color.budgetAction, in: Circle())
+                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+        }
+        .accessibilityLabel(account ? "Add Account" : "Add Transaction")
+        .disabled(store.busy || (account && !store.online))
     }
 
-    private func stack<Content: View>(register: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
-        NavigationStack {
-            content().toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Section(store.data["settings"]["name"].string) {
-                            Button("Settings", systemImage: "gearshape") { sheet = .profile }
-                            Button("Reminders", systemImage: "bell") { sheet = .reminders }
-                            if !store.entries.isEmpty || !store.online {
-                                Button("Sync Queue", systemImage: "arrow.triangle.2.circlepath") { sheet = .queue }
-                            }
-                        }
-                        if store.session["households"].array.count > 1 {
-                            Section("Switch Household") {
-                                ForEach(store.session["households"].array) { home in
-                                    Button(
-                                        home["name"].string,
-                                        systemImage: store.household.id == home.id ? "checkmark" : "house"
-                                    ) {
-                                        Task { await store.refresh(home.id) }
-                                    }.disabled(!store.online || store.busy)
-                                }
-                            }
-                        }
-                        if !store.server.isHosted {
-                            Label(store.server.base, systemImage: "server.rack")
-                        }
-                        Button(
-                            "Sign Out",
-                            systemImage: "rectangle.portrait.and.arrow.right", role: .destructive
-                        ) { leaving = true }
-                        .disabled(store.busy)
-                    } label: {
-                        if store.session["households"].array.count > 1 && (width == .regular || !register) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "house.circle.fill").foregroundStyle(.tint)
-                                Text(store.data["settings"]["name"].string)
-                                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: width == .regular ? 140 : 88)
-                                Image(systemName: "chevron.down").font(.caption.bold())
-                            }
-                        } else {
-                            Label("Household", systemImage: "person.crop.circle")
+    @ViewBuilder private func root(_ section: SectionTab) -> some View {
+        Group {
+            switch section {
+            case .home:
+                NavigationStack {
+                    HomeScreen(sidebar: sidebar, open: open, showTransactions: { period in
+                        registerFilter = .period(period)
+                        tabVisits[.wallet, default: 0] += 1
+                        open(.transactions)
+                    }, showQueue: { sheet = store.server.isHosted && store.online ? .bankSync : .queue }, showProfile: { sheet = .profile })
+                    .toolbar {
+                        if sidebar && store.canEdit {
+                            ToolbarItem(placement: .primaryAction) { addAction }
                         }
                     }
-                    .accessibilityLabel("Household")
-                    .accessibilityValue(store.data["settings"]["name"].string)
-                    .accessibilityHint("Settings, sync and sign out")
                 }
-                if store.canEdit && !register {
-                    if #available(iOS 26, *) {
-                        ToolbarItem(placement: .primaryAction) {
-                            addAction.buttonStyle(.glassProminent).buttonBorderShape(.circle)
+            case .wallet:
+                NavigationStack(path: $walletPath) {
+                    WalletScreen(open: { destination in
+                        registerFilter = RegisterFilter()
+                        open(destination)
+                    })
+                    .toolbar { profile }
+                    .navigationDestination(for: BudgetDestination.self) { route in
+                        if route == .transactions {
+                            TransactionRegister(initialFilter: registerFilter)
+                        } else {
+                            AccountsScreen()
                         }
-                    } else {
-                        ToolbarItem(placement: .primaryAction) {
-                            addAction.buttonStyle(.borderedProminent).buttonBorderShape(.circle)
+                    }
+                }
+            case .plan:
+                NavigationStack(path: $planPath) {
+                    PlanningScreen().toolbar { profile }
+                        .navigationDestination(for: BudgetDestination.self) { _ in BudgetScreen() }
+                }
+            case .insights:
+                NavigationStack {
+                    InsightsMenu { view in
+                        if report.view != view {
+                            lastRange[report.view] = report.selection
+                            report.selection = lastRange[view] ?? (view == "Spending" ? "month" : "last12")
                         }
+                        report.view = view
+                        showingReport = true
+                    }
+                    .toolbar { profile }
+                    .navigationDestination(isPresented: $showingReport) {
+                        InsightsScreen(remembering: report)
                     }
                 }
             }
@@ -373,31 +393,120 @@ private struct MainTabs: View {
             }
         }
     }
-}
-extension EnvironmentValues { @Entry var budgetPreferenceRevision: Int = 0 }
 
-private struct PendingPurchases: View {
+    @ToolbarContentBuilder private var profile: some ToolbarContent {
+        if sidebar && store.canEdit {
+            ToolbarItem(placement: .primaryAction) { addAction }
+        }
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarTrailing) { ProfileButton { sheet = .profile } }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { ProfileButton { sheet = .profile } }
+        }
+    }
+}
+
+struct ProfileButton: View {
+    @Environment(BudgetStore.self) private var store
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            let name = store.session["name"].string
+            let label = name.isEmpty ? store.data["settings"]["name"].string : name
+            let initials = label.split(separator: " ").prefix(2).map { $0.prefix(1) }.joined()
+            Text(initials.isEmpty ? "?" : initials.uppercased())
+                .font(.subheadline.bold()).foregroundStyle(.tint)
+                .frame(width: 44, height: 44)
+                .background(Color.accentColor.opacity(0.12), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Household")
+        .accessibilityValue(store.data["settings"]["name"].string)
+        .accessibilityHint("Open account and household settings")
+    }
+}
+
+private struct BudgetTabBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var selection: SectionTab
+    var pop: () -> Void
+    @Namespace private var indicator
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(SectionTab.allCases, id: \.self) { section in
+                let selected = selection == section
+                Button {
+                    if selected { pop() } else { selection = section }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: section.icon).font(.system(size: 22, weight: .medium))
+                        Text(section.rawValue.capitalized).font(.caption2.weight(.semibold))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background {
+                        if selected {
+                            Capsule().fill(Color.primary.opacity(0.09))
+                                .matchedGeometryEffect(id: "selection", in: indicator)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(section.rawValue.capitalized)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(4).budgetGlass(Capsule())
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: selection)
+        .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var budgetPreferenceRevision: Int = 0
+    @Entry var budgetCompactRows = false
+    @Entry var budgetTabBarHeight: CGFloat = 0
+}
+
+extension EdgeInsets {
+    static let compactRow = EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
+}
+
+struct PendingPurchases: View {
     @Environment(BudgetStore.self) var store
     @State var remove: QueuedEntry?
     var body: some View {
         List {
             Section {
-                LabeledContent("Last sync", value: store.updated.formatted(date: .abbreviated, time: .shortened))
+                HStack(spacing: 12) {
+                    LedgerSymbol(icon: store.online ? "icloud.fill" : "icloud.slash", color: .accentColor)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.online ? "Last sync" : "Offline").font(.headline)
+                        Text(store.updated.formatted(date: .abbreviated, time: .shortened))
+                            .font(.subheadline).foregroundStyle(Color.budgetMuted)
+                    }
+                }.padding(.vertical, 5)
                 Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { Task { await store.refresh() } }
                     .disabled(store.busy)
             } footer: {
                 Text("Pending entries count toward totals after sync.")
             }
-            if store.entries.isEmpty { ContentUnavailableView("Nothing Waiting", systemImage: "checkmark.circle") }
+            if store.entries.isEmpty {
+                Label("Nothing Waiting", systemImage: "checkmark.circle.fill").foregroundStyle(Color.budgetPositive)
+                    .listRowBackground(Color.budgetCard)
+            }
             ForEach(store.entries) { item in
                 Section {
                     TransactionRow(entry: item.entry)
                     if let reason = item.warning {
                         Text(reason).foregroundStyle(Color("SupportingText"))
                         if let match = store.data["transactions"].array.first(where: { $0.id == item.possibleMatch }) {
-                            NavigationLink {
-                                TransactionDetail(entry: match)
-                            } label: {
+                            TransactionLink(entry: match) {
                                 TransactionRow(entry: match)
                             }
                         }
@@ -418,7 +527,7 @@ private struct PendingPurchases: View {
                 }
             }
         }
-        .navigationTitle("Sync Queue")
+        .budgetPanel().navigationTitle("Sync Queue")
         .confirmationDialog(
             "Remove this local entry? Your posted records won’t change.",
             isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }), titleVisibility: .visible,

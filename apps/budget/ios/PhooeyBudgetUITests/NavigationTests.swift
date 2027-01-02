@@ -13,13 +13,16 @@ final class NavigationTests: XCTestCase {
         app.buttons["Previous period"].firstMatch.tap()
         XCTAssertNotEqual(picker.label, current)
         picker.tap()
-        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["period.month.1"].exists)
-        app.buttons["Today"].firstMatch.tap()
-        XCTAssertTrue(picker.wait(for: \.label, toEqual: current, timeout: 5))
+        XCTAssertTrue(app.navigationBars["Period"].waitForExistence(timeout: 5))
+        app.buttons["period.custom"].firstMatch.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 6))
+        capture(app, "CustomPeriod")
+        app.buttons["Apply"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Period"].waitForNonExistence(timeout: 5))
+        XCTAssertNotEqual(picker.label, current)
     }
 
-    @MainActor func testHomeMonthPickerAndBudgetOnlyLimit() {
+    @MainActor func testHomePeriodAndBudgetOnlyLimit() {
         continueAfterFailure = false
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
@@ -28,22 +31,17 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 12))
         let original = picker.label
         picker.tap()
-        let january = app.buttons["period.month.1"].firstMatch
-        XCTAssertTrue(january.waitForExistence(timeout: 4))
-        XCTAssertEqual(app.datePickers.count, 0)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'period.month.'")).count, 12)
-        capture(app, "Months")
-        // This is before the test household's first limit, even in January.
-        app.buttons["Previous year"].firstMatch.tap()
-        january.tap()
-        XCTAssertTrue(january.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["Period"].waitForExistence(timeout: 6))
+        capture(app, "Period")
+        app.buttons["period.last3"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Period"].waitForNonExistence(timeout: 7))
         XCTAssertNotEqual(picker.label, original)
-        XCTAssertFalse(app.buttons["New Limit"].exists)
-        XCTAssertFalse(app.buttons["home.plan"].exists)
+        capture(app, "ThreeMonths")
         picker.tap()
-        app.buttons["This Month"].firstMatch.tap()
-        XCTAssertTrue(picker.wait(for: \.label, toEqual: original, timeout: 4))
-        app.buttons["Budget"].firstMatch.tap()
+        app.buttons["period.month"].firstMatch.tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: original, timeout: 5))
+        XCTAssertFalse(app.buttons["New Limit"].exists)
+        app.navigate(to: "budget")
         XCTAssertTrue(app.buttons["budget.newLimit"].firstMatch.waitForExistence(timeout: 6))
     }
 
@@ -62,6 +60,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(clear.waitForExistence(timeout: 4))
         clear.tap()
         plus.tap()
+        app.buttons["Enter manually"].firstMatch.tap()
         let amount = app.textFields["transaction.amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
         capture(app, "Entry")
@@ -78,6 +77,8 @@ final class NavigationTests: XCTestCase {
         capture(app, "Landscape")
         app.buttons["Save"].firstMatch.tap()
         XCTAssertTrue(amount.waitForNonExistence(timeout: 8))
+        XCUIDevice.shared.orientation = previous
+        capture(app, "AfterSave")
         let label = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Local Orchard"))
             .firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 5))
@@ -91,8 +92,17 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Add Transaction"].firstMatch.waitForExistence(timeout: 12))
         let category = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.category.'"))
             .firstMatch
+        let homeY = app.buttons["Home"].firstMatch.frame.minY
+        let bottom = homeY > app.frame.midY ? homeY : app.frame.maxY
         for _ in 0..<5 {
-            if category.exists && category.isHittable { break }
+            if category.exists && category.isHittable {
+                if category.frame.maxY >= bottom {
+                    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                    start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -140)),
+                                withVelocity: .slow, thenHoldForDuration: 0.3)
+                }
+                break
+            }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(category.isHittable)
@@ -139,7 +149,7 @@ final class NavigationTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-destination", "insights", "-budgetAppearance", "dark"]
         app.openHousehold()
-        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Spending"].waitForExistence(timeout: 10))
         let filter = app.buttons["insights.filter"].firstMatch
         XCTAssertTrue(filter.waitForExistence(timeout: 6))
         capture(app, "Insights")
@@ -233,9 +243,64 @@ extension NavigationTests {
         let app = XCUIApplication()
         app.launchArguments = ["-destination", tab]
         app.openHousehold()
-        XCTAssertTrue(app.navigationBars[tab.capitalized].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.navigationBars[tab == "insights" ? "Spending" : tab.capitalized].waitForExistence(timeout: 12))
         capture(app, tab.capitalized)
         return app
+    }
+
+    @MainActor func testReportGraphs() {
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.openHousehold()
+        let tab = app.buttons["Insights"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+        XCTAssertTrue(app.buttons["Cash flow"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Growth & Retirement"].exists)
+        app.buttons["Cash flow"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["insights.flowChart"].firstMatch.waitForExistence(timeout: 8))
+        capture(app, "CashFlow")
+        app.segmentedControls.buttons["Net worth"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["worth.chart"].firstMatch.waitForExistence(timeout: 8))
+        capture(app, "NetWorth")
+    }
+
+    @MainActor func testNotificationDates() {
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launchArguments = ["-settingsDemo", "-notificationDemo"]
+        app.openHousehold()
+        let profile = app.buttons["Household"].firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        app.buttons["Notifications"].firstMatch.tap()
+        let member = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A member joined'")).firstMatch
+        XCTAssertTrue(member.waitForExistence(timeout: 6))
+        capture(app, "Notifications")
+    }
+
+    @MainActor func testBudgetGroups() {
+        let app = authenticated("budget")
+        let heading = app.buttons["budget.group.limit.cat0"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        let rent = app.descendants(matching: .any)["budget.child.rent"].firstMatch
+        XCTAssertTrue(rent.waitForExistence(timeout: 4))
+        capture(app, "GroupedBudget")
+        heading.tap()
+        XCTAssertTrue(rent.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["budget.limit.cat0"].exists)
+        XCTAssertTrue(app.buttons["budget.limit.cat1"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["budget.group.rollover"].exists)
+        XCTAssertFalse(app.buttons["budget.group.period"].exists)
+        capture(app, "CollapsedBudget")
+        heading.tap()
+        XCTAssertTrue(rent.waitForExistence(timeout: 4))
+        rent.tap()
+        XCTAssertTrue(app.navigationBars["Rent"].waitForExistence(timeout: 5))
+        app.navigationBars["Rent"].buttons.firstMatch.tap()
+        app.buttons["budget.charts"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Budget charts"].waitForExistence(timeout: 4))
+        capture(app, "PlanChart")
     }
 
     @MainActor func testMultipleLimits() {
@@ -273,14 +338,22 @@ extension NavigationTests {
 
     @MainActor func testRegisterEditAndSearch() {
         let app = authenticated("accounts")
-        let register = app.buttons["Transactions"].firstMatch
-        XCTAssertTrue(register.waitForExistence(timeout: 6))
-        register.tap()
+        app.navigate(to: "transactions")
         let recent = app.buttons["transactions.row.recent0"].firstMatch
         XCTAssertTrue(recent.waitForExistence(timeout: 8))
         capture(app, "Register")
+        let net = app.buttons["transactions.net"].firstMatch
+        net.tap()
+        XCTAssertTrue(app.staticTexts["Inflows"].firstMatch.waitForExistence(timeout: 4))
+        capture(app, "NetBreakdown")
+        net.tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 6))
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let bar = app.buttons["Wallet"].firstMatch
+            XCTAssertLessThan(search.frame.maxY, bar.frame.minY)
+            XCTAssertLessThan(bar.frame.minY - search.frame.maxY, 45)
+        }
         search.tap()
         search.typeText("no-such-payee\n")
         let clear = app.buttons["register.clear"].firstMatch
@@ -292,10 +365,8 @@ extension NavigationTests {
         search.typeText("Market House\n")
         XCTAssertTrue(recent.waitForExistence(timeout: 6))
         recent.tap()
-        let edit = app.buttons["transaction.edit"].firstMatch
-        XCTAssertTrue(edit.waitForExistence(timeout: 7))
-        capture(app, "Purchase")
-        edit.tap()
+        XCTAssertTrue(app.navigationBars["Edit Transaction"].waitForExistence(timeout: 7))
+        for kind in ["Expense", "Income", "Transfer"] { XCTAssertTrue(app.segmentedControls.buttons[kind].firstMatch.exists) }
         let field = app.textFields["transaction.payee"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 7))
         capture(app, "Edit")
@@ -333,5 +404,251 @@ extension NavigationTests {
         capture(app, "UnlinkAlert")
         restore.tap()
         XCTAssertTrue(undo.waitForNonExistence(timeout: 6))
+    }
+}
+
+extension NavigationTests {
+    @MainActor func testDashboardAndDirectories() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-settingsDemo", "-linkedDemo", "-dashboard.owner.local", "default"]
+        app.openHousehold()
+        func check(_ title: String, _ button: String) {
+            XCTAssertTrue(app.buttons[button].firstMatch.waitForExistence(timeout: 10))
+            capture(app, title)
+        }
+        check("Home", "Customize Home")
+        app.buttons["Wallet"].firstMatch.tap()
+        check("Wallet", "Accounts")
+        app.buttons["Accounts"].firstMatch.tap()
+        check("Accounts", "Add Account")
+        app.buttons["Plan"].firstMatch.tap()
+        check("Plan", "Budget")
+        app.buttons["Budget"].firstMatch.tap()
+        check("Budget", "budget.newLimit")
+        app.buttons["Insights"].firstMatch.tap()
+        check("Insights", "Spending")
+        app.buttons["Pivot"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Spending Pivot"].waitForExistence(timeout: 5))
+        capture(app, "Pivot")
+        app.buttons["Home"].firstMatch.tap()
+        app.buttons["Customize Latest transactions"].firstMatch.tap()
+        check("CardSettings", "Done")
+        app.buttons["Done"].firstMatch.tap()
+        let profile = app.buttons["Household"].firstMatch
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        profile.tap()
+        check("Account", "Security")
+        let preferences = app.buttons["Appearance"].firstMatch
+        for _ in 0..<3 where !preferences.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(preferences.isHittable)
+    }
+}
+
+extension NavigationTests {
+    @MainActor func testDarkDashboardAndCardPreferences() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-budgetAppearance", "dark"]
+        app.openHousehold()
+        let edit = app.buttons["Customize Home"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 12))
+        capture(app, "HomeDark")
+        edit.tap()
+        let add = app.buttons["Add widget"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        capture(app, "Customize")
+        add.tap()
+        XCTAssertTrue(app.navigationBars["Add widget"].waitForExistence(timeout: 6))
+        capture(app, "WidgetPicker")
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Save"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        app.buttons["Wallet"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Transactions"].firstMatch.waitForExistence(timeout: 6))
+        capture(app, "WalletDark")
+    }
+}
+
+extension NavigationTests {
+    @MainActor func testRegisterFiltersAndSelections() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.openHousehold()
+        app.navigate(to: "transactions")
+        let filters = app.buttons["transactions.filter"].firstMatch
+        XCTAssertTrue(filters.waitForExistence(timeout: 8))
+        capture(app, "Register")
+        filters.tap()
+        let accounts = app.buttons["Accounts"].firstMatch
+        XCTAssertTrue(app.buttons["transactions.dates"].waitForExistence(timeout: 6))
+        capture(app, "Filters")
+        let apply = app.buttons["Apply"].firstMatch
+        for _ in 0..<4 {
+            if accounts.isHittable && accounts.frame.maxY < apply.frame.minY { break }
+            app.swipeUp(velocity: .slow)
+        }
+        accounts.tap()
+        XCTAssertTrue(app.buttons["Everyday checking"].waitForExistence(timeout: 5))
+        app.buttons["Everyday checking"].tap()
+        app.buttons["Savings"].tap()
+        capture(app, "SelectAccounts")
+        app.navigationBars.buttons.firstMatch.tap()
+        capture(app, "Narrow")
+        app.buttons["Apply"].tap()
+        XCTAssertTrue(app.buttons["2 accounts ×"].waitForExistence(timeout: 6))
+        capture(app, "Filtered")
+        app.buttons["2 accounts ×"].tap()
+        XCTAssertTrue(app.buttons["2 accounts ×"].waitForNonExistence(timeout: 5))
+    }
+}
+
+extension NavigationTests {
+    @MainActor func testEntryTypesAndBankSync() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-partialFeed"]
+        app.openHousehold()
+        let bank = app.buttons["Bank sync"].firstMatch
+        XCTAssertTrue(bank.waitForExistence(timeout: 12))
+        bank.tap()
+        let sync = app.buttons["Sync now"].firstMatch
+        XCTAssertTrue(sync.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.staticTexts["Some accounts failed to sync"].exists)
+        capture(app, "BankSync")
+        sync.tap()
+        XCTAssertTrue(app.staticTexts["SimpleFIN connected"].waitForExistence(timeout: 8))
+        XCTAssertTrue(sync.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        app.buttons["Done"].firstMatch.tap()
+        app.navigate(to: "record")
+        XCTAssertTrue(app.textFields["transaction.amount"].waitForExistence(timeout: 6))
+        let modes = app.segmentedControls.firstMatch
+        XCTAssertEqual(modes.buttons.count, 3)
+        capture(app, "Expense")
+        modes.buttons["Income"].tap()
+        XCTAssertTrue(app.buttons["Refund"].waitForExistence(timeout: 4))
+        capture(app, "Income")
+        modes.buttons["Transfer"].tap()
+        XCTAssertTrue(app.buttons["transaction.to"].firstMatch.waitForExistence(timeout: 5))
+        capture(app, "Transfer")
+    }
+}
+
+extension NavigationTests {
+    @MainActor func testWidgetGallery() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-dashboard.owner.local", "default"]
+        app.openHousehold()
+        let customize = app.buttons["Customize Home"].firstMatch
+        XCTAssertTrue(customize.waitForExistence(timeout: 12))
+        customize.tap()
+        let addButton = app.buttons["Add widget"].firstMatch
+        XCTAssertTrue(addButton.waitForExistence(timeout: 6))
+        capture(app, "EditDashboard")
+        addButton.tap()
+        let cash = app.buttons["Cash flow"].firstMatch
+        XCTAssertTrue(cash.waitForExistence(timeout: 6))
+        capture(app, "WidgetGallery")
+        cash.tap()
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        save.tap()
+        XCTAssertTrue(customize.waitForExistence(timeout: 6))
+        let gear = app.buttons["Customize Cash flow"].firstMatch
+        for _ in 0..<7 where !gear.isHittable { app.swipeUp() }
+        XCTAssertTrue(gear.isHittable)
+        capture(app, "AddedWidget")
+    }
+}
+
+extension NavigationTests {
+    @MainActor func testRecoveryHasNoDuplicateLoginMethods() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-existingProvider", "-deviceMethods"]
+        app.openHousehold()
+        let household = app.buttons["Household"].firstMatch
+        XCTAssertTrue(household.waitForExistence(timeout: 12))
+        household.tap()
+        app.buttons["Security"].firstMatch.tap()
+        app.buttons["security.profile"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["signIn.apple"].exists)
+        XCTAssertTrue(app.buttons["Backup Email"].firstMatch.waitForExistence(timeout: 7))
+        capture(app, "Recovery")
+        // iPad can expose buttons on the presenting sheet in the accessibility tree.
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Login methods' AND identifier != 'security.methods'")).count, 0)
+        XCTAssertFalse(app.buttons["Passkeys"].exists)
+        XCTAssertFalse(app.buttons["Password"].exists)
+        let backup = app.buttons["Backup Email"].firstMatch
+        backup.tap()
+        let field = app.textFields["security.profile"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        field.tap()
+        field.typeText("recovery@example.test")
+        app.buttons["Save Backup Email"].firstMatch.tap()
+        XCTAssertTrue(backup.waitForExistence(timeout: 6))
+        XCTAssertEqual(backup.value as? String, "recovery@example.test")
+        XCTAssertFalse(app.buttons["signIn.apple"].exists)
+    }
+
+    @MainActor func testDeviceFactor() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-deviceMethods"]
+        app.openHousehold()
+        XCTAssertTrue(app.buttons["Household"].firstMatch.waitForExistence(timeout: 12))
+        app.buttons["Household"].firstMatch.tap()
+        app.buttons["Security"].firstMatch.tap()
+        XCTAssertTrue(app.switches["privacy.appLock"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["security.factor"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Set Up Authenticator"].firstMatch.waitForExistence(timeout: 7))
+        XCTAssertFalse(app.buttons["signIn.apple"].exists)
+        capture(app, "Factor")
+        app.buttons["Set Up Authenticator"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["TESTONLY"].firstMatch.waitForExistence(timeout: 6))
+    }
+
+    @MainActor func testWebMember() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-webMember"]
+        app.openHousehold()
+        XCTAssertTrue(app.buttons["Household"].firstMatch.waitForExistence(timeout: 12))
+        app.buttons["Household"].firstMatch.tap()
+        app.buttons["Plan & billing"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Bundle"].firstMatch.waitForExistence(timeout: 7))
+        XCTAssertTrue(app.descendants(matching: .any)["subscription.manageWeb"].firstMatch.exists)
+        capture(app, "WebPlan")
+    }
+
+    @MainActor func testRegisteredDeviceLoginMethods() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-settingsDemo", "-deviceMethods"]
+        app.openHousehold()
+        let household = app.buttons["Household"].firstMatch
+        XCTAssertTrue(household.waitForExistence(timeout: 12))
+        household.tap()
+        let security = app.buttons["Security"].firstMatch
+        XCTAssertTrue(security.waitForExistence(timeout: 6))
+        security.tap()
+        let methods = app.buttons["security.methods"].firstMatch
+        XCTAssertTrue(methods.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "security.methods").count, 1)
+        capture(app, "SecurityHub")
+        methods.tap()
+        let google = app.buttons["Connect Google"].firstMatch
+        XCTAssertTrue(google.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["signIn.apple"].exists)
+        XCTAssertTrue(app.buttons["Disconnect Apple"].exists)
+        capture(app, "LoginMethods")
+        app.buttons["Add passkey"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["Passkey name"].waitForExistence(timeout: 5))
+        app.navigationBars["Passkeys"].buttons.firstMatch.tap()
+        app.buttons["Password"].firstMatch.tap()
+        app.buttons["Set or Change Password"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["verificationCode"].waitForExistence(timeout: 5))
     }
 }

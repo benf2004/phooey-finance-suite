@@ -93,6 +93,35 @@ private final class MemoryVault: CredentialStorage {
 }
 
 final class SyncTests: XCTestCase {
+    @MainActor func testPlanGroupsCountParentAllocationsOnce() async throws {
+        let service = try HouseholdService()
+        let store = await service.open()
+        let groups = PlanGroup.grouped(store.planRows, store: store)
+        let housing = try XCTUnwrap(groups.first { $0.owner == "cat0" })
+        XCTAssertEqual(housing.lines.map { $0["categoryId"].string }, ["rent", "repairs", "plumbing"])
+        XCTAssertEqual(housing.assigned, 154000)
+        let standalone = groups.filter { $0.name == nil }.flatMap(\.lines)
+        XCTAssertTrue(standalone.contains { $0.planLimitID == "cat1" })
+        XCTAssertTrue(standalone.contains { $0["rollover"].bool })
+        XCTAssertFalse(groups.contains { $0.id == "rollover" || $0.id == "period" })
+        XCTAssertEqual(groups.reduce(0) { $0 + $1.assigned }, store.result["planned"]["target"].int)
+        XCTAssertEqual(groups.reduce(0) { $0 + $1.available }, store.result["planned"]["remaining"].int)
+    }
+
+    @MainActor func testTransferPreviewKeepsBothEntriesInRegister() async throws {
+        let service = try HouseholdService()
+        service.ledger = try TestHousehold.load(includeTransfers: true)
+        let store = await service.open()
+        let rows = store.data["transactions"].array
+        let outgoing = try XCTUnwrap(rows.first { $0.id == "card-out" })
+        let incoming = try XCTUnwrap(rows.first { $0.id == "card-in" })
+        XCTAssertEqual(store.transferPeer(outgoing), incoming)
+        let purchase = try XCTUnwrap(rows.first { $0["type"] == "expense" })
+        XCTAssertEqual(store.previewRows([incoming, outgoing, purchase], limit: 2), [incoming, purchase])
+        XCTAssertEqual(store.previewRows([outgoing], limit: 2), [outgoing])
+        XCTAssertEqual(store.data["transactions"].array, rows)
+    }
+
     @MainActor func testPushLinksResolveOnlyForTheSignedInDeviceAndHousehold() async throws {
         let service = try HouseholdService()
         defer { service.close() }
