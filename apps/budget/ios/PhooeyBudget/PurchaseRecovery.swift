@@ -1,6 +1,53 @@
 import StoreKit
 import Observation
 
+struct BudgetOffer {
+    let displayPrice: String
+    let price: Decimal
+    let currency: String
+    let product: Product?
+
+    static func fetch() async -> BudgetOffer? {
+        #if BUDGET_UI_TESTS
+            if ProcessInfo.processInfo.arguments.contains("-slowPlan") {
+                try? await Task.sleep(for: .seconds(3))
+            }
+            return BudgetOffer(displayPrice: "$11.99", price: 11.99, currency: "USD", product: nil)
+        #else
+            guard let products = try? await Product.products(for: [BudgetPurchases.budget]),
+                  let product = products.first(where: { $0.id == BudgetPurchases.budget }) else { return nil }
+            return BudgetOffer(displayPrice: product.displayPrice, price: product.price,
+                               currency: product.priceFormatStyle.currencyCode, product: product)
+        #endif
+    }
+}
+
+/// Session-local StoreKit metadata only. Eligibility and ownership are always checked separately.
+@MainActor final class BudgetOfferCache {
+    private var cached: (storefront: String, expires: ContinuousClock.Instant, offer: BudgetOffer)?
+    private var pending: (storefront: String, task: Task<BudgetOffer?, Never>)?
+
+    func load(storefront: String?, now: ContinuousClock.Instant = .now,
+              fetch: @escaping @MainActor () async -> BudgetOffer? = BudgetOffer.fetch) async -> BudgetOffer? {
+        if let cached, cached.storefront == storefront, now < cached.expires { return cached.offer }
+        cached = nil
+        if let pending, pending.storefront == storefront {
+            let offer = await pending.task.value
+            return pending.task.isCancelled ? nil : offer
+        }
+        pending?.task.cancel()
+        pending = nil
+        guard let storefront else { return await fetch() }
+        let task = Task { await fetch() }
+        pending = (storefront, task)
+        let offer = await task.value
+        guard !task.isCancelled else { return nil }
+        pending = nil
+        if let offer { cached = (storefront, now.advanced(by: .seconds(300)), offer) }
+        return offer
+    }
+}
+
 extension ServiceError {
     // The deployed sync endpoint uses 409 for several unrelated billing failures.
     var isOtherPurchaseOwner: Bool {
@@ -33,7 +80,8 @@ extension ServiceError {
 /// One coordinator per signed-in session. StoreKit can deliver the same
 /// purchase through the checkout sheet, the listener and a restore.
 @MainActor @Observable final class BudgetPurchases {
-    static let budget = "foo.phooey.budget.annual"
+    nonisolated static let budget = "foo.phooey.budget.annual"
+    let offers = BudgetOfferCache()
     // Older Bundle transactions must remain restorable after removal from sale.
     private static let restorableIDs = [budget, "foo.phooey.bundle.annual"]
 

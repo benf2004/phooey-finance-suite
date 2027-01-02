@@ -74,6 +74,32 @@ final class BudgetTests: XCTestCase {
     }
 
     @MainActor
+    func testBudgetPriceCacheExpiresAndRespectsStorefrontAndSession() async {
+        let cache = BudgetOfferCache()
+        let now = ContinuousClock.now
+        var calls = 0
+        let fetch: @MainActor () async -> BudgetOffer? = {
+            calls += 1
+            return BudgetOffer(displayPrice: "$11.99", price: 11.99, currency: "USD", product: nil)
+        }
+        _ = await cache.load(storefront: "USA", now: now, fetch: fetch)
+        _ = await cache.load(storefront: "USA", now: now.advanced(by: .seconds(299)), fetch: fetch)
+        XCTAssertEqual(calls, 1)
+        _ = await cache.load(storefront: "USA", now: now.advanced(by: .seconds(300)), fetch: fetch)
+        XCTAssertEqual(calls, 2)
+        _ = await cache.load(storefront: "CAN", fetch: fetch)
+        _ = await BudgetOfferCache().load(storefront: "CAN", fetch: fetch)
+        XCTAssertEqual(calls, 4)
+        _ = await cache.load(storefront: nil, fetch: fetch)
+        _ = await cache.load(storefront: nil, fetch: fetch)
+        XCTAssertEqual(calls, 6)
+        _ = await cache.load(storefront: "CAN") { nil }
+        let retry = await cache.load(storefront: "CAN", fetch: fetch)
+        XCTAssertEqual(retry?.displayPrice, "$11.99")
+        XCTAssertEqual(calls, 7)
+    }
+
+    @MainActor
     func testBudgetWebOfferRequiresEligibleAccountAndLowerAnnualPriceInUSD() {
         var status: JSON = ["canBuy": true]
         func price(_ apple: Decimal = 11.99, currency: String = "USD") -> Int? {

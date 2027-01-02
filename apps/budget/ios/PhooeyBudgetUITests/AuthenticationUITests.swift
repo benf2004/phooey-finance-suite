@@ -54,7 +54,7 @@
             XCTAssertLessThan(account.frame.midX, app.frame.midX)
             XCTAssertLessThan(account.frame.maxY, app.buttons["Try free for 30 days"].frame.minY)
             XCTAssertFalse(app.buttons["Use invite link"].exists)
-            XCTAssertFalse(app.buttons["budgetWebSubscription"].exists)
+            XCTAssertFalse(app.descendants(matching: .any)["budgetWebSubscription"].firstMatch.exists)
             capture(app, "Account plans")
         }
 
@@ -63,7 +63,7 @@
             app.launchArguments = ["-plans", "-webOffer"]
             app.launchEnvironment["TEST_STOREFRONT"] = "USA"
             app.launch()
-            let link = app.buttons["budgetWebSubscription"]
+            let link = app.descendants(matching: .any)["budgetWebSubscription"].firstMatch
             XCTAssertTrue(link.waitForExistence(timeout: 12))
             XCTAssertTrue(link.label.contains("$10/year"))
             XCTAssertGreaterThan(link.frame.minY, app.buttons["foo.phooey.budget.annual"].frame.maxY)
@@ -77,7 +77,7 @@
             app.launchEnvironment["TEST_STOREFRONT"] = "CAN"
             app.launch()
             XCTAssertTrue(app.buttons["foo.phooey.budget.annual"].waitForExistence(timeout: 12))
-            XCTAssertFalse(app.buttons["budgetWebSubscription"].waitForExistence(timeout: 1))
+            XCTAssertFalse(app.descendants(matching: .any)["budgetWebSubscription"].firstMatch.waitForExistence(timeout: 1))
         }
 
         @MainActor func testOwnerCanOpenPlanFromTrialReminder() {
@@ -194,6 +194,33 @@
             XCTAssertFalse(app.secureTextFields["signInPassword"].exists)
         }
 
+        @MainActor func testPriceAppearsBeforeRecoveryAndCheckoutWaits() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["-settingsDemo", "-otherPurchaseOwner", "-slowPlan"]
+            app.launchEnvironment["TEST_STOREFRONT"] = "USA"
+            app.launch()
+            let account = app.buttons["Household"].firstMatch
+            XCTAssertTrue(account.waitForExistence(timeout: 12))
+            account.tap()
+            app.buttons["Plan & billing"].firstMatch.tap()
+            let offer = app.buttons["foo.phooey.budget.annual"].firstMatch
+            let web = app.descendants(matching: .any)["budgetWebSubscription"].firstMatch
+            XCTAssertTrue(app.staticTexts["Loading price…"].waitForExistence(timeout: 5))
+            XCTAssertFalse(offer.isEnabled)
+            XCTAssertFalse(web.exists)
+            capture(app, "Loading price")
+            XCTAssertTrue(web.waitForExistence(timeout: 6))
+            XCTAssertTrue(app.staticTexts["Checking purchases…"].exists)
+            XCTAssertTrue(offer.label.contains("$11.99"))
+            XCTAssertFalse(offer.isEnabled)
+            XCTAssertFalse(web.isEnabled)
+            capture(app, "Checking purchases")
+            XCTAssertTrue(offer.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+            XCTAssertTrue(web.isEnabled)
+            XCTAssertFalse(app.staticTexts["Checking purchases…"].exists)
+        }
+
         @MainActor func testOtherAccountPurchaseOnlyAppearsOnExplicitRestore() {
             continueAfterFailure = false
             let app = XCUIApplication()
@@ -218,6 +245,10 @@
             XCTAssertTrue(offer.exists)
             XCTAssertFalse(app.buttons["Check purchase"].exists)
             capture(app, "Explicit restore")
+            XCTAssertFalse(offer.isEnabled)
+            app.buttons["Refresh"].firstMatch.tap()
+            XCTAssertTrue(offer.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+            XCTAssertFalse(warning.exists)
             app.navigationBars["Subscription"].buttons.firstMatch.tap()
             app.buttons["Plan & billing"].firstMatch.tap()
             XCTAssertTrue(offer.wait(for: \.isEnabled, toEqual: true, timeout: 8))

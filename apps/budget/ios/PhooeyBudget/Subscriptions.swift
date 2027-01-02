@@ -104,7 +104,8 @@ struct PhooeyAccount: View {
     var subscriptionOnly = false
     @Environment(BudgetStore.self) private var store
     @State private var status: JSON = .null
-    @State private var budgetProduct: Product?
+    @State private var offer: BudgetOffer?
+    @State private var checkedPurchases = false
     @State private var reviewPrice: String?
     @State private var manage = false
     @State private var working = false
@@ -184,7 +185,8 @@ struct PhooeyAccount: View {
             presenting: reviewPrice
         ) { price in
             Button("Subscribe") {
-                if let product = budgetProduct, product.displayPrice == price { purchase(product) }
+                guard canCheckout, let product = offer?.product, product.displayPrice == price else { return }
+                purchase(product)
             }
             Button(trial ? "Continue Trial" : "Cancel", role: .cancel) {}
         } message: { price in
@@ -237,7 +239,7 @@ struct PhooeyAccount: View {
                     }
                 }.multilineTextAlignment(.center)
             }
-            if billingEnabled && issue == nil && status["canBuy"].bool { budgetOffer }
+            if canOffer && (offer != nil || working) { budgetOffer }
         }
     }
 
@@ -346,13 +348,9 @@ struct PhooeyAccount: View {
         }
     }
 
-    private var offerPrice: String? {
-        #if BUDGET_UI_TESTS
-            "$11.99"
-        #else
-            budgetProduct?.displayPrice
-        #endif
-    }
+    private var canOffer: Bool { billingEnabled && status["canBuy"].bool && issue == nil }
+
+    private var canCheckout: Bool { canOffer && checkedPurchases && !busy && offer != nil }
 
     static func webOfferPrice(status: JSON, applePrice: Decimal, currency: String) -> Int? {
         let usd = status["webBudgetPriceUSD"].int
@@ -362,24 +360,11 @@ struct PhooeyAccount: View {
     }
 
     private var webPrice: Int? {
-        guard message == nil else { return nil }
-        #if BUDGET_UI_TESTS
-            return Self.webOfferPrice(status: status, applePrice: 11.99, currency: "USD")
-        #else
-            guard let product = budgetProduct else { return nil }
-            return Self.webOfferPrice(status: status, applePrice: product.price, currency: product.priceFormatStyle.currencyCode)
-        #endif
+        guard message == nil, let offer else { return nil }
+        return Self.webOfferPrice(status: status, applePrice: offer.price, currency: offer.currency)
     }
 
-    @ViewBuilder private var budgetOffer: some View {
-        if let price = offerPrice {
-            annualPlan(price: price) {
-                reviewPrice = price
-            }
-        }
-    }
-
-    private func annualPlan(price: String, choose: @escaping () -> Void) -> some View {
+    private var budgetOffer: some View {
         VStack(spacing: 12) {
             if status["eligible"].bool {
                 HStack(spacing: 12) {
@@ -393,11 +378,22 @@ struct PhooeyAccount: View {
                 }
                 .foregroundStyle(Color.budgetMuted)
             }
-            AnnualPlanButton(price: price, choose: choose)
+            AnnualPlanButton(price: offer?.displayPrice) { reviewPrice = offer?.displayPrice }
                 .padding(.horizontal, 18)
                 .background(Color.budgetCard, in: RoundedRectangle(cornerRadius: 16))
-            Text("Apple bills you today. Renews yearly until canceled.")
-                .multilineTextAlignment(.center).font(.footnote).foregroundStyle(Color.budgetMuted)
+            Group {
+                if offer == nil {
+                    Text("Loading price…")
+                } else if !checkedPurchases && working {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("Checking purchases…")
+                    }
+                } else {
+                    Text("Apple bills you today. Renews yearly until canceled.")
+                }
+            }
+            .multilineTextAlignment(.center).font(.footnote).foregroundStyle(Color.budgetMuted)
             if let webPrice {
                 StorefrontPurchase(.budget) { url in
                     if let url {
@@ -415,7 +411,7 @@ struct PhooeyAccount: View {
             }
         }
         .padding(.top, 4)
-        .disabled(busy)
+        .disabled(!canCheckout)
     }
 
     private var footer: some View {
@@ -440,12 +436,17 @@ struct PhooeyAccount: View {
     }
     @Environment(\.dynamicTypeSize) private var type
 
-    private func loadOffer() async {
-        #if !BUDGET_UI_TESTS
-            guard AppStore.canMakePayments else { budgetProduct = nil; return }
-            budgetProduct = try? await Product.products(for: [BudgetPurchases.budget])
-                .first { $0.id == BudgetPurchases.budget }
+    private func loadOffer(_ purchases: BudgetPurchases, enabled: Bool) async {
+        guard enabled else { return }
+        #if BUDGET_UI_TESTS
+            let storefront = ProcessInfo.processInfo.environment["TEST_STOREFRONT"] ?? "test"
+        #else
+            guard AppStore.canMakePayments else { offer = nil; return }
+            let storefront = await Storefront.current?.id
         #endif
+        let price = await purchases.offers.load(storefront: storefront)
+        guard !Task.isCancelled, store.purchases === purchases else { return }
+        offer = price
     }
 
     private func refresh() { run {} }
@@ -459,15 +460,21 @@ struct PhooeyAccount: View {
             do {
                 try await action()
                 guard store.purchases === purchases else { return }
-                let initial = status.isNull
                 status = try await store.plan()
+                guard store.purchases === purchases else { return }
                 if !billingEnabled {
                     if restore {
                         message = "App Store subscriptions aren’t available for this account."
                     }
                     return
                 }
-                if restore || (initial && status["canBuy"].bool && issue == nil) {
+                // Show the price as soon as StoreKit responds. working gates both
+                // checkout paths until recovery and any plan refresh also finish.
+                let eligible = canOffer
+                if !eligible { offer = nil }
+                async let pricing: Void = loadOffer(purchases, enabled: eligible)
+                if restore || (!checkedPurchases && eligible) {
+                    checkedPurchases = false
                     #if !BUDGET_UI_TESTS
                         if restore { try await AppStore.sync() }
                     #endif
@@ -478,10 +485,13 @@ struct PhooeyAccount: View {
                     } else if restore {
                         message = "No active App Store subscription was found."
                     }
+                    checkedPurchases = true
                 }
-                if status["canBuy"].bool && issue == nil {
-                    await loadOffer()
-                    if offerPrice == nil {
+                await pricing
+                guard store.purchases === purchases else { return }
+                if canOffer {
+                    if !eligible { await loadOffer(purchases, enabled: true) }
+                    if offer == nil && message == nil {
                         message = "The App Store couldn’t load Budget. Refresh to try again."
                     }
                 }

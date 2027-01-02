@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AnnualPlanButton: View {
-    let price: String
+    let price: String?
     let choose: () -> Void
 
     @Environment(\.dynamicTypeSize) private var type
@@ -39,6 +39,7 @@ struct AnnualPlanButton: View {
             .foregroundStyle(Color.budgetInk)
             .padding(.vertical, 18).contentShape(Rectangle())
         }
+        .disabled(price == nil)
         .buttonStyle(.plain).accessibilityIdentifier(BudgetPurchases.budget)
         .accessibilityHint("Review subscription before purchasing")
     }
@@ -52,10 +53,14 @@ struct AnnualPlanButton: View {
             .font(.subheadline).foregroundStyle(Color.budgetMuted)
     }
 
-    private var amount: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(price).font(.headline.monospacedDigit())
-            Text("/year").font(.subheadline).foregroundStyle(Color.budgetMuted)
+    @ViewBuilder private var amount: some View {
+        if let price {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(price).font(.headline.monospacedDigit())
+                Text("/year").font(.subheadline).foregroundStyle(Color.budgetMuted)
+            }
+        } else {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
         }
     }
 }

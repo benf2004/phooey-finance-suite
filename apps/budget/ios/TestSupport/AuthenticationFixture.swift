@@ -345,11 +345,14 @@
                     planActions.append(action)
                     if ProcessInfo.processInfo.arguments.contains("-otherPurchaseOwner") {
                         if action == "sync" {
+                            if ProcessInfo.processInfo.arguments.contains("-slowPlan") {
+                                try await Task.sleep(for: .seconds(8))
+                            }
                             return try response(["error": "This subscription belongs to another Phooey account. Sign in with the original account or use account recovery."], status: 409)
                         }
                         if action == "status" {
                             return try response(["billingEnabled": true, "canBuy": true, "trialPlan": "bundle",
-                                "trialUntil": .int(Int(Date.now.timeIntervalSince1970) + 14 * 86400)])
+                                "webBudgetPriceUSD": 10, "trialUntil": .int(Int(Date.now.timeIntervalSince1970) + 14 * 86400)])
                         }
                     }
                     if action == "start" {
