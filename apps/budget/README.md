@@ -59,6 +59,8 @@ See [Budget email delivery](../../docs/budget.md#budget-email-delivery) for conf
 
 Open **Budget → Set up budget** after adding an account or importing transactions. Choose the period and included accounts. Select one or more categories, enter a limit for each and choose **Repeats**. Review the totals and save the limits together. Use **New limit** to add more categories later.
 
+Under **Spending limits**, standalone limits stay visible regardless of rollover. Select a parent category heading to hide or show its limits. For a limit with subcategories, use the chevron to fold the group and the name to open details. **Collapse all** and **Expand all** appear when there are multiple groups. Totals stay visible and count each parent limit once.
+
 **Subcategory limits** fit inside their parent. Choose individual categories or use **Select all subcategories**. For example, set Food to $600 and Dining out to $200. Spending $500 on groceries leaves $100 available for dining. The $200 cap never sets money aside. Each purchase counts once toward the household total.
 
 When you select a parent, the form brings in existing subcategory limits for review. Check the amounts before saving. If Dining out brings $30 of rollover into Food, the period starts with $630 available for Food and up to $230 for Dining out. The budget counts the $30 once. Earlier periods stay intact.

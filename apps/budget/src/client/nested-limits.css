@@ -1,10 +1,10 @@
 .pp-budget[data-depth] {
-  --branch-inset: 22px;
+  --branch-inset: 34px;
   min-height: 40px;
   border-color: color-mix(in srgb, var(--line) 60%, transparent);
 }
 .pp-budget[data-depth="2"] {
-  --branch-inset: 44px;
+  --branch-inset: 56px;
 }
 .pp-budget[data-depth] .pp-name button {
   padding-inline-start: var(--branch-inset);
@@ -39,5 +39,139 @@
   }
   .pp-budget[data-depth] .pp-limit {
     padding-inline-start: var(--branch-inset);
+  }
+}
+
+/* Use the table's existing tracks so subtotals stay aligned as groups fold. */
+.pp-group,
+.pp-budget[data-group="owner"] {
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 4%, var(--canvas));
+  font-weight: 650;
+}
+.pp-group {
+  position: relative;
+  cursor: pointer;
+}
+.pp-group:is(:hover, :focus-within),
+.pp-budget[data-group="owner"]:hover {
+  background: var(--tint);
+}
+.pp-group .pp-left {
+  padding-inline-end: 22px;
+}
+.pp-group .pp-carry {
+  font-weight: 500;
+}
+.pp-budget[data-group="owner"] .pp-name {
+  display: flex;
+  align-items: center;
+}
+.pp-budget[data-group="owner"] .pp-name > :last-child {
+  min-width: 0;
+}
+.pp-name .pp-fold {
+  min-height: 40px;
+  padding: 6px 0;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.pp-fold svg {
+  color: var(--blue);
+  transition: transform 160ms ease-out;
+}
+.pp-fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+/* A filter on the button would confine the full-row hit area to its cell
+   during pointer-down, so apply the pressed feedback on the row instead. */
+.pp-group .pp-fold:enabled:active {
+  filter: none;
+}
+.pp-group:active {
+  background: color-mix(in srgb, var(--blue) 12%, var(--canvas));
+}
+.pp-group .pp-fold::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.pp-group .pp-fold:focus-visible {
+  outline: none;
+}
+.pp-group:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.pp-budget .pp-fold {
+  flex: 0 0 36px;
+  justify-content: center;
+  margin-inline-start: -8px;
+}
+.pp-group ~ .pp-budget .pp-name {
+  padding-inline-start: 24px;
+}
+@container (max-width: 630px) {
+  .pp-group {
+    padding-block: 6px;
+    row-gap: 2px;
+    font-size: 12px;
+  }
+  .pp-group .pp-fold {
+    min-height: 26px;
+    padding: 0;
+    gap: 4px;
+  }
+  .pp-group .pp-limit {
+    padding-inline-start: 17px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .pp-group .pp-left {
+    padding-inline-end: 19px;
+  }
+  .pp-group ~ .pp-budget .pp-name {
+    padding-inline-start: 0;
+  }
+  .pp-budget .pp-fold {
+    margin-inline-start: -5px;
+  }
+  .pp-budget[data-group="owner"] .ledger-icon {
+    display: none;
+  }
+  .pp-heading:has(.pp-fold-all) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .pp-heading:has(.pp-fold-all) .pp-actions {
+    display: contents;
+  }
+  .pp-fold-all,
+  .pp-heading:has(.pp-fold-all) .pp-sort {
+    justify-self: end;
+    grid-column: 2;
+  }
+  .pp-fold-all {
+    grid-row: 1;
+  }
+  .pp-heading:has(.pp-fold-all) .quiet:not(.pp-fold-all) {
+    justify-self: start;
+  }
+}
+@media (pointer: coarse) {
+  .pp-group,
+  .pp-budget .pp-fold,
+  .pp-fold-all {
+    min-height: 44px;
+  }
+  .pp-budget .pp-fold {
+    flex-basis: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-fold svg {
+    transition: none;
   }
 }

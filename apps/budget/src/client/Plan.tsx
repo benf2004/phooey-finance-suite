@@ -4,6 +4,7 @@ import {
   clearDestination,
   type Destination,
 } from "./plan-navigation";
+import { groupLimits, type LimitGroup } from "./plan-groups";
 import { ReviewAssignments, collisions } from "./ReviewAssignments";
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -12,6 +13,8 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CornerDownRight,
   CircleHelp,
   Landmark,
@@ -418,14 +421,81 @@ function BudgetDetails({
   );
 }
 
+type Disclosure = { collapsed: boolean; toggle: () => void };
+
+function GroupToggle({
+  name,
+  disclosure,
+  summary,
+}: {
+  name: string;
+  disclosure: Disclosure;
+  summary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className="pp-fold"
+      aria-label={(disclosure.collapsed ? "Expand " : "Collapse ") + name}
+      aria-expanded={!disclosure.collapsed}
+      onClick={disclosure.toggle}
+    >
+      <ChevronRight aria-hidden />
+      {summary && <span>{name}</span>}
+    </button>
+  );
+}
+
+function GroupSummary({
+  group,
+  disclosure,
+}: {
+  group: LimitGroup;
+  disclosure: Disclosure;
+}) {
+  const { result } = useBudget();
+  const fmt = (amount: number) => money(amount, result.currency);
+  return (
+    <div role="row" className="pp-columns pp-group">
+      <div role="rowheader" className="pp-name">
+        <GroupToggle name={group.name} disclosure={disclosure} summary />
+      </div>
+      <div role="cell" className="pp-limit">
+        {fmt(group.target)}
+      </div>
+      <div role="cell" className="pp-carry">
+        {group.carry ? fmt(group.carry) : "—"}
+      </div>
+      <div role="cell" className="pp-spent">
+        {fmt(group.spent)}
+      </div>
+      <div role="cell" className="pp-left">
+        <span
+          className={
+            group.remaining < 0
+              ? "negative"
+              : group.remaining > 0
+                ? "positive-value"
+                : ""
+          }
+        >
+          {fmt(group.remaining)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function LimitRows({
   row,
+  disclosure,
   rule,
   selection,
   select,
   onView,
 }: {
   row: BudgetRow;
+  disclosure?: Disclosure;
   rule?: Target;
   selection: Selection;
   select: (selection: Selection) => void;
@@ -484,11 +554,15 @@ function LimitRows({
         role="row"
         key={id}
         className="pp-columns pp-budget"
+        data-group={!child && disclosure ? "owner" : undefined}
         data-depth={child?.depth}
         data-active={on}
         aria-label={child ? name + " within " + child.parent : undefined}
       >
         <div role="cell" className="pp-name">
+          {!child && disclosure && (
+            <GroupToggle name={name} disclosure={disclosure} />
+          )}
           <button
             aria-expanded={on}
             onClick={toggle}
@@ -551,10 +625,10 @@ function LimitRows({
     );
   }
   return (
-    <div role="rowgroup">
+    <>
       {line()}
-      {nestedLimits(row, data, start).map(line)}
-    </div>
+      {!disclosure?.collapsed && nestedLimits(row, data, start).map(line)}
+    </>
   );
 }
 
@@ -606,6 +680,7 @@ function PlanScreen() {
     destination ? resolvePlanLink(data, effective, plan, destination) : {},
   );
   const [showBank, setBank] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => new Set<string>());
   const [sorting, setSorting] = useState<"default" | "remaining" | "spent">(
     "default",
   );
@@ -671,12 +746,42 @@ function PlanScreen() {
       />,
     );
   }
-  const sorted =
-    sorting === "default"
-      ? budgets
-      : [...budgets].sort((a, b) =>
-          sorting === "spent" ? b.spent - a.spent : a.remaining - b.remaining,
-        );
+  const items = useMemo(() => {
+    const sorted =
+      sorting === "default"
+        ? budgets
+        : [...budgets].sort((a, b) =>
+            sorting === "spent" ? b.spent - a.spent : a.remaining - b.remaining,
+          );
+    return groupLimits(sorted, data.categories, start);
+  }, [budgets, data.categories, sorting, start]);
+  const groupIds = items.flatMap((item) =>
+    "budgetId" in item ? [] : [item.id],
+  );
+  const allCollapsed = groupIds.every((id) => collapsed.has(id));
+  function toggleAll() {
+    setCollapsed(new Set(allCollapsed ? [] : groupIds));
+  }
+  function renderLimit(row: BudgetRow, disclosure?: Disclosure) {
+    return (
+      <LimitRows
+        key={row.budgetId}
+        row={row}
+        disclosure={disclosure}
+        rule={rules.get(row.budgetId)}
+        selection={selection}
+        select={select}
+        onView={view}
+      />
+    );
+  }
+  function toggleGroup(id: string) {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
   const trashed = data.plans?.find((p) => p.type === "trash");
   if (trashed) return <RestorePlan id={trashed.id} />;
   return (
@@ -849,6 +954,16 @@ function PlanScreen() {
               <div className="pp-heading">
                 <h2 id="pp-limits">Spending limits</h2>
                 <div className="pp-actions">
+                  {groupIds.length > 1 && (
+                    <button className="quiet pp-fold-all" onClick={toggleAll}>
+                      {allCollapsed ? (
+                        <ChevronsUpDown aria-hidden />
+                      ) : (
+                        <ChevronsDownUp aria-hidden />
+                      )}
+                      {allCollapsed ? "Expand all" : "Collapse all"}
+                    </button>
+                  )}
                   {edit && canMove && (
                     <button
                       className="quiet"
@@ -890,16 +1005,28 @@ function PlanScreen() {
                     <span role="columnheader">Spent</span>
                     <span role="columnheader">Left</span>
                   </div>
-                  {sorted.map((row) => (
-                    <LimitRows
-                      key={row.budgetId}
-                      row={row}
-                      rule={rules.get(row.budgetId)}
-                      selection={selection}
-                      select={select}
-                      onView={view}
-                    />
-                  ))}
+                  {items.map((group) => {
+                    if ("budgetId" in group) return renderLimit(group);
+                    const disclosure = {
+                      collapsed: collapsed.has(group.id),
+                      toggle: () => toggleGroup(group.id),
+                    };
+                    return (
+                      <div
+                        role="rowgroup"
+                        key={group.id}
+                        aria-label={group.name}
+                      >
+                        {!group.owner && (
+                          <GroupSummary group={group} disclosure={disclosure} />
+                        )}
+                        {group.owner
+                          ? renderLimit(group.owner, disclosure)
+                          : !disclosure.collapsed &&
+                            group.rows.map((row) => renderLimit(row))}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="pp-placeholder">No limits for {range(period)}.</p>

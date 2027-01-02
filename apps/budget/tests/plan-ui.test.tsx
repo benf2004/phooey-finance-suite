@@ -6,6 +6,7 @@ import { applyActions } from "../src/actions";
 import { initial } from "../src/initial";
 import { calculate } from "../src/engine";
 import type { Data, Action } from "../src/model";
+import { groupLimits } from "../src/client/plan-groups";
 import { spendingPlan } from "../src/named";
 import { Context, type Workspace } from "../src/client/workspace";
 import { PlanPanel, PlanPanels } from "../src/client/PlanPanel";
@@ -187,6 +188,66 @@ describe("New limit", () => {
       rollover: false,
     });
   }
+  it("groups siblings by their dated parent and leaves standalone limits in sort order", () => {
+    const d = imported();
+    const saved = applyActions(
+      d,
+      draft(d, ["buy", "eat", "travel", "home"], {
+        buy: "10",
+        eat: "25",
+        travel: "30",
+        home: "50",
+      }),
+    );
+    const { budgets } = spendingPlan(saved, calculate(saved, today));
+    const find = (id: string) =>
+      budgets.find((row) => row.categories[0] === id)!;
+    const rows = [
+      find("eat"),
+      find("travel"),
+      find("buy"),
+      { ...find("home"), rollover: true, carry: 500, remaining: 5500 },
+    ];
+    const categories = saved.categories.map((c) =>
+      c.id === "eat"
+        ? {
+            ...c,
+            moves: [
+              { from, parentId: "food" },
+              { from: "2028-02-01", parentId: "home" },
+            ],
+          }
+        : c,
+    );
+    const groups = groupLimits(rows, categories, from);
+    expect(groups.map((item) => item.name)).toEqual([
+      "Food",
+      "Transit",
+      "Housing",
+    ]);
+    expect(groups[1]).toBe(rows[1]);
+    expect(groups[2]).toBe(rows[3]);
+    expect(groups[0]).toMatchObject({
+      target: 3500,
+      spent: 1700,
+      remaining: 1800,
+      rows: [find("eat"), find("buy")],
+    });
+    expect(groups[2]).toMatchObject({
+      target: 5000,
+      carry: 500,
+      remaining: 5500,
+    });
+    expect(groupLimits(rows, categories, "2028-02-01")[0].name).toBe("Housing");
+    const viewer = render(saved, <Plan />, false);
+    expect(viewer).toContain('aria-label="Collapse Food" aria-expanded="true"');
+    expect(viewer).not.toContain("Collapse all");
+    expect(viewer).not.toMatch(/Collapse (Rollover|This period)/);
+    const standalone = render(applyActions(imported(), first), <Plan />);
+    expect(standalone).not.toContain("pp-fold");
+    expect(standalone).toContain("Open Meals details");
+    expect(viewer).not.toContain("Edit limit for");
+  });
   it("previews independent amounts and nested spending without changing the ledger", () => {
     const d = imported();
     const original = structuredClone(d);
@@ -227,9 +288,19 @@ describe("New limit", () => {
       spent: 1700,
       remaining: 7300,
     });
-    const row = spendingPlan(saved, result).budgets.find(
-      (r) => r.budgetId === food,
-    )!;
+    const { budgets } = spendingPlan(saved, result);
+    const groups = groupLimits(budgets, saved.categories, from);
+    const row = budgets.find((r) => r.budgetId === food)!;
+    expect(groups.find((g) => "owner" in g && g.owner === row)).toMatchObject({
+      target: 5000,
+      spent: 1700,
+      remaining: 3300,
+      rows: [row],
+    });
+    const html = render(saved, <Plan />);
+    expect(html).toContain('aria-label="Collapse Food"');
+    expect(html).toContain('aria-label="Open Food details"');
+    expect(html).toContain('aria-label="Rice within Groceries"');
     const editor = render(saved, <PlanEditor row={row} />);
     expect(editor).toContain('aria-label="Groceries limit"');
     expect(editor).toContain('aria-label="Rice limit"');
