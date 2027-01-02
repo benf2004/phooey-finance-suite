@@ -1,6 +1,35 @@
 import StoreKit
 import Observation
 
+extension ServiceError {
+    // The deployed sync endpoint uses 409 for several unrelated billing failures.
+    var isOtherPurchaseOwner: Bool {
+        status == 409 && message.hasPrefix("This subscription belongs to another Phooey account.")
+    }
+}
+
+/// A single App Store account can have purchases for several Phooey accounts.
+/// Only report an ownership conflict if an explicit restore found no match.
+@MainActor struct PurchaseScan {
+    private var mismatch: ServiceError?
+    private var seen = Set<UInt64>()
+
+    mutating func attempt(_ id: UInt64, submit: () async throws -> Void) async throws -> Bool {
+        guard seen.insert(id).inserted else { return false }
+        do {
+            try await submit()
+            return true
+        } catch let failure as ServiceError where failure.isOtherPurchaseOwner {
+            mismatch = failure
+            return false
+        }
+    }
+
+    func finishWithoutMatch(restore: Bool) throws {
+        if restore, let mismatch { throw mismatch }
+    }
+}
+
 /// One coordinator per signed-in session. StoreKit can deliver the same
 /// purchase through the checkout sheet, the listener and a restore.
 @MainActor @Observable final class BudgetPurchases {
@@ -22,11 +51,21 @@ import Observation
         }
         guard Self.restorableIDs.contains(transaction.productID), store.server.isHosted,
               store.authenticated, store.purchases === self else { throw CancellationError() }
-        if let check = checks[transaction.id] { return try await check.value }
+        try await sync(id: transaction.id, original: transaction.originalID, to: store) {
+            await transaction.finish()
+        }
+    }
+
+    func sync(id: UInt64, original: UInt64, to store: BudgetStore, finish: @escaping @MainActor () async -> Void) async throws {
+        if let check = checks[id] { return try await check.value }
         let check = Task {
             guard store.purchases === self else { throw CancellationError() }
             do {
-                _ = try await store.plan(["action": "sync", "original": .string(String(transaction.originalID))])
+                _ = try await store.plan(["action": "sync", "original": .string(String(original))])
+            } catch let failure as ServiceError where failure.isOtherPurchaseOwner {
+                // The listener and the restore flow may share this task. Never persist
+                // another account's failure as a retryable issue on this session.
+                throw failure
             } catch {
                 // Keep this transaction unfinished. A retry must never call purchase().
                 if let failure = error as? ServiceError, [403, 409].contains(failure.status) {
@@ -36,29 +75,41 @@ import Observation
                 }
                 throw error
             }
-            await transaction.finish()
+            await finish()
             guard store.purchases === self else { return }
             issue = nil
             revision += 1
             await store.refresh()
         }
-        checks[transaction.id] = check
-        defer { checks[transaction.id] = nil }
+        checks[id] = check
+        defer { checks[id] = nil }
         try await check.value
     }
 
     /// Never prompts for Apple credentials. Explicit Restore calls AppStore.sync first.
-    func recover(_ store: BudgetStore) async throws -> Bool {
+    func recover(_ store: BudgetStore, restore: Bool = false) async throws -> Bool {
+        var scan = PurchaseScan()
+        #if BUDGET_UI_TESTS
+        if ProcessInfo.processInfo.arguments.contains("-otherPurchaseOwner") {
+            if try await scan.attempt(1, submit: { try await sync(id: 1, original: 1, to: store, finish: {}) }) {
+                return true
+            }
+        }
+        #else
         for await item in StoreKit.Transaction.currentEntitlements
             where Self.restorableIDs.contains(item.unsafePayloadValue.productID) {
-            try await submit(item, to: store)
-            return true
+            if try await scan.attempt(item.unsafePayloadValue.id, submit: { try await submit(item, to: store) }) {
+                return true
+            }
         }
         for await item in StoreKit.Transaction.unfinished
             where Self.restorableIDs.contains(item.unsafePayloadValue.productID) {
-            try await submit(item, to: store)
-            return true
+            if try await scan.attempt(item.unsafePayloadValue.id, submit: { try await submit(item, to: store) }) {
+                return true
+            }
         }
+        #endif
+        try scan.finishWithoutMatch(restore: restore)
         issue = nil
         return false
     }

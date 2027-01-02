@@ -194,6 +194,36 @@
             XCTAssertFalse(app.secureTextFields["signInPassword"].exists)
         }
 
+        @MainActor func testOtherAccountPurchaseOnlyAppearsOnExplicitRestore() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["-settingsDemo", "-otherPurchaseOwner"]
+            app.launch()
+            let account = app.buttons["Household"].firstMatch
+            XCTAssertTrue(account.waitForExistence(timeout: 12))
+            account.tap()
+            app.buttons["Plan & billing"].firstMatch.tap()
+            let offer = app.buttons["foo.phooey.budget.annual"].firstMatch
+            let warning = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
+                "This subscription belongs to another Phooey account.")).firstMatch
+            XCTAssertTrue(offer.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+            let trial = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@",
+                "Bundle trial ends")).firstMatch
+            XCTAssertTrue(trial.exists)
+            XCTAssertFalse(warning.exists)
+            XCTAssertFalse(app.buttons["Check purchase"].exists)
+            capture(app, "Automatic recovery")
+            app.buttons["Restore Purchases"].firstMatch.tap()
+            XCTAssertTrue(warning.waitForExistence(timeout: 6))
+            XCTAssertTrue(offer.exists)
+            XCTAssertFalse(app.buttons["Check purchase"].exists)
+            capture(app, "Explicit restore")
+            app.navigationBars["Subscription"].buttons.firstMatch.tap()
+            app.buttons["Plan & billing"].firstMatch.tap()
+            XCTAssertTrue(offer.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+            XCTAssertFalse(warning.exists)
+        }
+
         @MainActor func testRestoreFromWelcomeWithExistingHousehold() {
             let app = landing(["-existingProvider"])
             app.buttons["Restore Purchases"].tap()

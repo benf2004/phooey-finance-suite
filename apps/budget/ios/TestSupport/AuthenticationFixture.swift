@@ -343,6 +343,15 @@
                 if hosted && path.hasSuffix("/api/native-subscription") {
                     let action = body["action"].string
                     planActions.append(action)
+                    if ProcessInfo.processInfo.arguments.contains("-otherPurchaseOwner") {
+                        if action == "sync" {
+                            return try response(["error": "This subscription belongs to another Phooey account. Sign in with the original account or use account recovery."], status: 409)
+                        }
+                        if action == "status" {
+                            return try response(["billingEnabled": true, "canBuy": true, "trialPlan": "bundle",
+                                "trialUntil": .int(Int(Date.now.timeIntervalSince1970) + 14 * 86400)])
+                        }
+                    }
                     if action == "start" {
                         guard needsHousehold && trialEligible else { return try response(status: 409) }
                         needsHousehold = false

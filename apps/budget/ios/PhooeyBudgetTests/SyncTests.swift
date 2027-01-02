@@ -225,6 +225,50 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(app.reminderEvents.isEmpty)
     }
 
+    @MainActor func testPurchaseRecoverySkipsForeignTransactionsAndFinishesOnlyTheMatchingOne() async throws {
+        let service = try HouseholdService()
+        defer { service.close() }
+        let mismatch = "This subscription belongs to another Phooey account. Sign in with the original account or use account recovery."
+        var requests = [String]()
+        let app = BudgetStore(local: service.local, vault: service.vault, monitor: nil) { path, _, _, body in
+            if path == "/api/session" { return ["userId": "u", "hosted": true, "households": []] }
+            XCTAssertEqual(path, "/api/native-subscription")
+            let request = try JSONDecoder().decode(JSON.self, from: XCTUnwrap(body))
+            XCTAssertEqual(request["action"], "sync")
+            let original = request["original"].string
+            requests.append(original)
+            if original == "1" { throw ServiceError(status: 409, message: mismatch) }
+            if original == "3" { throw ServiceError(status: 409, message: "Billing changed.") }
+            return [:]
+        }
+        await app.start()
+        let purchases = app.purchases
+        var finished = [UInt64]()
+        var scan = PurchaseScan()
+        for id: UInt64 in [1, 1, 2] {
+            let matched = try await scan.attempt(id) {
+                try await purchases.sync(id: id, original: id, to: app) { finished.append(id) }
+            }
+            XCTAssertEqual(matched, id == 2)
+            XCTAssertNil(purchases.issue)
+        }
+        XCTAssertEqual(requests, ["1", "2"])
+        XCTAssertEqual(finished, [2])
+        XCTAssertEqual(purchases.revision, 1)
+
+        // Unrelated conflicts must still surface, even when a different owner was seen first.
+        do {
+            _ = try await scan.attempt(3) {
+                try await purchases.sync(id: 3, original: 3, to: app) { finished.append(3) }
+            }
+            XCTFail("Expected the billing conflict")
+        } catch let failure as ServiceError {
+            XCTAssertEqual(failure.message, "Billing changed.")
+        }
+        XCTAssertEqual(purchases.issue, "Billing changed.")
+        XCTAssertEqual(finished, [2])
+    }
+
     @MainActor func testHouseholdRefreshDoesNotCancelPlanCheckBeforeFirstPurchase() async throws {
         let service = try HouseholdService()
         defer { service.close() }

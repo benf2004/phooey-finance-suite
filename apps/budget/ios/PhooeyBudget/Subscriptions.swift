@@ -468,18 +468,16 @@ struct PhooeyAccount: View {
                     return
                 }
                 if restore || (initial && status["canBuy"].bool && issue == nil) {
-                    #if BUDGET_UI_TESTS
-                        if restore { message = "No active App Store subscription was found." }
-                    #else
+                    #if !BUDGET_UI_TESTS
                         if restore { try await AppStore.sync() }
-                        guard store.purchases === purchases else { return }
-                        if try await purchases.recover(store) {
-                            guard store.purchases === purchases else { return }
-                            status = try await store.plan()
-                        } else if restore {
-                            message = "No active App Store subscription was found."
-                        }
                     #endif
+                    guard store.purchases === purchases else { return }
+                    if try await purchases.recover(store, restore: restore) {
+                        guard store.purchases === purchases else { return }
+                        status = try await store.plan()
+                    } else if restore {
+                        message = "No active App Store subscription was found."
+                    }
                 }
                 if status["canBuy"].bool && issue == nil {
                     await loadOffer()
@@ -511,7 +509,11 @@ struct PhooeyAccount: View {
                 throw BudgetFailure("Refresh your account.")
             }
             switch try await product.purchase(options: [.appAccountToken(token)]) {
-            case .success(let item): try await purchases.submit(item, to: store)
+            case .success(let item):
+                do { try await purchases.submit(item, to: store) }
+                catch let failure as ServiceError where failure.isOtherPurchaseOwner {
+                    message = "Apple returned a purchase that couldn’t be applied. Use Restore Purchases to check it before buying again."
+                }
             case .pending: message = "Waiting for approval. Your current access is unchanged."
             case .userCancelled:
                 if store.purchases === purchases { _ = try await store.plan(["action": "cancel"]) }
