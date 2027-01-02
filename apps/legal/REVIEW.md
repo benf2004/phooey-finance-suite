@@ -6,9 +6,9 @@ The operator separately approved the merchant disclosure on December 28, 2026 UT
 
 The operator approved publishing revised Terms on December 28, 2026 UTC. The Terms now direct readers to checkout because prices can change and vary by platform. This revision updates only the Terms effective date.
 
-## Pending App Store changes
+## App Store changes published December 30, 2026 UTC
 
-Both policies were revised on December 30, 2026 UTC. The December 28 approvals apply to the previous text. The displayed revision date records the edit. Confirm approval, effective dates and any required notice before publication. Verify the published pages before submitting the iOS build.
+The operator approved publication of the revised Terms, Privacy Policy and Contact page. All three live pages matched the approved build when checked signed out on December 30, 2026 UTC. Both policies display that revision date. This release did not set a separate effective date or send notices.
 
 The review used `apps/account/src/{storekit,trials,closure,billing-payments}.ts`, `apps/budget/ios/PhooeyBudget/{Subscriptions,PurchaseRecovery,AccountSecurity}.swift` and `docs/budget-storekit.md`. Test immediate billing during a card-free trial, legacy Stripe trials, purchase restoration, identity-specific deletion and last-member confirmation. Verify the wording against [Apple’s cancellation steps](https://support.apple.com/en-us/118428), [refund process](https://support.apple.com/en-us/118223) and [account deletion guidance](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion).
 
